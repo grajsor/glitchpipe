@@ -1423,8 +1423,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
+            refusal = DescribeRefusal(client, ex);
             owner.Release();
-            refusal = OneLine(ex.Message);
             return null;
         }
     }
@@ -1524,6 +1524,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>What came in place of an answer; also why a file tab opens its channel again (PLAN.md 7.1).</summary>
     internal const string FilesUnreadable = "the server's file transfer (SFTP) sent something else · does a login script print text?";
 
+    /// <summary>It worked, and the server ended it; the connection is there.</summary>
+    internal const string FilesClosed = "the server closed the file transfer";
+
     internal const string NoFiles = "the server does not offer file transfer (SFTP)";
 
     private static string DescribeFilesRefusal(Exception ex, bool connected) => ex switch
@@ -1548,9 +1551,32 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     internal static bool EndsChannel(Exception ex) => ex.GetType() == typeof(SshException);
 
+    /// <summary>How long a close waits for a server that does not take it.</summary>
+    internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>The connection is there. A client that was closed meanwhile throws instead of saying so.</summary>
+    internal static bool IsLive(SshClient client)
+    {
+        try
+        {
+            return client.IsConnected;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
         EndsChannel(ex) ? "the server sent a message that cannot be read" : OneLine(ex.Message);
+
+    /// <summary>
+    /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
+    /// Who waits for an answer hears of the end a moment before the client says it.
+    /// </summary>
+    private static string DescribeRefusal(SshClient client, Exception ex) =>
+        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : OneLine(ex.Message);
 
     /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
     private static void DisposeQuietly(IDisposable? client)
@@ -1719,6 +1745,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
             _writerFailed = true;
+
+            // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
+            _ = SpinWait.SpinUntil(() => _lastError is not null, TimeSpan.FromMilliseconds(200));
             _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
@@ -1807,17 +1836,22 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // cleanup is bounded too; process exit finishes an abandoned one.
         Task cleanup = Task.Run(() =>
         {
-            try
+            Task ending = Task.Run(() =>
             {
-                shell?.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
-            {
-                // Shutdown best effort: the connection is going away anyway.
-            }
+                try
+                {
+                    shell?.Dispose();
+                }
+                catch (Exception ex) when (ex is SshException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+                {
+                    // Shutdown best effort: the connection is going away anyway.
+                }
 
-            if (_shared is { } shared)
-            {
+                if (_shared is null)
+                {
+                    return;
+                }
+
                 // A closed tab's forwards belong to the tab, not to the shared
                 // connection: stop them before the count is released (D-3).
                 List<ForwardRuntime> forwards;
@@ -1831,7 +1865,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 {
                     StopForward(client, runtime);
                 }
+            });
 
+            // A server that takes nothing more holds these for ever: the connection is given up all the
+            // same, and its close ends them.
+            _ = Task.WaitAny([ending], CloseWait);
+            if (_shared is { } shared)
+            {
                 shared.Release();
             }
             else
@@ -1843,7 +1883,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            await cleanup.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await cleanup.WaitAsync(CloseWait).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -2685,8 +2725,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
+            string refusal = DescribeRefusal(client, ex);
             StopForward(client, runtime);
-            return OneLine(ex.Message);
+            return refusal;
         }
 
         lock (_forwardsGate)

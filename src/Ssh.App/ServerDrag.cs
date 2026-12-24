@@ -430,7 +430,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                     return;
                 }
 
-                if (await _files.ResolveLinkAsync(folderPath + "/" + entry.Name, entry, problem => Skip(problem)).ConfigureAwait(false) is { } link)
+                if (await _files.ResolveLinkAsync(folderPath + "/" + entry.Name, entry, problem => Skip(problem), Channel()).ConfigureAwait(false) is { } link)
                 {
                     items.Add(new DragItem(name, false, link.Entry.Size, link.Entry.Changed, link.Path));
                 }
@@ -444,7 +444,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 IReadOnlyList<FileEntry> children;
                 try
                 {
-                    children = await _files.ListAsync(childPath).ConfigureAwait(false);
+                    children = await _files.ListAsync(childPath, Channel(), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (SftpPermissionDeniedException)
                 {

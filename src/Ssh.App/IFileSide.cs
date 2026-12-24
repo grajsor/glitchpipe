@@ -15,8 +15,8 @@ public interface IFileSide
     /// <summary>The absolute folder a typed path means.</summary>
     Task<string> ResolveAsync(string typed, string current);
 
-    /// <summary>What the folder holds, unsorted, without <c>.</c> and <c>..</c>.</summary>
-    Task<IReadOnlyList<FileEntry>> ListAsync(string folder);
+    /// <summary>What the folder holds, unsorted, without <c>.</c> and <c>..</c>. Told to stop, it is over at once.</summary>
+    Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default);
 
     /// <summary>Renames a name in a folder; throws <see cref="IOException"/> with the reason.</summary>
     Task RenameAsync(string folder, string name, string newName);

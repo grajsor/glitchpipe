@@ -227,7 +227,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.26`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.27`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -3645,16 +3645,26 @@ again in the same folders; a refusal is tried again after 15 s, and at once
 when the terminal has dropped and connected again since. When only the file
 transfer's channel has ended (the server closed it, or sent an answer that
 cannot be read) the tab opens a new one the same way, at most one every 15 s,
-and says why meanwhile: `connection lost · <refusal>`. If the terminal
+and says why meanwhile: `connection lost · <refusal>`, or `… · the server closed
+the file transfer`. Copies, searches and commands have channels of their own and
+go on while the connection is there, and why a folder could not be read stays on
+the line. Nothing that is asked of a server holds up the window, not even one
+that takes nothing more. If the terminal
 tab is closed or now reaches another server, the file tab says `connection lost
 · open Files (SFTP) from a connected tab` and does not follow it. A file tab
 closed while it reconnects disposes what it opened.
+
+**A folder with too many names:** at most 2,000,000 names of a folder are read (a
+name counts one more for each 64 letters): the pane says `<folder>: only the first
+2,000,000 names are shown`, and a copy, a compare or a synchronise refuses it with
+`too many names in one folder`. Another folder, `Stop` and the tab's close end a
+list that is on its way. A stopped copy that the server holds up ends after 10 s.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
 (SFTP)` (the subsystem was refused, its channel closed, or the home folder's
 path not given), `the server's file
 transfer (SFTP) did not answer · does a login script print text?` (its start
-wrote text and then stopped), `the server's file transfer (SFTP) sent something
+said nothing), `the server's file transfer (SFTP) sent something
 else · does a login script print text?` (what came cannot be read as SFTP), `the
 server's file transfer (SFTP) is a version this app does not speak` (a version
 outside 0–3), or `the server allows
@@ -4013,7 +4023,8 @@ only, and both kinds are removed after 30 days.
 Nothing a server sends ends the app. A message that cannot be read ends that
 connection as any loss does (3.7), with the reason `the server sent a message
 that cannot be read`; on the file transfer's channel only what was asked there
-fails, and the connection stays.
+fails, and the connection stays. An answer there of more than 1 MiB counts as one
+that cannot be read.
 
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action

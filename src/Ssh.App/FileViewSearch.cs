@@ -132,7 +132,7 @@ public partial class FileView
         catch (Exception ex)
         {
             // Nobody awaits this task: nothing may escape it.
-            bool lost = files is { IsConnected: false } || (files is not null && IsServerGone(files, ex));
+            bool lost = files is { HasConnection: false } || (files is not null && IsServerGone(files, ex));
             why = $"stopped: {(lost ? "connection lost" : OneLine(ex.Message))}";
         }
 

@@ -408,8 +408,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     public void Close()
     {
         _generation++;
-        _stop?.Cancel();
-        _stop?.Dispose();
+
+        // Not Cancel: what waits would go on, and ask or close, on this thread.
+        _ = _stop?.CancelAsync();
         _stop = null;
         EndFind();
         Task[] reading = [.. _findReads];
@@ -1321,13 +1322,13 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private void EndSearch()
     {
         _findTimer.Stop();
-        _search?.Stop.Cancel();
+        _ = _search?.Stop.CancelAsync();
         _search = null;
     }
 
     private void EndCount()
     {
-        _countStop?.Cancel();
+        _ = _countStop?.CancelAsync();
         _countStop = null;
         _counted = [];
         _countStarted = false;
