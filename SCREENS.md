@@ -123,8 +123,8 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
   `Edit Session…`, `Edit forwards…`.
 - **An error:** `connection refused by 127.0.0.1:1`.
-- **State words:** a pill says `connecting`, `asks`, `retrying`, `closed` or
-  `failed`; a forward says `listening`, `not connected` or `failed: …`; the
+- **State words:** a pill says `connecting`, `reconnecting` (RDP), `asks`,
+  `retrying`, `closed` or `failed`; a forward says `listening`, `not connected` or `failed: …`; the
   status line says the reason.
 
 ---
@@ -193,8 +193,8 @@ Settings, the Forwards editor, Import and Export.
 | Class | Holds |
 |---|---|
 | number (72) | port, font size, keepalive, click drift, scrollback lines, a forward's port |
-| choice (200) | protocol, if empty (inside the form's card it fills the user row's rest), method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, passwords |
-| name (336) | jump host, font, a saved session's name, password, proxy password, key, environment |
+| choice (200) | protocol, if empty (inside the form's card it fills the user row's rest), method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, colour, passwords |
+| name (336) | jump host, font, a saved session's name, password, proxy password, environment |
 | value (500) | host, key path, forwards list, word delimiters, notes |
 
 The rows with two fields (ending at the value edge, the second label 12 px
@@ -461,7 +461,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   session's `folder / name`); the form shows no title of its own inside it.
 - The form is a **modal dialog** over the main window, 34 + 644 + the scroll
   bar's gutter wide (about 695), centred, as tall as the form up to the
-  window's height; the fields scroll inside, and the actions are pinned at the
+  window's height less 48; the fields scroll inside, and the actions are pinned at the
   bottom above a 1 px `Line`.
 - Every section is a **section card** (DESIGNGUIDE, Cards; Settings' style):
   `connection`, `authentication`, `terminal`, `rdp` (rdp only, in place of
@@ -472,8 +472,12 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
   the card's value edge in a 72 / 200 / 336 / 478 field. Host + port, font +
   size and the user row's inline `if empty` end at the value column's end.
-- The `saved session` card's checkboxes are `connect at startup`, `open in its
+- The `saved session` card has `name`, `folder` and `colour`, then the
+  checkboxes `connect at startup`, `open in its
   own window` (shown for SSH and RDP) and `log to file`.
+- Under `host`, when `known_hosts` has keys for it: `host keys known ·
+  ED25519, RSA` (`Status`) and `Forget host keys` (`Button.Small`), at the
+  value edge.
 - The password row's state line is a `Status` sentence in a horizontal
   `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
   `Forget saved password`, or `never offered` with `ask again`, both
@@ -489,7 +493,10 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
-  and `Warn` for a question. `Connect` is always in view at 900 × 520.
+  and `Warn` for a question. `Connect` is always in view at 900 × 520. Enter
+  is `Connect` (`Save` in the drawer's `Edit` until `Connect` is pressed;
+  PLAN.md 3.1), with no different look. While a connect from the form runs,
+  its fields and `Save` are greyed.
 
 ### 7.3a New key… and Install Public Key…
 
@@ -604,8 +611,10 @@ px after the card; then a 12 px gap. So the dialog is 164 px wider than the
 connection form, and the page keeps the form's 144 + 500 grid and its styles.
 Every section is a **section card** (DESIGNGUIDE 6, Cards) on `Bg`; the value
 column is 478 (section 5). A page without sections is one card with no head.
-Only the chosen page shows: Appearance (one card: the rows above;
-`sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
+Only the chosen page shows: Appearance (one card: `interface font`,
+`terminal font` and `size`, `tab title`, `sessions drawer`, `theme`, `dark
+shade`, `terminal colours` with its swatches under it, `tab font` and `width`,
+`cursor`, `blink`; `sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
 `under the +`, `full height, marked`;
 `theme` is a `ChoiceWidth` combo after `sessions drawer`: `dark`, `light`,
 `as Windows`, with, under it only in high contrast, a `FieldNote`
@@ -745,7 +754,7 @@ Catalogue: `07-drawer.png`.
   and `window` draw no mark.
 - No heading: the filter is a
   full-width text box at `6,4,6,8`, its sides on the launch card's and 10 px
-  from the card above and from the tree's first row below; a folder header is a 28 px `Bar` strip,
+  above the tree's first row; a folder header is a 28 px `Bar` strip,
   radius 6, with a chevron, its name and a count; the sessions shown under it
   are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
   rows), and so are the sessions without a folder; a row's content is 28 px, a
@@ -757,6 +766,9 @@ Catalogue: `07-drawer.png`.
   the width, then a 30 px `⋯`, both `Button.Small`, 28 high and 6 apart. `⋯` opens a menu under it: `New Folder`, `Import…`, `Export…`,
   a line, `Settings`. The empty filter shows `filter, or user@host to
   connect` in `Dim` 12 px. Nothing sits under the list but the message line.
+  An empty list says `no saved sessions yet · New Connection or Import…`, `no
+  session matches “<filter>”` or, for a typed target, `no session matches ·
+  Enter connects to <target>`.
 - The message line under the list carries `Undo` and `Use Backup`
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
   of its text.
@@ -936,6 +948,9 @@ Its other states share the row:
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
   `BtnDown` fill), `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and
   `×`; the status text is hidden while it is open.
+- **Ended RDP tab:** also a card in the middle of the tab, at most 480 wide,
+  padded 16: a 15 px title, the cause, a `Dim` detail, then `Reconnect` and
+  `Edit Session…` (`Button.Small`, 8 px apart).
 - **RDP login dialog:** the connection dialog's frame, title `rdp login`, with
   the target in `Dim` 12 px, `user` and `password` rows, `save password` in the
   value column when the session can keep one, and `Connect`/`Cancel` at the
@@ -971,7 +986,7 @@ login question in a tab's terminal is `17-terminal-question.png`; the
 question state itself is not in the catalogue (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
-question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`) and
+question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`, …) and
 `Cancel` (the default; Escape too; for `close {tab}?` the action is the default),
 all `Button.Small`, 8 px apart. With extra
 choices (`Question.More`) the action, the extra buttons and `Cancel` share one
@@ -1197,8 +1212,8 @@ glyphs; the status line reads `<name> · <size> · 37 % · cp437 · wrap off`.
 
 ### 7.15 Saved commands and colours
 
-The five colour names are `red`, `amber`, `green`, `blue`, `violet`
-(`Violet #B58CFF`); a saved session's colour is a 2 × 14 vertical mark, 6 px before
+The five colour names `red`, `amber`, `green`, `blue` and `violet` paint
+`Bad`, `Warn`, `Ok`, `Acc` and `Violet` (section 2); a saved session's colour is a 2 × 14 vertical mark, 6 px before
 everything else in its tab pill and last in its drawer row, after the `⚡`,
 and a folder's colour is the same mark last on its row, after the count, so
 every mark in the drawer is in one column at the rows' right edge. Settings → **Commands** (the seventh page) holds

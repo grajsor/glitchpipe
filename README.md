@@ -201,11 +201,15 @@ to date, and checks again when you open it.
 </tr>
 </table>
 
-**And more:** RDP full screen that sends Windows' own key combinations to
-the remote desktop when you want it to, wake-on-LAN before connecting,
-commands run after login, the taskbar's jump list of your favorite and
-recent sessions, a `Ctrl`+click on any link, `Shift` with the wheel to scroll
-five times as fast, and a paste box that shows a multi-line paste before it runs.
+**And more:** log in with keys (OpenSSH certificates too), the SSH agent,
+passwords or one-time codes; text copies as you select it and a right-click
+pastes; `Ctrl+Shift+F` finds in the scrollback; `Ctrl` with the wheel zooms;
+saved layouts bring a set of tabs and groups back; RDP full screen that sends
+Windows' own key combinations to the remote desktop when you want it to,
+wake-on-LAN before connecting, commands run after login, the taskbar's jump
+list of your favorite and recent sessions, a `Ctrl`+click on any web link,
+`Shift` with the wheel to scroll five times as fast, and a paste box that shows
+a multi-line paste before it runs.
 
 ## How fast
 
@@ -277,6 +281,7 @@ cd shh
 |---|---|
 | saved sessions, settings, recent targets | `%APPDATA%\ssh\sessions.json`, `settings.json`, `recent.json` |
 | every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` |
+| saved layouts, favourite folders | `%APPDATA%\ssh\layouts.json`, `favourites.json` |
 | sessions' own-window places | `%APPDATA%\ssh\session-windows.json` |
 | pinned RDP certificates | `%APPDATA%\ssh\rdp_known_hosts` |
 | saved passwords | Windows Credential Manager (`ssh:…`, `rdp:…`) |
@@ -298,5 +303,5 @@ cd shh
 | [FUTURE.md](FUTURE.md) | ideas not planned yet |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |
 
-1,191 tests (980 unit and live, 194 acceptance, 17 against a real Windows
-host) drive the real exe against a test server with SSH, RDP and Kerberos.
+1,209 tests: 998 unit and live, 194 that drive the real exe, 17 against a
+real Windows host. The test server does SSH, RDP and Kerberos.

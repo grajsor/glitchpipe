@@ -169,8 +169,8 @@ shade and for light:
 | `Bad` on `Bg` | 6.22:1 | 5.22:1 |
 | `Bright` on `BtnBg` | 13.03:1 | 15.40:1 |
 | `Fg` on `RowSel` | 9.54:1 | 11.82:1 |
-| `Acc` on `RowSel` (the update pill, `New key…`) | 5.48:1 | 4.90:1 |
-| `Acc` on `HotBg` (`New key…` highlighted) | 5.39:1 | 5.13:1 |
+| `Acc` on `RowSel` | 5.48:1 | 4.90:1 |
+| `Acc` on `HotBg` | 5.39:1 | 5.13:1 |
 | `Fg` on `TextSel` | 6.12:1 | 10.12:1 |
 | `OnFill` on `Acc` (the check) | 2.42:1 | 6.44:1 |
 | `OnFill` on `CloseHover` | 5.66:1 | 5.66:1 |
@@ -181,7 +181,7 @@ shade and for light:
 Light also: `Ok` 5.13, `Warn` 4.99, `Bad` 4.81, `Violet` 4.68 on `Panel`;
 `Violet` 5.08 on `Bg`; `Thumb` 3.13 on `Panel`. Below AA in light: `Warn`,
 `Bad`, `Violet` on `RowSel` (4.39, 4.22, 4.11) — no state text is drawn on a
-selected row, and the session colour stripes are non-text (3:1 needed).
+selected row, and a colour mark's stripe is non-text (3:1 needed).
 Non-text below 3:1 in both themes: `Line` and `BtnLine` (structure lines, quiet
 by design: light 1.45 and 1.88, dark 1.35 and 1.80), dark's `Thumb` (1.81) and
 dark's check (2.42); light's `Thumb` meets 3:1.
@@ -210,7 +210,7 @@ of Windows' five system colours (`GetSysColor`):
 **What is off:** the `windowColours` shades (high contrast ignores them), every
 hover fill (`BtnHover` and `RowHover` are Window, so nothing changes under the
 pointer; keyboard focus (`Acc`) and selection (Highlight) still show), the
-colour marks' hues (a session's stripe draws in WindowText, a blue one in
+colour marks' hues (an item's stripe draws in WindowText, a blue one in
 HotTrack; the colour name is still in the editor), and the active pill's fill
 cue (`Bg` and `Panel` are both Window; the active pill gets a 1 px `Acc`
 outline on its three sides instead).
@@ -221,8 +221,8 @@ in Windows' contrast themes (Aquatic 1.46:1 and 1.03:1, Desert 1.44:1 and
 drawn on a `RowSel`, `HotBg` or `TextSel` fill takes `SelFg` in high contrast.
 In dark and light only `Dim` text changes there (Contrast, above).
 
-**Known:** the launch card's `▶` (`Acc`, decoration beside its text) on a
-focused or pressed part may not read.
+**Known:** an `Acc` decoration beside a part's text may not read while the
+part is focused or pressed.
 
 ---
 
@@ -522,8 +522,7 @@ Something said once, that needs no form, is a page of the one modal dialog
   the cancel button that Escape and `×` stand for. Every button closes the
   page; the caller decides what it meant.
 
-It replaces a long result in a message line: the import and export results
-use it, and so does the RDP host-key question.
+It replaces a long result in a message line.
 
 ### Menus
 
