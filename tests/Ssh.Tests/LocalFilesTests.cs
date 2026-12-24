@@ -74,6 +74,33 @@ public sealed class LocalFilesTests
         Assert.IsNull(LocalFiles.Entry(link)?.LinkTarget, "a link that is gone has no target, and no exception");
     }
 
+    /// <summary>
+    /// A folder of the server that is also open on this PC, as a network drive: a move between the two would copy a
+    /// file onto itself and then delete it (PLAN.md 7.1).
+    /// </summary>
+    [TestMethod]
+    public async Task A_folder_open_on_both_sides_is_one_folder()
+    {
+        string other = Path.Combine(_directory, "other");
+        Directory.CreateDirectory(other);
+        string asked = string.Empty;
+        Func<string, Task<bool>> ServerShows(string folder) => name =>
+        {
+            asked = name;
+            return Task.FromResult(File.Exists(Path.Combine(folder, name)));
+        };
+
+        Assert.AreEqual(true, await CopyQueue.IsOneFolderAsync(other, ServerShows(other)), "the server shows the file made here");
+        StringAssert.EndsWith(asked, ".shh-part", "a name the lists know as a part of a copy");
+        Assert.AreEqual(false, await CopyQueue.IsOneFolderAsync(other, ServerShows(_directory)), "another folder does not");
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => CopyQueue.IsOneFolderAsync(other, _ => throw new TimeoutException()), "no answer is not a no");
+        Assert.AreEqual(0, Directory.GetFileSystemEntries(other).Length, "the file is gone again each time");
+
+        asked = string.Empty;
+        Assert.IsNull(await CopyQueue.IsOneFolderAsync(Path.Combine(_directory, "missing"), ServerShows(other)), "no file can be made here: nobody can tell");
+        Assert.AreEqual(string.Empty, asked, "and the server is not asked");
+    }
+
     [TestMethod]
     public async Task A_deleted_file_is_in_the_recycle_bin()
     {
