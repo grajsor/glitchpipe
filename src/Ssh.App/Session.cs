@@ -1251,7 +1251,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         catch (OperationCanceledException)
         {
             DisposeKeys(keyFiles);
-            client.Dispose();
+            DisposeQuietly(client);
             DisposeJump();
             throw;
         }
@@ -1259,7 +1259,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             string message = DescribeConnectError(ex, auth, host, port);
             DisposeKeys(keyFiles);
-            client.Dispose();
+            DisposeQuietly(client);
             DisposeJump();
             throw new SshConnectException(message, ex)
             {
@@ -1315,7 +1315,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     private void WatchShell(ShellStream shell)
     {
-        shell.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+        shell.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
         // SSH.NET raises this only for the server's channel close, never for a
         // broken connection: it is what tells an exit from a loss.
         shell.Closed += (_, _) => _shellExited.Set();
@@ -1421,7 +1421,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             shared.WatchShell(shared._shell);
             return shared;
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             owner.Release();
             refusal = OneLine(ex.Message);
@@ -1460,11 +1460,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             browsing.OperationTimeout = TimeSpan.FromSeconds(30);
             return new RemoteFiles(this, owner, client, browsing);
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException or IOException or NotSupportedException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            browsing?.Dispose();
+            refusal = DescribeFilesRefusal(ex, client.IsConnected);
+            DisposeQuietly(browsing);
             owner.Release();
-            refusal = DescribeFilesRefusal(ex);
             return null;
         }
     }
@@ -1508,9 +1508,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             refusal = OneLine(error);
             return null;
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or SocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            refusal = ex is SshOperationTimeoutException ? "the server did not answer" : DescribeFilesRefusal(ex) == "the connection is gone" ? "the connection is gone" : OneLine(ex.Message);
+            refusal = !client.IsConnected || ex is SshConnectionException or SocketException or ObjectDisposedException
+                ? "the connection is gone"
+                : ex is SshOperationTimeoutException ? "the server did not answer" : OneLine(ex.Message);
             return null;
         }
         finally
@@ -1519,20 +1521,49 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    private static string DescribeFilesRefusal(Exception ex) =>
-        ex is SshConnectionException
-            ? "the connection is gone"
-            : ex is SshOperationTimeoutException
-                ? "the server's file transfer (SFTP) did not answer"
-                : ex is NotSupportedException
-                    ? "the server's file transfer (SFTP) is a version this app does not speak"
-                    : ex is SshException ssh &&
-                        (ssh.Message.Contains("Subsystem", StringComparison.Ordinal) ||
-                         ssh.Message.Contains("Channel was closed", StringComparison.Ordinal))
-                        ? "the server does not offer file transfer (SFTP)"
-                        : ex is SshException
-                            ? "the server allows no more channels on this connection"
-                            : "the connection is gone";
+    /// <summary>What came in place of an answer; also why a file tab opens its channel again (PLAN.md 7.1).</summary>
+    internal const string FilesUnreadable = "the server's file transfer (SFTP) sent something else · does a login script print text?";
+
+    internal const string NoFiles = "the server does not offer file transfer (SFTP)";
+
+    private static string DescribeFilesRefusal(Exception ex, bool connected) => ex switch
+    {
+        SshConnectionException => "the connection is gone",
+        _ when !connected => "the connection is gone",
+        SshOperationTimeoutException => "the server's file transfer (SFTP) did not answer · does a login script print text?",
+        NotSupportedException => "the server's file transfer (SFTP) is a version this app does not speak",
+        // SSH.NET has no kinds for these.
+        SshException when ex.Message.Contains("Subsystem", StringComparison.Ordinal) ||
+            ex.Message.Contains("Channel was closed", StringComparison.Ordinal) => NoFiles,
+        SshException when ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal) =>
+            "the server allows no more channels on this connection",
+        SftpException => NoFiles,
+        SshException => FilesUnreadable,
+        _ => "the connection is gone",
+    };
+
+    /// <summary>
+    /// The server's answer could not be read, or its channel closed: SSH.NET says so as a plain
+    /// <see cref="SshException"/>, never one of its kinds, and nothing more can be asked there.
+    /// </summary>
+    internal static bool EndsChannel(Exception ex) => ex.GetType() == typeof(SshException);
+
+    /// <summary>Why a connection ended, in words for its tab.</summary>
+    private static string DescribeLoss(Exception ex) =>
+        EndsChannel(ex) ? "the server sent a message that cannot be read" : OneLine(ex.Message);
+
+    /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
+    private static void DisposeQuietly(IDisposable? client)
+    {
+        try
+        {
+            client?.Dispose();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // The connection is going away anyway.
+        }
+    }
 
     /// <summary>A jump chain's earlier hops, closed last first.</summary>
     private static void DisposeHops(List<(SshClient Client, List<PrivateKeyFile> Keys)> hops)
@@ -2347,7 +2378,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
         };
         client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
-        client.ErrorOccurred += (_, e) => _lastError = OneLine(e.Exception.Message);
+        client.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
 
         // SSH.NET's cancellable connect: a cancel closes the socket while it
         // connects or reads the server's identification, where Connect() kept
@@ -2371,7 +2402,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     // cancelled; dispose the client again so a late success cannot
                     // keep the socket (and a tunnel) open.
                     _ = task.Exception;
-                    client.Dispose();
+                    DisposeQuietly(client);
                     auth.ForgetSecrets();
                     lastPassword = null;
                 },
@@ -2400,7 +2431,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 methods[0].AllowedAuthentications is { } allowed &&
                 allowed.Any(method => method is "password" or "keyboard-interactive");
             DisposeKeys(keyFiles);
-            client.Dispose();
+            DisposeQuietly(client);
             throw new SshConnectException(message, ex)
             {
                 Cancelled = loginCancelled,
@@ -2652,9 +2683,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             runtime.Port.Start();
             runtime.Status = ForwardStatus.Listening;
         }
-        catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            Detach(client, runtime);
+            StopForward(client, runtime);
             return OneLine(ex.Message);
         }
 
@@ -2741,26 +2772,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ForwardsChanged?.Invoke();
     }
 
-    private static void Detach(SshClient client, ForwardRuntime runtime)
-    {
-        if (runtime.Port is not { } port)
-        {
-            return;
-        }
-
-        runtime.Port = null;
-        try
-        {
-            client.RemoveForwardedPort(port);
-        }
-        catch (Exception ex) when (ex is SshException or InvalidOperationException or ObjectDisposedException or SocketException)
-        {
-            // It never started; nothing to undo.
-        }
-
-        port.Dispose();
-    }
-
     private static void StopForward(SshClient? client, ForwardRuntime runtime)
     {
         if (runtime.Port is not { } port)
@@ -2773,12 +2784,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             client?.RemoveForwardedPort(port);
         }
-        catch (Exception ex) when (ex is SshException or InvalidOperationException or ObjectDisposedException or SocketException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // The connection is already going away; the port is disposed anyway.
         }
 
-        port.Dispose();
+        try
+        {
+            port.Dispose();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // It asked the server to stop listening on a connection that is gone.
+        }
     }
 
     /// <summary>One configured forward and its live port; guarded by <see cref="_forwardsGate"/>.</summary>

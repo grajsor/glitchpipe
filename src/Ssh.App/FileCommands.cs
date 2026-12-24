@@ -193,7 +193,7 @@ public sealed class FileCommands(IFileDesk desk)
                     Drop();
                 }
 
-                desk.Print(usesServer && IsGone(ex) ? "connection lost" : OneLine(ex.Message));
+                desk.Print(usesServer && IsGone(ex) && !Session.EndsChannel(ex) ? "connection lost" : OneLine(ex.Message));
             }
         }
         finally
@@ -1773,8 +1773,9 @@ public sealed class FileCommands(IFileDesk desk)
         return (folderText + "/").StartsWith(item + "/", StringComparison.Ordinal);
     }
 
+    /// <summary>Nothing more can be asked on the command channel: it, or the connection, is gone.</summary>
     private bool IsGone(Exception ex) =>
-        ex is SshConnectionException or ObjectDisposedException || !desk.Server.IsConnected;
+        ex is SshConnectionException or ObjectDisposedException || Session.EndsChannel(ex) || !desk.Server.IsConnected;
 
     private void Say(string? name, string reason) => desk.Print($"{FileWords.Visible(name ?? string.Empty)}: {reason}");
 

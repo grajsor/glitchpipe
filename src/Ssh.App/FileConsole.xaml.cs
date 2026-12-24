@@ -421,7 +421,7 @@ public partial class FileConsole : UserControl
         {
             completion = await Task.Run(() => _commands.CompleteAsync(line, cursor)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or IOException or InvalidOperationException)
         {
             return;
         }

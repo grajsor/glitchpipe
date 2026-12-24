@@ -94,7 +94,7 @@ public sealed class RemoteViewSource : IViewSource
             // reads SSH.NET fetches past it on every seek (vetting G-12).
             _stream.MaxReadAhead = 4;
         }
-        catch (Exception ex) when (ex is SshException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
         {
             _channel.Dispose();
             throw new IOException($"could not read {Name}: {(ex is SftpException { StatusCode: StatusCode.Failure } ? FileWords.CouldNotOpen : ex.Message)}", ex);

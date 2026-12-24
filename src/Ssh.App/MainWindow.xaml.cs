@@ -1661,7 +1661,15 @@ public partial class MainWindow : Window, ITabDragSink
             await start;
         }
 
-        await FillDuplicateAsync(copy, original);
+        try
+        {
+            await FillDuplicateAsync(copy, original);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // One tab that cannot open must not end the start of the others.
+            copy.ShowSharedFailure(ex.Message);
+        }
     }
 
     /// <summary>
