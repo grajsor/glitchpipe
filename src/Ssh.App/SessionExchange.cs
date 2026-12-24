@@ -362,8 +362,12 @@ public static class SessionExchange
             // which threw outside every catch (review F067).
             root = JsonNode.Parse(inner, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject
                 ?? throw new InvalidDataException(mismatch);
+
+            // Half a character, written as \ud83d alone: JSON takes it and .NET
+            // does not. Every text is read once here, so that none throws below.
+            _ = root.ToJsonString();
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
             throw new InvalidDataException(mismatch, ex);
         }

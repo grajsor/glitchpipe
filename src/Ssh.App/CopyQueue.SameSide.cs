@@ -222,19 +222,23 @@ public sealed partial class CopyQueue
 
         string part = destination + ".shh-part";
         DeleteLocalPart(part);
+        bool rulesKept = true;
+        byte[]? rules = overwriteThis ? LocalCopy.OwnRules(destination, write: true, out rulesKept) : null;
         long total = before?.Size ?? entry.Size;
         ConfirmingProgress progress = ProgressFor(entry.Name, item.ToFolder, total, item.Work);
         bool copied;
         try
         {
-            copied = await LocalCopy.CopyAsync(
+            (copied, bool rulesSet) = await LocalCopy.CopyAsync(
                 sourcePath,
                 part,
+                rules,
                 done =>
                 {
                     progress.Report(done);
                     return !_stopped;
                 }).ConfigureAwait(false);
+            rulesKept &= rulesSet;
         }
         catch
         {
@@ -278,6 +282,10 @@ public sealed partial class CopyQueue
 
             File.Move(part, destination, overwriteThis);
             batch.Written.Add(destination);
+            if (!rulesKept)
+            {
+                batch.Failed.Add(new CopyProblem(entry.Name, RulesNotKept));
+            }
         }
         catch
         {

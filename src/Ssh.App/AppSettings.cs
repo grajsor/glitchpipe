@@ -479,6 +479,12 @@ public sealed record AppSettings
 
                 Thread.Sleep(50);
             }
+            catch (Exception)
+            {
+                // Whatever else is in the file: nothing in it is worth not starting for.
+                unreadable = true;
+                break;
+            }
         }
 
         if (unreadable || notRead.Count > 0)
@@ -534,8 +540,9 @@ public sealed record AppSettings
                 {
                     _ = JsonSerializer.Deserialize<AppSettings>(alone.ToJsonString(), JsonOptions);
                 }
-                catch (JsonException)
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException)
                 {
+                    // InvalidOperationException: half a character (\ud83d alone) in the value.
                     notRead.Add(name);
                     _ = file.Remove(name);
                 }
@@ -543,10 +550,10 @@ public sealed record AppSettings
 
             return JsonSerializer.Deserialize<AppSettings>(file.ToJsonString(), JsonOptions);
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
-            // Not JSON, or a name given twice (JsonObject refuses it): not
-            // a settings object to read value by value.
+            // Not JSON, a name given twice (JsonObject refuses it) or a name with
+            // half a character: not a settings object to read value by value.
             return null;
         }
     }
@@ -782,6 +789,13 @@ public sealed record AppSettings
             catch (ArgumentException)
             {
                 // A name given twice: JsonObject refuses it at the first look-up.
+            }
+            catch (InvalidOperationException)
+            {
+                // Half a character in a value that stays as it is (a setting this
+                // build does not know): it cannot be written again, so the file is
+                // kept aside before it is written whole.
+                _ = KeepBadFile();
             }
         }
 

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using Microsoft.Win32.SafeHandles;
 
 namespace Ssh.App;
@@ -11,29 +12,46 @@ internal static class LocalCopy
     private const uint CopyFileAllowDecryptedDestination = 0x00000008;
     private const uint MoveFileReplaceExisting = 0x00000001;
     private const int ErrorNotSameDevice = 17;
+    private const int ErrorAccessDenied = 5;
     private const int HResultInvalidFunction = unchecked((int)0x80070001);
     private const int HResultNotSupported = unchecked((int)0x80070032);
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
+    private const uint AccessDelete = 0x00010000;
+    private const uint AccessWrite = 0x40000000;
 
     /// <summary>
-    /// CopyFileExW to a name that does not exist. <paramref name="progress"/> returns false to stop.
-    /// False when stopped.
+    /// CopyFileExW to a name that does not exist, which gets <paramref name="rules"/> before its first byte.
+    /// <paramref name="progress"/> returns false to stop. Copied is false when stopped.
     /// </summary>
-    public static Task<bool> CopyAsync(string source, string destination, Func<long, bool> progress)
+    public static Task<(bool Copied, bool RulesKept)> CopyAsync(string source, string destination, byte[]? rules, Func<long, bool> progress)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(progress);
-        return Task.Run(() => Copy(source, destination, progress));
+        return Task.Run(() =>
+        {
+            bool copied = Copy(source, destination, rules, progress, out bool rulesKept);
+            return (copied, rulesKept);
+        });
     }
 
-    private static bool Copy(string source, string destination, Func<long, bool> progress)
+    private static bool Copy(string source, string destination, byte[]? rules, Func<long, bool> progress, out bool rulesKept)
     {
         bool stopped = false;
+        bool started = false;
+        bool kept = rules is null;
         CopyProgressRoutine routine = (_, totalBytesTransferred, _, _, _, _, _, _, _) =>
         {
+            // The first call comes when the new file is made and still empty, and
+            // Windows lets nobody else open it until it is whole.
+            if (!started)
+            {
+                started = true;
+                kept |= rules is not null && SetRules(destination, rules);
+            }
+
             if (stopped)
             {
                 return CopyProgressResult.Cancel;
@@ -58,6 +76,7 @@ internal static class LocalCopy
             CopyFileFailIfExists | CopyFileAllowDecryptedDestination);
         int error = done ? 0 : Marshal.GetLastWin32Error();
         GC.KeepAlive(routine);
+        rulesKept = kept;
         if (done)
         {
             return !stopped;
@@ -69,6 +88,85 @@ internal static class LocalCopy
         }
 
         throw new IOException(new Win32Exception(error).Message);
+    }
+
+    /// <summary>
+    /// The access rules of the file at <paramref name="path"/> that a copy is to replace, when it has rules of its own: it
+    /// does not inherit, or not every rule is its folder's (PLAN.md 7.1). Null when it has none, when there is no file and
+    /// when the drive has no such rules. For a link, those of the file it leads to: they say who could read it here.
+    /// </summary>
+    /// <param name="write">The part file is also opened by its name to write: CopyFileExW does for a file's other streams, a move for its flush.</param>
+    /// <param name="kept">
+    /// False when there are rules, or may be, that the part file cannot have: this user may not read them, or could not put
+    /// a file with them in place, though the folder lets the old one be replaced.
+    /// </param>
+    public static byte[]? OwnRules(string path, bool write, out bool kept)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        kept = true;
+        try
+        {
+            var file = new FileInfo(Extended(path));
+            if (!file.Exists)
+            {
+                return null;
+            }
+
+            if ((file.Attributes & FileAttributes.ReparsePoint) != 0 && file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target)
+            {
+                file = target;
+            }
+
+            FileSecurity security = file.GetAccessControl(AccessControlSections.Access);
+            byte[] rules = security.GetSecurityDescriptorBinaryForm();
+            if (!security.AreAccessRulesProtected &&
+                new RawSecurityDescriptor(rules, 0).DiscretionaryAcl?.Cast<GenericAce>().Any(rule => !rule.IsInherited) != true)
+            {
+                return null;
+            }
+
+            using SafeFileHandle handle = CreateFileW(
+                Extended(file.FullName),
+                write ? AccessDelete | AccessWrite : AccessDelete,
+                FileShareReadWriteDelete,
+                IntPtr.Zero,
+                OpenExisting,
+                0,
+                IntPtr.Zero);
+            kept = !handle.IsInvalid || Marshal.GetLastWin32Error() != ErrorAccessDenied;
+            return kept ? rules : null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            kept = false;
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return null; // the file is gone, or the drive does not know the question
+        }
+    }
+
+    /// <summary>
+    /// Gives the file at <paramref name="path"/>, which this app holds open for itself alone, the rules of
+    /// <see cref="OwnRules"/>; the inherited ones are its own folder's. False when Windows or the server refuses.
+    /// </summary>
+    public static bool SetRules(string path, byte[] rules)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(rules);
+        try
+        {
+            // A new object each time: one that was read, or was set once, sets nothing.
+            var security = new FileSecurity();
+            security.SetSecurityDescriptorBinaryForm(rules, AccessControlSections.Access);
+            new FileInfo(Extended(path)).SetAccessControl(security);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
