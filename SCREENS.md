@@ -483,7 +483,9 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   `Forget saved password`, or `never offered` with `ask again`, both
   `Button.Small`, 8 px apart, inside the value column. Both show
   when a password is saved and its target is also marked never. The row is
-  also shown for a key session whose target has a never mark. A small
+  also shown for a key session whose target has a never mark, and an ssh session
+  with another method than password shows `a password is saved for this address` with
+  `Forget saved password` when one is. A small
   button, not a link: the app has no link style.
 - `Show Advanced` reveals the network, forwarding, environment, after-login
   and saved-commands cards; the button then reads `Hide Advanced`.
@@ -957,7 +959,11 @@ Its other states share the row:
   the target in `Dim` 12 px, `user` and `password` rows, `save password` in the
   value column when the session can keep one, and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
-  the tab the same way. Catalogue: `18-rdp-login.png`.
+  the tab the same way. What a jump host's server asks besides a password (a code)
+  comes on the same page: its words are the label, wrapped in the 144 column, and of
+  several lines all but the last stand in `Fg` 12 px over the full width above it;
+  the box is a plain one when the server wants the answer shown.
+  Catalogue: `18-rdp-login.png`.
 - **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
   6, The message page): the information icon, a heading and one fact a line, buttons at the
   bottom right. Import's result: title `import`, `imported N session(s)` and

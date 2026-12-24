@@ -238,6 +238,9 @@ public sealed class SshConnectException : Exception
     /// later may work. False for refusals (auth, host key, algorithms).
     /// </summary>
     public bool Retryable { get; init; }
+
+    /// <summary>The jump host whose own connection failed; null when it was the target's.</summary>
+    public JumpHost? Hop { get; init; }
 }
 
 public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
@@ -1246,7 +1249,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             DisposeJump();
             // The jump host could not open the way on (target down, refused).
             throw ex.Retryable
-                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true }
+                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true, LoginFailed = ex.LoginFailed, PasswordAccepted = ex.PasswordAccepted }
                 : ex;
         }
 
@@ -2268,13 +2271,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Retryable = ex.Retryable,
                 Cancelled = ex.Cancelled,
                 PasswordAllowed = ex.PasswordAllowed,
+                LoginFailed = ex.LoginFailed,
+                PasswordAccepted = ex.PasswordAccepted,
                 ChangedHostKey = ex.ChangedHostKey,
+                Hop = jump,
             };
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {
             DisposeJump();
-            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true };
+            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true, Hop = jump };
         }
     }
 

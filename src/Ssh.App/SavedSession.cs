@@ -208,8 +208,8 @@ public sealed record SavedSession
 
     /// <summary>
     /// This session as a jump host: its target and the auth it uses without
-    /// asking. A password session needs its saved password; a user to ask for
-    /// cannot be asked on the way.
+    /// asking. A password session's saved password is read when the server asks;
+    /// a user to ask for cannot be asked on the way.
     /// </summary>
     public bool TryAsJump(out JumpHost? jump, out string error)
     {
@@ -235,7 +235,7 @@ public sealed record SavedSession
     }
 
     private AuthRequest AuthAsJump() => Auth == SavedSessionAuth.Password
-        ? new AuthRequest { Kind = AuthKind.Password, Password = SavedPasswords.Read(Target) }
+        ? new AuthRequest { Kind = AuthKind.Password, SavedPassword = () => SavedPasswords.Read(Target) }
         : new AuthRequest
         {
             Kind = Auth switch

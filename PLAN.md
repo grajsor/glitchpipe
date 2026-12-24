@@ -902,7 +902,9 @@ target, never the tunnel's `127.0.0.1` port.
   the tab's terminal (an RDP tab's jump host asks in its RDP dialog). The jump
   host's own keyboard-interactive prompts are asked in the terminal too, for an RDP
   tab on the page of its dialog that asks the jump host's password, with the server's
-  words as the label.
+  words as the label (of several lines the last is the label, the others stand above it;
+  a hidden answer shows dots, an echoed one what is typed, and Enter alone is an answer
+  too). There a refused key goes on to the password question as well.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried), `jump host hop could not reach [db]:22: …` with the jump host's own
   reason, `connect failed: Connection refused` (retried, like an

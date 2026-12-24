@@ -1587,7 +1587,7 @@ public partial class SessionDrawer : UserControl
             SavedPasswords.FollowJumpHosts(before, _sessions);
             if (session.Auth == SavedSessionAuth.Password)
             {
-                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session, before), _sessions);
+                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session, before), _sessions, deleted: true);
             }
 
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
