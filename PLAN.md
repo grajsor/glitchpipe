@@ -3320,8 +3320,8 @@ overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
 copy: a file there is replaced only when the one being copied is more than 2 s
 newer, else skipped as `not newer`; the file the question was about is decided
 the same way; the same time with another size is skipped. Size and time of both
-are asked for right then, for the question too: the pane's list may be old (what
-is in a copied folder was listed just before, and is not asked again). An existing folder is
+are asked for right then, for the question too: the pane's list may be old (on
+the server, what is in a copied folder was listed just before, and is not asked again). An existing folder is
 continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
