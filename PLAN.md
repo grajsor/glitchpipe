@@ -2305,7 +2305,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 
-A value in `settings.json` that cannot be read (a wrong type) or breaks its
+A value in `settings.json` that cannot be read (a wrong type, half a character) or breaks its
 rule (a number outside its range) is that setting's default, and the rest of
 the file is kept (a `scrollbackLines` above the cap is the one exception: it
 loads as the cap, and nothing is said). A file that is not a JSON object, is
@@ -3379,7 +3379,10 @@ owner and group, where the server allows; the permissions are set again after
 the upload, since an owner change and the writes clear setuid and setgid), and
 renamed over the old one, so a failed or stopped copy leaves the old file
 whole. On this PC the same: where the old file has access rules of its own, the
-part file has them before its first byte, so a private file stays private. The part file is always made new, never opened when something of that
+part file has them before its first byte, so a private file stays private; for a link
+they are those of the file it leads to. Where they cannot be kept (the user may not
+read them, or could not put a file with them in place) the copy is made and the result
+says `the old file's access rules could not be kept · it has the folder's`. The part file is always made new, never opened when something of that
 name is there, and what it gets (its content, permissions, owner and time) goes
 through the one file that was opened, never by its name again: whoever may
 write in that folder cannot point a copy at another file by putting a link in
