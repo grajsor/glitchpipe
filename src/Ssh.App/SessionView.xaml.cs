@@ -1916,6 +1916,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shared.DataReceived += _bridge.Output;
         shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
+        shared.ShellEndedAtOnce += OnShellEndedAtOnce;
         shared.Backlog.Full += OnBacklogFull;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
@@ -1956,20 +1957,46 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
-    /// <summary>An account without a shell (PLAN.md 3.16): the terminal, which stays empty, says why.</summary>
+    /// <summary>An account without a shell (PLAN.md 3.16): the terminal, which has at most what the shell printed as it ended, says why.</summary>
     private void NoteMissingShell(Session session)
     {
-        if (!session.HasShell)
+        if (!session.HasShell && !session.MissingShellNoted)
         {
-            ShowNotice("[the server gives this account no shell · Files (SFTP) in the tab's menu may work]\r\n");
+            session.MissingShellNoted = true;
+            if (session.ShellFailedAtOnce)
+            {
+                ResetTerminalModes(); // it may have printed some
+            }
+
+            ShowNotice((session.ShellFailedAtOnce ? "\r\n[the server ended the shell at once" : "[the server gives this account no shell") +
+                " · Files (SFTP) in the tab's menu may work]\r\n");
         }
     }
+
+    /// <summary>
+    /// The server ended the shell at once and the connection goes on: the tab is one whose account has no shell
+    /// (PLAN.md 3.16). A tab that is still connecting sees that itself when it takes its session.
+    /// </summary>
+    private void OnShellEndedAtOnce() => _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+    {
+        if (_disposed || _connecting || _session is not { HasShell: false } session)
+        {
+            return;
+        }
+
+        _loginCommandsRun?.Cancel();
+        StopLog(update: false);
+        NoteMissingShell(session);
+        UpdateConnectedStatus();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasShell))); // the window's input to all tabs
+    });
 
     /// <summary>
     /// A shell of this tab started: its AFTER LOGIN lines are typed once the
     /// shell has printed something (or 2 s after it started, for a slow login
     /// banner), one at a time, 200 ms apart, queued like typed keys
-    /// (PLAN.md 3.4). Once per shell.
+    /// (PLAN.md 3.4). The first waits 200 ms too: a server that gives no shell
+    /// prints that and has ended it by then (3.16). Once per shell.
     /// </summary>
     private void StartLoginCommands(Session session, string commands)
     {
@@ -1992,11 +2019,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 window.Cancel();
                 for (int i = 0; i < lines.Count && !run.Token.IsCancellationRequested; i++)
                 {
-                    if (i > 0)
-                    {
-                        await Task.Delay(TimeSpan.FromMilliseconds(200), run.Token).ConfigureAwait(false);
-                    }
-
+                    await Task.Delay(TimeSpan.FromMilliseconds(200), run.Token).ConfigureAwait(false);
                     session.Write(System.Text.Encoding.UTF8.GetBytes(lines[i] + "\r"), takeOwnership: true);
                 }
             }
@@ -4322,6 +4345,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.DataReceived -= _bridge.Output;
             live.DataReceived -= NoteShellFirstOutput;
             live.Closed -= OnSessionClosed;
+            live.ShellEndedAtOnce -= OnShellEndedAtOnce;
             live.ForwardsChanged -= OnForwardsChanged;
             live.AgentSignatureUsed -= OnAgentSignatureUsed;
             live.Backlog.Full -= OnBacklogFull;
@@ -4529,6 +4553,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // This end is the app's own: the tab is not ending, it is reconnecting.
             old.Closed -= OnSessionClosed;
+            old.ShellEndedAtOnce -= OnShellEndedAtOnce;
             old.DataReceived -= _bridge.Output; // its shell may print until it has closed
             old.DataReceived -= NoteShellFirstOutput;
             old.ForwardsChanged -= OnForwardsChanged;
@@ -5415,6 +5440,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.DataReceived += NoteShellFirstOutput;
         _closedInConnect = null;
         session.Closed += OnSessionClosed;
+        session.ShellEndedAtOnce += OnShellEndedAtOnce;
         session.Backlog.Full += OnBacklogFull;
 
         try

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
@@ -8,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Renci.SshNet;
 using Renci.SshNet.Common;
+using Renci.SshNet.Messages.Connection;
 using Renci.SshNet.Messages.Transport;
 using Renci.SshNet.Security;
 
@@ -312,6 +314,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private string? _lastError;
     private CancellationTokenSource? _monitor;
 
+    /// <summary>When the server gave the shell; 0 until then.</summary>
+    private long _shellStartedAt;
+
+    /// <summary>Something was written to the shell that the terminal did not answer by itself.</summary>
+    private volatile bool _shellWrittenTo;
+
+    /// <summary>The shell failed right after its start, with nothing sent to it (PLAN.md 3.16).</summary>
+    private volatile bool _shellFailedAtOnce;
+
+    /// <summary>The thread that hands the output to the terminal: what is written from it is the terminal's own answer.</summary>
+    private int _readerThread;
+
     /// <summary>1 once a shared shell's reader, writer and monitor have started.</summary>
     private int _shellStarted;
 
@@ -336,6 +350,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public event SessionDataHandler? DataReceived;
 
     public event Action<string>? Closed;
+
+    /// <summary>
+    /// Raised at most once, on the reader thread, after the last output: the server ended the shell at once and
+    /// the connection goes on without one (PLAN.md 3.16). <see cref="HasShell"/> is false from here.
+    /// </summary>
+    public event Action? ShellEndedAtOnce;
 
     /// <summary>
     /// Raised at most once, on a thread-pool thread, when the jump connection
@@ -381,6 +401,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// connection stays, for Files and the forwards, and nothing can be typed.
     /// </summary>
     public bool HasShell => _shell is not null;
+
+    /// <summary>The server gave a shell and ended it at once (PLAN.md 3.16).</summary>
+    public bool ShellFailedAtOnce => _shellFailedAtOnce;
+
+    /// <summary>The tab's terminal has said that there is no shell.</summary>
+    internal bool MissingShellNoted { get; set; }
 
     /// <summary>True while another session shares this one's connection (PLAN.md 3.6).</summary>
     public bool IsShared => _shared is { Count: > 1 };
@@ -1746,7 +1772,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public bool Write(byte[] data, bool takeOwnership = false)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (_shell is null || data.Length == 0)
+        if (_shell is null || _shellFailedAtOnce || data.Length == 0)
         {
             return false;
         }
@@ -1754,6 +1780,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         if (!Backlog.TryReserve(data.Length))
         {
             return false;
+        }
+
+        if (Environment.CurrentManagedThreadId != _readerThread)
+        {
+            _shellWrittenTo = true;
         }
 
         byte[] queued = takeOwnership ? data : data.ToArray();
@@ -1774,6 +1805,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private void ReadLoop(ShellStream shell)
     {
         byte[] buffer = new byte[ShellBufferSize];
+        _readerThread = Environment.CurrentManagedThreadId;
         try
         {
             int count;
@@ -1800,7 +1832,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _lastError ??= OneLine(ex.Message);
         }
 
-        RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection closed");
+        string reason = _lastError is { Length: > 0 } error ? error : "connection closed";
+
+        // Half a second tells a server that keeps the connection from one that ends it with the shell.
+        if (_shellFailedAtOnce && !_handlerFailed && _client is { } client &&
+            !SpinWait.SpinUntil(() => _disposing || !client.IsConnected, TimeSpan.FromMilliseconds(500)))
+        {
+            WithoutShell();
+            ShellEndedAtOnce?.Invoke();
+            return;
+        }
+
+        RaiseClosed(reason);
+    }
+
+    /// <summary>The connection goes on for Files and the forwards alone (PLAN.md 3.16).</summary>
+    private void WithoutShell()
+    {
+        _shell = null;
+        ColorTermAdvertised = false;
+        RefusedEnvironment = [];
     }
 
     private async Task WriteLoopAsync(ShellStream shell)
@@ -1835,6 +1886,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
+            if (_shellFailedAtOnce)
+            {
+                return; // the reader says whether the connection goes on
+            }
+
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
             _writerFailed = true;
@@ -2034,7 +2090,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 }
 
                 GiveUpWhenSilent(client, ref received, ref silentLooks);
-                if (!client.IsConnected)
+                if (!client.IsConnected && !(_shellFailedAtOnce && HasShell)) // the reader ends that one
                 {
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
                     return;
@@ -2233,7 +2289,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             ? false
             : _writerFailed
                 ? _client is not { IsConnected: true }
-                : !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
+                : _shell is null || !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
         Closed?.Invoke(reason);
     }
 
@@ -3428,6 +3484,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
 
             Type channelType = channel.GetType();
+            EventInfo requests = channelType.GetEvent("RequestReceived") ?? throw new MissingMemberException(channelType.FullName, "RequestReceived");
+            requests.AddEventHandler(channel, Delegate.CreateDelegate(requests.EventHandlerType!, this, ((Action<object?, EventArgs>)OnShellRequest).Method));
             _ = InvokeChannel(channelType, channel, "Open");
 
             bool pseudoTerminal = (bool)InvokeChannel(
@@ -3540,7 +3598,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
 
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
+            _shellStartedAt = Stopwatch.GetTimestamp();
             return started ? shell : NoShell();
+        }
+        catch when (!shell.CanWrite && client.IsConnected)
+        {
+            return NoShell(); // the server closed the channel between two requests: no shell either
         }
         catch
         {
@@ -3552,9 +3615,28 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ShellStream? NoShell()
         {
             shell.Dispose();
-            ColorTermAdvertised = false;
-            RefusedEnvironment = [];
+            WithoutShell();
             return null;
+        }
+    }
+
+    /// <summary>
+    /// The server says how the shell ended, on SSH.NET's receive thread and before it closes the shell's channel. One that
+    /// failed right after its start, with nothing sent to it, is an account without a shell (PLAN.md 3.16).
+    /// </summary>
+    private void OnShellRequest(object? sender, EventArgs e)
+    {
+        if (e.GetType().GetProperty("Info")?.GetValue(e) is not RequestInfo info)
+        {
+            return;
+        }
+
+        bool failed = info.RequestName == "exit-signal" ||
+            (info.RequestName == "exit-status" && info.GetType().GetProperty("ExitStatus")?.GetValue(info) is uint and not 0);
+        if (failed && !_shellWrittenTo &&
+            (_shellStartedAt == 0 || Stopwatch.GetElapsedTime(_shellStartedAt) < TimeSpan.FromSeconds(5)))
+        {
+            _shellFailedAtOnce = true;
         }
     }
 

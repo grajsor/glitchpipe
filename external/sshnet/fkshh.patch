@@ -1256,7 +1256,7 @@ index 1f536ff..f685b66 100644
          }
      }
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
-index 47442d7..d38611d 100644
+index 47442d7..0375960 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
 +++ b/src/Renci.SshNet/Channels/ChannelSession.cs
 @@ -1,4 +1,4 @@
@@ -1276,7 +1276,29 @@ index 47442d7..d38611d 100644
          /// <summary>
          /// Initializes a new instance of the <see cref="ChannelSession"/> class.
          /// </summary>
-@@ -139,6 +143,28 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
+@@ -119,6 +123,21 @@ protected override void Close()
+             ReleaseSemaphore();
+         }
+ 
++        /// <summary>
++        /// Called when the server closes the channel.
++        /// </summary>
++        protected override void OnClose()
++        {
++            // fkshh.31: closing is an answer too: a request that still waits for one is refused now, not after the timeout.
++            if (_channelRequestResponse is { } response && !response.WaitOne(0))
++            {
++                _channelRequestSuccess = false;
++                _ = response.Set();
++            }
++
++            base.OnClose();
++        }
++
+         /// <summary>
+         /// Sends the pseudo terminal request.
+         /// </summary>
+@@ -139,6 +158,28 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
              return _channelRequestSuccess;
          }
  
@@ -1305,7 +1327,7 @@ index 47442d7..d38611d 100644
          /// <summary>
          /// Sends the X11 forwarding request.
          /// </summary>
-@@ -151,10 +177,18 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
+@@ -151,10 +192,18 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
          /// </returns>
          public bool SendX11ForwardingRequest(bool isSingleConnection, string protocol, byte[] cookie, uint screenNumber)
          {
@@ -1328,7 +1350,7 @@ index 47442d7..d38611d 100644
          }
  
          /// <summary>
-@@ -301,6 +335,14 @@ protected override void OnSuccess()
+@@ -301,6 +350,14 @@ protected override void OnSuccess()
          {
              base.OnSuccess();
  
@@ -1343,7 +1365,7 @@ index 47442d7..d38611d 100644
              _channelRequestSuccess = true;
              _ = _channelRequestResponse?.Set();
          }
-@@ -312,6 +354,7 @@ protected override void OnFailure()
+@@ -312,6 +369,7 @@ protected override void OnFailure()
          {
              base.OnFailure();
  
