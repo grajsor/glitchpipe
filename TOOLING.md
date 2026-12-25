@@ -1010,9 +1010,9 @@ code can already read or replace those files.
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
 | `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer (`%LOCALAPPDATA%\ssh\view` otherwise) |
 | `SSH_TERMINAL_LOAD_DEADLINE_MS=<ms>` | how long a tab waits for its terminal to load (15 s otherwise) |
-| `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too |
-| `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in one; the signed exe's own version is then not compared with the tag |
-| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one |
+| `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for Forgejo's own address |
+| `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in ones, only with a server on this PC; the signed exe's own version is then not compared with the tag |
+| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, only with `SSH_UPDATE_URL`; alone it only hides a dev build's age |
 | `SSH_UPDATE_DELAY_MS=<ms>` | the wait before the first update check (30 s otherwise); only with `SSH_UPDATE_URL` |
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |

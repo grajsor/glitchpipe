@@ -109,7 +109,7 @@ public sealed class WindowsRdpTests
         app.Invoke("RdpLoginConnect");
         Assert.IsTrue(await WatchAsync(app, Connect, () => TraceText().Contains("login-complete", StringComparison.Ordinal)),
             "Windows confirms the logon");
-        Assert.AreEqual(Password, app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)), "the password is saved after the confirmed logon");
+        Assert.IsTrue(app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)) == Password, "the password is saved after the confirmed logon");
     }
 
     /// <summary>The fixture's sshd is the jump host; only Windows refuses the password in a way the app sees.</summary>

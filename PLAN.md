@@ -4211,7 +4211,8 @@ and the repaint work, and it has the keyboard in its new window.
 ## Updates
 
 A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with a public
-key built in (`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo) checks
+key built in (`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo; one or more of them, any of which may have signed a
+release, so that a lost or stolen key can be replaced by a spare that every installed copy knows already) checks
 Forgejo's releases 30 s after the window is shown (the setting
 `checkForUpdates`, default on), and while it runs every hour, every 12 hours,
 every day (the default), every week or never (`updateInterval`), counted from the
@@ -4248,6 +4249,11 @@ version must equal the tag too, or it is not offered (`<tag> not offered: the
 signed file is another version`): an old signed release served under a new tag
 is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skipped).
 
+The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
+or for the built-in address itself, `SSH_UPDATE_VERSION` only with such a server, and `SSH_UPDATE_KEY` only with one on this PC. While a switch is set that says
+whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`),
+About names it in a row of its own, `switches`, in `Warn`: `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`.
+
 A ready update shows a pill `update <tag>` in every window's title bar before
 its menu button. Clicking a window's pill opens the update card in that window,
 under the pill, their right edges lined up: title
@@ -4268,7 +4274,12 @@ card shows `the update's signature does not verify` in `Bad`. Only then does
 it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
 `<exe>.new` to `<exe>`, start it with `--after-update`, and record and close
 every window without the close question. Until the renames, `<exe>` is never touched. A
-failed step puts the old exe back, and the card shows the error in `Bad`.
+failed step puts the old exe back (trying for 5 s while another program, such as a virus scanner, holds one of the files), and the card shows the error in `Bad`. When it
+cannot be put back the card says so, `the app is now <exe>.old: rename it back`, and the next `Restart Now` begins with putting it back.
+The windows close only once the new copy says that it runs: it says so (an event named after its process) as soon as it waits for the old
+one to go. Until then the card says `starting <tag> · this copy closes once that one runs`. A new copy that ends before that is taken away again, the old exe is put back, and the
+card, opened again if it was closed, says `<tag> ended as it started (code <n>) · the app is as it was`. One that has said nothing for 3 minutes and has no
+window is ended, with `<tag> did not come up in 3 minutes`.
 The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
 reopen does, with the layout kept, whatever `reopenTabs` says. It never
@@ -4296,9 +4307,13 @@ note after the version, right after it, is:
 The link closes About and opens the update card, the same as the pill, also
 after Later hid the pill. A long note wraps before the dialog's edge.
 
+About's row `contains` names the parts others made (`SSH.NET, Windows Terminal, BouncyCastle, .NET`) with the link `licences`, which shows their notices
+in the same window (`THIRD-PARTY-NOTICES.txt`, built into the exe so that it goes along with every copy); Escape or `Back` goes back to About.
+
 Releases are signed with the user's own key, which neither the release server
-nor CI holds: the signing Pi signs a release as soon as it is published, or the
-user signs by hand (TOOLING.md, "Signing a release":
+nor CI holds. The signing Pi signs a release as soon as it is published, but only the exe whose SHA-256 the CI box told it over a key of its own: what somebody else
+puts on the release page gets no signature. The build itself is trusted: who can push a release tag, or controls the CI box or the build machine, can still get
+one. Or the user signs by hand (TOOLING.md, "Signing a release":
 `tools/release-signing/new-update-key.ps1` makes the key pair and prints the
 public key for `src/Ssh.App/UpdateKey.cs`;
 `tools/release-signing/sign-release.ps1 -Tag <YYMMDD.N>` signs and uploads). A

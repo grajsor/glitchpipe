@@ -275,7 +275,9 @@ content area.
 One window for the connection form, Settings and About. The connection dialog's
 content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
 is `AboutPage`, 440 wide, with `AppMark` (the glitched prompt), the name, the build and facts about
-the exe; it has no `updates` row. On the version row, 8 px after
+the exe; it has no `updates` row. Under `running` stands `contains` (`AboutParts`) with the link `licences` (`AboutLicences`, as the update link but in `Acc`), and, only while one is set, `switches`
+(`AboutSwitches`, `Warn`; PLAN.md, Updates). The link shows `NoticesPage` in the same window, 680 wide meanwhile, title `licences`: a read-only text (`NoticesText`), 12 px, at most 420 high, that scrolls,
+and `Back` (`NoticesBack`) under it. On the version row, 8 px after
 `AboutVersion`, same font and size, `AboutVersionNote` says:
 
 | State | Note after `v261214.2` | Colour | Tooltip |

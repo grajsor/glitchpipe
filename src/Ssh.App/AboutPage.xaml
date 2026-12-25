@@ -44,6 +44,8 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Grid.Column="0" Text="claenx0rd by"
@@ -90,6 +92,19 @@
             <TextBlock x:Name="AboutRunning" Grid.Row="5" Grid.Column="1"
                        Foreground="{StaticResource Fg}" TextWrapping="Wrap"
                        automation:AutomationProperties.AutomationId="AboutRunning" />
+
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="contains"
+                       Foreground="{StaticResource Dim}" Margin="0,6,0,0" />
+            <TextBlock x:Name="AboutParts" Grid.Row="6" Grid.Column="1"
+                       Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       automation:AutomationProperties.AutomationId="AboutParts" />
+
+            <!-- Only while a switch that says whom the app trusts is set (PLAN.md Updates). -->
+            <TextBlock x:Name="AboutSwitchesLabel" Grid.Row="7" Grid.Column="0" Text="switches"
+                       Foreground="{StaticResource Dim}" Margin="0,6,0,0" Visibility="Collapsed" />
+            <TextBlock x:Name="AboutSwitches" Grid.Row="7" Grid.Column="1"
+                       Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="AboutSwitches" />
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">

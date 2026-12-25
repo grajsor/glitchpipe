@@ -23,11 +23,32 @@ public partial class AboutPage : UserControl
         AboutExe.Text = ExeFacts();
         AboutRuntime.Text = RuntimeFacts();
         AboutRunning.Text = RunningFacts();
+        _licences = Link("licences", "AboutLicences", "Acc", () => LicencesRequested?.Invoke());
+        AboutParts.Inlines.Add(new Run("SSH.NET, Windows Terminal, BouncyCastle, .NET · "));
+        AboutParts.Inlines.Add(_licences);
+        string[] switches = [.. TrustSwitches.Where(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 })];
+        if (switches.Length > 0)
+        {
+            AboutSwitches.Text = $"{string.Join(", ", switches)} · set outside the app, meant for its tests";
+            AboutSwitches.Visibility = Visibility.Visible;
+            AboutSwitchesLabel.Visibility = Visibility.Visible;
+        }
     }
+
+    /// <summary>The environment's switches that say whom the app trusts: for a server's key, or for an update.</summary>
+    private static readonly string[] TrustSwitches =
+        ["SSH_KNOWN_HOSTS", "SSH_RDP_KNOWN_HOSTS", "SSH_UPDATE_URL", "SSH_UPDATE_KEY", "SSH_UPDATE_VERSION"];
+
+    private readonly Hyperlink _licences;
 
     public event Action? CloseRequested;
 
     public event Action? UpdateRequested;
+
+    public event Action? LicencesRequested;
+
+    /// <summary>The keyboard back on the link, after the licences.</summary>
+    public void FocusLicences() => _ = _licences.Focus();
 
     /// <summary>The note after the version: plain state, the update link, or a warning.</summary>
     public void SetVersionNote(string text, VersionNoteKind kind, string? detail)
@@ -39,29 +60,9 @@ public partial class AboutPage : UserControl
         AutomationProperties.SetHelpText(AboutVersionNote, detail ?? string.Empty);
         if (kind == VersionNoteKind.Link)
         {
-            var link = new Hyperlink
-            {
-                Foreground = (Brush)FindResource("Ok"),
-                TextDecorations = null,
-                Focusable = true,
-                Cursor = Cursors.Hand,
-                ToolTip = tooltip,
-            };
-            link.Inlines.Add(new Run(text));
-            AutomationProperties.SetAutomationId(link, "AboutUpdateLink");
-            AutomationProperties.SetName(link, text);
+            Hyperlink link = Link(text, "AboutUpdateLink", "Ok", () => UpdateRequested?.Invoke());
+            link.ToolTip = tooltip;
             AutomationProperties.SetHelpText(link, detail ?? string.Empty);
-            link.Click += (_, _) => UpdateRequested?.Invoke();
-            link.MouseEnter += (_, _) => link.TextDecorations = TextDecorations.Underline;
-            link.MouseLeave += (_, _) => link.TextDecorations = null;
-            link.KeyDown += (_, e) =>
-            {
-                if (e.Key is Key.Enter or Key.Space)
-                {
-                    e.Handled = true;
-                    UpdateRequested?.Invoke();
-                }
-            };
             AboutVersionNote.Inlines.Add(link);
             return;
         }
@@ -78,6 +79,32 @@ public partial class AboutPage : UserControl
         {
             AboutVersionNote.Inlines.Add(new Run(text));
         }
+    }
+
+    private Hyperlink Link(string text, string id, string colour, Action clicked)
+    {
+        var link = new Hyperlink
+        {
+            Foreground = (Brush)FindResource(colour),
+            TextDecorations = null,
+            Focusable = true,
+            Cursor = Cursors.Hand,
+        };
+        link.Inlines.Add(new Run(text));
+        AutomationProperties.SetAutomationId(link, id);
+        AutomationProperties.SetName(link, text);
+        link.Click += (_, _) => clicked();
+        link.MouseEnter += (_, _) => link.TextDecorations = TextDecorations.Underline;
+        link.MouseLeave += (_, _) => link.TextDecorations = null;
+        link.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space)
+            {
+                e.Handled = true;
+                clicked();
+            }
+        };
+        return link;
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();

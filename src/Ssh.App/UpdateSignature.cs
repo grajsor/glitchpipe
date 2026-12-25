@@ -3,21 +3,21 @@ using System.Security.Cryptography;
 
 namespace Ssh.App;
 
-/// <summary>Verifies a release exe against its base64 signature and public key (PLAN.md Updates).</summary>
+/// <summary>Verifies a release exe against its base64 signature and the public keys that may have made it (PLAN.md Updates).</summary>
 public static class UpdateSignature
 {
     /// <summary>
     /// True only when <paramref name="signatureBase64"/> is a DER ECDSA signature
-    /// over the SHA-256 of <paramref name="exePath"/> made by
-    /// <paramref name="publicKeyBase64"/>; false for an empty key, a malformed
+    /// over the SHA-256 of <paramref name="exePath"/> made by one of
+    /// <paramref name="publicKeys"/>; false for no key, a malformed
     /// signature or key, a missing file or a mismatch.
     /// </summary>
-    public static bool Verify(string exePath, string signatureBase64, string publicKeyBase64)
+    public static bool Verify(string exePath, string signatureBase64, params IReadOnlyList<string> publicKeys)
     {
         try
         {
             using FileStream stream = new(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return VerifyHash(SHA256.HashData(stream), signatureBase64, publicKeyBase64);
+            return VerifyHash(SHA256.HashData(stream), signatureBase64, publicKeys);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -27,10 +27,24 @@ public static class UpdateSignature
 
     /// <summary>
     /// True only when <paramref name="signatureBase64"/> is a DER ECDSA signature
-    /// over <paramref name="sha256"/> made by <paramref name="publicKeyBase64"/>;
+    /// over <paramref name="sha256"/> made by one of <paramref name="publicKeys"/>;
     /// false (never throws) for an empty or malformed key or signature, or a mismatch.
     /// </summary>
-    public static bool VerifyHash(ReadOnlySpan<byte> sha256, string signatureBase64, string publicKeyBase64)
+    public static bool VerifyHash(ReadOnlySpan<byte> sha256, string signatureBase64, params IReadOnlyList<string> publicKeys)
+    {
+        ArgumentNullException.ThrowIfNull(publicKeys);
+        foreach (string publicKey in publicKeys)
+        {
+            if (MadeBy(sha256, signatureBase64, publicKey))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MadeBy(ReadOnlySpan<byte> sha256, string signatureBase64, string publicKeyBase64)
     {
         try
         {
