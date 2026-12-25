@@ -3476,7 +3476,7 @@ have two names (F2 renames such a file). Any other file whose name on the target
 `.shh-part` is skipped, marked by itself or inside a folder that is copied file by file: `a part of a copy that is not
 whole`, or, when only the new name ends so, `a name that ends in .shh-part is the copy's own`. The copy of its neighbour
 `x` writes and removes that name itself. Synchronise leaves such a file out (one inside a folder is counted as left out),
-and the copy of an edit may have the name. On this PC a path such as `D:sub` or
+and F4 opens none: a cut copy would go on behind the edited bytes. On this PC a path such as `D:sub` or
 `\sub` is refused with `type the whole path`, and `D:` is the drive's root.
 
 Filters are lists separated by `;` with `*` and `?`, ignoring case on this PC

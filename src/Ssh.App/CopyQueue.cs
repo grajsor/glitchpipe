@@ -996,7 +996,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (seen is not null && child.Kind != FileKind.Folder && IsPartName(child.Name))
             {
-                // Said, but no reason to keep the deletes back.
+                // Said, but no reason to keep the deletes back. It was counted, so it is done with.
+                batch.NextFile();
+                batch.AddDone(child.Size);
                 batch.AddLeftOut();
                 continue;
             }
@@ -1080,9 +1082,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return true;
             }
 
-            if (!batch.ForEdit && item.Entry.Kind != FileKind.Folder && IsPartName(item.ToName ?? item.Entry.Name))
+            if (item.Entry.Kind != FileKind.Folder && IsPartName(item.ToName ?? item.Entry.Name))
             {
-                // The copy of its neighbour writes and removes that name itself; an edit's copy has no neighbour.
+                // The copy of its neighbour writes and removes that name itself, and a cut one goes on behind what is in it.
                 batch.Skipped.Add(new CopyProblem(item.Entry.Name, IsPartName(item.Entry.Name) ? PartOfCopy : "a name that ends in .shh-part is the copy's own"));
                 return true;
             }
