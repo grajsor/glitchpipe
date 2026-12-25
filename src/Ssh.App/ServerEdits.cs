@@ -79,7 +79,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         {
             lock (_edits)
             {
-                return [.. _edits.Values.Select(edit => edit.Failure).OfType<FailedSave>()];
+                return [.. _edits.Values.Where(edit => edit.Failure is not null).Select(edit => edit.Failure! with { Name = Called(edit) })];
             }
         }
     }
@@ -169,8 +169,13 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             try
             {
                 realFolder = await files.RealFolderAsync(folder).ConfigureAwait(true);
-                SayIfHeldUp(queue, $"{FileWords.Visible(name)} opens");
-                report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
+                int attempt = 0;
+                do
+                {
+                    SayIfHeldUp(queue, $"{FileWords.Visible(name)} opens");
+                    report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
+                }
+                while (report.NeverBegan && ++attempt < MostAttempts && !Volatile.Read(ref _disposed)); // the copy before it was stopped, not this
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
             {
@@ -353,10 +358,17 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             // Only a copy that still matches what was sent holds nothing the user added.
             try
             {
-                if (File.Exists(edit.Copy) && Stamp(edit.Copy) == edit.Sent)
+                bool there = File.Exists(edit.Copy);
+                bool sent = there && Stamp(edit.Copy) == edit.Sent;
+                if (edit.Listed && (sent || !there))
+                {
+                    // Saved, or deleted by the user: the next start has nothing to tell of it.
+                    UnsentEditStore.Remove(edit.Copy);
+                }
+
+                if (sent)
                 {
                     Directory.Delete(edit.Folder, recursive: true);
-                    Settled(edit);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -596,6 +608,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     private async Task<bool> UploadCoreAsync(Edit edit)
     {
+        edit.Answered = false;
         for (int attempt = 1; ; attempt++)
         {
             if (await TryUploadAsync(edit, last: attempt == MostAttempts).ConfigureAwait(false) is { } done)
@@ -664,6 +677,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 Cancelled(edit);
                 return false;
             }
+
+            // The answer is for the file as it is now: a question can stand for long, and a log is written every second.
+            edit.Answered = true;
+            there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
         }
 
         SayIfHeldUp(queue, $"{name} is saved");
@@ -685,20 +702,28 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         if (report.Copied == 0 || report.Failed.Count > 0)
         {
-            string why = report.Failed.Count > 0 ? report.Failed[0].Reason : "the upload did not happen";
+            string why = report.Failed.Count > 0 ? report.Failed[0].Reason
+                : there is null && report.Skipped.Count > 0 ? CopyQueue.ChangedWhileSaving // one of its name came meanwhile
+                : "the upload did not happen";
             if (why.StartsWith(CopyQueue.Incomplete, StringComparison.Ordinal))
             {
                 await NoteCutAsync(files, edit).ConfigureAwait(false);
             }
 
-            if (!last && !report.Stopped && !edit.Stopped && !Volatile.Read(ref _disposed))
+            if (!last && !edit.Stopped && !Volatile.Read(ref _disposed))
             {
-                if (why == CopyQueue.ChangedWhileSaving)
+                if (report.NeverBegan)
                 {
-                    return null; // asked about, as when it was seen before the save
+                    return null; // the copy before it was stopped, not this
                 }
 
-                if (StampOrNone(edit.Copy) is { } now && now != sending)
+                // Asked about, as when it was seen before the save; once, or a file that changes all the time asks without end.
+                if (why is CopyQueue.ChangedWhileSaving or CopyQueue.ChangedOnServer && !edit.Answered)
+                {
+                    return null;
+                }
+
+                if (!report.Stopped && StampOrNone(edit.Copy) is { } now && now != sending)
                 {
                     await Task.Delay(Quiet).ConfigureAwait(false);
                     return null;
@@ -744,6 +769,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             if (await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) is { } left)
             {
                 edit.Known = left;
+                edit.CutThere = false;
             }
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
@@ -823,12 +849,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     {
         if (!File.Exists(edit.Copy))
         {
-            Settled(edit);
+            ClearFailure(edit);
             return;
         }
 
         PutOnList(edit);
-        string name = Called(edit);
         lock (_edits)
         {
             if (_disposed)
@@ -837,7 +862,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 return;
             }
 
-            edit.Failure = new FailedSave(name, edit.Copy, OneLine(reason));
+            edit.Failure = new FailedSave(edit.Name, edit.Copy, OneLine(reason));
         }
 
         FailedSavesChanged?.Invoke(true);
@@ -867,11 +892,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         edit.Listed = true;
     }
 
-    /// <summary>Saved, or nothing left to save.</summary>
+    /// <summary>Saved. An editor that replaces its file is without one for a moment: that is not saved, and stays on the list.</summary>
     private void Settled(Edit edit)
     {
         ClearFailure(edit);
-        if (edit.Listed)
+        if ((edit.Listed || Volatile.Read(ref _disposed)) && File.Exists(edit.Copy))
         {
             edit.Listed = false;
             UnsentEditStore.Remove(edit.Copy);
@@ -984,7 +1009,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         /// <summary>On the list of unsent edits (<see cref="UnsentEditStore"/>).</summary>
         public volatile bool Listed;
 
-        /// <summary>A save was cut half way, and the server's file is what it left.</summary>
+        /// <summary>The user has said Replace, or Put, in the save that runs.</summary>
+        public volatile bool Answered;
+
+        /// <summary>A save was cut half way, and the app could not see what it left on the server.</summary>
         public volatile bool CutThere;
 
         /// <summary>The copy's stamp when it was last sent, whatever became of that.</summary>

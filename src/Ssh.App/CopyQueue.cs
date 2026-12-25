@@ -209,6 +209,9 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 
     public int LeftOut { get; init; }
 
+    /// <summary>It waited behind a copy that was stopped, and went with it.</summary>
+    internal bool NeverBegan { get; init; }
+
     /// <summary>A synchronise's deletes were held back: a copy before them failed, was skipped or was stopped (PLAN.md 7.1).</summary>
     public bool NothingDeleted { get; init; }
 
@@ -365,7 +368,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private const string SourceChanged = "changed during the copy";
 
     /// <summary>Why nothing was written: the file that was opened, or the name, is not what was seen there.</summary>
-    private const string ChangedOnServer = "it changed on the server";
+    internal const string ChangedOnServer = "it changed on the server";
 
     /// <summary>A save's file on the server is not the one the save was for any more: it is asked about, not overwritten.</summary>
     internal const string ChangedWhileSaving = "it changed on the server while the save was on its way";
@@ -680,6 +683,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                             batch.Server = _server;
                         }
 
+                        batch.Began = true;
                         _currentBatch = batch;
                     }
                 }
@@ -1079,15 +1083,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         ItemMoved.Value = moved;
         try
         {
-            if (item.Gone)
-            {
-                batch.Failed.Add(new CopyProblem(item.Entry.Name, "it is gone already · the program it was dragged from took it away"));
-                return true;
-            }
-
             if ((item.Direction is CopyDirection.ToServer or CopyDirection.OnThisPc) && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
             {
                 batch.Skipped.Add(new CopyProblem(item.Entry.Name, problem));
+                return true;
+            }
+
+            if (item.Gone)
+            {
+                batch.Failed.Add(new CopyProblem(item.Entry.Name, "it is not there any more · 7-Zip, for one, takes a file away as soon as it is dropped"));
                 return true;
             }
 
@@ -2599,9 +2603,29 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public void Dispose() => _ = s_sending.TryRemove(place, out _);
     }
 
-    /// <summary>The file here that is sent. An edit's is read while its program has it open or saves again: the check after it sees that.</summary>
-    private FileStream OpenToSend(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, _batch?.ForEdit == true ? FileShare.ReadWrite | FileShare.Delete : FileShare.Read);
+    /// <summary>The file here that is sent. An edit's is read while its program has it open.</summary>
+    private Stream OpenToSend(string path)
+    {
+        if (_batch?.ForEdit != true)
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (file.Length > ServerEdits.MaxBytes)
+        {
+            return file;
+        }
+
+        // Read at once and let go: the program can save in any way it likes, and what goes up is what the file held now.
+        using (file)
+        {
+            var copy = new MemoryStream((int)file.Length);
+            file.CopyTo(copy);
+            copy.Position = 0;
+            return copy;
+        }
+    }
 
     /// <summary>Whether a save's file on the server is still the one it was for; other work expects nothing.</summary>
     private static bool IsExpected((long Size, DateTime Changed)? expected, SftpFileAttributes? found) =>
@@ -2699,6 +2723,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         // file) is the item's real reason, as before.
         using (await Channel().OpenUploadAsync(destination, FileMode.Open, CancellationToken.None).ConfigureAwait(false))
         {
+        }
+
+        if (expected is not null && there.Size > 0 && !_server.IsOpenSsh &&
+            await RemoteAttributesAsync(destination).ConfigureAwait(false) is { IsRegularFile: true, Size: 0 } emptied)
+        {
+            // A server that empties what is opened for writing has just done that: so it is still the one expected.
+            expected = (0, emptied.LastWriteTimeUtc);
         }
 
         if (found.IsSymbolicLink)
@@ -4160,7 +4191,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         /// <summary>Whether a folder here and one on the server are one, by the two paths.</summary>
         public System.Collections.Concurrent.ConcurrentDictionary<(string Here, string There), Lazy<Task<bool?>>> OneFolder { get; } = new();
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, NothingDeleted = DeletesWait && _mayDelete != true };
+        /// <summary>It has been taken from the queue; one that never was did not even begin.</summary>
+        public volatile bool Began;
+
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, NothingDeleted = DeletesWait && _mayDelete != true };
     }
 
     /// <summary>A batch's skipped, failed or grown names, added to from several tasks at once.</summary>

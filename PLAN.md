@@ -3184,10 +3184,10 @@ moves down; marks survive the arrows, a click or
 another folder clears them, a new folder starts fresh), the right mouse button marks as
 Insert does (below) (these and the F keys are the Keyboard page's
 defaults, 5), typing jumps to a name (searching as Windows does, a capital like a small letter; it
-goes there as an arrow would, so marks stay), Ctrl and Shift select
+goes there as an arrow would: marks stay, rows picked with Ctrl or Shift do not), Ctrl and Shift select
 as in Explorer, and a heading sorts (again reverses). A path field's Enter goes
 there and Escape puts the old path back; so does leaving the field without Enter (not for another
-program or its own menu): what stands over the rows is always their folder. A folder that cannot be opened says
+program or its own menu), and so does a key that acts on the rows: what stands over them is always their folder. A folder that cannot be opened says
 `<folder>: <reason>` in `Bad` and the pane stays where it was; on this PC so does one whose name ends with a dot or a
 space, and `F3` and `F4` on such a file: Windows drops that end, and would open the neighbour without it; a slow listing
 overtaken by a newer one is dropped. One selected link shows where it points; a local listing asks for a link
@@ -3752,13 +3752,13 @@ Windows would run a `README.cmd` beside it — and says
 `editing <name> · each save goes back to <host>`. Every save is uploaded back
 through the tab's copy queue, with the safe replace above, half a second after the
 copy goes quiet; one upload at a time, and a save during one starts one more, so
-the last bytes win. The copy is read while the program has it open, as Excel leaves a workbook, and a program can save
-again while a save goes up: that save starts anew with the new bytes, up to five times, before it is a failure. While another copy of the tab
-runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`. Before uploading, a server file that changed since it was
+the last bytes win. The copy is read, in one go and while the program may have it open, as Excel leaves a workbook, and a program can save
+again in any way while a save goes up: that save starts anew with the new bytes, up to five times, before it is a failure. While another copy of the tab
+runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`; stopping the copy does not stop them. Before uploading, a server file that changed since it was
 opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`. It is looked at once more right before it is
-replaced: changed while the save was on its way, it asks then. What the app's own last save left there is no change of
+replaced: changed while the save was on its way, it asks then, but once a save: a file that changes again after the answer is a failure. What the app's own last save left there is no change of
 somebody else's: when that was cut, or its answer never came, the next one asks nothing if the file is as that save
 left it; if the app could not see how it left it, it asks `the last save of <name> to <host> stopped half way · replace it with your copy?`,
 and Cancel there keeps the row below. Two files of one name open at once are called by their whole path in every line and question,
@@ -3909,7 +3909,7 @@ A file already there that no answer lets be replaced is skipped `already there`.
 row menu (the right button held, or the menu key) has `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`,
 `Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, `New Folder` and `New File`; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. What is gone when it is read (7-Zip takes its files away as soon as they are dropped) is a
-failure in the copy's row: `it is gone already · the program it was dragged from took it away`. While moving or
+failure in the copy's row: `it is not there any more · 7-Zip, for one, takes a file away as soon as it is dropped`. While moving or
 deleting the pill says `moving`/`deleting` and the close question says
 `stop the move…`/`stop deleting…`. Deletes here go to the Recycle Bin up to
 100 names in one call: Stop leaves the names after that call in place, and a

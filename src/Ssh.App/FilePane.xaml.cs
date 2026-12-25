@@ -994,7 +994,7 @@ public partial class FilePane : UserControl
         }
 
         // A path typed and not entered goes at the latest now: a question or a menu may have been in between.
-        PathField.Text = Folder;
+        ShowPath();
         if (_syncing || _focusing)
         {
             return;
@@ -1275,9 +1275,12 @@ public partial class FilePane : UserControl
             1 => ReferenceEquals(selected[0], _cursor?.Entry) ? null : FileWords.Visible(selected[0].Name),
             _ => FileWords.Marked(selected),
         };
-        RowMenuForText.Text = $"for {words}";
+        RowMenuForText.Text = words is null ? string.Empty : $"for {words}";
         RowMenuFor.Visibility = RowMenuForLine.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(RowMenuFor, RowMenuForText.Text);
+
+        // The arrows do not stop on that line: a screen reader says it as the menu's name.
+        AutomationProperties.SetName(RowMenu, RowMenuForText.Text);
     }
 
     private void RowMenu_Opened(object sender, RoutedEventArgs e)
@@ -1477,9 +1480,12 @@ public partial class FilePane : UserControl
         if (!LeftForMenuOrProgram(e) &&
             !(e.NewFocus is Visual taken && !ReferenceEquals(PresentationSource.FromVisual(taken), PresentationSource.FromVisual(this))))
         {
-            PathField.Text = Folder;
+            ShowPath();
         }
     }
+
+    /// <summary>The heading names the folder of the rows, whatever was typed there.</summary>
+    internal void ShowPath() => PathField.Text = Folder;
 
     /// <summary>The field's own menu, for a paste, or another program has the keyboard: it comes back.</summary>
     private bool LeftForMenuOrProgram(KeyboardFocusChangedEventArgs e) =>

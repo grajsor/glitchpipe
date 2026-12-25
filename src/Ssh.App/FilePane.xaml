@@ -98,7 +98,7 @@
                     <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened" Closed="RowMenu_Closed"
                                  PreviewMouseRightButtonDown="RowMenu_PreviewMouseRightButtonDown"
                                  PreviewMouseRightButtonUp="RowMenu_PreviewMouseRightButtonUp">
-                        <MenuItem x:Name="RowMenuFor" Focusable="False" IsHitTestVisible="False" Visibility="Collapsed">
+                        <MenuItem x:Name="RowMenuFor" IsEnabled="False" Opacity="1" Visibility="Collapsed">
                             <MenuItem.Header>
                                 <TextBlock x:Name="RowMenuForText" MaxWidth="320" Style="{StaticResource MenuNote}" />
                             </MenuItem.Header>

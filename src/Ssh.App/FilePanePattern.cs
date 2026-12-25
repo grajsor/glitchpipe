@@ -71,7 +71,7 @@ public partial class FilePane
     /// Typing jumps to a name as in Windows' own lists: from the top to the first that starts with what was typed, on to
     /// the next with the same letter once more; the name is forgotten twice the double-click time after its last letter.
     /// WPF's own search goes there with Shift as Shift+click does, for a capital letter too, and takes the marks away: this
-    /// one goes as an arrow does (PLAN.md 7.1).
+    /// one goes as an arrow does (PLAN.md 7.1). Not by the language of Windows: in Danish "aa" does not start with "a".
     /// </summary>
     private bool JumpTo(string text)
     {
@@ -83,19 +83,19 @@ public partial class FilePane
         bool goesOn = NameIsTyped;
         string before = goesOn ? _typed : string.Empty;
         int from = goesOn && _cursor is not null ? Math.Max(0, IndexOfCursor()) : 0;
-        bool again = before.EndsWith(text, StringComparison.CurrentCultureIgnoreCase);
+        bool again = before.EndsWith(text, StringComparison.InvariantCultureIgnoreCase);
         FileRow? found = null;
         for (int i = 0; i < _rows.Count; i++)
         {
             FileRow row = _rows[(from + i) % _rows.Count];
-            if (row.Entry.Name.StartsWith(before + text, StringComparison.CurrentCultureIgnoreCase))
+            if (row.Entry.Name.StartsWith(before + text, StringComparison.InvariantCultureIgnoreCase))
             {
                 found = row;
                 before += text;
                 break;
             }
 
-            if (again && i > 0 && found is null && row.Entry.Name.StartsWith(before, StringComparison.CurrentCultureIgnoreCase))
+            if (again && i > 0 && found is null && row.Entry.Name.StartsWith(before, StringComparison.InvariantCultureIgnoreCase))
             {
                 found = row;
             }
@@ -112,8 +112,9 @@ public partial class FilePane
         {
             _cursor = found;
             _cursorIndex = _rows.IndexOf(found);
-            if (!_marking && !_picked)
+            if (!_marking)
             {
+                _picked = false;
                 _syncing = true;
                 try
                 {

@@ -638,8 +638,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     /// <summary>
     /// Whether the other session is on the same server. One address can be two machines, in two networks behind two jump
-    /// hosts or proxies: another host key by another way in is another server. By the same way in it is a key that was
-    /// replaced, and the user has said yes to that.
+    /// hosts or proxies: another host key by another way in is another server. By the same way in it counts as the same: its
+    /// key was replaced, or several machines answer to the name.
     /// </summary>
     internal bool IsOnServerOf(Session other) =>
         User == other.User && Host == other.Host && Port == other.Port &&

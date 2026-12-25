@@ -1046,12 +1046,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         await EditAsync(pane.Side, pane.Folder, selected[0]).ConfigureAwait(true);
     }
 
+    /// <summary>On this PC Windows opens another file for this name: said, and not opened.</summary>
+    private static bool OpensNeighbour(IFileSide side, FileEntry entry, Action<string, string> say)
+    {
+        if (side is not LocalFiles || FileNames.LeadsToNeighbour(entry.Name) is not { } reason)
+        {
+            return false;
+        }
+
+        say($"{FileWords.Visible(entry.Name)}: {reason}", "Bad");
+        return true;
+    }
+
     /// <summary>F4's work on one entry, which a new file goes through too.</summary>
     private async Task EditAsync(IFileSide side, string folder, FileEntry entry, bool madeNow = false)
     {
-        if (side is LocalFiles && FileNames.LeadsToNeighbour(entry.Name) is { } neighbour)
+        if (OpensNeighbour(side, entry, ShowStatus))
         {
-            ShowStatus($"{FileWords.Visible(entry.Name)}: {neighbour}", "Bad");
             return;
         }
 
@@ -1081,6 +1092,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             (folder, entry) = followed;
+            if (OpensNeighbour(side, entry, ShowStatus))
+            {
+                return;
+            }
         }
 
         if (side is RemoteFiles)
@@ -2240,9 +2255,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     private async Task ViewAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
     {
-        if (side is LocalFiles && FileNames.LeadsToNeighbour(entry.Name) is { } neighbour)
+        if (OpensNeighbour(side, entry, say))
         {
-            say($"{FileWords.Visible(entry.Name)}: {neighbour}", "Bad");
             return;
         }
 
@@ -2279,6 +2293,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             (folder, entry) = followed;
+            if (OpensNeighbour(side, entry, say))
+            {
+                return;
+            }
         }
 
         OpenSelected(pane, side, folder, entry, say, wanted);
@@ -2630,6 +2648,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (_naming)
         {
             return;
+        }
+
+        if (ActsOnRows(command))
+        {
+            // Also from the path field: what is asked now is about the rows, and the heading must name their folder.
+            _activePane.ShowPath();
         }
 
         switch (command)

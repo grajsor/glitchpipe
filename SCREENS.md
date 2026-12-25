@@ -1101,7 +1101,8 @@ in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`
 ellipsis, `new folder in
 <folder>`, `new file in <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
 half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
-`Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, a separator, `New Folder` and `New File`. Three rows can stand between
+`Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, a separator, `New Folder` and `New File`; over them, when it is
+not just for the keyboard's row, for what it is (`for 5 marked files`), in `MenuNote`, at most 320 wide, and a separator. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Card` (`Margin="6,6,6,0"`,
 at least 32 high, 10 px before the text and 6 after the last button, buttons
