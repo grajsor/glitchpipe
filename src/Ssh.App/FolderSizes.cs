@@ -159,9 +159,9 @@ internal sealed class FolderSizes
                 {
                     if (channel is not null)
                     {
-                        await foreach (ISftpFile child in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+                        await foreach (ISftpFile child in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
                         {
-                            if (child.Name is "." or ".." || child.IsSymbolicLink)
+                            if (child.IsSymbolicLink)
                             {
                                 continue;
                             }
@@ -200,7 +200,7 @@ internal sealed class FolderSizes
                     }
                 }
                 catch (Exception ex) when (request.Side is RemoteFiles server
-                    ? ex is SftpException && server.HasConnection
+                    ? ex is SftpException or IOException && server.HasConnection // too many names is an IOException
                     : ex is IOException or UnauthorizedAccessException)
                 {
                     unread++;

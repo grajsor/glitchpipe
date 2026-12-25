@@ -162,6 +162,13 @@ public partial class SearchPage : UserControl
             return;
         }
 
+        if (_counts == default && _ended.StartsWith("stopped: ", StringComparison.Ordinal))
+        {
+            // Nothing was looked at: the reason alone, so that all of a long one is in sight.
+            ShowLine(_ended, "Warn", 0, _ended.Length);
+            return;
+        }
+
         string line = _counts.Found >= FileSearch.Most
             ? $"{Number(_counts.Found)} found, and there may be more"
             : $"{Number(_counts.Found)} found · looked at {Number(_counts.Looked)} {(_counts.Looked == 1 ? "file" : "files")}";

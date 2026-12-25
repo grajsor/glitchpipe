@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -227,6 +228,30 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return entries;
     }, own, stop);
 
+    /// <summary>
+    /// What a folder on the server holds, as it comes, without its own two dots. It throws when there are
+    /// more than <see cref="MostNames"/>: a list that never ends must not fill the memory.
+    /// </summary>
+    internal static async IAsyncEnumerable<ISftpFile> NamesAsync(ISftpClient channel, string folder, [EnumeratorCancellation] CancellationToken stop)
+    {
+        int names = 0;
+        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+        {
+            if (file.Name is "." or "..")
+            {
+                continue;
+            }
+
+            names += CountOf(file.Name);
+            if (names > MostNames)
+            {
+                throw new IOException(TooManyNames);
+            }
+
+            yield return file;
+        }
+    }
+
     /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
     internal static FileEntry Entry(ISftpFile file)
     {
@@ -373,12 +398,25 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return watch.Elapsed;
     }
 
+    /// <summary>How long a copy waits for one answer.</summary>
+    internal static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(60);
+
     /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
     public SftpClient OpenCopyChannel()
     {
-        SftpClient channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout);
+        SftpClient channel;
+        try
+        {
+            channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout);
+        }
+        catch (SshException ex) when (HasConnection && ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal))
+        {
+            // Of the same kind, by which every caller goes. SSH.NET has none of its own for this and says only how often it tried.
+            throw new SshException("the server allows no more channels on this connection · close another file tab or wait for a copy", ex);
+        }
+
         channel.LiteralPaths = true;
-        channel.OperationTimeout = TimeSpan.FromSeconds(60);
+        channel.OperationTimeout = AnswerWait;
         return channel;
     }
 

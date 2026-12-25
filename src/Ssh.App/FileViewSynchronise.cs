@@ -15,8 +15,8 @@ public partial class FileView
     /// <summary>Stops the reading of the folders.</summary>
     private CancellationTokenSource? _synchroniseStop;
 
-    /// <summary>The question before a list's deletes; it can stay open while the user goes on.</summary>
-    private Question? _synchroniseQuestion;
+    /// <summary>What <c>skip</c> said last, for this tab's next time.</summary>
+    private string _synchroniseSkip = string.Empty;
 
     /// <summary>Opens the window that lists what differs and which way it goes.</summary>
     private void OpenSynchronise()
@@ -38,8 +38,7 @@ public partial class FileView
             return;
         }
 
-        TakeBackSynchroniseQuestion();
-        var page = new SynchronisePage(left, right);
+        var page = new SynchronisePage(left, right, _synchroniseSkip);
         double width = Math.Min(SynchroniseWidth, owner.ActualWidth - 48);
 
         // Both must be seen, whatever their length: 8 px a character, less the words between them and the ×.
@@ -47,16 +46,49 @@ public partial class FileView
         string title = $"synchronise {TitleOf(left, each)} and {TitleOf(right, each)}";
         var dialog = new ModalDialog(owner, page, title, "SynchroniseDialog") { Width = width };
         _synchroniseDialog = dialog;
-        page.ReadRequested += () => _ = ReadToSynchroniseAsync(page, left, right);
+        page.ReadRequested += () =>
+        {
+            // What was typed last in skip can ask for it a moment after the window has closed.
+            if (ReferenceEquals(_synchroniseDialog, dialog))
+            {
+                _ = ReadToSynchroniseAsync(page, left, right);
+            }
+        };
+        page.StopRequested += StopReadingToSynchronise;
         page.StartRequested += list =>
         {
-            CloseSynchronise();
-            BeginSynchronise(list);
+            Close();
+            Synchronise(list);
         };
-        page.CancelRequested += () => CloseSynchronise();
-        dialog.Cancelled += () => CloseSynchronise();
+        page.CancelRequested += Close;
+        dialog.Cancelled += Close;
+
+        // The question is a page over the list: Escape leaves only that one, and × the window.
+        page.AskingChanged += asking =>
+        {
+            if (asking)
+            {
+                dialog.ShowPage(page, title);
+            }
+            else
+            {
+                dialog.ShowForm();
+            }
+        };
+        dialog.PageBackRequested += () =>
+        {
+            // Held on, the same Escape would close the window as well.
+            dialog.SkipsHeldKey = true;
+            page.GoBack();
+        };
         dialog.ShowOver();
-        _ = ReadToSynchroniseAsync(page, left, right);
+        page.Read();
+
+        void Close()
+        {
+            _synchroniseSkip = page.SkipText;
+            CloseSynchronise();
+        }
     }
 
     /// <summary>The panes' folders, called by their sides, or by where they stand when both show the same side.</summary>
@@ -92,9 +124,10 @@ public partial class FileView
         // Made here, so its reports come back on this thread.
         var progress = new Progress<int>(ShowRead);
         bool inside = page.Inside;
+        FileFilter skip = page.Skip;
         try
         {
-            SyncList list = await Task.Run(() => FolderSync.ReadAsync(left, right, inside, files, progress, stop.Token, _continued), stop.Token).ConfigureAwait(true);
+            SyncList list = await Task.Run(() => FolderSync.ReadAsync(left, right, inside, files, progress, stop.Token, _continued, skip), stop.Token).ConfigureAwait(true);
             if (!stop.IsCancellationRequested)
             {
                 page.Show(list);
@@ -145,44 +178,8 @@ public partial class FileView
         CloseSynchronise(focus: false);
     }
 
-    /// <summary>Asks before anything is deleted, then does what the list says.</summary>
-    private void BeginSynchronise(SyncList list)
-    {
-        TakeBackSynchroniseQuestion();
-        SyncCounts counts = list.Count();
-        if (counts.Deletes == 0)
-        {
-            Synchronise(list, counts);
-        }
-        else if (Window.GetWindow(this) is MainWindow window)
-        {
-            _synchroniseQuestion = new Question
-            {
-                Text = list.Question(counts),
-                Action = "Delete",
-                OnYes = () => Synchronise(list, counts),
-                Tab = this,
-                Source = QuestionSource.User,
-            };
-            window.Ask(_synchroniseQuestion);
-        }
-    }
-
-    /// <summary>
-    /// An earlier list's question goes: it reads the same as the next one's, which would not be
-    /// asked then, and Delete would do the old list.
-    /// </summary>
-    private void TakeBackSynchroniseQuestion()
-    {
-        if (_synchroniseQuestion is { } question && Window.GetWindow(this) is MainWindow window)
-        {
-            window.RemoveQuestion(question);
-        }
-
-        _synchroniseQuestion = null;
-    }
-
-    private void Synchronise(SyncList list, SyncCounts counts)
+    /// <summary>Does what the list says; the window has asked about what is lost by it.</summary>
+    private void Synchronise(SyncList list)
     {
         if (_disposed)
         {
@@ -195,6 +192,8 @@ public partial class FileView
             return;
         }
 
+        SyncCounts counts = list.Count();
+
         // This PC's folder that is written to is read again less often meanwhile (vetting G-6).
         _copyTargetFolder = counts.ToRight > 0 && list.Right.Local ? list.Right.Folder
             : counts.ToLeft > 0 && list.Left.Local ? list.Left.Folder
@@ -202,6 +201,8 @@ public partial class FileView
         BeginWork(
             counts.Copies > 0 ? FileWork.Copy : FileWork.Delete,
             string.Create(CultureInfo.InvariantCulture, $"{(counts.Copies > 0 ? "copying" : "deleting")} {(counts.Copies > 0 ? counts.Copies : counts.Deletes):N0}…"));
-        _ = Queue().Add(list.Items());
+
+        // Its folders are read again as they are copied, and counted: without what the list left out.
+        _ = Queue().Add(list.Items(), CopyOptions.None with { Filter = list.Skip });
     }
 }

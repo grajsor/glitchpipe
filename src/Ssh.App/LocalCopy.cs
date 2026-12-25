@@ -23,6 +23,7 @@ internal static class LocalCopy
     private const int HResultOfWin32 = unchecked((int)0x80070000);
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
     private const uint CreateFileFlagOpenReparsePoint = 0x00200000;
+    private const int FileAttributeTagInfo = 9;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
     private const uint AccessDelete = 0x00010000;
@@ -252,6 +253,22 @@ internal static class LocalCopy
         return !handle.IsInvalid;
     }
 
+    /// <summary>What kind of reparse point the path is; 0 when it is none, or cannot be asked.</summary>
+    public static uint ReparseTag(string path)
+    {
+        using SafeFileHandle handle = CreateFileW(
+            Extended(path),
+            0,
+            FileShareReadWriteDelete,
+            IntPtr.Zero,
+            OpenExisting,
+            CreateFileFlagBackupSemantics | CreateFileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, FileAttributeTagInfo, out AttributeTag found, Marshal.SizeOf<AttributeTag>())
+            ? found.Tag
+            : 0;
+    }
+
     /// <summary>
     /// The path with links, junctions and subst drives resolved (GetFinalPathNameByHandle).
     /// </summary>
@@ -435,6 +452,17 @@ internal static class LocalCopy
         uint creationDisposition,
         uint flagsAndAttributes,
         IntPtr templateFile);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AttributeTag
+    {
+        public uint Attributes;
+        public uint Tag;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out AttributeTag found, int size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandleW(

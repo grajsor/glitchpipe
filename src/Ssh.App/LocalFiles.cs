@@ -193,6 +193,26 @@ public sealed class LocalFiles : IFileSide
     /// <summary>FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS; .NET has a name only for the first.</summary>
     private const FileAttributes InCloud = (FileAttributes)0x441000;
 
+    /// <summary>
+    /// What a name of 0 bytes with a reparse point is that .NET knows no target for: WSL's links, pipes, sockets and
+    /// devices on a Windows drive, and the Store's stand-ins for programs. None can be opened. The other files with
+    /// such a mark are files: those kept in the cloud, and deduplicated ones.
+    /// </summary>
+    private static FileKind? NotAFile(FileSystemInfo info)
+    {
+        if (info is not FileInfo { Length: 0 } ||
+            (info.Attributes & (FileAttributes.ReparsePoint | InCloud)) != FileAttributes.ReparsePoint)
+        {
+            return null;
+        }
+
+        // IO_REPARSE_TAG_APPEXECLINK; AF_UNIX, LX_FIFO, LX_CHR and LX_BLK; and the bit that any kind of link has.
+        uint tag = LocalCopy.ReparseTag(info.FullName);
+        return tag is 0x8000001B or (>= 0x80000023 and <= 0x80000026) ? FileKind.Other
+            : (tag & 0x20000000) != 0 ? FileKind.Link
+            : null;
+    }
+
     private static FileEntry Entry(FileSystemInfo info)
     {
         FileAttributes attributes = info.Attributes;
@@ -205,6 +225,7 @@ public sealed class LocalFiles : IFileSide
         return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden)
         {
             LinkTarget = target,
+            NotAFile = target is null ? NotAFile(info) : null,
             OnlyInCloud = (attributes & InCloud) != 0,
         };
     }

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Threading;
+using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
@@ -132,8 +133,11 @@ public partial class FileView
         catch (Exception ex)
         {
             // Nobody awaits this task: nothing may escape it.
-            bool lost = files is { HasConnection: false } || (files is not null && IsServerGone(files, ex));
-            why = $"stopped: {(lost ? "connection lost" : OneLine(ex.Message))}";
+            string reason = files is { HasConnection: false } ? "connection lost"
+                : ex is SshOperationTimeoutException ? "the server did not answer"
+                : files is not null && IsServerGone(files, ex) ? "connection lost"
+                : OneLine(ex.Message);
+            why = $"stopped: {reason}";
         }
 
         if (ReferenceEquals(_searchRun, run))

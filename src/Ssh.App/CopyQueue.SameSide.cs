@@ -1195,8 +1195,9 @@ public sealed partial class CopyQueue
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             target?.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
@@ -1282,8 +1283,9 @@ public sealed partial class CopyQueue
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             target.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
@@ -1476,8 +1478,8 @@ public sealed partial class CopyQueue
             throw;
         }
 
-        await using SftpFileStream input = opened;
-        PacedStream paced = Paced(input);
+        await using var end = new SourceEnd(opened);
+        PacedStream paced = Paced(opened);
         try
         {
             await WriteFromAsync(target, paced, 0, progress).ConfigureAwait(false);
@@ -1527,6 +1529,7 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
             return false;
         }
@@ -1585,14 +1588,24 @@ public sealed partial class CopyQueue
         return SameFolderProbe.Different;
     }
 
-    private async Task TryDeleteServerFileAsync(string path)
+    /// <summary>Removes a part this copy made, now or, when the server does not answer, at the batch's end.</summary>
+    private async Task TryDeleteServerFileAsync(string part)
     {
-        try
+        if (CurrentItem.Value?.Silence is null)
         {
-            await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await Channel().DeleteFileAsync(part, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                LeaveIfSilent(ex);
+            }
         }
-        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException)
+
+        if (CurrentItem.Value?.Silence is not null)
         {
+            _partsLeft.Enqueue(part);
         }
     }
 

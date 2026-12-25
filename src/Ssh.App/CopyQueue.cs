@@ -444,6 +444,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         /// <summary>It is the file being copied that fails: told by its own name.</summary>
         public bool OfSource { get; set; }
+
+        /// <summary>The channel it asked on last.</summary>
+        public SftpClient? Channel { get; set; }
+
+        /// <summary>What told it that the server does not answer (<see cref="LeaveIfSilent"/>).</summary>
+        public Exception? Silence { get; set; }
     }
 
     /// <summary>From here on a failure is one of the file there with this name; null: of the item itself again.</summary>
@@ -477,6 +483,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private volatile bool _stopped;
     private SftpClient? _copy;
 
+    /// <summary>The channels the server stopped answering on; files that went beside the first to find out may still wait there.</summary>
+    private readonly List<SftpClient> _silent = [];
+
+    /// <summary>Why the server gave no channel. What goes on beside that one is told the same, and does not ask again.</summary>
+    private ExceptionDispatchInfo? _noChannel;
+
+    /// <summary>The server did not answer, or gave no channel: no file begins until those under way have ended (<see cref="EndSilence"/>).</summary>
+    private volatile bool _unanswered;
+
     /// <summary>This channel's server refused to set the attributes of an open file and took them by name.</summary>
     private volatile bool _setsByName;
 
@@ -485,6 +500,25 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private Batch? _batch;
     private long _confirmed;
+
+    /// <summary>When something last moved: a byte up or down, or an answer, which the next request shows (<see cref="IsQuiet"/>).</summary>
+    private long _movedAt;
+
+    /// <summary>When a byte of a file last moved.</summary>
+    private long _byteAt;
+
+    /// <summary>
+    /// Whether no byte moved while an answer was waited for in vain, as it was when the silent channel was closed: after
+    /// that nothing can move, as what still waits on a closed channel sits out its minute.
+    /// </summary>
+    private bool? _nothingMoved;
+
+    /// <summary>How many files are being sent.</summary>
+    private int _sending;
+
+    /// <summary>The parts of files that had no answer (<see cref="RemovePartsLeftAsync"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _partsLeft = new();
+
     private DateTime _lastReport;
     private SynchronizationContext? _caller;
     private RunTotals _totals = new();
@@ -878,13 +912,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             _batch = batch;
             _recycled = null;
             _recycleScan = 0;
-            if (!await CopyAllAsync(batch.Items, batch, asking.Token).ConfigureAwait(false))
+            bool alive = await CopyAllAsync(batch.Items, batch, asking.Token).ConfigureAwait(false) || batch.LeftSome;
+            await RemovePartsLeftAsync(batch).ConfigureAwait(false);
+            if (!alive)
             {
                 Complete(batch);
                 return false;
             }
 
-            if (_stopped)
+            if (_stopped || batch.LeftSome)
             {
                 batch.Stopped = true;
             }
@@ -918,7 +954,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// beside up to <see cref="Lanes"/> others on the copy channel, where a
     /// folder of small files spends its time on round trips; anything else
     /// waits for them first, so a folder, a link or a big file keeps its place
-    /// (PLAN.md 7.1). False when the connection is gone.
+    /// (PLAN.md 7.1). False when the connection is gone, or the batch is given up.
     /// </summary>
     private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
     {
@@ -933,45 +969,104 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             int at = index++;
-            if (IsSmall(item))
+            bool small = IsSmall(item);
+            if (!small)
             {
-                if (lanes.Running.Count >= Lanes)
-                {
-                    Task<LaneEnd> done = await Task.WhenAny(lanes.Running).ConfigureAwait(false);
-                    lanes.Running.Remove(done);
-                    alive = lanes.Took(await done.ConfigureAwait(false));
-                    if (!alive)
-                    {
-                        break;
-                    }
-                }
-
-                lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, batch, askToken)));
-                continue;
+                alive = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+            }
+            else if (lanes.Running.Count >= Lanes)
+            {
+                Task<Task<LaneEnd>> first = Task.WhenAny(lanes.Running);
+                await WaitForLanesAsync(first).ConfigureAwait(false);
+                Task<LaneEnd> done = await first.ConfigureAwait(false);
+                lanes.Running.Remove(done);
+                alive = lanes.Took(await done.ConfigureAwait(false));
             }
 
-            alive = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
-            if (alive && !_stopped)
+            if (alive && _unanswered)
+            {
+                // Sent after one that is not answered, it would wait out its minute behind it.
+                alive = await EndLanesAsync(lanes, batch).ConfigureAwait(false);
+            }
+
+            if (!alive || _stopped)
+            {
+                break;
+            }
+
+            if (batch.GivesUp)
+            {
+                // First those that still waited for their question.
+                _ = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+                batch.LeaveFrom(PathOf(item));
+                break;
+            }
+
+            if (small)
+            {
+                lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, batch, askToken)));
+            }
+            else
             {
                 alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
             }
         }
 
         bool settled = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
-        return alive && settled;
+        return alive && settled && !batch.LeftSome;
     }
+
+    /// <summary>Where an item comes from, in full.</summary>
+    private string PathOf(CopyItem item) => item.Direction is CopyDirection.ToHere or CopyDirection.OnServer
+        ? _server.Join(item.FromFolder, item.Entry.Name)
+        : Path.Combine(item.FromFolder, item.Entry.Name);
+
+    /// <summary>
+    /// Waits for small files under way. An answer is waited for a minute, but a send that the server does not take waits
+    /// for ever, and holds up all others on the channel: that is closed when nothing has moved for as long. Once one of
+    /// them had no answer a short while is enough, as the others were asked at about the same time; a server that answers
+    /// side by side goes on with them, however long they take.
+    /// </summary>
+    private async Task WaitForLanesAsync(Task lanes)
+    {
+        while (!lanes.IsCompleted)
+        {
+            try
+            {
+                await lanes.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                if (!_unanswered && Volatile.Read(ref _sending) > 0 && IsQuiet(RemoteFiles.AnswerWait))
+                {
+                    LeaveChannel();
+                }
+
+                if (_unanswered && IsQuiet(StopWait))
+                {
+                    CloseSilent();
+                }
+            }
+        }
+    }
+
+    /// <summary>Whether nothing has moved for so long.</summary>
+    private bool IsQuiet(TimeSpan time) => Environment.TickCount64 - Interlocked.Read(ref _movedAt) > time.TotalMilliseconds;
+
+    private void Moved() => Interlocked.Exchange(ref _movedAt, Environment.TickCount64);
 
     /// <summary>
     /// Waits for the small files in flight; a failed one's channel is dropped
-    /// now that none uses it. Then the files that met one already there are
-    /// copied one at a time, in their order, each asking as a lone file would.
+    /// now that none uses it, and so are those the server stopped answering on.
     /// </summary>
-    private async Task<bool> SettleAsync(LaneSet lanes, Batch batch, CancellationToken askToken)
+    private async Task<bool> EndLanesAsync(LaneSet lanes, Batch batch)
     {
         bool alive = true;
         if (lanes.Running.Count > 0)
         {
-            foreach (LaneEnd end in await Task.WhenAll(lanes.Running).ConfigureAwait(false))
+            Task<LaneEnd[]> all = Task.WhenAll(lanes.Running);
+            await WaitForLanesAsync(all).ConfigureAwait(false);
+            foreach (LaneEnd end in await all.ConfigureAwait(false))
             {
                 alive &= lanes.Took(end);
             }
@@ -979,17 +1074,34 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             lanes.Running.Clear();
         }
 
+        EndSilence(batch);
         if (_laneFailed)
         {
             _laneFailed = false;
             DropChannel();
         }
 
+        return alive;
+    }
+
+    /// <summary>
+    /// Waits for the small files in flight. Then the files that met one already there are
+    /// copied one at a time, in their order, each asking as a lone file would, or named as left when the batch gives up.
+    /// </summary>
+    private async Task<bool> SettleAsync(LaneSet lanes, Batch batch, CancellationToken askToken)
+    {
+        bool alive = await EndLanesAsync(lanes, batch).ConfigureAwait(false);
         foreach ((int _, CopyItem item) in lanes.TakeAsideInOrder())
         {
             if (!alive || _stopped)
             {
                 break;
+            }
+
+            if (batch.GivesUp)
+            {
+                batch.Leave(item.Entry.Name);
+                continue;
             }
 
             alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
@@ -1057,14 +1169,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         item.Work is FileWork.Copy or FileWork.Move && item.Entry.Kind == FileKind.File && item.Entry.Size <= SmallFile;
 
     /// <summary>
-    /// A folder's entries as items, in order; a link inside a copied folder is skipped. In a synchronise's
+    /// A folder's entries as items, in order; a link, a pipe or a device inside a copied folder is skipped. In a synchronise's
     /// folder (<paramref name="seen"/>) what its list left out is not a problem again, and nothing may be
     /// there yet where the others go.
     /// </summary>
     private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, SeenThere? seen, Func<FileEntry, CopyItem> item)
     {
-        foreach (FileEntry child in children)
+        foreach (FileEntry listed in children)
         {
+            FileEntry child = seen is null ? listed : listed.AsItIs;
             if (seen?.Inside?.LeavesOut(child) == true)
             {
                 continue;
@@ -1085,9 +1198,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 continue;
             }
 
-            if (child.Kind == FileKind.Link)
+            if (child.Kind is FileKind.Link or FileKind.Other)
             {
-                batch.Skipped.Add(new CopyProblem(child.Name, "a link"));
+                batch.Skipped.Add(new CopyProblem(child.Name, child.Kind == FileKind.Link ? "a link" : "not a file"));
                 continue;
             }
 
@@ -1133,6 +1246,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         bool stepsAside = false;
+        int silences = batch.Silences;
         var state = new ItemState();
         CurrentItem.Value = state;
         try
@@ -1239,8 +1353,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         catch (Exception ex)
         {
             string name = state.Over is { } there && (!state.OfSource || ex is IncompleteCopyException) ? there : item.Entry.Name;
-            batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message)));
-            if (!KeepsChannel(ex, item) || state.Moved)
+            bool silent = IsSilence(ex);
+            batch.Failed.Add(new CopyProblem(name, silent && ex is not IncompleteCopyException ? NoAnswer : OneLine(ex.Message)));
+            if (silent)
+            {
+                LeaveIfSilent(ex);
+            }
+            else if (!KeepsChannel(ex, item) || state.Moved)
             {
                 if (InLane.Value)
                 {
@@ -1260,6 +1379,17 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             if (file && !stepsAside)
             {
                 batch.AddDone(item.Entry.Size);
+            }
+
+            if (state is { Channel: not null, Silence: null } && batch.Silences == silences)
+            {
+                // Whatever became of it, or of what is in it: the server answered.
+                batch.Answered();
+            }
+
+            if (!InLane.Value)
+            {
+                EndSilence(batch);
             }
         }
     }
@@ -1367,7 +1497,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     path,
                     item.Entry.Name,
                     item.Entry.Kind == FileKind.Folder,
-                    ex => IsGone(ex),
+                    ex => IsGone(ex) || IsSilence(ex), // else each name in it would wait out its minute
                     (name, ex) => batch.Failed.Add(new CopyProblem(name, OneLine(ex.Message))),
                     stop,
                     item.Seen?.Inside).ConfigureAwait(false);
@@ -2154,7 +2284,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     throw;
                 }
 
-                await using (source)
+                await using (new SourceEnd(source))
                 {
                     byte[] buffer = new byte[ReadBlock];
 
@@ -2171,8 +2301,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         {
                             read = await source.ReadAsync(buffer.AsMemory(0, wanted), CancellationToken.None).ConfigureAwait(false);
                         }
-                        catch
+                        catch (Exception ex)
                         {
+                            LeaveIfSilent(ex);
                             partStream.Dispose();
                             KeepPartIfAny(part, before?.Changed);
                             throw;
@@ -2351,6 +2482,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
             return false;
         }
@@ -2383,6 +2515,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
             return false;
         }
@@ -2649,7 +2782,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 throw; // the item's reason, as before
             }
-            catch (SshException)
+            catch (SshException ex) when (!IsSilence(ex))
             {
                 if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
                 {
@@ -2672,9 +2805,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 batch.AddCopied();
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Closed first: a Windows server deletes no file that is open.
+            LeaveIfSilent(ex);
             file.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
@@ -2951,8 +3085,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             await MarkWholeAsync(destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             file.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
@@ -2975,19 +3110,24 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (Exception ex) when (ex is not IncompleteCopyException)
         {
+            LeaveIfSilent(ex);
             why = ex;
         }
 
         if ((why is not null || _stopped) && written is not null && there.Size > 0)
         {
             bool emptied = false;
+
+            // It may not answer this either.
+            using var limit = new CancellationTokenSource(CurrentItem.Value?.Silence is null ? Timeout.InfiniteTimeSpan : StopWait);
             try
             {
-                emptied = await RemoteAttributesAsync(written).ConfigureAwait(false) is { IsRegularFile: true, Size: 0 };
+                emptied = await Channel().GetAttributesAsync(written, limit.Token).ConfigureAwait(false) is { IsRegularFile: true, Size: 0 };
             }
             catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
             {
                 // Nobody can tell: the copy's own reason stands.
+                LeaveIfSilent(limit.IsCancellationRequested ? new TimeoutException() : ex);
             }
 
             if (emptied)
@@ -3295,15 +3435,21 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private async Task WriteFromAsync(ServerTarget target, PacedStream paced, long offset, IProgress<UploadFileProgressReport> progress)
     {
+        Interlocked.Increment(ref _sending);
         try
         {
             await (target.Open is { } open
                 ? open.WriteFromAsync(paced, offset, progress, CancellationToken.None)
                 : Channel().UploadFileAsync(paced, target.Path, canOverride: true, progress, CancellationToken.None)).ConfigureAwait(false);
         }
-        catch when (paced.ReadFailed)
+        catch (Exception ex) when (paced.ReadFailed || IsSilence(ex))
         {
-            FailsOfSource();
+            LeaveIfSilent(ex);
+            if (paced.ReadFailed)
+            {
+                FailsOfSource();
+            }
+
             throw;
         }
         catch (SftpException ex) when (paced.WasRead && IsBareFailure(ex))
@@ -3313,6 +3459,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         finally
         {
+            Interlocked.Decrement(ref _sending);
             MarkMovedIf(paced);
         }
     }
@@ -3610,6 +3757,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             return;
         }
 
+        LeaveIfSilent(failure);
         _continued.Forget(destination);
         await TryDeleteServerFileAsync(part).ConfigureAwait(false);
     }
@@ -3724,16 +3872,192 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private SftpClient Channel()
     {
         Interlocked.Increment(ref _serverRequests);
+        return OpenChannel();
+    }
+
+    private SftpClient OpenChannel()
+    {
+        ItemState? item = CurrentItem.Value;
         lock (_channelGate)
         {
-            if (_copy is null)
+            if (item?.Silence is null)
             {
-                _copy = _server.OpenCopyChannel();
-                _copy.BufferSize = ReadBlock;
+                Moved();
+                if (item?.Channel is { } own && _silent.Contains(own))
+                {
+                    // Another file had no answer on it; this one goes well.
+                    return own;
+                }
             }
 
+            _noChannel?.Throw();
+            if (_copy is null)
+            {
+                try
+                {
+                    _copy = _server.OpenCopyChannel();
+                    _copy.BufferSize = ReadBlock;
+                }
+                catch (Exception ex)
+                {
+                    _noChannel = ExceptionDispatchInfo.Capture(ex);
+                    _unanswered = true;
+                    throw;
+                }
+            }
+
+            item?.Channel = _copy;
             return _copy;
         }
+    }
+
+    /// <summary>Why a file failed that had no answer, or was cut off with the channel another one had none on.</summary>
+    private const string NoAnswer = "the server did not answer";
+
+    /// <summary>The server did not answer in time, or the channel was closed under it because it did not answer another.</summary>
+    private bool IsSilence(Exception ex)
+    {
+        ex = ex is IncompleteCopyException { InnerException: { } inner } ? inner : ex;
+        return ex is SshOperationTimeoutException or TimeoutException ||
+            (_unanswered && ex is InvalidOperationException or SshConnectionException && _server.HasConnection);
+    }
+
+    /// <summary>
+    /// A server answers a channel's requests one after the other: after one it does not answer nothing comes back there
+    /// any more. What the item still has to ask, and whoever comes after it, goes over a new channel. The silent one is
+    /// closed at once, or, when other small files are on it, once they have ended or nothing moves
+    /// (<see cref="WaitForLanesAsync"/>): a server that does answer side by side finishes them.
+    /// </summary>
+    private void LeaveIfSilent(Exception ex)
+    {
+        ex = ex is IncompleteCopyException { InnerException: { } inner } ? inner : ex;
+        if (CurrentItem.Value is not { } item || ReferenceEquals(item.Silence, ex) || !IsSilence(ex))
+        {
+            return;
+        }
+
+        item.Silence = ex;
+        LeaveChannel(item);
+        if (!InLane.Value)
+        {
+            CloseSilent();
+        }
+    }
+
+    /// <param name="by">Who had no answer; null: nobody has moved anything.</param>
+    private void LeaveChannel(ItemState? by = null)
+    {
+        lock (_channelGate)
+        {
+            _unanswered = true;
+            if (_copy is not null && (by is null || ReferenceEquals(_copy, by.Channel)))
+            {
+                _silent.Add(_copy);
+                ForgetChannel();
+            }
+        }
+    }
+
+    private void CloseSilent()
+    {
+        SftpClient[] silent;
+        lock (_channelGate)
+        {
+            silent = [.. _silent];
+            _silent.Clear();
+            if (_unanswered)
+            {
+                // A little less than the wait: the last files may have been asked a little after the first.
+                _nothingMoved ??= Environment.TickCount64 - Interlocked.Read(ref _byteAt) > (RemoteFiles.AnswerWait - StopWait).TotalMilliseconds;
+            }
+        }
+
+        foreach (SftpClient channel in silent)
+        {
+            CloseChannel(channel);
+        }
+    }
+
+    /// <summary>
+    /// Nothing is under way on the channel any more: silent ones go, and the server is asked for a channel again. The
+    /// silence counts toward giving up when no byte moved meanwhile: on a slow line one file waits so long behind the others'.
+    /// </summary>
+    private void EndSilence(Batch batch)
+    {
+        if (!_unanswered)
+        {
+            return;
+        }
+
+        CloseSilent();
+        lock (_channelGate)
+        {
+            if (_noChannel is not null || _nothingMoved == true)
+            {
+                batch.NotAnswered();
+            }
+            else
+            {
+                batch.Answered();
+            }
+
+            _noChannel = null;
+            _nothingMoved = null;
+            _unanswered = false;
+        }
+    }
+
+    /// <summary>
+    /// The parts of files that had no answer go when the batch ends, not at once: a server that only paused does what was
+    /// asked of it later, and would make a part after its delete. All have one short wait together, as it may still be silent.
+    /// </summary>
+    private async Task RemovePartsLeftAsync(Batch batch)
+    {
+        string[] parts = [.. _partsLeft.Distinct()];
+        _partsLeft.Clear();
+        if (parts.Length == 0 || !_server.HasConnection)
+        {
+            return;
+        }
+
+        using var limit = new CancellationTokenSource();
+        await Task.WhenAll(parts.Select(RemoveAsync)).ConfigureAwait(false);
+        if (_unanswered || limit.IsCancellationRequested)
+        {
+            // The next batch asks for a channel of its own.
+            DropChannel();
+            _nothingMoved = null;
+            _unanswered = false;
+        }
+
+        async Task RemoveAsync(string part)
+        {
+            string destination = part[..^".shh-part".Length];
+            try
+            {
+                SftpClient channel = Channel();
+                limit.CancelAfter(StopWait);
+
+                // Not one that another tab writes by now, or that the next copy goes on with.
+                using IDisposable? alone = await ClaimPlaceAsync(destination, batch).ConfigureAwait(false);
+                if (alone is not null && !_continued.TryGet(destination, out _))
+                {
+                    await channel.DeleteFileAsync(part, limit.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or OperationCanceledException)
+            {
+                // It is not there, or it stays: the next copy of that file replaces it.
+            }
+        }
+    }
+
+    /// <summary>Under <see cref="_channelGate"/>: the next request opens another channel.</summary>
+    private void ForgetChannel()
+    {
+        _copy = null;
+        _setsByName = false;
+        _knowsWhenClosed = false;
     }
 
     private async Task PingAsync()
@@ -3757,14 +4081,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         lock (_channelGate)
         {
             copy = _copy;
-            _copy = null;
-            _setsByName = false;
-            _knowsWhenClosed = false;
+            _noChannel = null;
+            ForgetChannel();
         }
 
+        CloseSilent();
+        CloseChannel(copy);
+    }
+
+    private static void CloseChannel(SftpClient? channel)
+    {
         try
         {
-            copy?.Dispose();
+            channel?.Dispose();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
@@ -3836,7 +4165,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             ex = inner;
         }
 
-        return ex is SshConnectionException or ObjectDisposedException || !_server.HasConnection;
+        return !_server.HasConnection || (ex is SshConnectionException or ObjectDisposedException && !_unanswered);
     }
 
     /// <summary>
@@ -3980,6 +4309,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch, string? route = null)
     {
+        Moved();
+        if (done > 0)
+        {
+            Interlocked.Exchange(ref _byteAt, Environment.TickCount64);
+        }
+
         DateTime now = DateTime.UtcNow;
         bool last = total > 0 && done == total;
 
@@ -4048,6 +4383,25 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
+    /// <summary>
+    /// Closes a server file that was read. When the server has stopped answering nobody waits for that: it would be
+    /// another minute, and the file goes with its channel.
+    /// </summary>
+    private readonly struct SourceEnd(SftpFileStream source) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Task closing = source.DisposeAsync().AsTask();
+            if (CurrentItem.Value?.Silence is null)
+            {
+                await closing.ConfigureAwait(false);
+                return;
+            }
+
+            _ = closing.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+    }
+
     private static string OneLine(string message)
     {
         string line = FileWords.Reason(message);
@@ -4097,7 +4451,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                             break;
                         case CopyDirection.ToServer:
                         case CopyDirection.OnThisPc:
-                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), batch.Filter, counted, stop).ConfigureAwait(false);
+                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), item.Seen is not null, batch.Filter, counted, stop).ConfigureAwait(false);
                             break;
                         default:
                             throw new NotSupportedException("unknown copy direction");
@@ -4137,12 +4491,14 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private SftpClient ListingChannel()
     {
+        // The copy's own first: the server may allow only one more, and the count can be done without.
+        _ = OpenChannel();
         SftpClient listing = _server.OpenCopyChannel();
         listing.BufferSize = ReadBlock;
         return listing;
     }
 
-    private async Task CountLocalAsync(string path, FileFilter filter, Counted counted, CancellationToken stop)
+    private async Task CountLocalAsync(string path, bool synchronise, FileFilter filter, Counted counted, CancellationToken stop)
     {
         IReadOnlyList<FileEntry> entries;
         try
@@ -4164,9 +4520,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (entry.Kind == FileKind.Folder && filter.Takes(entry.Name, folder: true))
             {
-                await CountLocalAsync(Path.Combine(path, entry.Name), filter, counted, stop).ConfigureAwait(false);
+                await CountLocalAsync(Path.Combine(path, entry.Name), synchronise, filter, counted, stop).ConfigureAwait(false);
             }
-            else if (entry.Kind == FileKind.File && filter.Takes(entry.Name, folder: false))
+            else if ((synchronise ? entry.AsItIs : entry).Kind == FileKind.File && filter.Takes(entry.Name, folder: false))
             {
                 // A link inside a copied folder is skipped by the copy, so it is not counted.
                 counted.Files++;
@@ -4342,6 +4698,44 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public volatile bool SkipAll;
 
         public volatile bool Stopped;
+
+        private const string AndAllAfter = "left, and all after it: the server does not answer";
+
+        /// <summary>So many times in a row the server is waited for in vain.</summary>
+        private const int MostSilences = 3;
+
+        /// <summary>The <see cref="Silences"/> there were when it last answered.</summary>
+        private volatile int _answeredAfter;
+
+        /// <summary>How often it did not answer one file, or those that went side by side, or gave no channel.</summary>
+        public int Silences { get; private set; }
+
+        /// <summary>To go on is of no use: each file would wait out its minute, for as many as there are.</summary>
+        public bool GivesUp => Silences - _answeredAfter >= MostSilences;
+
+        /// <summary>It gave up, and something was left that nobody tried.</summary>
+        public bool LeftSome { get; private set; }
+
+        public void NotAnswered() => Silences++;
+
+        public void Answered() => _answeredAfter = Silences;
+
+        /// <summary>One that still waited for its question.</summary>
+        public void Leave(string name)
+        {
+            LeftSome = true;
+            Failed.Add(new CopyProblem(name, "left: the server does not answer"));
+        }
+
+        /// <summary>Names the first one nobody tried, in full, as it can be deep in a tree; what comes after it there, and after its folders, is left too.</summary>
+        public void LeaveFrom(string path)
+        {
+            LeftSome = true;
+            if (!Failed.Any(problem => problem.Reason == AndAllAfter))
+            {
+                Failed.Add(new CopyProblem(path, AndAllAfter));
+            }
+        }
 
         /// <summary>The file being copied, 1-based, files only (PLAN.md 7.1); with small files at once, the last one started.</summary>
         public int FileNumber => Volatile.Read(ref _fileNumber);

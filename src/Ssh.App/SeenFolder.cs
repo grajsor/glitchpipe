@@ -10,9 +10,13 @@ namespace Ssh.App;
 internal sealed record SeenThere(FileEntry? Entry, SeenFolder? Inside = null);
 
 /// <summary>What a folder that only one side has held when it was read, at every depth (PLAN.md 7.1).</summary>
-internal sealed class SeenFolder(SeenFolder? parent = null)
+/// <param name="parent">The folder it is in, when only that side has that one too.</param>
+/// <param name="skip">The window's <c>skip</c>; a folder in another has that one's.</param>
+internal sealed class SeenFolder(SeenFolder? parent = null, FileFilter? skip = null)
 {
-    /// <summary>Links, devices, pipes and sockets: they are never copied and never deleted.</summary>
+    private readonly FileFilter _skip = parent?._skip ?? skip ?? FileFilter.None;
+
+    /// <summary>Links, devices, pipes and sockets, and what <c>skip</c> names: they are never copied and never deleted.</summary>
     private readonly HashSet<string> _leftOut = new(StringComparer.Ordinal);
 
     public Dictionary<string, FileEntry> Files { get; } = new(StringComparer.Ordinal);
@@ -46,10 +50,13 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
         }
     }
 
-    /// <summary>True for what the window already said does not go with the folder: a link, or a folder nobody could read.</summary>
-    public bool LeavesOut(FileEntry child) => child.Kind == FileKind.Folder
+    /// <summary>
+    /// True for what the window already said does not go with the folder: a link, a folder nobody could
+    /// read, or what <c>skip</c> names, also when it has come since.
+    /// </summary>
+    public bool LeavesOut(FileEntry child) => !_skip.Takes(child.Name, child.Kind == FileKind.Folder) || (child.Kind == FileKind.Folder
         ? Folders.TryGetValue(child.Name, out SeenFolder? folder) && folder.Unread
-        : child.Kind != FileKind.File && _leftOut.Contains(child.Name);
+        : child.Kind != FileKind.File && _leftOut.Contains(child.Name));
 
     /// <summary>The folder's own entries are the ones seen, and there are no others.</summary>
     public bool Holds(IReadOnlyCollection<FileEntry> now) =>
@@ -81,7 +88,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
 
     /// <summary>A plain file with the size and time of the one seen.</summary>
     public static bool IsSameFile(FileEntry was, FileEntry? now) =>
-        now is not null && was.Kind == FileKind.File && now.Kind == FileKind.File && was.Size == now.Size && was.Changed == now.Changed;
+        now is { Kind: FileKind.File, NotAFile: null } && was.Kind == FileKind.File && was.Size == now.Size && was.Changed == now.Changed;
 
     public static string Join(bool local, string folder, string name) =>
         local ? Path.Combine(folder, name) : folder == "/" ? "/" + name : folder + "/" + name;
@@ -95,9 +102,13 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
         if (channel is null)
         {
             // Windows drops the last dot or blank of a name: this would list another folder, maybe the one it is in.
-            return Path.GetFileName(folder) is { Length: > 0 } name && FileNames.WindowsProblem(name) is { } problem
-                ? throw new IOException(problem)
-                : await new LocalFiles().ListAsync(folder, stop).ConfigureAwait(false);
+            if (Path.GetFileName(folder) is { Length: > 0 } name && FileNames.WindowsProblem(name) is { } problem)
+            {
+                throw new IOException(problem);
+            }
+
+            IReadOnlyList<FileEntry> here = await new LocalFiles().ListAsync(folder, stop).ConfigureAwait(false);
+            return [.. here.Select(entry => entry.AsItIs)];
         }
 
         var entries = new List<FileEntry>();

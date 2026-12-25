@@ -5,13 +5,25 @@ namespace Ssh.App;
 /// <summary>What the lines add up to, in files (PLAN.md 7.1, synchronise).</summary>
 internal readonly record struct SyncCounts(int ToRight, int ToLeft, int DeleteLeft, int DeleteRight, int Unsure)
 {
+    /// <summary>Of <see cref="ToRight"/>, those that go over a newer file.</summary>
+    public int OlderToRight { get; init; }
+
+    /// <summary>Of <see cref="ToLeft"/>, those that go over a newer file.</summary>
+    public int OlderToLeft { get; init; }
+
     public int Copies => ToRight + ToLeft;
 
+    public int Older => OlderToRight + OlderToLeft;
+
     public int Deletes => DeleteLeft + DeleteRight;
+
+    /// <summary>A file is deleted, or a newer one goes for an older: Start asks first.</summary>
+    public bool LosesFiles => Deletes + Older > 0;
 }
 
 /// <summary>What differs between two folders, and what is to be done about it (PLAN.md 7.1, synchronise).</summary>
-internal sealed class SyncList(SyncSide left, SyncSide right, IReadOnlyList<SyncLine> lines, int same, int links, int others, int unread)
+internal sealed class SyncList(
+    SyncSide left, SyncSide right, IReadOnlyList<SyncLine> lines, int same, int links, int others, int skipped, int unread, FileFilter skip)
 {
     public SyncSide Left => left;
 
@@ -26,6 +38,12 @@ internal sealed class SyncList(SyncSide left, SyncSide right, IReadOnlyList<Sync
 
     /// <summary>Devices, pipes and sockets.</summary>
     public int Others => others;
+
+    /// <summary>What <see cref="Skip"/> names, a folder as one.</summary>
+    public int Skipped => skipped;
+
+    /// <summary>What the list was read without: the copies leave it out too, in whole folders.</summary>
+    public FileFilter Skip => skip;
 
     /// <summary>Folders that could not be read.</summary>
     public int Unread => unread;
@@ -42,7 +60,11 @@ internal sealed class SyncList(SyncSide left, SyncSide right, IReadOnlyList<Sync
     {
         int Of(SyncChoice choice) => lines.Where(line => line.Choice == choice).Sum(line => line.Files);
         return new SyncCounts(
-            Of(SyncChoice.ToRight), Of(SyncChoice.ToLeft), Of(SyncChoice.DeleteLeft), Of(SyncChoice.DeleteRight), Of(SyncChoice.Unsure));
+            Of(SyncChoice.ToRight), Of(SyncChoice.ToLeft), Of(SyncChoice.DeleteLeft), Of(SyncChoice.DeleteRight), Of(SyncChoice.Unsure))
+        {
+            OlderToRight = lines.Count(line => line.ReplacesNewer && line.Choice == SyncChoice.ToRight),
+            OlderToLeft = lines.Count(line => line.ReplacesNewer && line.Choice == SyncChoice.ToLeft),
+        };
     }
 
     /// <summary>
@@ -75,14 +97,31 @@ internal sealed class SyncList(SyncSide left, SyncSide right, IReadOnlyList<Sync
         return [.. copies, .. deletes];
     }
 
-    /// <summary>The question before anything is deleted.</summary>
+    /// <summary>The question before anything is deleted or a newer file replaced; its numbers add up to those of the line that counts.</summary>
     public string Question(SyncCounts counts)
     {
         SyncSide side = counts.DeleteLeft > 0 ? left : right;
-        string copies = counts.Copies > 0 ? string.Create(CultureInfo.InvariantCulture, $"copy {counts.Copies:N0} and ") : string.Empty;
-        return copies + (side.Local
-            ? string.Create(CultureInfo.InvariantCulture, $"move {counts.Deletes:N0} to the Recycle Bin?")
-            : string.Create(CultureInfo.InvariantCulture, $"delete {counts.Deletes:N0} on {side.Name}? it cannot be undone"));
+        int others = counts.Copies - counts.Older;
+        var parts = new List<string>();
+        if (others > 0)
+        {
+            parts.Add($"copy {Number(others)}");
+        }
+
+        if (counts.Older > 0)
+        {
+            parts.Add(counts.Older == 1 ? "replace 1 newer file with an older one" : $"replace {Number(counts.Older)} newer files with older ones");
+        }
+
+        if (counts.Deletes > 0)
+        {
+            parts.Add(side.Local ? $"move {Number(counts.Deletes)} to the Recycle Bin" : $"delete {Number(counts.Deletes)} on {side.Name}");
+        }
+
+        string all = parts.Count > 1 ? $"{string.Join(", ", parts[..^1])} and {parts[^1]}" : string.Concat(parts);
+        return counts.Older > 0 || (counts.Deletes > 0 && !side.Local) ? $"{all}? it cannot be undone" : $"{all}?";
+
+        static string Number(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
     }
 
     /// <summary>Under the name the other side already has: only its case can differ.</summary>

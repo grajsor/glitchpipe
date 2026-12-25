@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -21,7 +22,20 @@ internal sealed class FileSearch(
     /// <summary>It stops after this many.</summary>
     public const int Most = 10_000;
 
+    /// <summary>
+    /// ERROR_CANT_ACCESS_FILE: what Windows says of a name of 0 bytes that is no ordinary file, as the Store's stand-ins
+    /// for its programs are (python.exe), or a link that WSL made. Nothing in it is missed.
+    /// </summary>
+    private const int NoContent = unchecked((int)0x80070780);
+
     private readonly Lock _lock = new();
+
+    /// <summary>The folders to look in, those nearest the top first. It ends when <see cref="_done"/> is as many as were put in.</summary>
+    private readonly Channel<(int Depth, int Number, string Path)> _folders =
+        Channel.CreateUnboundedPrioritized<(int Depth, int Number, string Path)>();
+
+    private int _put;
+    private int _done;
     private List<FoundFile> _new = [];
     private int _found;
     private int _looked;
@@ -44,29 +58,31 @@ internal sealed class FileSearch(
     /// </summary>
     public async Task RunAsync(CancellationToken stop)
     {
-        SftpClient? channel = null;
+        using ServerReads? server = side is RemoteFiles files ? new ServerReads(files, files.OpenCopyChannel(), withText: text.Length > 0, stop) : null;
+        Put(0, top);
         try
         {
-            channel = (side as RemoteFiles)?.OpenCopyChannel();
-            var folders = new Queue<string>([top]);
-            while (!IsFull && folders.TryDequeue(out string? folder))
-            {
-                stop.ThrowIfCancellationRequested();
-                await LookInAsync(channel, folder, folders, stop).ConfigureAwait(false);
-            }
+            // A folder on a server is four round trips, one after the other, so several are asked for at once. On
+            // this PC they go one by one: a disk is slower when it is read in many places.
+            await Parallel.ForEachAsync(
+                _folders.Reader.ReadAllAsync(stop),
+                new ParallelOptions { MaxDegreeOfParallelism = server is null ? 1 : CopyQueue.Lanes, CancellationToken = stop },
+                async (folder, token) =>
+                {
+                    await LookInAsync(server, folder.Path, folder.Depth, token).ConfigureAwait(false);
+                    if (Interlocked.Increment(ref _done) == Volatile.Read(ref _put))
+                    {
+                        _folders.Writer.Complete();
+                    }
+                }).ConfigureAwait(false);
         }
-        finally
+        catch (OperationCanceledException) when (IsFull && !stop.IsCancellationRequested)
         {
-            try
-            {
-                channel?.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
-            {
-                // The connection is already gone.
-            }
+            // Enough was found.
         }
     }
+
+    private void Put(int depth, string folder) => _folders.Writer.TryWrite((depth, Interlocked.Increment(ref _put), folder));
 
     private bool IsFull
     {
@@ -79,20 +95,30 @@ internal sealed class FileSearch(
         }
     }
 
-    private async Task LookInAsync(SftpClient? channel, string folder, Queue<string> folders, CancellationToken stop)
+    /// <summary>Stops everything beside it too: another folder may have a million names to come, another file gigabytes.</summary>
+    private void EndWhenFull()
+    {
+        if (IsFull)
+        {
+            throw new OperationCanceledException();
+        }
+    }
+
+    private async Task LookInAsync(ServerReads? server, string folder, int depth, CancellationToken stop)
     {
         var toRead = new List<FileEntry>();
         try
         {
-            await foreach (FileEntry entry in ListAsync(channel, folder, stop).ConfigureAwait(false))
+            await foreach (FileEntry entry in ListAsync(server?.Channel, folder, stop).ConfigureAwait(false))
             {
                 bool isFolder = entry.Kind == FileKind.Folder;
                 bool fits = names.IsEmpty || names.Fits(entry.Name, isFolder);
 
                 // The server's /proc is no place of files: some never end, most of those listed with
-                // 0 bytes, and one with all of the memory there can be.
-                bool read = fits && text.Length > 0 && entry is { Kind: FileKind.File, Size: > 0 } &&
-                    !(channel is not null && (folder + "/").StartsWith("/proc/", StringComparison.Ordinal));
+                // 0 bytes, and one with all of the memory there can be. On this PC the list says 0 bytes
+                // for a new file until the program that writes it closes it: only the file itself knows.
+                bool read = fits && text.Length > 0 && entry.Kind == FileKind.File &&
+                    (server is null || (entry.Size > 0 && !(folder + "/").StartsWith("/proc/", StringComparison.Ordinal)));
                 if (read && !entry.OnlyInCloud)
                 {
                     toRead.Add(entry);
@@ -104,13 +130,10 @@ internal sealed class FileSearch(
 
                 if (isFolder && inside)
                 {
-                    folders.Enqueue(side.Join(folder, entry.Name));
+                    Put(depth + 1, side.Join(folder, entry.Name));
                 }
 
-                if (IsFull)
-                {
-                    return;
-                }
+                EndWhenFull();
             }
         }
         catch (Exception ex) when (IsFailure(ex))
@@ -123,7 +146,7 @@ internal sealed class FileSearch(
 
         if (toRead.Count > 0)
         {
-            await ReadAsync(channel, folder, toRead, stop).ConfigureAwait(false);
+            await ReadAsync(server, folder, toRead, stop).ConfigureAwait(false);
         }
     }
 
@@ -131,12 +154,9 @@ internal sealed class FileSearch(
     {
         if (channel is not null)
         {
-            await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+            await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
             {
-                if (file.Name is not ("." or ".."))
-                {
-                    yield return RemoteFiles.Entry(file);
-                }
+                yield return RemoteFiles.Entry(file);
             }
 
             yield break;
@@ -156,51 +176,32 @@ internal sealed class FileSearch(
     }
 
     /// <summary>Several files side by side: on a server each is a few round trips.</summary>
-    private async Task ReadAsync(SftpClient? channel, string folder, List<FileEntry> files, CancellationToken stop)
-    {
-        // Also when the list is full: another file may still have gigabytes to go.
-        using var end = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        try
+    private Task ReadAsync(ServerReads? server, string folder, List<FileEntry> files, CancellationToken stop) => Parallel.ForEachAsync(
+        files,
+        new ParallelOptions { MaxDegreeOfParallelism = CopyQueue.Lanes, CancellationToken = stop },
+        async (entry, token) =>
         {
-            await Parallel.ForEachAsync(
-                files,
-                new ParallelOptions { MaxDegreeOfParallelism = CopyQueue.Lanes, CancellationToken = end.Token },
-                async (entry, token) =>
-                {
-                    bool found = false;
-                    bool unread = false;
-                    try
-                    {
-                        found = await HasTextAsync(channel, folder, entry, token).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (IsFailure(ex))
-                    {
-                        unread = true;
-                    }
+            bool found = false;
+            bool unread = false;
+            try
+            {
+                found = await HasTextAsync(server, folder, entry, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsFailure(ex))
+            {
+                unread = true;
+            }
 
-                    Count(folder, entry, found, unread);
-                    if (IsFull)
-                    {
-                        await end.CancelAsync().ConfigureAwait(false);
-                    }
-                }).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (IsFull && !stop.IsCancellationRequested)
-        {
-            // Enough was found.
-        }
-    }
+            Count(folder, entry, found, unread);
+            EndWhenFull();
+        });
 
-    private async Task<bool> HasTextAsync(SftpClient? channel, string folder, FileEntry entry, CancellationToken stop)
+    private async Task<bool> HasTextAsync(ServerReads? server, string folder, FileEntry entry, CancellationToken stop)
     {
         string path = side.Join(folder, entry.Name);
-        if (channel is not null)
+        if (server is not null)
         {
-            SftpFileStream remote = await channel.OpenAsync(path, FileMode.Open, FileAccess.Read, stop).ConfigureAwait(false);
-            await using (remote.ConfigureAwait(false))
-            {
-                return await ViewerFind.ContainsAsync(remote, entry.Size, text, stop).ConfigureAwait(false);
-            }
+            return await HasTextThereAsync(server, path, entry.Size, stop).ConfigureAwait(false);
         }
 
         if (FileNames.WindowsProblem(entry.Name) is { } problem)
@@ -209,16 +210,52 @@ internal sealed class FileSearch(
             throw new IOException(problem);
         }
 
-        var local = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete,
-            bufferSize: 0,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        FileStream local;
+        try
+        {
+            local = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 0,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+        }
+        catch (IOException ex) when (entry.Size == 0 && ex.HResult == NoContent)
+        {
+            return false;
+        }
+
         await using (local.ConfigureAwait(false))
         {
             return await ViewerFind.ContainsAsync(local, local.Length, text, stop).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> HasTextThereAsync(ServerReads server, string path, long size, CancellationToken stop)
+    {
+        await server.Files.WaitAsync(stop).ConfigureAwait(false);
+        try
+        {
+            SftpFileStream file = await server.Channel.OpenAsync(path, FileMode.Open, FileAccess.Read, stop).ConfigureAwait(false);
+            await using (file.ConfigureAwait(false))
+            {
+                int reads = 0;
+                try
+                {
+                    return await ViewerFind.ContainsAsync(file, size, text, stop, () => file.MaxReadAhead = server.ReadsAhead(reads++)).ConfigureAwait(false);
+                }
+                catch (SshOperationTimeoutException)
+                {
+                    // It ends the search; the file's close, which nobody answers either, would hold that up as long again.
+                    server.Channel.OperationTimeout = TimeSpan.FromSeconds(1);
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _ = server.Files.Release();
         }
     }
 
@@ -226,6 +263,11 @@ internal sealed class FileSearch(
     {
         lock (_lock)
         {
+            if (_found >= Most)
+            {
+                return; // from another folder, before it heard of the end
+            }
+
             if (entry.Kind != FileKind.Folder)
             {
                 _looked++;
@@ -236,7 +278,7 @@ internal sealed class FileSearch(
                 _unread++;
             }
 
-            if (found && _found < Most)
+            if (found)
             {
                 _found++;
                 _new.Add(new FoundFile(side is LocalFiles, folder, entry));
@@ -245,6 +287,62 @@ internal sealed class FileSearch(
     }
 
     private bool IsFailure(Exception ex) => ex is not OperationCanceledException && !gone(ex);
+
+    /// <summary>The search's own channel, and what its folders and files side by side on it have to share.</summary>
+    private sealed class ServerReads : IDisposable
+    {
+        /// <summary>What SSH.NET asks for in one read.</summary>
+        private const int Block = 32 * 1024;
+
+        /// <summary>How much may be on the way, as for a copy: the terminal is on the same connection, and its answers wait behind it.</summary>
+        private readonly CopyPace _pace = new();
+
+        private readonly CancellationTokenSource _ended;
+
+        public ServerReads(RemoteFiles server, SftpClient channel, bool withText, CancellationToken stop)
+        {
+            Channel = channel;
+
+            // A server answers one after the other: with slow folders the last of six waits for the five before it too,
+            // so a minute without an answer does not say yet that none comes.
+            channel.OperationTimeout = TimeSpan.FromMinutes(3);
+            _ended = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            if (withText)
+            {
+                _pace.Start(server.PingAsync, _ended.Token);
+            }
+        }
+
+        public SftpClient Channel { get; }
+
+        /// <summary>The files that are read at once, whatever folders they are in.</summary>
+        public SemaphoreSlim Files { get; } = new(CopyQueue.Lanes);
+
+        /// <summary>
+        /// How many blocks of a file to ask for ahead, its share of what may be on the way; few at first, as a find can
+        /// be at its start.
+        /// </summary>
+        public int ReadsAhead(int readsBefore)
+        {
+            int share = _pace.Limit / Block / Math.Max(1, CopyQueue.Lanes - Files.CurrentCount);
+            return Math.Clamp(share, 1, readsBefore < 8 ? 4 : int.MaxValue);
+        }
+
+        public void Dispose()
+        {
+            _ended.Cancel();
+            _ended.Dispose();
+            Files.Dispose();
+            try
+            {
+                Channel.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
+            {
+                // The connection is already gone.
+            }
+        }
+    }
 }
 
 /// <summary>A name that fits, and the folder it is in, on this PC or the server.</summary>

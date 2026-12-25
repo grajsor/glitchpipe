@@ -1130,12 +1130,13 @@ it in words.
 **The synchronise window.** `Synchronise…` opens the modal `SynchroniseDialog` with page
 `SynchronisePage`, 960 wide (at most the main window's width less 48) and 480 high inside, whatever is in
 it; its title has both folders, a long one with `…` in its middle: `which way` with the combo `SynchroniseWay` (336 to 500 wide, as its longest text needs; it has the
-keyboard first) and 24 px on the box `also the folders inside` (`SynchroniseInside`); a `Card` with the
+keyboard first) and 24 px on the box `also the folders inside` (`SynchroniseInside`); under it `skip` with its field (`SynchroniseSkip`, what is wrong with it beside it in `Bad`); a `Card` with the
 list `SynchroniseList` on the `FileRow` style, 12 px, its `FileHeadingPlain`s the two sides' names; and
 the line that counts (`SynchroniseCounts`, wrapping; three spaces between its parts, the signs in their
 colours, `the same` and what is left out in `Dim`, what could not be read in `Warn`, a reading that
-stopped in `Bad`) beside `Start` (`SynchroniseStart`, default) and `Cancel` (`SynchroniseCancel`). The
-columns are the left name, `4.2 KB · 20:14` in `Dim` (132, right-aligned, the whole time with its seconds in the
+stopped in `Bad`) beside `Start` (`SynchroniseStart`, default) and `Cancel` (`SynchroniseCancel`). While it asks (7.1) the
+question stands in that line in `Warn`, and in the two buttons' place are `Copy and Delete`, `Copy` or `Delete` (`SynchroniseYes`) and `Back` (`SynchroniseBack`, with the keyboard). The
+columns are the left name, `4.2 KB · 20:14` in `Dim` (as wide as the longest needs, right-aligned, ` · newer` in `Warn` behind the one that an older file is to replace, the whole time with its seconds in the
 tooltip), the arrow (44), the right name and its size and time; the two names share the rest. A side that
 has nothing there shows `–` in `Dim`, a folder is in `Acc`, a line that is always left alone is in
 `Dim`, and `could not be read` stands where the size would. The arrow is a bold `RowArrow` button
