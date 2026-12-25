@@ -732,7 +732,9 @@ public sealed partial class LiveTests
         try
         {
             _ = NewKeyDirectory();
-            SshConnectException? error = await ConnectFailureAsync(ModernPort, DefaultKeyAuth());
+            SshConnectException? error = await ConnectFailureAsync(
+                ModernPort,
+                new AuthRequest { Kind = AuthKind.Key, AskPassword = _ => null, PasswordAfterKeyOnly = true });
 
             Assert.IsNotNull(error);
             Assert.AreEqual(
@@ -1609,7 +1611,7 @@ public sealed partial class LiveTests
     {
         SshConnectException? error = await JumpFailureAsync(2299, KeyAuth("client_ed25519"));
         Assert.IsNotNull(error);
-        StringAssert.StartsWith(error.Message, $"jump host jump could not reach [{TestHost}]:2299: ");
+        StringAssert.StartsWith(error.Message, $"jump host jump could not reach [{TestHost}]:2299: connect failed");
         Assert.IsTrue(error.Retryable);
     }
 
@@ -3045,7 +3047,7 @@ public sealed partial class LiveTests
         SshConnectException? error = await ConnectFailureAsync(LegacyPort, PasswordAuth());
 
         Assert.IsNotNull(error);
-        Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1", error.Message);
+        Assert.AreEqual("no common key exchange: server offers only diffie-hellman-group14-sha1 · too old for this app", error.Message);
 
         // The server's own kex failure is the end of this connection in its
         // log: sshd logs it and drops the connection, so anything it logged

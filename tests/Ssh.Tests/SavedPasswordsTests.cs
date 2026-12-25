@@ -64,11 +64,11 @@ public sealed class SavedPasswordsTests
             Assert.IsNull(SavedPasswords.Read(password.Target));
             Assert.IsTrue(password.TryAsJump(out JumpHost? jump, out string error), error);
             Assert.AreEqual(AuthKind.Password, jump!.Auth.Kind);
-            Assert.IsNull(jump.Auth.Password, "the tab asks for it");
+            Assert.IsNull(jump.Auth.SavedPassword!(), "the tab asks for it");
 
             SavedPasswords.Write(password.Target, "hop secret");
             Assert.IsTrue(password.TryAsJump(out jump, out _));
-            Assert.AreEqual("hop secret", jump!.Auth.Password, "a saved one is used without asking");
+            Assert.AreEqual("hop secret", jump!.Auth.SavedPassword!(), "a saved one is used without asking");
         }
         finally
         {
@@ -91,10 +91,10 @@ public sealed class SavedPasswordsTests
             Assert.AreEqual("~/.ssh/id_ed25519", jump.Auth.KeyPath);
 
             Assert.IsTrue(password.TryAsJump(out jump, out string error));
-            Assert.IsNull(jump!.Auth.Password, "the tab asks for it");
+            Assert.IsNull(jump!.Auth.SavedPassword!(), "the tab asks for it");
             SavedPasswords.Write(password.Target, "hop secret");
             Assert.IsTrue(password.TryAsJump(out jump, out _));
-            Assert.AreEqual("hop secret", jump!.Auth.Password);
+            Assert.AreEqual("hop secret", jump!.Auth.SavedPassword!());
 
             Assert.IsFalse((key with { User = "", AskUser = true }).TryAsJump(out _, out error));
             StringAssert.StartsWith(error, "jump host hop has no user");

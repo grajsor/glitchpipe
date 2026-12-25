@@ -294,6 +294,27 @@ public static class SavedPasswords
     }
 
     /// <summary>
+    /// <paramref name="session"/> was deleted or moved to another address: the password of the address it had goes,
+    /// a session's with another method too (a refused key goes on to it, PLAN.md 2.4), unless one of
+    /// <paramref name="others"/> still logs in with it (4.1). <paramref name="before"/> is the list it was in.
+    /// </summary>
+    public static void ForgetLeft(SavedSession session, IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> others)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(others);
+        string target = CredentialTargetOf(session, before);
+        if (NameOf(target) is { } name && (session.Auth == SavedSessionAuth.Password || LogsInWith(session)) &&
+            !others.Any(other => Same(other.Host, session.Host) && LogsInWith(other)))
+        {
+            ForgetUnused(target, others);
+        }
+
+        // As ReadForLogin: a server's users do not ignore case.
+        bool LogsInWith(SavedSession one) => one.Protocol == SessionProtocol.Ssh && Same(one.Target, target) &&
+            name.StartsWith(one.EffectiveUser + "@", StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The saved sessions changed from <paramref name="before"/> to <paramref name="after"/>: a remote desktop's
     /// password goes along when its jump host's address changed. Not <paramref name="except"/>'s: its own Save
     /// decides about it.

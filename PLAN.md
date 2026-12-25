@@ -44,9 +44,10 @@ to this file first.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
 - A changed key fails the connect: the tab ends `failed` with the reason on its
-  status line (the form closes), then asks in the tab's question card: the
-  stored and the new fingerprint, **Replace** or Cancel (the default). Cancel
-  leaves the ended tab's `Reconnect` and `Edit Session`, and Reconnect asks
+  status line (the form closes), then asks in the tab's question card, **Replace** or
+  Cancel (the default). The card shows both fingerprints and says that a change is
+  expected only when the server's keys were changed on purpose; otherwise someone may be
+  in between. Cancel leaves the ended tab's `Reconnect` and `Edit Session`, and Reconnect asks
   again. Replace removes the host's stored key of that type, saves the new one
   and connects again. An RDP tab's jump host keeps the hard failure.
 - Key types `known_hosts` already holds for a host are asked for first.
@@ -59,6 +60,13 @@ to this file first.
 - A new line is appended once, under a per-file lock with a re-read and an
   exact duplicate check, and flushed to disk; two concurrent first connects
   write one line.
+- When `known_hosts` is a link, what counts is the file it leads to: it is read again
+  when that file changes, and written there, so the link stays. A link whose file is not
+  there refuses the connect, `cannot read known_hosts: it is a link to <file>, which is not
+  there`, and makes nothing: else a changed or revoked key would pass for an unknown one.
+- A file that another program has open is tried again for up to a second before a connect
+  is refused, by every tab for itself. The window never waits for it: the form's row of
+  known keys stays hidden then, and Replace and Forget write in the background.
 
 ### 2.2 The allow-list
 
@@ -136,7 +144,7 @@ The form's authentication `method` is one of:
   `.pub` says `no <file>.pub beside the key`. For a saved session that does not
   already log in with that key it also offers `Use key for <name>`: the
   session's method becomes key and its key that file, saved at once, and a
-  saved password no session uses any more is forgotten, as the form's Save
+  saved password no other password session uses is forgotten, as the form's Save
   does. The command needs a POSIX `sh` on the server; a Windows server's
   `administrators_authorized_keys` is not handled.
 - **agent:** the keys an SSH agent holds; the agent signs and no key leaves
@@ -173,29 +181,74 @@ The form's authentication `method` is one of:
   total or the server's own limit; then the tab ends
   `disconnected · login failed` with `Reconnect` and `Edit Session…`. Escape
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The
-  asked password is never stored, and a reconnect asks again. The
-  keyboard-interactive fallback answers its first hidden prompt with the same
-  password; every further prompt is asked in the terminal, echoed ones showing
-  what is typed and hidden ones nothing, and the server's instruction text is
-  printed above them as plain text: direction marks are shown as `\uXXXX`,
-  never obeyed. Cancel or Escape refuses the method
-  (`authentication failed: keyboard-interactive was cancelled`); no answer
-  within 120 s of printing it says `authentication failed: no answer within
-  120 s`. The time a question is open does not count against the connection's
-  own limit, and the server has 120 s to answer a password, a code or the request
-  for one (a push to a phone, a slow directory); then the connect fails with `the
-  server did not answer the login within 120 s`. A server that asks more than 50
-  questions in one login is given up. Cancel closes the connection at once, and a
-  question goes with its connection, the password's too, in a tab and in an RDP tab's dialog. A server that asks for a second step after accepting the key or the
-  password (AuthenticationMethods publickey,keyboard-interactive or
-  password,keyboard-interactive) gets every prompt of that step asked in the
-  terminal the same way, before any password fallback; the accepted password
-  is never sent again unasked. A refused key brings no second step. A connect
-  from the connection dialog asks the server's prompts in the terminal too: the
-  dialog steps aside and comes back after the question. A proxy password is
+  asked password is never stored, and a reconnect asks again. A proxy password is
   asked in the terminal before the login lines
   (`Password for proxy <user>@<proxy>: `, hidden), or stays in the form when
   Connect was pressed there.
+  - **Whose password it is** is said by the app, never only by a server. After anything
+    a server has said in the login (its banner, an instruction, a question of its own)
+    the lines `Please enter login information for <host>.` / `Username: <user>` are
+    printed again above the next question for a password, the tab's own or a jump
+    host's, in one piece with it. What a server says while a question is open is
+    printed when that question has ended. A passphrase goes to no server and needs no
+    such lines, and an RDP tab's page always names the jump host.
+  - **The server's own questions (keyboard-interactive).** The first hidden prompt gets
+    the password, unless it names a code, a token, a PIN or another factor, or has no
+    words at all (`> `). Such a prompt is asked as the server words it, and the password
+    goes to the next hidden prompt that names none. The words that count are those of
+    the usual login modules and of the languages they are translated to (`code`,
+    `passcode`, `token`, `OTP`, `PIN`, `one-time`, `verification`, `second factor`,
+    `phone`, `challenge`; `kod`, `Einmal…`, `usage unique`, `код`, `验证码`, `인증번호` and
+    the like). An account in the prompt (`Password for me@codehost:`) does not count, nor
+    does the login's own user or host (`Password for push01:`). A notice above the
+    question (`Approved users only.`) counts only with a word that means nothing else,
+    such as `code` or `token`. SSSD's `First Factor`, a Cisco switch's `User Access
+    Verification` and the Danish `adgangskode` are the password. No list is complete, so
+    where the password is typed for such a prompt the question is the server's words, not the
+    app's `Password: `. A server that takes the password only this way gives the same
+    three tries, each of them the whole login again, its code too. Once the password
+    method has used up its tries, keyboard-interactive is not started.
+  - **How they are asked:** in the terminal, echoed ones showing what is typed and
+    hidden ones nothing, with who asks in front, as ssh(1) does: `(user@host)
+    Verification code: `, a jump host with its own user and host. A question of several
+    lines (Duo's choices) is printed whole, its last line being the question; of a line
+    longer than 200 characters, and of more than 40 lines, the end is kept. The server's
+    instruction text is printed above them as plain text: direction marks are shown as
+    `\uXXXX`, never obeyed. A connect from the connection dialog asks there too: the
+    dialog steps aside and comes back after the question.
+  - **Cancel and time:** Cancel or Escape ends the login there and asks nothing more
+    (`authentication failed: keyboard-interactive was cancelled`); no answer
+    within 120 s of printing it says `authentication failed: no answer within
+    120 s`. The time a question is open does not count against the connection's
+    own limit, and the server has 120 s to answer a password, a code or the request
+    for one (a push to a phone, a slow directory); then the connect fails with `the
+    server did not answer the login within 120 s`. A server that asks more than 50
+    questions in one login is given up. Cancel closes the connection at once, and a
+    question goes with its connection, the password's too, in a tab and in an RDP tab's
+    dialog. One that is still open when the server lets the login in (a push approved
+    meanwhile) or asks something else ends unanswered.
+  - **A second step.** A server that wants one more step after it accepted the key or the
+    password (AuthenticationMethods publickey,keyboard-interactive or
+    password,keyboard-interactive) gets every prompt of that step asked in the
+    terminal the same way, before any password fallback; the accepted password
+    is never sent again unasked, but for one case: a server that took a password nobody
+    typed by keyboard-interactive and then wants it by the password method too. A
+    password it wants after the key (or the agent's) is
+    asked in the terminal, from the connection dialog too. A refused key brings no
+    second step, nor does a server that lists other methods after the password it took.
+  - **What failed is said as it was:** `authentication failed: the server accepted the key
+    and refused the next step`, or `… and also wants publickey`, in a tab as in the form.
+    If a code was asked too, it is `… refused the password or the code`, since either may
+    be wrong; another question of the server's is `the answer`. A key and then the
+    password refused are both named. An RDP tab's dialog says the same at the next
+    question. `the password has expired · the server wants a new one · change it there
+    first` is not retried, and the password does not count as refused.
+    When the server does not take the method at all, the message says so and
+    names what it takes: `the server does not offer password authentication · it takes
+    publickey`.
+  - **The server's banner** (a notice, or why an account is refused) is printed in the
+    terminal, cleaned like the instruction text, at most 40 lines; a jump host's too.
+    Not in an RDP tab, which has no terminal.
 - **kerberos:** `gssapi-with-mic` (RFC 4462 section 3) with the Kerberos V5
   mechanism, through Windows SSPI: the logged-on user's ticket for
   `host/<host as typed>`. No GSSAPI key exchange (it would replace the
@@ -206,10 +259,15 @@ The form's authentication `method` is one of:
 `id_ed25519` in the key folder (`%USERPROFILE%\.ssh`):
 
 1. every one that loads without a passphrase is offered, in that order, in
-   one connection;
+   one connection; one that cannot be read is passed over, and named only when no
+   key is left to offer, before the login goes on as in 3;
 2. if none does, the agent signs with any of them it holds; else the first
    encrypted one asks for its passphrase;
-3. if there are none: `no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)`;
+3. if there are none, the login goes on to the password, by the password method or the
+   server's own questions (the user, 2026-12-24): the tab asks in its terminal, and the
+   form switches to password and says `no default key in ~/.ssh (id_rsa, id_ecdsa,
+   id_ed25519) · enter the password`. If the server takes no password either, the
+   message says both;
 4. if the server refuses them all, the message names every key offered.
 
 **A refused key falls back to the password,** like ssh(1), when the server
@@ -217,7 +275,8 @@ still lists `password` or `keyboard-interactive`. In the connection dialog the
 form switches to password auth, says `authentication failed: the server refused
 the key … · enter the password` and focuses the password box. A tab opened
 outside the dialog asks in its terminal, on the same connection (a saved
-password answers first, 2.4).
+password answers first, 2.4), when the server lists `password`; with only
+`keyboard-interactive` it asks nothing and ends with the refused key.
 
 **Kerberos messages** say what to fix: `kerberos: the domain does not know
 host/x · use the host's full name`, `kerberos: this Windows logon has no
@@ -234,7 +293,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.30`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.31`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -271,7 +330,9 @@ patch is written to be offered upstream; what upstream takes leaves it.
   from then on, so that nothing sends it again by itself: until a login with a
   saved password works, a password is saved or the session is opened anew. A connection lost right
   after the saved password was sent, twice in a row, counts as refused; a wrong code
-  after an accepted password does not.
+  after an accepted password does not, by whichever method it was accepted, nor does Cancel at a question after it, nor
+  a server that says goodbye because it has too many connections or is going down. The saved password of a jump host's own session
+  goes by the same rules, each jump host for itself.
 - Credential Manager's names ignore case: a password saved or removed under a name
   replaces or removes the one in other capitals too.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
@@ -379,13 +440,17 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
   the form opens. A changed target moves a saved password, but never over one
-  that is saved for the new target: that one stays. Switching away from
-  password auth forgets it (unless another session uses that target). The
+  that is saved for the new target: that one stays. When a session with another method
+  moves to another address, the password saved for the old one is forgotten, not taken
+  along. No move forgets one that another saved session logs in with (4.1). Switching away
+  from password auth forgets it (unless another password session uses that target). The
   password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
   the stored password at once (not on Save); `never offered` with `ask again`
   clears a save-offer Never mark. Both show when the password is saved and the
-  target is also marked never.
+  target is also marked never. A saved ssh session with another method shows
+  `a password is saved for this address` with the same `Forget saved password` when one
+  is, since a refused key goes on to it (2.4).
 - The host row says which keys `known_hosts` holds for the host and port:
   `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
   entry for that host at once (not on Save). No entries, no row. An ssh session
@@ -488,10 +553,10 @@ them shown. Empty or `default` means Settings' value (5).
 
 | Option | Values |
 |---|---|
-| keepalive | seconds between keepalives, 0 off, up to 3600; default 30 |
+| keepalive | seconds between keepalives, 0 off, up to 3600; default 30; three unanswered are a loss (3.7) |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
-| commands after login | up to 10 lines of 200 characters, typed into the shell in order after its first output (or 2 s), each with Enter; again for every new shell of the session |
+| commands after login | up to 10 lines of 200 characters, typed into the shell in order, each with Enter, the first 200 ms after its first output (or after 2 s), the others 200 ms apart; again for every new shell of the session |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
@@ -730,7 +795,15 @@ refusal should decide (7.1).
   and it shows `Reconnect` and
   `Edit Session…`; `r` in that terminal reconnects, as after a loss. SSH.NET raises
   `ShellStream.Closed` only for the server's channel close, so a loss is "no
-  channel close within 500 ms of the end".
+  channel close within 500 ms of the end". A shell that fails right after its start
+  while the connection stays up ends nothing: the tab goes on without one (3.16), and
+  from then on the end of its connection is a loss.
+- **A silent server is a loss too.** When a server that has answered before leaves a
+  request unanswered for three keepalive intervals (at least 15 s), the connection is
+  given up: `no answer from the server for 90 s`. That is how a server that died
+  behind a jump host or a proxy is noticed, whose own connection stays up. Not with
+  keepalives off, not for a server that never answers them, and time the PC sleeps does
+  not count.
 - **The tab keeps its terminal and scrollback** and says how it will retry.
   With `reconnect automatically` on (Settings → Connections, the
   default) it writes
@@ -745,7 +818,10 @@ refusal should decide (7.1).
   and the tab waits with `Reconnect` and `Edit Session…`. The time is the
   waits and the attempts added up, an attempt counting at most a minute (and
   its `wakeWait`, when it wakes the server first), so
-  time the PC sleeps does not count. `r` or Reconnect
+  time the PC sleeps does not count. The time and the delays start again only once a
+  connection has lasted a minute: one that is lost right after each login goes on
+  with them (`reconnecting in 15 s`) and is given up too, with
+  `[connection lost: reason · given up after 10 minutes · press r to retry]`. `r` or Reconnect
   tries at once and starts the schedule and the give-up time again; Escape
   gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
@@ -778,7 +854,11 @@ refusal should decide (7.1).
   `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` seconds replace every
   delay and the give-up time.
 - **Only what can work later is retried:** an unreachable server, a timeout,
-  a cut connection. A refusal (auth, host key, algorithms) stops at once and
+  a cut connection, also between the login and the shell, a server that says goodbye because it has too many
+  connections or is going down. A login that failed is not repeated by itself when the server says why. When the
+  line is only cut after it has refused a key, that may be why or not (of two keys the first may be refused at
+  every login): the second time in a row at the same login, a jump host's too, ends the reconnect (a saved
+  password sent after the key: 2.4). A refusal (auth, host key, algorithms) stops at once and
   ends the tab with the reason on the status line and `Reconnect`/`Edit
   Session…` (no dialog); a changed host key is never retried into. So does an
   attempt that never reached the server because a question was declined or a
@@ -822,7 +902,11 @@ moves bytes, and `known_hosts` gets the target's name.
   does not reconnect on its own (3.7).
 - **Messages name the proxy:** `proxy: connection refused by [host]:1080`
   (retried, like an unreachable server), `proxy http host:3128: HTTP: Status
-  code 407, …` (a refusal: not retried).
+  code 407, …`. Not retried: a proxy that refuses its user (401, 407, SOCKS5's login
+  refused or hung up on) or does not allow the
+  target (403, `Connection not allowed by ruleset`). Every other answer is retried. One
+  that has not got through when the time is up gives the same `timed out connecting to
+  <target>` as a server. Its user and password are sent as UTF-8.
 - The status line shows `via socks5 host:1080`.
 
 ### 3.9 Jump host
@@ -859,15 +943,24 @@ target, never the tunnel's `127.0.0.1` port.
   Kerberos or a saved password connects without asking. A typed password is
   asked as `Please enter login information for <jump host>.` / `Username:
   <jump user>` / `Password:`; a refused one says `Access denied` and asks
-  again, and three end the tab as `disconnected · login failed`. A passphrase
+  again, and three end the tab as `disconnected · jump host hop: authentication
+  failed: the server refused the password`. A passphrase
   is asked as `Enter passphrase for <comment>:`. Escape/Ctrl+C ends the tab as
   a cancelled login. The jump's password is never offered for saving (its
   session editor saves it). Unknown host keys ask one question per host, in
   the tab's terminal (an RDP tab's jump host asks in its RDP dialog). The jump
-  host's own keyboard-interactive prompts are asked in the terminal too.
+  host's own keyboard-interactive prompts are asked in the terminal too, for an RDP
+  tab on the page of its dialog that asks the jump host's password: the server's
+  instruction and its whole question stand above the box, the box's label is `answer`,
+  a hidden answer shows dots, an echoed one what is typed, and Enter alone is an answer
+  too. An instruction that comes with the password question stands there as well; the
+  server's banner does not. There a refused key goes on to the password question too.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
-  retried), `jump host hop could not reach [db]:22: …` (retried, like an
-  unreachable server).
+  retried; the form keeps the target's method), `jump host hop could not reach db:22: …` with the jump host's own
+  reason, `connect failed: Connection refused` (retried, like an
+  unreachable server; not when it is `administratively prohibited`). In a chain the one
+  that could not go on is named with the ones before it: `jump host near could not reach
+  mid:22: …`. A target that was reached and hung up keeps its own message (3.16).
 - **Cancel while it connects:** Cancel (and Escape in the tab) ends the
   attempt with `connect cancelled`, for an RDP target too.
 - A session cannot be its own jump host; a jump host that is no longer saved
@@ -1429,6 +1522,54 @@ A failed start ends the tab as an exit does: the terminal shows
 `[cannot start <program>: <Windows' message> · press r to restart]`, the pill
 says `failed`, and Restart, `r` and Edit Session… (the program's box) are there.
 
+### 3.16 Reaching the server, and an account without a shell
+
+- **Every address of the name is tried:** when a name has several, the next one is
+  started 250 ms after the one before, or at once when that one fails, and the first
+  that answers is used; the 10 s are for all of them together. The host key and
+  `known_hosts` go by the name, as always. A proxy resolves the name itself, except a
+  SOCKS4 one, which takes only an IPv4 address: this PC looks the name up for it, and
+  says `cannot resolve <host>` behind the proxy's name.
+- **What went wrong is said in words,** never as a code of Windows' or .NET's:
+  `cannot resolve <host>`, `cannot resolve <host>: the name server did not answer`,
+  `connection refused by <host>`, `timed out connecting to <host>`,
+  `network unreachable for <host>`, `no network`, `this PC did not let the app out to
+  <host> · a firewall?`, `<host> closed the connection`; anything else is
+  `network error for <host>: ` with Windows' own sentence. A port that is no SSH server:
+  if it hangs up, `<host> closed the connection before it said it is an SSH server · is
+  the port right?`; if it stays and says something else, `<host> did not say it is an SSH
+  server · is the port right?`. Both add the first line it sent, cleaned, at most 120
+  characters (`· it said: Exceeded MaxStartups`), or nothing when that is no text.
+  A server that says goodbye with a reason: `the server closed the connection: <its
+  words>`, at most 120 characters. When the server's list of algorithms has old ones
+  (SHA-1, MD5, CBC, `ssh-rsa` and the like), the message ends in ` · too old for this app`.
+- **An account without a shell** (one that may only transfer files): when the login
+  went through and the server refuses the terminal or the shell, or closes their channel
+  in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
+  says `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
+  its status line `connected · no shell · …`, without agent or X11 forwarding, which need
+  a shell, and what is typed goes nowhere. `Files (SFTP)` and the forwards work as in any
+  connected tab; commands after login, the log and what is sent to all tabs are not for
+  it, nor are saved commands, paste and `Install Public Key…`, whose command needs a
+  shell. A Duplicate of it shares its connection as any does (3.6) and has no shell
+  either. It ends with its connection, and Reconnect and the automatic reconnect make it
+  anew. A server that opens no channel at all, or that ends the connection as it
+  refuses, still ends the connect with its reason.
+- **A shell that the server gives and ends at once** is no shell either (the user,
+  2026-12-24): OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
+  It counts when the shell ends by itself within 5 s of its start, with an exit status
+  other than 0 or by a signal, before anything was sent to it (what the terminal answers
+  by itself is not sent by anyone), and the connection is still up half a second later.
+  What it printed stays in the terminal, below it stands
+  `[the server ended the shell at once · the tab's menu has Files (SFTP) and Reconnect]`
+  (Reconnect for a login script that failed), and from there the tab is the one above; a
+  log that had begun ends with it. A Duplicate whose own shell ends so becomes one too,
+  whatever the first tab has. Commands after login are typed 200 ms after the first
+  output (3.4), when such a shell has ended, and are not sent then. Anything else is an
+  ending like `exit` (3.7): status 0, a later end, one after something was sent, a
+  connection that ends with it. A line that is lost before the server has closed the
+  shell is a loss, whatever status came before it.
+
 ## 4. Saved sessions
 
 ### 4.1 `sessions.json`
@@ -1627,12 +1768,14 @@ After a session or a folder is deleted the message line has `Undo`, which puts
 back exactly what the delete removed (the session in its folder and place, or
 the folder with its sessions). The offer ends at the next message, when the
 drawer closes, when the filter changes, and at any other change to the
-sessions; the deleted session's saved password is removed then, not at the
-delete, and `window.json` remembers the pending removal as `ForgetAtStart` so
-a crash in between is cleaned up at the next start. If the file changed since
+sessions; the password saved for the deleted session's address is removed then, whatever
+the session's method was, not at the delete (it stays while another saved session,
+whatever its method, logs in to the same address), and `window.json` remembers the
+pending removal as `ForgetAtStart` so a crash in between is cleaned up at the next start.
+If the file changed since
 the delete, Undo says `saved sessions changed · nothing to undo`. When Undo
 cannot write the file it says `saved sessions could not be written · <reason>`;
-either way the session stays deleted and its saved password is removed.
+either way the session stays deleted, and its saved password goes by the rule above.
 
 It closes with the corner's button, Escape, a click outside it (the window, the
 terminal or the remote desktop: a real click there closes it whichever thread
@@ -1730,8 +1873,7 @@ HelpText, where a test's timeout names it.
     and `Cancel`, Cancel the default (Escape too). A session another one uses
     as its jump host says `delete hop? inner uses it as jump host`
     (`N sessions use it` for more), and deleting it leaves those sessions'
-    `jump` as it is (3.9). It forgets the saved password when no other session
-    uses that target.
+    `jump` as it is (3.9).
 - **A folder header:** a click (or Enter) toggles it; right-click gives
   `Rename` (`F2` too), `Colour`, `Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and
   `Delete Folder`. `Rename` turns the name into a field
@@ -2781,8 +2923,9 @@ the defaults; a bad one, as above.
   shows its form; Reconnect All when no tab in the window shows
   `Reconnect`; Copy
   without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
-  File and Send Input
-  when the tab isn't connected; Leave This Tab Out while sending is off; Edit
+  File, Send Command and Send Input
+  when the tab isn't connected, all of these but Forwards… and Files also when its
+  account has no shell (3.16); Leave This Tab Out while sending is off; Edit
   Session… during the first connect. An RDP tab lists only the tab items
   (Full Screen after Edit Session…) and All Tabs ▸. A
   local program's tab lists neither Files (SFTP), Forwards…, Reconnect, Install Public

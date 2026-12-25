@@ -280,6 +280,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The waits and attempts since the loss, added up (PLAN.md 3.7): not the clock's time, which runs on while the PC sleeps.</summary>
     private TimeSpan _retrySpent;
     private int _retryAttempt;
+
+    /// <summary>When this tab's connection was made (<see cref="Stopwatch"/>): one that is soon lost again goes on with the count above.</summary>
+    private long _connectedAt;
     private bool _awaitingReconnect;
     private TypedSecretKind _typedSecret;
 
@@ -290,13 +293,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private TypedSecretKind _typedOnceSaved;
 
     /// <summary>
-    /// The target whose saved password the server refused, and <see cref="SavedPasswords.Writes"/> then: this tab
-    /// asks for it from now on, until one works that is saved or a password is saved.
+    /// The logins, this tab's own and its jump hosts', whose saved password the server refused, by target, and
+    /// <see cref="SavedPasswords.Writes"/> then: this tab asks for it from now on, until one works that is saved or
+    /// a password is saved. Written on the connect's thread too.
     /// </summary>
-    private (string Target, int Writes) _refusedSaved = (string.Empty, 0);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _refusedSaved = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The target at which the connection was lost right after its saved password was sent. Twice in a row counts as refused.</summary>
-    private string _lostAtSaved = string.Empty;
+    /// <summary>
+    /// The logins at which the connection was lost right after their saved password was sent, or after a key was
+    /// refused. Twice in a row counts as refused.
+    /// </summary>
+    private readonly HashSet<string> _lostAtLogin = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>One login of one connect, the tab's own or that of <paramref name="hop"/>, and its saved password.</summary>
+    private sealed class SavedLogin(string target, JumpHost? hop = null)
+    {
+        public string Target { get; } = target;
+
+        public JumpHost? Hop { get; } = hop;
+
+        /// <summary>The lines above a question for this login's password (<see cref="LoginPrompt.Ask"/>).</summary>
+        public string Lines { get; init; } = string.Empty;
+
+        /// <summary>The saved password was the last one sent: nobody was asked for one since.</summary>
+        public volatile bool Sent;
+
+        /// <summary>The server asked for something more: what it refuses then is not the password alone.</summary>
+        public volatile bool StepAsked;
+    }
 
     /// <summary>The running attempt has asked the user something: it is not tried again on its own.</summary>
     private volatile bool _attemptAsked;
@@ -371,6 +395,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
     {
         public string? Key { get; init; }
+
+        /// <summary>The server's own words, for a keyboard-interactive question; null when the password method or a key asks.</summary>
+        public string? Question { get; init; }
+        public bool Echoed { get; init; }
+
+        /// <summary>What the server refused before it asks this, in words; null when nothing was.</summary>
+        public string? Refused { get; init; }
+
+        /// <summary>What the server says above its question.</summary>
+        public string Instruction { get; } = Jump.Auth.Instruction;
+
         public string? Answer { get; set; }
     }
     private LoginReuse? _loginReuse;
@@ -1350,14 +1385,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? AskTimed(string text, bool hidden, CancellationToken connectToken)
     {
-        string question = text.EndsWith(' ') ? text : text + " ";
         SuspendDialogForPrompt();
         FocusTerminalOnUi();
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(connectToken);
         timer.CancelAfter(TimeSpan.FromSeconds(LoginPrompt.TimeoutSeconds));
         try
         {
-            string? answer = AskLogin(question, hidden, timer.Token);
+            string? answer = AskLogin(TerminalQuestion(text), hidden, timer.Token, serversWords: true);
             if (answer is null && timer.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
                 throw new TimeoutException();
@@ -1891,6 +1925,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shared.DataReceived += _bridge.Output;
         shared.DataReceived += NoteShellFirstOutput;
         shared.Closed += OnSessionClosed;
+        shared.ShellEndedAtOnce += OnShellEndedAtOnce;
         shared.Backlog.Full += OnBacklogFull;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
@@ -1905,6 +1940,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _clipboardBlocked = false;
         StartLogIfWanted();
         UpdateConnectedStatus();
+        NoteMissingShell(shared);
         StartLoginCommands(shared, _loginCommands);
         // The view was added and selected a moment ago; showing the terminal
         // before its first layout leaves the native control hidden.
@@ -1930,15 +1966,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
+    /// <summary>An account without a shell (PLAN.md 3.16): the terminal, which has at most what the shell printed as it ended, says why.</summary>
+    private void NoteMissingShell(Session session)
+    {
+        if (!session.HasShell && !session.MissingShellNoted)
+        {
+            session.MissingShellNoted = true;
+            if (session.ShellFailedAtOnce)
+            {
+                ResetTerminalModes(); // it may have printed some
+            }
+
+            ShowNotice(session.ShellFailedAtOnce
+                ? "\r\n[the server ended the shell at once · the tab's menu has Files (SFTP) and Reconnect]\r\n"
+                : "[the server gives this account no shell · Files (SFTP) in the tab's menu may work]\r\n");
+        }
+    }
+
+    /// <summary>
+    /// The server ended the shell at once and the connection goes on: the tab is one whose account has no shell
+    /// (PLAN.md 3.16). A tab that is still connecting sees that itself when it takes its session.
+    /// </summary>
+    private void OnShellEndedAtOnce() => _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+    {
+        if (_disposed || _connecting || _session is not { HasShell: false } session)
+        {
+            return;
+        }
+
+        _loginCommandsRun?.Cancel();
+        StopLog(update: false);
+        NoteMissingShell(session);
+        UpdateConnectedStatus();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasShell))); // the window's input to all tabs
+    });
+
     /// <summary>
     /// A shell of this tab started: its AFTER LOGIN lines are typed once the
     /// shell has printed something (or 2 s after it started, for a slow login
     /// banner), one at a time, 200 ms apart, queued like typed keys
-    /// (PLAN.md 3.4). Once per shell.
+    /// (PLAN.md 3.4). The first waits 200 ms too: a server that gives no shell
+    /// prints that and has ended it by then (3.16). Once per shell.
     /// </summary>
     private void StartLoginCommands(Session session, string commands)
     {
-        if (!SavedSession.TryParseLoginCommands(commands, out IReadOnlyList<string> lines, out _) || lines.Count == 0)
+        if (!session.HasShell || !SavedSession.TryParseLoginCommands(commands, out IReadOnlyList<string> lines, out _) || lines.Count == 0)
         {
             return;
         }
@@ -1957,11 +2029,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 window.Cancel();
                 for (int i = 0; i < lines.Count && !run.Token.IsCancellationRequested; i++)
                 {
-                    if (i > 0)
-                    {
-                        await Task.Delay(TimeSpan.FromMilliseconds(200), run.Token).ConfigureAwait(false);
-                    }
-
+                    await Task.Delay(TimeSpan.FromMilliseconds(200), run.Token).ConfigureAwait(false);
                     session.Write(System.Text.Encoding.UTF8.GetBytes(lines[i] + "\r"), takeOwnership: true);
                 }
             }
@@ -2029,8 +2097,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer?.Stop();
         _connectFromForm = false;
         _typedSecret = TypedSecretKind.None;
-        _refusedSaved = (string.Empty, 0);
-        _lostAtSaved = string.Empty;
+        _refusedSaved.Clear();
+        _lostAtLogin.Clear();
         _loginReuse?.Dispose();
         _loginReuse = null;
         if (session.Protocol == SessionProtocol.Rdp)
@@ -2749,7 +2817,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string display = Session.DisplayHost(changed.Host, changed.Port);
         window.Ask(
-            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · replace the stored key?",
+            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · expected only if the server's keys were changed on purpose, else someone may be in between · replace the stored key?",
             "Replace",
             () => ReplaceChangedHostKeyAsync(changed),
             near: this,
@@ -2759,14 +2827,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Replace: the stored key of that type becomes the server's, then connect again.</summary>
     private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
     {
+        string path = KnownHostsPath;
         try
         {
-            KnownHosts.For(KnownHostsPath).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+            // Off the window's thread: the write waits a moment for a program that has the file open.
+            await Task.Run(() => KnownHosts.For(path).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
             return;
+        }
+
+        if (_disposed || _connecting || IsConnected || IsFormShown)
+        {
+            return; // the tab went on meanwhile
         }
 
         // Connects again as Reconnect does from the status line.
@@ -2997,7 +3072,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         IReadOnlySet<string> types;
         try
         {
-            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port);
+            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port, wait: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -3034,16 +3109,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Forget: every entry for the host and port goes at once, as Forget saved password does.</summary>
-    private void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
+    private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
     {
         if (!TryHostKeyTarget(out string host, out int port))
         {
             return;
         }
 
+        string path = KnownHostsPath;
         try
         {
-            KnownHosts.For(KnownHostsPath).Remove(host, port);
+            await Task.Run(() => KnownHosts.For(path).Remove(host, port)); // as Replace: it may wait for the file
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -3976,8 +4052,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool save = SavePasswordCheck.IsChecked == true;
         string target = SavedPasswords.CredentialTargetOf(session, sessions);
 
-        // The target whose password was this session's; a session with another method has none.
-        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? SavedPasswords.CredentialTargetOf(original, before) : string.Empty;
+        // The target whose password was this session's; a session with another method has none, only an address.
+        string leftTarget = original is null ? string.Empty : SavedPasswords.CredentialTargetOf(original, before);
+        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? leftTarget : string.Empty;
         string filledTarget = SavedPasswords.CredentialTargetOf(_formFilled, before);
         if (session.Auth == SavedSessionAuth.Password)
         {
@@ -4003,9 +4080,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Back at the target the form was filled with, from one it never showed:
         // the password saved there meanwhile is not this Save's to forget.
-        bool wentBack = Same(target, filledTarget) && !Same(originalTarget, filledTarget);
-        if (originalTarget.Length > 0 &&
-            (session.Auth != SavedSessionAuth.Password || (!Same(originalTarget, target) && !wentBack)))
+        bool wentBack = Same(target, filledTarget) && !Same(leftTarget, filledTarget);
+
+        // Capitals alone move a session that finds its password by its login (ME is not me there), not one that has its own.
+        bool moved = original is not null && !(original.Auth == SavedSessionAuth.Password || session.Auth == SavedSessionAuth.Password
+            ? Same(leftTarget, target)
+            : string.Equals(leftTarget, target, StringComparison.Ordinal));
+        if (original is not null && moved && !wentBack)
+        {
+            SavedPasswords.ForgetLeft(original, before, sessions);
+        }
+        else if (originalTarget.Length > 0 && session.Auth != SavedSessionAuth.Password)
         {
             SavedPasswords.ForgetUnused(originalTarget, sessions);
         }
@@ -4080,8 +4165,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private NewKeyPage? _newKeyPage;
 
-    /// <summary>Install Public Key… (PLAN.md 2.3) is offered: a connected SSH tab.</summary>
-    internal bool CanInstallPublicKey => IsConnected && !IsRdp && !IsLocal && _session is not null;
+    /// <summary>Install Public Key… (PLAN.md 2.3) is offered: a connected SSH tab whose account has a shell, which runs its command.</summary>
+    internal bool CanInstallPublicKey => IsConnected && !IsRdp && !IsLocal && _session is { HasShell: true };
 
     /// <summary>
     /// Install Public Key… from the tab menu (PLAN.md 2.3): the install box
@@ -4287,6 +4372,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.DataReceived -= _bridge.Output;
             live.DataReceived -= NoteShellFirstOutput;
             live.Closed -= OnSessionClosed;
+            live.ShellEndedAtOnce -= OnShellEndedAtOnce;
             live.ForwardsChanged -= OnForwardsChanged;
             live.AgentSignatureUsed -= OnAgentSignatureUsed;
             live.Backlog.Full -= OnBacklogFull;
@@ -4494,6 +4580,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // This end is the app's own: the tab is not ending, it is reconnecting.
             old.Closed -= OnSessionClosed;
+            old.ShellEndedAtOnce -= OnShellEndedAtOnce;
             old.DataReceived -= _bridge.Output; // its shell may print until it has closed
             old.DataReceived -= NoteShellFirstOutput;
             old.ForwardsChanged -= OnForwardsChanged;
@@ -4846,6 +4933,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Kind = AuthKind.Key,
                 KeyPath = _keyPath,
                 Passphrase = passphrase,
+                PasswordAfterKeyOnly = _connectFromForm,
             };
         }
         else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Kerberos)
@@ -4890,6 +4978,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 Kind = AuthKind.Key,
                 KeyPath = keyPath,
+                PasswordAfterKeyOnly = _connectFromForm,
             };
         }
 
@@ -4915,16 +5004,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Every SSH connect asks the server's keyboard-interactive prompts in
         // this tab's terminal, whether the form or the drawer started it.
-        bool stepAsked = false;
-        auth.AskKeyboardPrompt = text => AskStep(text, hidden: true);
-        auth.AskEchoedPrompt = text => AskStep(text, hidden: false);
-        string? AskStep(string text, bool hidden)
-        {
-            stepAsked = true;
-            return AskTimed(text, hidden, cancellationToken);
-        }
+        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
 
-        auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
+        auth.ShowLoginText = ShowServerText;
+        auth.LoggedIn = _login.End;
 
         ShowTerminalSurface();
         SetConnecting(true);
@@ -4965,24 +5049,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string hostForLogin = TargetField.Text.Trim();
         string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
-        bool loginHeaderShown = false;
-        bool usernameShown = false;
         bool passwordAsked = false;
         bool jumpTypedPassword = false;
         bool jumpTypedPassphrase = false;
+        SavedLogin own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
+        List<SavedLogin> logins = [own]; // in the order they are made, the tab's own last
         FocusTerminal();
-
-        // The login's lines, each shown once, and what comes after them.
-        string LoginLines(string last)
-        {
-            string lines = string.Concat(
-                loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
-                usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
-                last);
-            loginHeaderShown = true;
-            usernameShown = true;
-            return lines;
-        }
 
         // What is saved for this login: its session's own, else one for exactly its user, host and port.
         string? savedTarget = SavedPasswordTarget();
@@ -5029,23 +5101,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             StopBusy();
             ForgetRdpPendingSave();
 
-            // The saved password was the last one sent, and the login failed: the next one asks, or this one would
-            // be sent for good. A line that is only lost may be the network's doing, once.
-            string lostBefore = _lostAtSaved;
-            _lostAtSaved = string.Empty;
-            if (!_connectFromForm && _usedSavedPassword && !passwordAsked &&
-                ex is { LoginFailed: true, Cancelled: false, PasswordAccepted: false })
+            if (JudgeSavedPasswords(logins, ex) is { StepAsked: false } failed &&
+                ex.Message.Contains("authentication", StringComparison.OrdinalIgnoreCase))
             {
-                if (!ex.Retryable || lostBefore == target)
-                {
-                    _refusedSaved = (target, SavedPasswords.Writes);
-                }
-
-                _lostAtSaved = target;
-                if (!stepAsked && ex.Message.Contains("authentication", StringComparison.OrdinalIgnoreCase))
-                {
-                    _bridge.Show("the server refused the saved password\r\n");
-                }
+                _bridge.Show($"{(failed.Hop is { } hop ? $"jump host {hop.Name}: " : string.Empty)}the server refused the saved password\r\n");
             }
 
             // A changed key ends the tab the way every other failed connect
@@ -5091,15 +5150,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             if (!_connectFromForm &&
-                (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
+                (auth.Kind == AuthKind.Password || passwordAsked || ex.Hop is not null) &&
                 ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
-                !ex.Message.Contains("no answer within", StringComparison.Ordinal))
+                !ex.Message.Contains("no answer within", StringComparison.Ordinal) &&
+                !ex.Message.EndsWith("was cancelled", StringComparison.Ordinal) &&
+                !ex.Message.Contains("the server accepted", StringComparison.Ordinal))
             {
                 // Three refused passwords (or the server's own limit) end the
                 // tab, including a refused key's password fallback and a jump
-                // host's refused login. A question that timed out keeps its own
-                // message on the status line.
-                ShowEnded("login failed", "failed", BadBrush);
+                // host's refused login, which is named. A question that timed
+                // out or was cancelled, and a step after an accepted one, keep
+                // their own message on the status line.
+                ShowEnded(ex.Hop is null ? "login failed" : ex.Message, "failed", BadBrush);
                 return false;
             }
 
@@ -5206,8 +5268,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (!_connectFromForm && loginUser.Length == 0)
         {
-            _bridge.Show($"Please enter login information for {hostForLogin}.\r\n");
-            loginHeaderShown = true;
+            _bridge.Show(LoginLines(hostForLogin, string.Empty));
             do
             {
                 string? asked = await Task.Run(() => AskLogin("Username: ", hidden: false, cancellationToken));
@@ -5220,10 +5281,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
             while (loginUser.Length == 0);
 
-            usernameShown = true;
             UserField.Text = loginUser;
             _formFilled = _formFilled with { User = loginUser };
             target = loginUser + target[target.IndexOf('@')..];
+            logins[0] = own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
+            _login.Named(own.Lines);
         }
 
         bool reusedPassword = false;
@@ -5261,7 +5323,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!_connectFromForm && auth.Kind == AuthKind.Password &&
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
         {
-            _bridge.Show(LoginLines("Password: \r\n"));
+            _login.Say("Password: \r\n", own.Lines);
         }
 
         if (!_connectFromForm)
@@ -5272,35 +5334,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     : $"Bad passphrase, try again for {name}: ",
                 hidden: true,
                 cancellationToken);
-            auth.AskPassword = attempt =>
-            {
-                // A reused password goes in silently: its refusal still
-                // says which host and user are asking.
-                string refused = attempt == 0 ? string.Empty : "Access denied\r\n";
-                if (attempt > 0 && _usedSavedPassword && !passwordAsked)
-                {
-                    _refusedSaved = (target, SavedPasswords.Writes);
-                    refused = "the server refused the saved password\r\n";
-                }
+        }
 
-                passwordAsked = true;
-                return AskLogin(refused + LoginLines("Password: "), hidden: true, cancellationToken);
-            };
-
+        // From the dialog too, for a server that wants a password after it accepted the key: it steps aside.
+        if (!_connectFromForm || auth.Kind != AuthKind.Password)
+        {
             // The password saved for this user, host and port answers first (PLAN.md 2.4).
-            bool refusedBefore = _refusedSaved.Writes == SavedPasswords.Writes &&
-                string.Equals(target, _refusedSaved.Target, StringComparison.OrdinalIgnoreCase);
-            auth.SavedPassword = () =>
+            auth.AskPassword = _ => AskThePassword("Password: ");
+            auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            auth.SavedPassword = SavedPassword;
+            KeepSavedPasswordRules(own, auth, () =>
             {
-                if (refusedBefore || SavedPassword() is not { } stored)
+                _usedSavedPassword = true;
+                _login.Say("Password: \r\n", own.Lines);
+            });
+
+            string? AskThePassword(string question, bool serversWords = false)
+            {
+                passwordAsked = true;
+                SuspendDialogForPrompt();
+                if (_dialogSuspendedForPrompt)
                 {
-                    return null;
+                    FocusTerminalOnUi();
                 }
 
-                _usedSavedPassword = true;
-                _bridge.Show(LoginLines("Password: \r\n"));
-                return stored;
-            };
+                try
+                {
+                    return AskLogin(question, hidden: true, cancellationToken, own.Lines, serversWords);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
+            }
         }
 
         // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9, D16).
@@ -5316,22 +5382,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // It has no form of its own, so this is set for a form connect as
             // well; a saved password is used without asking.
             (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
-            bool jumpHeaderShown = false;
-            bool jumpUserShown = false;
-            void ShowJumpHeader()
-            {
-                if (!jumpHeaderShown)
-                {
-                    _bridge.Show($"Please enter login information for {jumpLoginHost}.\r\n");
-                    jumpHeaderShown = true;
-                }
-
-                if (!jumpUserShown && jumpLoginUser.Length > 0)
-                {
-                    _bridge.Show($"Username: {jumpLoginUser}\r\n");
-                    jumpUserShown = true;
-                }
-            }
+            var login = new SavedLogin(hop.Target, hop) { Lines = LoginLines(jumpLoginHost, jumpLoginUser) };
+            logins.Insert(0, login);
 
             hop.Auth.AskPassphrase = (name, attempt) =>
             {
@@ -5352,24 +5404,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ResumeDialogAfterPrompt();
                 }
             };
-            hop.Auth.AskPassword = attempt =>
+            hop.Auth.AskPassword = _ => AskThePassword("Password: ");
+            hop.Auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+            hop.Auth.ShowLoginText = ShowServerText;
+            hop.Auth.LoggedIn = _login.End;
+            KeepSavedPasswordRules(login, hop.Auth);
+
+            string? AskThePassword(string question, bool serversWords = false)
             {
                 jumpTypedPassword = true;
-                ShowJumpHeader();
                 SuspendDialogForPrompt();
                 FocusTerminalOnUi();
                 try
                 {
-                    return AskLogin(attempt == 0 ? "Password: " : "Access denied\r\nPassword: ", hidden: true, cancellationToken);
+                    return AskLogin(question, hidden: true, cancellationToken, login.Lines, serversWords);
                 }
                 finally
                 {
                     ResumeDialogAfterPrompt();
                 }
-            };
-            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
-            hop.Auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
+            }
         }
 
         auth.ProxyPassword = proxyPassword;
@@ -5383,6 +5439,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.DataReceived += NoteShellFirstOutput;
         _closedInConnect = null;
         session.Closed += OnSessionClosed;
+        session.ShellEndedAtOnce += OnShellEndedAtOnce;
         session.Backlog.Full += OnBacklogFull;
 
         try
@@ -5397,6 +5454,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 terminal: _terminalType,
                 options: options,
                 cancellationToken: cancellationToken);
+            _login.End(); // one that was only just being printed as the login went through
 
             if (_disposed || cancellationToken.IsCancellationRequested)
             {
@@ -5458,9 +5516,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.AgentSignatureUsed += OnAgentSignatureUsed;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = forwards;
+        _connectedAt = Stopwatch.GetTimestamp();
         if (!retrying)
         {
             LeaveForwardsGroup();
+            _retrySpent = TimeSpan.Zero;
+            _retryAttempt = 0;
         }
 
         if (!_forwardsBaselineSet)
@@ -5484,6 +5545,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ResetActivity();
         RefreshActivityMark();
         StopBusy();
+        NoteMissingShell(session);
         StartLoginCommands(session, _loginCommands);
         if (!FormStays)
         {
@@ -5527,10 +5589,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                        (passwordAsked || !_usedSavedPassword) && !passwordSaved
             ? TypedSecretKind.Password
             : _typedOnceSaved;
-        _lostAtSaved = string.Empty;
+        _ = JudgeSavedPasswords(logins, null);
         if (!passwordAsked || passwordSaved)
         {
-            _refusedSaved = (string.Empty, 0);
+            _ = _refusedSaved.TryRemove(target, out _);
         }
 
         ShowSaveOfferIfNeeded(session, passwordAsked && !passwordSaved);
@@ -5560,6 +5622,122 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return true;
     }
 
+    /// <summary>
+    /// A login's saved password as its server gets it (PLAN.md 2.4): once, and not when this tab asks for it since
+    /// one was refused. <paramref name="taken"/> runs when it is sent. The request's questions must be set already. The
+    /// terminal says a refusal, unless the request has another place for it.
+    /// </summary>
+    private void KeepSavedPasswordRules(SavedLogin login, AuthRequest auth, Action? taken = null)
+    {
+        if (auth.SavedPassword is { } read)
+        {
+            auth.SavedPassword = () =>
+            {
+                if (login.Sent || (_refusedSaved.TryGetValue(login.Target, out int writes) && writes == SavedPasswords.Writes) ||
+                    read() is not { } stored)
+                {
+                    return null;
+                }
+
+                login.Sent = true;
+                taken?.Invoke();
+                return stored;
+            };
+        }
+
+        auth.AskKeyboardPrompt = Noted(auth.AskKeyboardPrompt);
+        auth.AskEchoedPrompt = Noted(auth.AskEchoedPrompt);
+        auth.TryRefused ??= _ => _login.Say(SavedPasswordRefused(login) ? "the server refused the saved password\r\n" : "Access denied\r\n", login.Lines);
+
+        auth.AskPassword = Typed(auth.AskPassword);
+        auth.AskPasswordPrompt = Typed(auth.AskPasswordPrompt);
+
+        Func<string, string?>? Noted(Func<string, string?>? ask) => ask is null ? null : text =>
+        {
+            login.StepAsked = true;
+            return ask(text);
+        };
+
+        Func<T, string?>? Typed<T>(Func<T, string?>? ask) => ask is null ? null : asked =>
+        {
+            login.Sent = false;
+            return ask(asked);
+        };
+    }
+
+    /// <summary>
+    /// The server refused what it had and asks once more: a saved password this tab sends no more by itself.
+    /// True when that is what was refused; with a code beside it either may have been the wrong one.
+    /// </summary>
+    private bool SavedPasswordRefused(SavedLogin login)
+    {
+        if (!login.Sent)
+        {
+            return false;
+        }
+
+        login.Sent = false;
+        _refusedSaved[login.Target] = SavedPasswords.Writes;
+        return !login.StepAsked;
+    }
+
+    /// <summary>The lines above a question for a password: whose login asks.</summary>
+    private static string LoginLines(string host, string user) =>
+        $"Please enter login information for {host}.\r\n" + (user.Length > 0 ? $"Username: {user}\r\n" : string.Empty);
+
+    /// <summary>A question in the server's words, as the terminal prints it.</summary>
+    private static string TerminalQuestion(string text) =>
+        (text.EndsWith(' ') ? text : text + " ").Replace("\n", "\r\n", StringComparison.Ordinal);
+
+    private void ShowServerText(string text) =>
+        _login.ShowServerText(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
+
+    /// <summary>
+    /// A connect is over; <paramref name="logins"/> are in the order they were made. The login that
+    /// <paramref name="ex"/> says failed is returned when its saved password was the last thing its server got: the
+    /// next connect asks, or it would be sent for good. A line that is only lost may be the network's doing, once;
+    /// after a refused key too, and the second time <paramref name="ex"/> is not retried.
+    /// The logins before it went through, and with no failure all did.
+    /// </summary>
+    private SavedLogin? JudgeSavedPasswords(IReadOnlyList<SavedLogin> logins, SshConnectException? ex)
+    {
+        foreach (SavedLogin login in logins)
+        {
+            bool lostBefore = _lostAtLogin.Remove(login.Target);
+            if (ex is null || !ReferenceEquals(login.Hop, ex.Hop))
+            {
+                if (login.Sent)
+                {
+                    _ = _refusedSaved.TryRemove(login.Target, out _);
+                }
+
+                continue;
+            }
+
+            if (ex.CutAfterKey)
+            {
+                ex.Retryable &= !lostBefore;
+                _ = _lostAtLogin.Add(login.Target);
+                return null;
+            }
+
+            if (!login.Sent || ex is not { LoginFailed: true, Cancelled: false, PasswordNotRefused: false })
+            {
+                return null;
+            }
+
+            if (!ex.Retryable || lostBefore)
+            {
+                _refusedSaved[login.Target] = SavedPasswords.Writes;
+            }
+
+            _ = _lostAtLogin.Add(login.Target);
+            return login;
+        }
+
+        return null;
+    }
+
     /// <summary>The login question was cancelled: the terminal stays, the tab ends as any cancel does.</summary>
     private bool CancelLogin()
     {
@@ -5579,17 +5757,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// A question in the terminal: the tab's pill says <c>asks</c> while the
     /// connect thread waits, then it is connecting again.
     /// </summary>
-    private string? AskLogin(string question, bool hidden, CancellationToken cancel)
+    private string? AskLogin(string question, bool hidden, CancellationToken cancel, string? login = null, bool serversWords = false)
     {
         _attemptAsked = true;
         SetBadgeOnUi("asks", WarnBrush);
         try
         {
-            return _login.Ask(question, hidden, cancel);
+            return _login.Ask(question, hidden, cancel, login, serversWords);
         }
         finally
         {
-            SetBadgeOnUi("connecting", AccBrush);
+            if (!_login.IsAsking) // one that the next question ended leaves the badge to it
+            {
+                SetBadgeOnUi("connecting", AccBrush);
+            }
         }
     }
 
@@ -5630,7 +5811,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void ShowSaveOfferIfNeeded(Session session, bool passwordAsked)
     {
-        if (!passwordAsked || _connectFromForm || session.PasswordUsed is null || session.User.Length == 0)
+        if (!passwordAsked || session.PasswordUsed is null || session.User.Length == 0)
         {
             return;
         }
@@ -6008,6 +6189,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The jump host is looked up before the tab says it is connecting: a
         // missing or non-ssh jump is an answer, not a connection attempt.
         JumpHost? jump = null;
+        var logins = new List<SavedLogin>(); // the jump hosts', nearest first
         if (session.Jump.Length > 0)
         {
             if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
@@ -6034,22 +6216,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
-            // Every hop of a chain asks in this dialog, nearest first (D16).
+            // Every hop of a chain asks in this dialog, nearest first (D16):
+            // the jump host has no form and no terminal, so its password, an
+            // encrypted key's passphrase and what its server asks besides (a
+            // code) are asked in this tab's dialog, before the target's own
+            // (PLAN.md 3.9, spec goal 2).
             for (JumpHost? next = jump; next is not null; next = next.Via)
             {
                 JumpHost hop = next;
-                if (hop.Auth.Kind == AuthKind.Password)
+                var login = new SavedLogin(hop.Target, hop);
+                logins.Insert(0, login);
+                string? refused = null;
+                hop.Auth.AskPassword = _ => AskServersQuestion(null);
+                hop.Auth.AskPasswordPrompt = text => AskServersQuestion(text);
+                hop.Auth.AskPassphrase = (name, attempt) => AskRdpJumpInRdpDialog(done => new(hop, attempt, done) { Key = name });
+                hop.Auth.AskKeyboardPrompt = text => AskServersQuestion(text);
+                hop.Auth.AskEchoedPrompt = text => AskServersQuestion(text, echoed: true);
+                hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, EndObsoleteRdpJumpLogin);
+                hop.Auth.TryRefused = what => refused = SavedPasswordRefused(login) ? "the server refused the saved password" : $"the server refused {what}";
+                KeepSavedPasswordRules(login, hop.Auth);
+
+                // The first page after a refusal says it.
+                string? AskServersQuestion(string? question, bool echoed = false)
                 {
-                    // The jump host has no form and no terminal: its password is
-                    // asked in this tab's dialog, before the target's own dialog
-                    // (PLAN.md 3.9, spec goal 2).
-                    hop.Auth.AskPassword = attempt => AskRdpJumpPasswordInRdpDialog(hop, attempt);
-                }
-                else if (hop.Auth.Kind == AuthKind.Key)
-                {
-                    // An encrypted jump key asks its passphrase in the same page,
-                    // before the target's login.
-                    hop.Auth.AskPassphrase = (name, attempt) => AskRdpJumpPasswordInRdpDialog(hop, attempt, name);
+                    string? said = refused;
+                    refused = null;
+                    return AskRdpJumpInRdpDialog(done => new(hop, 0, done) { Refused = said, Question = question, Echoed = echoed });
                 }
             }
         }
@@ -6135,7 +6327,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     try
                     {
                         connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
-                            jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
+                            jump,
+                            session.Host,
+                            session.Port,
+                            KnownHostsPath,
+                            AskHostKeyInRdpDialog,
+                            new ConnectOptions { KeepAlive = session.OptionsWith(AppSettings.Current).KeepAlive },
+                            tunnelCancel));
                     }
                     finally
                     {
@@ -6149,6 +6347,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
                     connectHost = "127.0.0.1";
                     via = $"{jump.Name} (:{connectPort})";
+                    _ = JudgeSavedPasswords(logins, null);
                 }
                 catch (OperationCanceledException)
                 {
@@ -6165,6 +6364,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     await DisposeSessionAsync(tunnel);
                     SetConnecting(false);
                     ClearBadge();
+                    _ = JudgeSavedPasswords(logins, ex);
                     if (ex.Cancelled)
                     {
                         // Cancel/Escape at the jump host's password page ends the
@@ -6993,21 +7193,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// An RDP tab's jump host asks its password in the tab's dialog: there is
+    /// An RDP tab's jump host asks its password, a passphrase or what its server
+    /// asks besides in the tab's dialog: there is
     /// no terminal, and the jump has no form. Runs on the connect thread and
     /// waits for the answer; the page waits for the tab to be shown and for
     /// another modal to close, as the host-key page does (PLAN.md 3.9).
     /// </summary>
-    private string? AskRdpJumpPasswordInRdpDialog(JumpHost jump, int attempt, string? key = null)
+    private string? AskRdpJumpInRdpDialog(Func<ManualResetEventSlim, RdpJumpLoginRequest> ask)
     {
-        ArgumentNullException.ThrowIfNull(jump);
         if (_disposed)
         {
             return null;
         }
 
         using var done = new ManualResetEventSlim(false);
-        var request = new RdpJumpLoginRequest(jump, attempt, done) { Key = key };
+        RdpJumpLoginRequest request = ask(done);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpJumpLoginWhenReady(request));
         done.Wait();
         return _disposed ? null : request.Answer;
@@ -7022,6 +7222,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _attemptAsked = true;
+        EndObsoleteRdpJumpLogin();
         _rdpJumpLoginRequest = request;
         if (!IsActive)
         {
@@ -7068,7 +7269,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
         string? message = request.Key is { } key
             ? (request.Attempt == 0 ? $"the key {key} is encrypted" : $"wrong passphrase for the key {key}")
-            : (request.Attempt == 0 ? "jump host" : "the server refused the password");
+            : request.Refused ?? "jump host";
         var page = new RdpLoginPage(
             $"jump host {request.Jump.Name} · {request.Jump.Target}",
             jumpUser,
@@ -7076,7 +7277,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             message,
             save: false,
             lockUser: true,
-            passphrase: request.Key is not null);
+            passphrase: request.Key is not null,
+            question: request.Question,
+            echoed: request.Echoed,
+            instruction: request.Instruction);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
         _rdpJumpLoginDialog = dialog;
         SetBadge("asks", WarnBrush);
@@ -7092,6 +7296,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         dialog.ShowOver();
     }
 
+    /// <summary>The login went on without the answer to the page that is open, which ends as a terminal's question does.</summary>
+    private void EndObsoleteRdpJumpLogin()
+    {
+        if (_rdpJumpLoginRequest is { } obsolete)
+        {
+            AnswerRdpJumpLogin(obsolete, null);
+            _rdpJumpMayAsk = true;
+            SetBadgeOnUi("connecting", AccBrush);
+        }
+    }
+
     private void AnswerRdpJumpLogin(RdpJumpLoginRequest request, string? answer)
     {
         if (request.Done.IsSet && !ReferenceEquals(_rdpJumpLoginRequest, request))
@@ -7100,6 +7315,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         request.Answer = answer;
+        if (answer is null)
+        {
+            _rdpJumpMayAsk = false; // a cancel ends the login: its server may have more to ask
+        }
+
         if (ReferenceEquals(_rdpJumpLoginRequest, request))
         {
             _rdpJumpLoginRequest = null;
@@ -7264,7 +7484,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <c>never offered</c> with ask again. Never is independent of the auth
     /// method, so a mark made by a key session's password fallback still has
     /// its undo. Both buttons show when a password is saved and the target is
-    /// also marked never.
+    /// also marked never. An ssh session with another method says so when a
+    /// password is saved that its login would go on to (PLAN.md 2.4).
     /// </summary>
     private void UpdatePasswordState(SavedSession session, bool resetSaveChoice = true)
     {
@@ -7272,6 +7493,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passwordStateTarget = CredentialTargetOf(_passwordStateOf);
         bool saved = named && session.Auth == SavedSessionAuth.Password &&
             SavedPasswords.Exists(_passwordStateTarget);
+        bool fallback = named && session is { Protocol: SessionProtocol.Ssh, Auth: not SavedSessionAuth.Password } &&
+            _passwordStateOf.EffectiveUser is { Length: > 0 } user &&
+            SavedPasswords.ReadForLogin(user, _passwordStateOf.Host, _passwordStateOf.Port) is not null;
         bool never = named && AppSettings.Current.NeverOffers(_passwordStateTarget);
         if (resetSaveChoice)
         {
@@ -7279,8 +7503,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _tickedTarget = saved ? _passwordStateTarget : string.Empty;
         }
 
-        PasswordState.Text = saved ? "saved · leave empty to use it" : never ? "never offered" : string.Empty;
-        ForgetPasswordButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        PasswordState.Text = saved ? "saved · leave empty to use it"
+            : fallback ? "a password is saved for this address"
+            : never ? "never offered" : string.Empty;
+        ForgetPasswordButton.Visibility = saved || fallback ? Visibility.Visible : Visibility.Collapsed;
         AskAgainButton.Visibility = never ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -9318,8 +9544,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         _awaitingReconnect = true;
         _connectFromForm = false;
-        _retrySpent = TimeSpan.Zero;
-        _retryAttempt = 0;
+        if (Stopwatch.GetElapsedTime(_connectedAt) >= ReconnectSchedule.LastingConnection)
+        {
+            // Not before: a server that drops the connection after every login would never be given up.
+            _retrySpent = TimeSpan.Zero;
+            _retryAttempt = 0;
+        }
+
         ShowStatusLinks(true);
         AppSettings settings = AppSettings.Current;
         ReadRetrySettings();
@@ -9331,7 +9562,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(1, _retryDelays);
+        if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
+        {
+            // It did reconnect, and lost it again.
+            ShowNotice($"\r\n[connection lost: {reason} · given up after {Describe(_retryGiveUp)} · press r to retry]\r\n");
+            ShowEnded(reason, "closed", BadBrush);
+            return;
+        }
+
+        TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
         SetBadge("retrying", AccBrush);
         ShowNotice($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now]\r\n");
         SetStatus($"disconnected · {reason} · reconnecting in {Describe(first)}", BadBrush);
@@ -9383,6 +9622,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         long started = Stopwatch.GetTimestamp();
         if (await ConnectAsync(retrying: true))
         {
+            CountAttempt(started); // for a connection that does not last
             if (!_connected)
             {
                 return; // lost again at once: that end has started its own reconnect
@@ -9445,12 +9685,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // Only here: every other way out of an attempt has ended the reconnect,
-        // and the next one starts at zero.
-        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
-            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
-            : TimeSpan.Zero;
-        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
+        // Every other failure above has ended the reconnect, and the next one starts at zero.
+        CountAttempt(started);
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
@@ -9461,6 +9697,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TimeSpan next = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
         SetStatus($"disconnected · {why} · attempt {_retryAttempt} · next in {Describe(next)}", BadBrush);
         ScheduleRetry();
+    }
+
+    private void CountAttempt(long started)
+    {
+        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
+            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
+            : TimeSpan.Zero;
+        _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
     }
 
     private void StopReconnect()
@@ -9578,7 +9822,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Sends a saved command as typed input, then Enter; the relay carries it when on.</summary>
     public void SendSavedCommand(string text)
     {
-        if (!IsConnected || IsRdp || text.Length == 0)
+        if (!HasShell || text.Length == 0)
         {
             return;
         }
@@ -9592,7 +9836,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
     public void ReceiveOtherInput(string text, bool paste)
     {
-        if (text.Length == 0 || !IsConnected || IsRdp)
+        if (text.Length == 0 || !HasShell)
         {
             return;
         }
@@ -9707,7 +9951,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         Session? session = _session;
         LocalShell? local = _local;
-        if (session is null && local is null)
+        if (!HasShell)
         {
             return;
         }
@@ -9737,7 +9981,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // that waits out the SMB timeout, so it is done off the window's
             // thread (vetting I-5).
             SessionLog log = await Task.Run(() => SessionLog.Start(folder, name, header, timestamps)).ConfigureAwait(true);
-            if (generation != _logGeneration || _log is not null || IsRdp || (_session is null && _local is null))
+            if (generation != _logGeneration || _log is not null || IsRdp || !HasShell)
             {
                 // The tab stopped wanting a log meanwhile: close what it made.
                 _ = Task.Run(log.Dispose);
@@ -9839,9 +10083,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 .Select(forward => $" · fwd {forward.Forward.Display}: target refused")) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
-            (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
-            (_forwardAgentAsked && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
-            (_x11Asked is not null && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
+            (_agentOffInSettings && session.HasShell ? " · agent forwarding off in settings" : string.Empty) +
+            (_forwardAgentAsked && session.HasShell && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
+            (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
             (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty) +
             (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
@@ -9863,15 +10107,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : session.IsShared ? $" · shared with {session.SharedCount - 1} more" : string.Empty;
         // The connecting line's own form, without its user prefix: one formatter.
         string hostDisplay = SavedSession.TargetOf(string.Empty, session.Host, session.Port)[1..];
-        string visible = $"connected · {hostDisplay}{shared}{warnings}{details}";
+        string visible = $"connected{(session.HasShell ? string.Empty : " · no shell")} · {hostDisplay}{shared}{warnings}{details}";
+        string terminal = session.HasShell ? $" · {session.TerminalType} · {_columns}×{_rows}" : string.Empty;
         string refusalReasons = string.Concat(session.Forwards
             .Where(forward => forward.Status == ForwardStatus.Refused)
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
             $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint} · {session.TerminalType} · {_columns}×{_rows}{refusalReasons}" +
+            $"{hostKey} {session.HostKeyFingerprint}{terminal}{refusalReasons}" +
             (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
-        Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
+        Brush brush = warnings.Length > 0 || (session.HasShell && (_forwardAgentAsked || _x11Asked is not null)) || _delegationAsked
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);
@@ -10600,11 +10845,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal bool IsLocal => _localTab;
 
     /// <summary>
-    /// A shell takes input: an SSH session or a local program (PLAN.md 3.15).
+    /// A shell takes input: an SSH session's or a local program (PLAN.md 3.15). An
+    /// SSH tab can be connected without one (3.16).
     /// Paste and mouse reporting go to either; a local tab once lost both to
     /// an SSH-only check (the wheel scrolled the scrollback as well).
     /// </summary>
-    private bool HasShell => _session is not null || _local is not null;
+    internal bool HasShell => _session is { HasShell: true } || _local is not null;
 
     /// <summary>The user field's tooltip for an SSH session (PLAN.md 3.2).</summary>
     public const string SshUserHint = "the user on the server: user or DOMAIN\\user; empty: as \"if empty\" says";

@@ -471,6 +471,7 @@ public sealed class LayoutTests
         app.Resize(900, 520);
         await AppDriver.WaitAsync(() => app.Pills().Length == count, Short, $"{count} tabs");
         await AppDriver.WaitAsync(() => app.IsShown("TabScrollLeft") && app.IsShown("TabScrollRight"), Short, "the scroll arrows");
+        await AppDriver.WaitAsync(() => app.Pills()[^1].Current.ItemStatus.Contains("failed", StringComparison.Ordinal), Short, "the tabs have ended, which makes their pills narrower");
 
         double scale = Scale(app);
         Rect left = Bounds(app, "TabScrollLeft");

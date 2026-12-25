@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
@@ -8,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Renci.SshNet;
 using Renci.SshNet.Common;
+using Renci.SshNet.Messages.Connection;
 using Renci.SshNet.Messages.Transport;
 using Renci.SshNet.Security;
 
@@ -47,26 +49,57 @@ public sealed class AuthRequest
     public Func<int, string?>? AskPassword { get; set; }
 
     /// <summary>
+    /// Asks for the password as a keyboard-interactive prompt words it, given as to <see cref="AskKeyboardPrompt"/>:
+    /// what the app takes for the password may be something else. <see cref="AskPassword"/> asks when it is not set.
+    /// </summary>
+    public Func<string, string?>? AskPasswordPrompt { get; set; }
+
+    /// <summary>
+    /// The server refused what it was given, <c>the password</c>, say, and asks once more: called before the next
+    /// question. Not called for a password that it took and asks one more step after.
+    /// </summary>
+    public Action<string>? TryRefused { get; set; }
+
+    /// <summary>The server let the login in. A question that is still open then has no use: a push was approved, say.</summary>
+    public Action? LoggedIn { get; set; }
+
+    /// <summary>
     /// The password saved for this login, null when there is none: the first
     /// answer when <see cref="Password"/> is empty. Called when the server asks,
     /// so after the host key is accepted, and never on the UI thread.
     /// </summary>
     public Func<string?>? SavedPassword { get; set; }
 
-    /// <summary>Asks for a further hidden keyboard-interactive prompt; null refuses it.</summary>
+    /// <summary>
+    /// <see cref="AskPassword"/> and <see cref="SavedPassword"/> are only for a server that wants a password after it
+    /// accepted the key: a refused key goes back to the connection dialog, which has a field for the password.
+    /// </summary>
+    public bool PasswordAfterKeyOnly { get; init; }
+
+    /// <summary>
+    /// Asks for a further hidden keyboard-interactive prompt; null ends the login. The text is the server's, sanitized
+    /// by <see cref="KeyboardInteractivePolicy.PromptText"/>, with <c>(user@host) </c> in front of its last line.
+    /// </summary>
     public Func<string, string?>? AskKeyboardPrompt { get; set; }
 
     /// <summary>
-    /// Asks for an echoed keyboard-interactive prompt; null answers it empty,
-    /// as this app did before stage 2.
+    /// Asks for an echoed keyboard-interactive prompt, worded as for <see cref="AskKeyboardPrompt"/>; not set
+    /// answers it empty, as this app did before stage 2.
     /// </summary>
     public Func<string, string?>? AskEchoedPrompt { get; set; }
 
     /// <summary>
-    /// The server's keyboard-interactive instruction, sanitized by
-    /// <see cref="KeyboardInteractivePolicy.LoginText"/>, once per request.
+    /// What a server says during its login, never empty: its banner and its keyboard-interactive
+    /// instruction, once per request, sanitized by <see cref="KeyboardInteractivePolicy.LoginText"/>. Before it,
+    /// why no default key is offered.
     /// </summary>
     public Action<string>? ShowLoginText { get; set; }
+
+    /// <summary>
+    /// The instruction of the keyboard-interactive request that asks now, sanitized as above: a page that asks has no
+    /// terminal above its question. Empty when there is none, and while the password method asks.
+    /// </summary>
+    public string Instruction { get; set; } = string.Empty;
 
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
@@ -95,6 +128,9 @@ public sealed class AuthRequest
     {
         AskPassphrase = null;
         AskPassword = null;
+        AskPasswordPrompt = null;
+        TryRefused = null;
+        LoggedIn = null;
         SavedPassword = null;
         AskKeyboardPrompt = null;
         AskEchoedPrompt = null;
@@ -154,8 +190,8 @@ public sealed record ConnectOptions
 }
 
 /// <summary>
-/// The first hop of a connection: a saved session's target and the auth it
-/// connects with without asking (a key, Kerberos or a saved password).
+/// A hop on the way to the target: a saved session's target and the auth it
+/// connects with; <paramref name="Via"/> is the one before it.
 /// </summary>
 public sealed record JumpHost(string Name, string Target, AuthRequest Auth, JumpHost? Via = null);
 
@@ -219,31 +255,41 @@ public sealed class SshConnectException : Exception
     public ChangedHostKey? ChangedHostKey { get; init; }
 
     /// <summary>
-    /// The server refused the key but said a password (or keyboard-interactive)
-    /// may still work, so the UI can ask for one, as ssh(1) does.
+    /// The server refused the key, or there is no default one, and a password (or
+    /// keyboard-interactive) may still work, so the UI can ask for one, as ssh(1) does.
     /// </summary>
     public bool PasswordAllowed { get; init; }
 
     /// <summary>The login did not go through, for whatever reason; false once the server took it and only the shell failed.</summary>
     public bool LoginFailed { get; init; }
 
-    /// <summary>The server took the password and wanted one more step, which failed: a code, say.</summary>
-    public bool PasswordAccepted { get; init; }
+    /// <summary>
+    /// The server did not say no to the password it was sent: it took it and wanted one more step, a code, say, which
+    /// failed, or the user ended the login at a question after it, or the server had no room or was going down.
+    /// </summary>
+    public bool PasswordNotRefused { get; init; }
+
+    /// <summary>The server refused a key and then only cut the line, which may have been for that.</summary>
+    public bool CutAfterKey { get; init; }
 
     /// <summary>The user cancelled a login question (passphrase or password).</summary>
     public bool Cancelled { get; init; }
 
     /// <summary>
     /// The server could not be reached or the connection broke: trying again
-    /// later may work. False for refusals (auth, host key, algorithms).
+    /// later may work. False for refusals (auth, host key, algorithms), and set so
+    /// once a login's <see cref="CutAfterKey"/> repeats itself.
     /// </summary>
-    public bool Retryable { get; init; }
+    public bool Retryable { get; set; }
+
+    /// <summary>The jump host whose own connection failed; null when it was the target's, or the way to a host failed.</summary>
+    public JumpHost? Hop { get; init; }
 }
 
 public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 
 /// <summary>
-/// One SSH connection and interactive shell, with no UI dependency. The
+/// One SSH connection and its interactive shell, if the account has one, with no UI dependency. The
 /// allow-list is applied, the host key is checked against
 /// <c>known_hosts</c>, and raw shell bytes are raised through
 /// <see cref="DataReceived"/>.
@@ -296,6 +342,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private string? _lastError;
     private CancellationTokenSource? _monitor;
 
+    /// <summary>When the server gave the shell; 0 until then.</summary>
+    private long _shellStartedAt;
+
+    /// <summary>Something was written to the shell that the terminal did not answer by itself.</summary>
+    private volatile bool _shellWrittenTo;
+
+    /// <summary>The shell failed right after its start, with nothing sent to it (PLAN.md 3.16).</summary>
+    private volatile bool _shellFailedAtOnce;
+
+    /// <summary>The thread that hands the output to the terminal: what is written from it is the terminal's own answer.</summary>
+    private int _readerThread;
+
     /// <summary>1 once a shared shell's reader, writer and monitor have started.</summary>
     private int _shellStarted;
 
@@ -320,6 +378,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public event SessionDataHandler? DataReceived;
 
     public event Action<string>? Closed;
+
+    /// <summary>
+    /// Raised at most once, on the reader thread, after the last output: the server ended the shell at once and
+    /// the connection goes on without one (PLAN.md 3.16). <see cref="HasShell"/> is false from here.
+    /// </summary>
+    public event Action? ShellEndedAtOnce;
 
     /// <summary>
     /// Raised at most once, on a thread-pool thread, when the jump connection
@@ -358,15 +422,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public uint Rows { get; private set; } = 40;
 
-    public bool IsConnected
-    {
-        get
-        {
-            ShellStream? shell = _shell;
-            SshClient? client = _client;
-            return shell is not null && client is { IsConnected: true };
-        }
-    }
+    public bool IsConnected => _client is { IsConnected: true };
+
+    /// <summary>
+    /// False for an account the server gives no terminal or no shell (PLAN.md 3.16): the
+    /// connection stays, for Files and the forwards, and nothing can be typed.
+    /// </summary>
+    public bool HasShell => _shell is not null;
+
+    /// <summary>The server gave a shell and ended it at once (PLAN.md 3.16).</summary>
+    public bool ShellFailedAtOnce => _shellFailedAtOnce;
+
+    /// <summary>The tab's terminal has said that there is no shell.</summary>
+    internal bool MissingShellNoted { get; set; }
 
     /// <summary>True while another session shares this one's connection (PLAN.md 3.6).</summary>
     public bool IsShared => _shared is { Count: > 1 };
@@ -632,20 +700,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public static string DisplayHost(string host, int port) => port == 22 ? $"{host}:{port}" : $"[{host}]:{port}";
 
     /// <summary>
-    /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>,
-    /// closed at once: null when the port answers, or the check was cancelled;
+    /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>, whichever of its
+    /// addresses answers, closed at once: null when the port answers, or the check was cancelled;
     /// otherwise the message a connect gives. Never throws for network errors.
     /// </summary>
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // a refusal took over 3 s on a busy laptop: Windows retries a connect after a reset (nightly 856)
 
     public static async Task<string?> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        using var client = new TcpClient();
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
         try
         {
-            await client.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false);
+            (await HostSocket.ConnectAsync(host, port, timeoutSource.Token).ConfigureAwait(false)).Dispose();
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -952,14 +1019,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    private const string NoDefaultKey = "no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)";
+
     private static (List<PrivateKeyFile> Keys, string? PassphraseUsed) LoadDefaultKeys(AuthRequest auth)
     {
         IReadOnlyList<string> candidates = DefaultKeyFiles();
         if (candidates.Count == 0)
         {
-            throw new SshConnectException("no default key in ~/.ssh (id_rsa, id_ecdsa, id_ed25519)");
+            throw new SshConnectException(NoDefaultKey) { PasswordAllowed = true };
         }
 
+        string? unreadable = null;
         var unencrypted = new List<(string Path, PrivateKeyFile File)>();
         var encrypted = new List<string>();
         foreach (string path in candidates)
@@ -972,10 +1042,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             {
                 encrypted.Add(path);
             }
-            catch (Exception ex) when (ex is SshException or CryptographicException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is SshConnectException or SshException or CryptographicException or IOException or UnauthorizedAccessException)
             {
-                DisposeKeys(unencrypted.Select(item => item.File).ToList());
-                throw new SshConnectException($"could not read default key {DisplayKey(path)}: {OneLine(ex.Message)}", ex);
+                // Passed over, as ssh(1) does: named only when no key is left to offer.
+                unreadable ??= ex is SshConnectException ? ex.Message : $"could not read default key {DisplayKey(path)}: {OneLine(ex.Message)}";
             }
         }
 
@@ -983,6 +1053,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             auth.KeyPaths = unencrypted.Select(item => DisplayKey(item.Path)).ToArray();
             return (unencrypted.Select(item => item.File).ToList(), null);
+        }
+
+        if (encrypted.Count == 0)
+        {
+            throw new SshConnectException(unreadable!) { PasswordAllowed = true };
         }
 
         string encryptedPath = encrypted[0];
@@ -1245,14 +1320,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (SshConnectException ex) when (_jumpClient is not null)
         {
+            SshConnectException? unreached = NotReachedThroughJump(ex, host, port);
             DisposeJump();
-            // The jump host could not open the way on (target down, refused).
-            throw ex.Retryable
-                ? new SshConnectException($"jump host {JumpDisplay} could not reach {DisplayHost(host, port)}: {ex.Message}", ex) { Retryable = true }
-                : ex;
+            throw unreached ?? ex;
         }
 
-        ShellStream shell;
+        ShellStream? shell;
         try
         {
             // The connect token can expire between authentication and the
@@ -1274,12 +1347,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            string message = DescribeConnectError(ex, auth, host, port);
+            string message = DescribeConnectError(ex, auth, host, port, proxy);
             DisposeKeys(keyFiles);
             DisposeQuietly(client);
             DisposeJump();
             throw new SshConnectException(message, ex)
             {
+                Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };
         }
@@ -1330,22 +1404,34 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// soon as it opens: it may exit before its tab starts reading it, and that
     /// close must still read as an exit, not a loss.
     /// </summary>
-    private void WatchShell(ShellStream shell)
+    private void WatchShell(ShellStream? shell)
     {
+        if (shell is null)
+        {
+            return; // no shell: the client says what became of the connection
+        }
+
         shell.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
         // SSH.NET raises this only for the server's channel close, never for a
         // broken connection: it is what tells an exit from a loss.
         shell.Closed += (_, _) => _shellExited.Set();
+        if (!shell.CanWrite && _client is { IsConnected: true })
+        {
+            _shellExited.Set(); // it was closed before this listened
+        }
     }
 
-    /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor.</summary>
-    private void StartShell(ShellStream shell)
+    /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor; without a shell the monitor alone.</summary>
+    private void StartShell(ShellStream? shell)
     {
-        // Backpressure is the shell channel's window, paced by the reader
-        // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
-        // other channels keep running while the terminal is behind.
-        _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        _writeLoop = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
+        if (shell is not null)
+        {
+            // Backpressure is the shell channel's window, paced by the reader
+            // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
+            // other channels keep running while the terminal is behind.
+            _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            _writeLoop = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
+        }
 
         _monitor = new CancellationTokenSource();
         _ = MonitorConnectionAsync(_monitor.Token);
@@ -1360,19 +1446,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     public void StartSharedShell()
     {
-        ShellStream? shell = _shell;
-        if (shell is null || Interlocked.Exchange(ref _shellStarted, 1) != 0)
+        if (_client is null || Interlocked.Exchange(ref _shellStarted, 1) != 0)
         {
             return;
         }
 
-        StartShell(shell);
+        StartShell(_shell);
     }
 
     /// <summary>
     /// A second shell on this session's connection (PLAN.md 3.6): its own pty
     /// and channels, no login and no jump host crossed again. Null with
-    /// <paramref name="refusal"/> when the server will not open another.
+    /// <paramref name="refusal"/> when the server will not open another. A session
+    /// without a shell has asked for one: its copy has none either (PLAN.md 3.16).
     /// </summary>
     public Session? OpenSharedShell(uint columns, uint rows, out string? refusal)
     {
@@ -1392,7 +1478,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             : int.MaxValue;
         if (owner.Count >= max)
         {
-            refusal = "the server allows no more shells on one";
+            refusal = NoMoreShells;
             return null;
         }
 
@@ -1434,8 +1520,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         };
         try
         {
-            shared._shell = shared.OpenShell(client);
-            shared.WatchShell(shared._shell);
+            if (HasShell)
+            {
+                shared._shell = shared.OpenShell(client);
+                if (!shared.HasShell)
+                {
+                    refusal = NoMoreShells;
+                    owner.Release();
+                    return null;
+                }
+
+                shared.WatchShell(shared._shell);
+            }
+
             return shared;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
@@ -1445,6 +1542,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return null;
         }
     }
+
+    private const string NoMoreShells = "the server allows no more shells on one";
 
     /// <summary>
     /// Opens the server's files on this session's connection (PLAN.md 7.1): no
@@ -1586,14 +1685,50 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
-        EndsChannel(ex) ? "the server sent a message that cannot be read" : OneLine(ex.Message);
+        EndsChannel(ex) ? "the server sent a message that cannot be read" : ServerClosed(ex) ?? OneLine(ex.Message);
+
+    /// <summary>
+    /// An end that came from the server, in the app's words for SSH.NET's: with what the server said when it said
+    /// goodbye, without SSH.NET's name for its number. Null for any other exception.
+    /// </summary>
+    private static string? ServerClosed(Exception ex)
+    {
+        if (ex is not SshConnectionException { Message: { } message })
+        {
+            return null;
+        }
+
+        if (message is "An established connection was aborted by the server." or "Client not connected." ||
+            ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted })
+        {
+            return ClosedByServer;
+        }
+
+        return GoodbyePattern().Match(message) is not { Success: true } goodbye ? null
+            : SaysNothing(goodbye.Groups["text"].Value) ? ClosedByServer
+            : $"{ClosedByServer}: {Cut(OneLine(goodbye.Groups["text"].Value))}";
+    }
+
+    private const string ClosedByServer = "the server closed the connection";
+
+    [GeneratedRegex(@"^The connection was closed by the server: (?<text>.*) \(\w+\)\.$", RegexOptions.Singleline)]
+    private static partial Regex GoodbyePattern();
+
+    private static bool SaysNothing(string text) => text.All(c => c == '.' || char.IsWhiteSpace(c));
+
+    /// <summary>A server's or a proxy's own words, no longer than a status line can take, and never half a character.</summary>
+    private static string Cut(string text)
+    {
+        const int Most = 120;
+        return text.Length <= Most ? text : text[..(char.IsHighSurrogate(text[Most - 1]) ? Most - 1 : Most)] + "…";
+    }
 
     /// <summary>
     /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
     /// Who waits for an answer hears of the end a moment before the client says it.
     /// </summary>
     private static string DescribeRefusal(SshClient client, Exception ex) =>
-        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : OneLine(ex.Message);
+        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : ServerClosed(ex) ?? OneLine(ex.Message);
 
     /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
     private static void DisposeQuietly(IDisposable? client)
@@ -1680,6 +1815,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return false;
         }
 
+        if (Environment.CurrentManagedThreadId != _readerThread)
+        {
+            _shellWrittenTo = true;
+        }
+
         byte[] queued = takeOwnership ? data : data.ToArray();
         if (!_outgoing.Writer.TryWrite(queued))
         {
@@ -1698,6 +1838,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private void ReadLoop(ShellStream shell)
     {
         byte[] buffer = new byte[ShellBufferSize];
+        _readerThread = Environment.CurrentManagedThreadId;
         try
         {
             int count;
@@ -1721,10 +1862,33 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
         {
-            _lastError ??= OneLine(ex.Message);
+            _lastError ??= ServerClosed(ex) ?? OneLine(ex.Message);
         }
 
-        RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection closed");
+        string reason = _lastError is { Length: > 0 } error ? error : "connection closed";
+
+        // Half a second tells a server that keeps the connection from one that ends it with the shell.
+        if (_shellFailedAtOnce && !_handlerFailed && _client is { } client &&
+            !SpinWait.SpinUntil(() => _disposing || !client.IsConnected, TimeSpan.FromMilliseconds(500)))
+        {
+            WithoutShell();
+            ShellEndedAtOnce?.Invoke();
+            return;
+        }
+
+        RaiseClosed(reason);
+    }
+
+    /// <summary>The connection goes on for Files and the forwards alone (PLAN.md 3.16).</summary>
+    private void WithoutShell()
+    {
+        _shell = null;
+        ColorTermAdvertised = false;
+        RefusedEnvironment = [];
+        AgentForwarded = false;
+        AgentForwardedAllKeys = false;
+        AgentForwardedHasKey = false;
+        X11Forwarded = false;
     }
 
     private async Task WriteLoopAsync(ShellStream shell)
@@ -1759,13 +1923,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
+            if (_shellFailedAtOnce && !shell.CanWrite)
+            {
+                return; // its channel is closed: the reader says whether the connection goes on
+            }
+
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
             _writerFailed = true;
 
             // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
             _ = SpinWait.SpinUntil(() => _lastError is not null, TimeSpan.FromMilliseconds(200));
-            _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
+            _lastError ??= ServerClosed(ex) ?? $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
     }
@@ -1944,18 +2113,21 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     private async Task MonitorConnectionAsync(CancellationToken token)
     {
+        long? received = null;
+        int silentLooks = 0;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(500, token).ConfigureAwait(false);
+                await Task.Delay(MonitorEvery, token).ConfigureAwait(false);
                 SshClient? client = _client;
                 if (client is null)
                 {
                     return;
                 }
 
-                if (!client.IsConnected)
+                GiveUpWhenSilent(client, ref received, ref silentLooks);
+                if (!client.IsConnected && !(_shellFailedAtOnce && _shellExited.IsSet && HasShell)) // the reader ends that one
                 {
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
                     return;
@@ -1968,6 +2140,31 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    private static readonly TimeSpan MonitorEvery = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// A server that died behind a connection that stays up (a jump host's, a proxy's) is a loss: an answer has been
+    /// due for three keepalives, and nothing at all came meanwhile (PLAN.md 3.7). The tab asks for the answers
+    /// (<see cref="MeasureRoundTrip"/>). Counted in the monitor's looks, not by the clock, which runs on while the
+    /// PC sleeps; whichever tab on the connection sees it first ends it for all.
+    /// </summary>
+    private void GiveUpWhenSilent(SshClient client, ref long? received, ref int silentLooks)
+    {
+        if (_options.KeepAlive <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        long? now = client.ReceivedWhileWaiting;
+        silentLooks = now is not null && now == received ? silentLooks + 1 : 0;
+        received = now;
+        TimeSpan limit = TimeSpan.FromSeconds(Math.Max(15, 3 * _options.KeepAlive.TotalSeconds));
+        if (silentLooks * MonitorEvery >= limit)
+        {
+            client.GiveUp(string.Create(CultureInfo.InvariantCulture, $"no answer from the server for {limit.TotalSeconds:0} s"));
+        }
+    }
+
     /// <summary>
     /// A tunnel's only connection is its jump host, and it has no shell whose
     /// Closed event would say the connection is gone: poll the jump client so a
@@ -1976,11 +2173,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     private async Task MonitorTunnelAsync(SshClient jump, CancellationToken token)
     {
+        long? received = null;
+        int silentLooks = 0;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(500, token).ConfigureAwait(false);
+                await Task.Delay(MonitorEvery, token).ConfigureAwait(false);
+                GiveUpWhenSilent(jump, ref received, ref silentLooks);
                 if (jump.IsConnected)
                 {
                     continue;
@@ -2126,7 +2326,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             ? false
             : _writerFailed
                 ? _client is not { IsConnected: true }
-                : !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
+                : _shell is null || !_shellExited.Wait(TimeSpan.FromMilliseconds(500));
         Closed?.Invoke(reason);
     }
 
@@ -2216,7 +2416,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
-            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
+            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, ServerClosed(e.Exception) ?? OneLine(e.Exception.Message));
 
             // Recorded as soon as it is logged in: whatever fails next — even
             // AddForwardedPort on a jump host that just closed — the catch's
@@ -2240,7 +2440,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (SshConnectException ex)
         {
+            SshConnectException? unreached = NotReachedThroughJump(ex, jumpHost, jumpPort);
             DisposeJump();
+            if (unreached is not null)
+            {
+                throw unreached;
+            }
+
             string message = ex.KeyPath is { Length: > 0 } encrypted
                 ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
                 : ex.Message;
@@ -2248,15 +2454,38 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             {
                 Retryable = ex.Retryable,
                 Cancelled = ex.Cancelled,
-                PasswordAllowed = ex.PasswordAllowed,
+                LoginFailed = ex.LoginFailed,
+                PasswordNotRefused = ex.PasswordNotRefused,
+                CutAfterKey = ex.CutAfterKey,
                 ChangedHostKey = ex.ChangedHostKey,
+                Hop = jump,
             };
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {
             DisposeJump();
-            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true };
+            throw new SshConnectException($"jump host {jump.Name}: {ServerClosed(ex) ?? OneLine(ex.Message)}", ex) { Retryable = true, Hop = jump };
         }
+    }
+
+    /// <summary>
+    /// The failure of a connect that the jump host before it could not carry on, in that host's own words when it
+    /// gave any (PLAN.md 3.9); null for any other failure, also one of a server that was reached.
+    /// </summary>
+    private SshConnectException? NotReachedThroughJump(SshConnectException ex, string host, int port)
+    {
+        string refusal = TunnelRefusal;
+        if (_jumpNames.Count == 0 || !ex.Retryable || (refusal.Length == 0 && !ex.Message.StartsWith("timed out", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        return new SshConnectException(
+            $"jump host {string.Join(" → ", _jumpNames)} could not reach {DisplayHost(host, port)}: {(refusal.Length > 0 ? refusal : ex.Message)}", ex)
+        {
+            // Not allowed there is not allowed the next time either.
+            Retryable = !refusal.StartsWith("administratively prohibited", StringComparison.Ordinal),
+        };
     }
 
     /// <summary>
@@ -2305,18 +2534,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         var keyFiles = new List<PrivateKeyFile>();
         var methods = new List<AuthenticationMethod>();
         IGssapiContext? kerberos = null;
-        bool refusedPrompt = false;
-        bool promptTimedOut = false;
         bool loginCancelled = false;
-        bool keyboardAskedPassword = false;
-
-        // The last password sent was saved or handed over, not asked for: a refusal is no reason to end the login.
-        bool sentUnasked = false;
+        bool passwordTried = false; // one was sent or asked for
+        bool passwordTyped = false; // the last one sent, by the user
+        bool passwordInKeyboard = false; // it was the answer to a keyboard-interactive prompt
+        string? stepAsked = null; // what the server asked besides the password
+        bool askedAgain = false; // a keyboard-interactive request was refused, and another one sent
+        AuthenticationMethod? lastTried = null;
+        string? noKey = null; // why no default key is offered; the login goes on to the password
         string? passphraseUsed = null;
         string? lastPassword = null;
-        bool passwordMethodRan = false;
         RecordingPrivateKeyAuthenticationMethod? keyMethod = null;
         PromptedPasswordAuthenticationMethod? passwordMethod = null;
+        RepeatedKeyboardInteractiveAuthenticationMethod? keyboardMethod = null;
         if (auth.Kind == AuthKind.Key)
         {
             try
@@ -2330,6 +2560,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     user,
                     keyFiles.Select(key => new RecordingKeySource(AllowList.OnlyAllowed(key), this)).ToArray());
                 methods.Add(keyMethod);
+            }
+            catch (SshConnectException ex) when (ex.PasswordAllowed && auth is { AskPassword: not null, PasswordAfterKeyOnly: false })
+            {
+                noKey = ex.Message;
+                if (noKey != NoDefaultKey)
+                {
+                    auth.ShowLoginText?.Invoke(noKey);
+                }
             }
             catch (SshConnectException ex) when (ex.KeyPath is { Length: > 0 } && string.IsNullOrEmpty(auth.Passphrase))
             {
@@ -2379,31 +2617,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             kerberos = auth.KerberosContext?.Invoke(host) ?? new SspiKerberosContext(host, auth.DelegateKerberos);
             methods.Add(new GssapiWithMicAuthenticationMethod(user, kerberos));
         }
-        else
+        else if (string.IsNullOrEmpty(auth.Password) && auth.AskPassword is null)
         {
-            if (string.IsNullOrEmpty(auth.Password) && auth.AskPassword is null)
-            {
-                throw new SshConnectException("no password entered");
-            }
+            throw new SshConnectException("no password entered");
+        }
 
-            AddPasswordMethod();
-            AddKeyboardInteractive(new KeyboardInteractiveAuthenticationMethod(user));
+        if (auth.Kind == AuthKind.Password || noKey is not null)
+        {
+            methods.Add(MakePasswordMethod());
+            methods.Add(MakeKeyboardInteractive());
+        }
+        else if (keyMethod is not null)
+        {
+            // Of what comes after the key only a password may be tried before it is accepted.
+            methods.Add(new SecondStepAuthenticationMethod(MakeKeyboardInteractive(), FirstStepAccepted));
             if (auth.AskPassword is not null)
             {
-                // A server that takes passwords only here answers once a request: this one asks after a refused saved one.
-                AddKeyboardInteractive(new ConditionalKeyboardInteractiveAuthenticationMethod(user, () => sentUnasked && !FirstStepAccepted()), asks: true);
+                methods.Add(auth.Kind == AuthKind.Agent || auth.PasswordAfterKeyOnly
+                    ? new SecondStepAuthenticationMethod(MakePasswordMethod(), FirstStepAccepted)
+                    : MakePasswordMethod());
             }
-        }
-
-        if (auth.Kind is AuthKind.Key or AuthKind.Agent)
-        {
-            AddKeyboardInteractive(new ConditionalKeyboardInteractiveAuthenticationMethod(
-                user, FirstStepAccepted));
-        }
-
-        if (auth.Kind == AuthKind.Key && auth.AskPassword is not null)
-        {
-            AddPasswordMethod();
         }
 
         var connectionInfo = new ConnectionInfo(
@@ -2443,17 +2676,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         };
         client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
         client.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
+        int bannerLines = KeyboardInteractivePolicy.MaxBannerLines;
+        connectionInfo.AuthenticationBanner += (_, e) =>
+        {
+            // A server may send several; the lines are counted together.
+            if (bannerLines > 0)
+            {
+                bannerLines -= ShowServerText(e.BannerMessage, bannerLines);
+            }
+        };
 
         // SSH.NET's cancellable connect: a cancel closes the socket while it
         // connects or reads the server's identification, where Connect() kept
         // it until its own 10 s timeout (the 2026-12-14 slow-test findings,
-        // E4). Key exchange and login run as in Connect() and are not
-        // cancellable; the wait below still lets the caller go at once.
+        // E4), and so it does during key exchange and login (fkshh.28).
         Task connect = Task.Run(() => client.ConnectAsync(cancellationToken), CancellationToken.None);
         try
         {
             await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            auth.LoggedIn?.Invoke();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2478,24 +2720,29 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         catch (Exception ex)
         {
             auth.ForgetSecrets();
+            bool passwordSent = lastPassword is not null;
             lastPassword = null;
             (kerberos as IDisposable)?.Dispose();
             // The password is asked on a thread of its own, and a question the lost
             // connection took with it ends in a null as well: only one the login took is a cancel.
-            bool cancelled = loginCancelled && (keyboardAskedPassword || passwordMethod?.Cancelled == true);
+            bool cancelled = ex is SshConnectException { Cancelled: true } || (loginCancelled && passwordMethod?.Cancelled == true);
+            string[]? taken = MethodsTaken(ex);
+            DisconnectReason? goodbye = (ex as SshConnectionException)?.DisconnectReason;
+
+            // SSH_MSG_USERAUTH_PASSWD_CHANGEREQ, the only one of that number a password can be answered with.
+            bool expired = passwordSent && !passwordInKeyboard && ex is SshException &&
+                ex.Message.StartsWith("Message type 60 is not valid", StringComparison.Ordinal);
             string message = cancelled
                 ? "login cancelled"
-                : promptTimedOut
-                    ? $"authentication failed: no answer within {LoginPrompt.TimeoutSeconds} s"
-                    : refusedPrompt
-                        ? auth.AskKeyboardPrompt is null
-                            ? "keyboard-interactive needs an answer only the window can ask"
-                            : "authentication failed: keyboard-interactive was cancelled"
-                        : DescribeConnectError(ex, auth, host, port);
+                : expired
+                    ? "the password has expired · the server wants a new one · change it there first"
+                    : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
+                        ? DescribeRefusedLogin(taken, passwordSent)
+                        : DescribeConnectError(ex, auth, host, port, proxy);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
-            bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException &&
-                methods[0].AllowedAuthentications is { } allowed &&
+            bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException && !FirstStepAccepted() &&
+                (keyMethod?.AllowedAuthentications ?? taken) is { } allowed &&
                 allowed.Any(method => method is "password" or "keyboard-interactive");
             DisposeKeys(keyFiles);
             DisposeQuietly(client);
@@ -2504,7 +2751,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
                 LoginFailed = true,
-                PasswordAccepted = passwordMethod?.Accepted == true,
+                PasswordNotRefused = PasswordTaken() || expired || (ex is SshConnectException && !askedAgain) ||
+                    goodbye is DisconnectReason.TooManyConnections or DisconnectReason.ServiceNotAvailable,
+                CutAfterKey = keyMethod is { AllowedAuthentications: not null, KeyAccepted: false } && !passwordTried &&
+                    goodbye is DisconnectReason.ConnectionLost or DisconnectReason.None && ServerClosed(ex) is not null,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };
@@ -2521,143 +2771,222 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         // The password counts in a key login too: its fallback may be what the
         // server accepted.
-        bool FirstStepAccepted() => keyMethod?.KeyAccepted == true || passwordMethod?.Accepted == true;
+        bool FirstStepAccepted() => keyMethod?.KeyAccepted == true || passwordMethod?.Accepted == true || keyboardMethod?.Accepted == true;
 
-        void AddKeyboardInteractive(KeyboardInteractiveAuthenticationMethod keyboard, bool asks = false)
+        // An accepted key stays the login's key for agent forwarding; a signed one that did not
+        // complete the login is not (review F012).
+        void ForgetRefusedKey()
         {
-            // The first hidden prompt gets the password below; the policy only
-            // asks for the further ones (a 2FA code), never sends it again.
-            // It reads the questions through the request, which DisposeAsync
-            // can clear, instead of holding the tab's own delegates (F12-2).
-            var policy = new KeyboardInteractivePolicy(
-                null,
-                auth.AskKeyboardPrompt is null ? null : text => auth.AskKeyboardPrompt?.Invoke(text),
-                auth.AskEchoedPrompt is null ? null : text => auth.AskEchoedPrompt?.Invoke(text));
-            bool keyboardSecretUsed = false;
+            if (keyMethod?.KeyAccepted != true)
+            {
+                AuthenticatedKeyBlob = null;
+            }
+        }
+
+        int ShowServerText(string text, int maxLines)
+        {
+            string shown = KeyboardInteractivePolicy.LoginText(text ?? string.Empty, maxLines);
+            if (shown.Length == 0)
+            {
+                return 0;
+            }
+
+            auth.ShowLoginText?.Invoke(shown);
+            return shown.Count(c => c == '\n') + 1;
+        }
+
+        // The server took the last password sent as one step of the login, and wants another.
+        bool PasswordTaken() => passwordInKeyboard ? keyboardMethod?.Accepted == true : passwordMethod?.Accepted == true;
+
+        string Refused(bool passwordSent) => (passwordSent, stepAsked) switch
+        {
+            (true, null) => "the password",
+            (true, _) => $"the password or {stepAsked}",
+            (false, null) => "keyboard-interactive",
+            _ => stepAsked,
+        };
+
+        // Who asks, as ssh(1) says it: the server's words could pass for the app's or another host's.
+        string AsServer(string text) => text.Insert(text.LastIndexOf('\n') + 1, $"({user}@{host}) ");
+
+        RepeatedKeyboardInteractiveAuthenticationMethod MakeKeyboardInteractive()
+        {
+            // What a prompt may call the login: a host by its first name too, a user without its domain.
+            string[] names = [user, user[(user.LastIndexOf('\\') + 1)..], host, host.Split('.')[0]];
+            KeyboardInteractivePolicy? policy = null;
+            bool answered = false;
+            bool sayRefused = false;
+            var keyboard = new RepeatedKeyboardInteractiveAuthenticationMethod(user, attempt =>
+            {
+                bool second = FirstStepAccepted();
+
+                // One request for a second step, unless the server took the password and wants something else, and none
+                // once the password method has had its tries. A server that takes the password only here answers once a
+                // request: as many of them as the password method has.
+                if (attempt == 0
+                    ? second ? passwordMethod is { Accepted: true, AllowedAuthentications: var next } && next?.Contains("keyboard-interactive") != true : passwordTried
+                    : second || !answered || attempt >= PasswordTries())
+                {
+                    return false;
+                }
+
+                lastTried = keyboardMethod;
+                answered = false;
+                askedAgain = sayRefused = attempt > 0;
+
+                // After an accepted step every prompt is the terminal's, never a stored secret, and none of it is kept
+                // for reuse. The questions are read through the request, which DisposeAsync can clear, instead of
+                // holding the tab's own delegates (F12-2).
+                policy = new KeyboardInteractivePolicy(
+                    second ? null : text => AnswerPassword(attempt, AsServer(text)),
+                    auth.AskKeyboardPrompt is null ? null : text => AskStep(auth.AskKeyboardPrompt, text),
+                    auth.AskEchoedPrompt is null ? null : text => AskStep(auth.AskEchoedPrompt, text),
+                    names);
+                return true;
+
+                string? AskStep(Func<string, string?>? ask, string text)
+                {
+                    if (stepAsked != "the code")
+                    {
+                        stepAsked = KeyboardInteractivePolicy.NamesCode(text, names) ? "the code" : "the answer";
+                    }
+
+                    return ask?.Invoke(AsServer(text));
+                }
+            });
             keyboard.AuthenticationPrompt += (_, e) =>
             {
-                // Asked at all: a signed key did not complete the login (review F012).
-                // An accepted key stays the login's key for agent forwarding.
-                if (keyMethod?.KeyAccepted != true)
+                ForgetRefusedKey();
+                if (sayRefused)
                 {
-                    AuthenticatedKeyBlob = null;
+                    sayRefused = false;
+                    auth.TryRefused?.Invoke(Refused(lastPassword is not null));
                 }
 
-                if (auth.ShowLoginText is { } showLoginText &&
-                    !string.IsNullOrEmpty(e.Instruction))
-                {
-                    showLoginText(KeyboardInteractivePolicy.LoginText(e.Instruction));
-                }
-
+                auth.Instruction = KeyboardInteractivePolicy.LoginText(e.Instruction);
+                _ = ShowServerText(e.Instruction, KeyboardInteractivePolicy.MaxLoginTextLines);
                 foreach (AuthenticationPrompt prompt in e.Prompts)
                 {
+                    // What is thrown here ends the login: nothing is sent for the question and nothing more is asked.
                     string? answer;
                     try
                     {
-                        if (FirstStepAccepted())
-                        {
-                            // The server accepted the first step: every prompt
-                            // of the second is the terminal's, never a stored
-                            // secret, and none of it is kept for reuse.
-                            answer = policy.Answer(prompt);
-                        }
-                        else if (asks && !prompt.IsEchoed && !keyboardSecretUsed)
-                        {
-                            keyboardSecretUsed = true;
-                            keyboardAskedPassword = true;
-                            answer = AnswerPassword(1);
-                        }
-                        else if (!prompt.IsEchoed && !keyboardSecretUsed && (loginCancelled || passwordMethodRan))
-                        {
-                            // The password method already had its tries, or the
-                            // user cancelled it: keyboard-interactive must not
-                            // ask again or resend a refused password.
-                            keyboardSecretUsed = true;
-                            answer = null;
-                        }
-                        else if (!prompt.IsEchoed && !keyboardSecretUsed)
-                        {
-                            keyboardSecretUsed = true;
-                            answer = lastPassword ?? auth.Password;
-                            if (string.IsNullOrEmpty(answer) && auth.AskPassword is not null)
-                            {
-                                // The server asks keyboard-interactive without
-                                // offering "password": ask the one password in
-                                // the terminal, as ssh(1) would.
-                                keyboardAskedPassword = true;
-                                answer = AnswerPassword(0);
-                            }
-                            else
-                            {
-                                // Kept like the password method's, for Duplicate
-                                // and reconnect; never a later prompt's answer.
-                                lastPassword = answer;
-                                sentUnasked = true;
-                            }
-                        }
-                        else
-                        {
-                            sentUnasked = false; // what is refused after this is not the password alone
-                            answer = policy.Answer(prompt);
-                        }
+                        answer = policy!.Answer(prompt);
                     }
-                    catch (TimeoutException)
+                    catch (TimeoutException ex)
                     {
-                        promptTimedOut = true;
-                        answer = null;
+                        throw new SshConnectException($"authentication failed: no answer within {LoginPrompt.TimeoutSeconds} s", ex);
                     }
 
                     if (answer is null)
                     {
-                        refusedPrompt = true;
-                        answer = string.Empty;
+                        cancellationToken.ThrowIfCancellationRequested(); // the connect was cancelled, not the question
+                        throw loginCancelled
+                            ? new SshConnectException("login cancelled") { Cancelled = true }
+                            : new SshConnectException(auth.AskKeyboardPrompt is null
+                                ? "keyboard-interactive needs an answer only the window can ask"
+                                : "authentication failed: keyboard-interactive was cancelled");
                     }
 
                     prompt.Response = answer;
                 }
+
+                answered |= e.Prompts.Count > 0; // a request may only say something
             };
-            methods.Add(keyboard);
+            return keyboardMethod = keyboard;
         }
 
-        void AddPasswordMethod()
+        PromptedPasswordAuthenticationMethod MakePasswordMethod() =>
+            passwordMethod = new PromptedPasswordAuthenticationMethod(
+                user,
+                attempt =>
+                {
+                    auth.Instruction = string.Empty;
+                    lastTried = passwordMethod;
+                    if (attempt > 0)
+                    {
+                        auth.TryRefused?.Invoke("the password");
+                    }
+
+                    return AnswerPassword(attempt, prompt: null);
+                },
+                PasswordTries());
+
+        int PasswordTries() => auth.AskPassword is null ? 1 : 3;
+
+        // The prompt is keyboard-interactive's; the password method has none.
+        string? AnswerPassword(int attempt, string? prompt)
         {
-            int maxAttempts = auth.AskPassword is null ? 1 : 3;
-            passwordMethod = new PromptedPasswordAuthenticationMethod(user, AnswerPassword, maxAttempts);
-            methods.Add(passwordMethod);
-        }
+            ForgetRefusedKey();
+            passwordTried = true;
 
-        string? AnswerPassword(int attempt)
-        {
-            if (refusedPrompt || promptTimedOut)
+            // One that nobody was asked for answers once, and once more when the server took it by
+            // keyboard-interactive and then wants it by the password method too.
+            string? known = lastPassword is null
+                ? string.IsNullOrEmpty(auth.Password) ? auth.SavedPassword?.Invoke() : auth.Password
+                : !passwordTyped && passwordInKeyboard && PasswordTaken() ? lastPassword : null;
+            string? answer = known;
+            if (string.IsNullOrEmpty(answer))
             {
-                // The user cancelled the second step, or never answered it: a
-                // server that still lists "password" does not get to ask more.
-                return null;
+                answer = prompt is not null && auth.AskPasswordPrompt is { } ask ? ask(prompt) : auth.AskPassword?.Invoke(attempt);
+                if (answer is null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    loginCancelled = true;
+                    return null;
+                }
+
+                passwordTyped = true;
+                loginCancelled = false; // set by a question that ended because the server had gone on to this one
             }
 
-            // Asked at all: a signed key did not complete the login (review F012).
-            AuthenticatedKeyBlob = null;
-            passwordMethodRan = true;
-            if (attempt == 0 &&
-                (string.IsNullOrEmpty(auth.Password) ? auth.SavedPassword?.Invoke() : auth.Password) is { Length: > 0 } known)
-            {
-                sentUnasked = true;
-                lastPassword = known;
-                return known;
-            }
-
-            sentUnasked = false;
-            string? answer = auth.AskPassword?.Invoke(attempt);
-            if (answer is null)
-            {
-                loginCancelled = true;
-                return null;
-            }
-
+            passwordInKeyboard = prompt is not null;
             lastPassword = answer;
             return answer;
         }
+
+        // What the server said no to, which is not always what the login began with.
+        string DescribeRefusedLogin(string[]? taken, bool passwordSent)
+        {
+            string? accepted = keyMethod?.KeyAccepted == true ? (passwordMethod?.Accepted == true ? "the key and the password" : "the key")
+                : passwordMethod?.Accepted == true ? "the password"
+                : keyboardMethod?.Accepted == true ? (passwordInKeyboard ? "the password" : "the first step") : null;
+            if (accepted is not null)
+            {
+                string[] next = (lastTried ?? keyMethod)?.AllowedAuthentications ?? [];
+                return next.Length == 0 || next.Any(name => methods.Any(method => method.Name == name))
+                    ? $"authentication failed: the server accepted {accepted} and refused the next step"
+                    : $"authentication failed: the server accepted {accepted} and also wants {OneLine(string.Join(", ", next))}";
+            }
+
+            if (taken is not null)
+            {
+                string method = keyMethod is null ? "password" : "key";
+                return $"{(noKey is null ? string.Empty : noKey + " · ")}the server does not offer {method} authentication" +
+                    (taken.Length > 0 ? $" · it takes {OneLine(string.Join(", ", taken))}" : string.Empty);
+            }
+
+            string refused = Refused(passwordSent);
+            if (keyMethod is not null && (keyMethod.AllowedAuthentications is not null || !passwordSent))
+            {
+                string key = auth.Kind == AuthKind.Agent
+                    ? "every key in the agent"
+                    : $"the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
+                refused = passwordSent ? $"{key} and {refused}" : key;
+            }
+
+            return $"authentication failed: the server refused {refused}";
+        }
     }
+
+    /// <summary>The methods the server takes, when the login has none of them; null for any other failure.</summary>
+    private static string[]? MethodsTaken(Exception ex) =>
+        ex is SshAuthenticationException && NoMethodPattern().Match(ex.Message) is { Success: true } match
+            ? match.Groups["methods"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : null;
+
+    [GeneratedRegex(@"^No (?:suitable authentication method found.*?\((?<methods>.*)\)|authentication methods defined)", RegexOptions.Singleline)]
+    private static partial Regex NoMethodPattern();
 
     private void DisposeJump()
     {
@@ -2911,10 +3240,35 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private bool IsRetryable(Exception ex) => _hostKeyReject is null && ex switch
     {
         SocketException or SshOperationTimeoutException => true,
+
+        // None is what SSH.NET gives a request on a connection that is gone already; the last two are a server's
+        // goodbye for now: it is full, or going down.
         SshConnectionException connection => connection.InnerException is SocketException or IOException ||
-            connection.DisconnectReason == Renci.SshNet.Messages.Transport.DisconnectReason.ConnectionLost,
+            connection.DisconnectReason is DisconnectReason.ConnectionLost or DisconnectReason.None or
+                DisconnectReason.TooManyConnections or DisconnectReason.ServiceNotAvailable,
+        ProxyException proxy => !ProxyRefusals.Any(refusal => proxy.Message.StartsWith(refusal, StringComparison.Ordinal)),
         _ => false,
     };
+
+    /// <summary>
+    /// How a proxy says that it does not take the user or does not allow the target, and what no proxy can be asked
+    /// for, in SSH.NET's words: it has no kinds for these. Any other answer is about now (PLAN.md 3.8).
+    /// </summary>
+    private static readonly string[] ProxyRefusals =
+    [
+        "HTTP: Status code 401,",
+        "HTTP: Status code 403,",
+        "HTTP: Status code 407,",
+        "SOCKS5: Connection not allowed by ruleset",
+        "SOCKS5: Username/Password authentication failed",
+        "SOCKS5: No acceptable authentication methods",
+        "SOCKS4: Client is not running identd",
+        "SOCKS4: Client's identd",
+        "SOCKS4 only supports IPv4",
+        "SOCKS5: SOCKS 5 cannot support host names",
+        "Proxy username is too long",
+        "Proxy password is too long",
+    ];
 
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
@@ -2955,7 +3309,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _ => keyType.ToUpperInvariant(),
     };
 
-    private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port)
+    /// <param name="through">The proxy this very connection goes through; none behind a jump host.</param>
+    private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port, ProxySetting? through)
     {
         if (_hostKeyReject is { Length: > 0 } hostKeyReject)
         {
@@ -2964,12 +3319,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         // Through a proxy, a socket error is about the proxy, and the proxy
         // reports its own refusals (unreachable target, authentication).
-        if (_options.Proxy is { } proxy)
+        if (through is { } proxy)
         {
             switch (ex)
             {
                 case ProxyException refused:
-                    return $"proxy {proxy.Display}: {OneLine(refused.Message)}";
+                    return $"proxy {proxy.Display}: {Cut(OneLine(refused.Message))}";
                 case SocketException socket:
                     return $"proxy: {DescribeSocket(socket, proxy.Host, proxy.Port)}";
                 case SshConnectionException { InnerException: SocketException socket }:
@@ -2985,34 +3340,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             case SshPassPhraseNullOrEmptyException:
                 return "key is encrypted — enter passphrase";
 
-            case SshAuthenticationException when auth.Kind == AuthKind.Agent:
-                return "authentication failed: the server refused every key in the agent";
-
-            case SshAuthenticationException authentication when auth.Kind == AuthKind.Kerberos:
-                return authentication.Message.StartsWith("No suitable authentication method", StringComparison.Ordinal)
+            // Every other login's refusal is worded where its steps are known (ConnectClientAsync).
+            case SshAuthenticationException:
+                return MethodsTaken(ex) is not null
                     ? "the server does not offer kerberos (gssapi-with-mic)"
                     : "authentication failed: the server refused kerberos";
 
-            case SshAuthenticationException:
-                if (auth.Kind == AuthKind.Password)
-                {
-                    return "authentication failed: the server refused the password";
-                }
-
-                if (auth.KeyPaths.Count > 0)
-                {
-                    string keys = string.Join(", ", auth.KeyPaths);
-                    return auth.KeyPaths.Count == 1
-                        ? $"authentication failed: the server refused the key {keys}"
-                        : $"authentication failed: the server refused the keys {keys}";
-                }
-
-                return auth.KeyPath.Length > 0
-                    ? $"authentication failed: the server refused the key {OneLine(auth.KeyPath)}"
-                    : "authentication failed: the server refused the key";
-
             case SshOperationTimeoutException login when login.Message.StartsWith("the server did not answer the login", StringComparison.Ordinal):
                 return login.Message;
+
+            // It answered, only not as an SSH server does.
+            case SshOperationTimeoutException { InnerException.InnerException: SshConnectionException { ReceivedText: { } said } }:
+                return NoSshServer("did not say it is an SSH server", said, host, port);
 
             case SshOperationTimeoutException:
                 return string.Create(CultureInfo.InvariantCulture, $"timed out connecting to {DisplayHost(host, port)} after {_options.Timeout.TotalSeconds:0.#} s");
@@ -3023,8 +3362,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             case SshConnectionException connection when connection.InnerException is SocketException socket:
                 return DescribeSocket(socket, host, port);
 
+            case SshConnectionException { ReceivedText: { } said } connection:
+                return NoSshServer(
+                    connection.DisconnectReason == DisconnectReason.ConnectionLost
+                        ? "closed the connection before it said it is an SSH server"
+                        : "did not say it is an SSH server",
+                    said,
+                    host,
+                    port);
+
             case SshConnectionException connection:
-                return DescribeConnection(connection, auth);
+                return DescribeConnection(connection, host, port);
 
             case OperationCanceledException:
                 return "connect cancelled";
@@ -3052,10 +3400,22 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    private static string DescribeConnection(SshConnectionException ex, AuthRequest auth)
+    /// <summary>A port that is no SSH server, or one too busy to be one, with what it said instead (PLAN.md 3.16).</summary>
+    private static string NoSshServer(string did, string said, string host, int port)
     {
-        string message = OneLine(ex.Message);
+        string text = $"{DisplayHost(host, port)} {did} · is the port right?";
+        return SaysNothing(said) ? text : $"{text} · it said: {Cut(OneLine(said))}";
+    }
 
+    private static string DescribeConnection(SshConnectionException ex, string host, int port)
+    {
+        if (ServerClosed(ex) is { } closed)
+        {
+            // Without a word of its own the server is named: there may be several in between.
+            return closed == ClosedByServer ? $"{DisplayHost(host, port)} closed the connection" : closed;
+        }
+
+        string message = OneLine(ex.Message);
         Match match = NegotiationPattern().Match(message);
         if (match.Success)
         {
@@ -3068,21 +3428,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             };
             // ext-info-* and kex-strict-* are protocol markers sent in the kex
             // list, not algorithms anyone could pick.
-            string offers = string.Join(',', match.Groups["offers"].Value
+            string[] offers = [.. match.Groups["offers"].Value
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(name => !name.StartsWith("ext-info-", StringComparison.Ordinal) &&
-                               !name.StartsWith("kex-strict-", StringComparison.Ordinal)));
-            return $"no common {kind}: server offers only {offers}";
-        }
-
-        if (message.Contains("No suitable authentication method", StringComparison.OrdinalIgnoreCase))
-        {
-            return auth.Kind switch
-            {
-                AuthKind.Password => "the server does not offer password authentication",
-                AuthKind.Kerberos => "the server does not offer kerberos (gssapi-with-mic)",
-                _ => "the server does not offer key authentication",
-            };
+                               !name.StartsWith("kex-strict-", StringComparison.Ordinal))];
+            return $"no common {kind}: server offers only {string.Join(',', offers)}{(offers.Any(IsOld) ? " · too old for this app" : string.Empty)}";
         }
 
         if (message.Contains("Host key validation failed", StringComparison.OrdinalIgnoreCase) ||
@@ -3094,13 +3444,27 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         return message;
     }
 
+    /// <summary>An algorithm the app leaves out for its age (PLAN.md 2.2); others may be newer than the app, or only not in its list.</summary>
+    private static bool IsOld(string algorithm) =>
+        algorithm.StartsWith("ssh-rsa", StringComparison.Ordinal) || algorithm.StartsWith("ssh-dss", StringComparison.Ordinal) ||
+        OldAlgorithms.Any(old => algorithm.Contains(old, StringComparison.Ordinal));
+
+    private static readonly string[] OldAlgorithms = ["sha1", "md5", "cbc", "3des", "arcfour", "ripemd", "blowfish", "cast128"];
+
     private static string DescribeSocket(SocketException ex, string host, int port) => ex.SocketErrorCode switch
     {
         SocketError.HostNotFound or SocketError.NoData => $"cannot resolve {host}",
+        SocketError.TryAgain or SocketError.NoRecovery => $"cannot resolve {host}: the name server did not answer",
         SocketError.ConnectionRefused => $"connection refused by {DisplayHost(host, port)}",
         SocketError.TimedOut => $"timed out connecting to {DisplayHost(host, port)}",
-        SocketError.NetworkUnreachable or SocketError.HostUnreachable => $"network unreachable for {DisplayHost(host, port)}",
-        _ => $"network error for {DisplayHost(host, port)}: {ex.SocketErrorCode}",
+        SocketError.NetworkUnreachable or SocketError.HostUnreachable or SocketError.HostDown => $"network unreachable for {DisplayHost(host, port)}",
+        SocketError.NetworkDown => "no network",
+        SocketError.AccessDenied => $"this PC did not let the app out to {DisplayHost(host, port)} · a firewall?",
+        SocketError.ConnectionReset or SocketError.ConnectionAborted or SocketError.NetworkReset or SocketError.NotConnected or SocketError.Shutdown =>
+            $"{DisplayHost(host, port)} closed the connection",
+
+        // Windows' own words for the rest.
+        _ => $"network error for {DisplayHost(host, port)}: {OneLine(ex.Message)}",
     };
 
     private static string OneLine(string message)
@@ -3121,7 +3485,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     [GeneratedRegex(@"^No matching (?<kind>[a-zA-Z ]+?) algorithm \(server offers (?<offers>[^)]*)\)$")]
     private static partial Regex NegotiationPattern();
 
-    private ShellStream OpenShell(SshClient client)
+    /// <summary>The account's shell; null when the server refuses it a terminal or a shell, and the connection is there (PLAN.md 3.16).</summary>
+    private ShellStream? OpenShell(SshClient client)
     {
         IDictionary<TerminalModes, uint> modes = new Dictionary<TerminalModes, uint>
         {
@@ -3131,7 +3496,28 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            return OpenShellWithEnvironment(client, modes);
+            // On a thread of its own: when the server closes the channel between two requests, SSH.NET waits out its
+            // time limit for an answer that cannot come. Looked at twice: one that came before the close still counts.
+            ShellStream? asked = null;
+            Task<ShellStream?> opening = Task.Factory.StartNew(
+                () => OpenShellWithEnvironment(client, modes, made => asked = made),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+            for (bool closed = false; Task.WaitAny([opening], 250) < 0;)
+            {
+                if (closed)
+                {
+                    // What it still throws at its time limit is no news to anyone.
+                    _ = opening.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                    WithoutShell();
+                    return null;
+                }
+
+                closed = Volatile.Read(ref asked) is { CanWrite: false } && client.IsConnected;
+            }
+
+            return opening.GetAwaiter().GetResult();
         }
         catch (MissingMemberException)
         {
@@ -3158,7 +3544,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// larval state (before the shell request). This drives ShellStream's own
     /// channel through the pinned internals: open, pty, env, shell.
     /// </summary>
-    private ShellStream OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes)
+    private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes, Action<ShellStream> made)
     {
         PropertyInfo? sessionProperty = typeof(SshClient).GetProperty(
             "Session",
@@ -3184,6 +3570,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         var shell = (ShellStream)constructor.Invoke([sshSession, ShellBufferSize, false]);
+        made(shell);
         try
         {
             // The window opens only as the terminal reads (fkshh.14), so a slow
@@ -3200,6 +3587,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
 
             Type channelType = channel.GetType();
+            EventInfo requests = channelType.GetEvent("RequestReceived") ?? throw new MissingMemberException(channelType.FullName, "RequestReceived");
+            requests.AddEventHandler(channel, Delegate.CreateDelegate(requests.EventHandlerType!, this, ((Action<object?, EventArgs>)OnShellRequest).Method));
             _ = InvokeChannel(channelType, channel, "Open");
 
             bool pseudoTerminal = (bool)InvokeChannel(
@@ -3214,8 +3603,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 modes)!;
             if (!pseudoTerminal)
             {
-                throw new SshException(
-                    "The pseudo-terminal request was not accepted by the server. Consult the server log for more information.");
+                return NoShell();
             }
 
             object? environment = InvokeChannel(
@@ -3313,18 +3701,55 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
 
             bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
-            if (!started)
-            {
-                throw new SshException(
-                    "The request to start a shell was not accepted by the server. Consult the server log for more information.");
-            }
-
-            return shell;
+            _shellStartedAt = Stopwatch.GetTimestamp();
+            return started ? shell : NoShell();
+        }
+        catch when (!shell.CanWrite && client.EndedWith is null && IsLive(client))
+        {
+            return NoShell(); // the server closed the channel between two requests: no shell either
         }
         catch
         {
             shell.Dispose();
+            if (client.EndedWith is { } end)
+            {
+                throw end; // what failed here failed with the connection
+            }
+
             throw;
+        }
+
+        // Its channel is closed: a server that allows one for each connection has it for Files.
+        ShellStream? NoShell()
+        {
+            shell.Dispose();
+            if (SpinWait.SpinUntil(() => client.EndedWith is not null, TimeSpan.FromMilliseconds(200)))
+            {
+                throw client.EndedWith!; // it refused more than the shell
+            }
+
+            WithoutShell();
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The server says how the shell ended, on SSH.NET's receive thread and before it closes the shell's channel. One that
+    /// failed right after its start, with nothing sent to it, is an account without a shell (PLAN.md 3.16).
+    /// </summary>
+    private void OnShellRequest(object? sender, EventArgs e)
+    {
+        if (e.GetType().GetProperty("Info")?.GetValue(e) is not RequestInfo info)
+        {
+            return;
+        }
+
+        bool failed = info.RequestName == "exit-signal" ||
+            (info.RequestName == "exit-status" && info.GetType().GetProperty("ExitStatus")?.GetValue(info) is uint and not 0);
+        if (failed && !_shellWrittenTo &&
+            (_shellStartedAt == 0 || Stopwatch.GetElapsedTime(_shellStartedAt) < TimeSpan.FromSeconds(5)))
+        {
+            _shellFailedAtOnce = true;
         }
     }
 
@@ -3410,29 +3835,51 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Keyboard-interactive that runs only when its turn has a reason. In a key
-    /// login: the server accepted the key or the password fallback; a refused
-    /// key asks nothing. In a password login, the second one: the first sent a
-    /// password nobody was asked for, and it was refused.
+    /// Keyboard-interactive as this app uses it: a request is sent only when <paramref name="starts"/> says so (0 for
+    /// the first of a turn), and after a refused one it is asked again while the server still takes the method.
     /// </summary>
-    private sealed class ConditionalKeyboardInteractiveAuthenticationMethod : KeyboardInteractiveAuthenticationMethod
+    private sealed class RepeatedKeyboardInteractiveAuthenticationMethod(string username, Func<int, bool> starts)
+        : KeyboardInteractiveAuthenticationMethod(username)
     {
-        private readonly Func<bool> _runs;
-
-        public ConditionalKeyboardInteractiveAuthenticationMethod(string username, Func<bool> runs)
-            : base(username)
-        {
-            _runs = runs;
-        }
+        /// <summary>The server took the answers and wants one more step.</summary>
+        public bool Accepted { get; private set; }
 
         public override AuthenticationResult Authenticate(Renci.SshNet.Session session)
         {
-            if (!_runs())
+            var result = AuthenticationResult.Failure;
+            for (int attempt = 0; starts(attempt); attempt++)
+            {
+                result = base.Authenticate(session);
+                Accepted |= result == AuthenticationResult.PartialSuccess;
+                if (result != AuthenticationResult.Failure || AllowedAuthentications?.Contains(Name) != true)
+                {
+                    break;
+                }
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// What a key login may be asked once its key is accepted. Until then it has no method's name, so a server that
+    /// takes nothing but this method gets no try of it, and the login ends with what the server does take.
+    /// </summary>
+    private sealed class SecondStepAuthenticationMethod(AuthenticationMethod step, Func<bool> firstStepAccepted)
+        : AuthenticationMethod(step.Username)
+    {
+        public override string Name => firstStepAccepted() ? step.Name : "(after the first step)";
+
+        public override AuthenticationResult Authenticate(Renci.SshNet.Session session)
+        {
+            if (!firstStepAccepted())
             {
                 return AuthenticationResult.Failure;
             }
 
-            return base.Authenticate(session);
+            AuthenticationResult result = step.Authenticate(session);
+            AllowedAuthentications = step.AllowedAuthentications;
+            return result;
         }
     }
 
