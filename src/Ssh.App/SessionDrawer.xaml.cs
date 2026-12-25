@@ -1585,11 +1585,7 @@ public partial class SessionDrawer : UserControl
         {
             // A remote desktop whose jump host was deleted keeps its password, for when it has one again.
             SavedPasswords.FollowJumpHosts(before, _sessions);
-            if (session.Auth == SavedSessionAuth.Password)
-            {
-                SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(session, before), _sessions, deleted: true);
-            }
-
+            SavedPasswords.ForgetLeft(session, before, _sessions);
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
         }
         catch (Win32Exception ex)

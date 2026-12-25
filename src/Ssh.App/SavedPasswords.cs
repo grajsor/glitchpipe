@@ -279,26 +279,39 @@ public static class SavedPasswords
         }
     }
 
-    /// <summary>
-    /// Removes <paramref name="target"/>'s password unless a remaining password session still uses it, or, when its
-    /// session was <paramref name="deleted"/>, another ssh session logs in to the same address: a refused key goes on
-    /// to it there (PLAN.md 2.4).
-    /// </summary>
-    public static void ForgetUnused(string target, IReadOnlyList<SavedSession> remaining, bool deleted = false)
+    /// <summary>Removes <paramref name="target"/>'s password unless a remaining password session still uses it.</summary>
+    public static void ForgetUnused(string target, IReadOnlyList<SavedSession> remaining)
     {
         ArgumentNullException.ThrowIfNull(remaining);
 
         // The host first: with 2,000 sessions making every name takes a while.
-        if (!remaining.Any(session => (session.Auth == SavedSessionAuth.Password || (deleted && LogsInAt(session))) &&
+        if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
                                       target.Contains(session.Host, StringComparison.OrdinalIgnoreCase) &&
                                       Same(CredentialTargetOf(session, remaining), target)))
         {
             Delete(target);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="session"/> was deleted or moved to another address: the password of the address it had goes,
+    /// a session's with another method too (a refused key goes on to it, PLAN.md 2.4), unless one of
+    /// <paramref name="others"/> still logs in with it (4.1). <paramref name="before"/> is the list it was in.
+    /// </summary>
+    public static void ForgetLeft(SavedSession session, IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> others)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(others);
+        string target = CredentialTargetOf(session, before);
+        if (NameOf(target) is { } name && (session.Auth == SavedSessionAuth.Password || LogsInWith(session)) &&
+            !others.Any(other => Same(other.Host, session.Host) && LogsInWith(other)))
+        {
+            ForgetUnused(target, others);
+        }
 
         // As ReadForLogin: a server's users do not ignore case.
-        bool LogsInAt(SavedSession session) => session.Protocol == SessionProtocol.Ssh &&
-            target.StartsWith(session.EffectiveUser + "@", StringComparison.Ordinal);
+        bool LogsInWith(SavedSession one) => one.Protocol == SessionProtocol.Ssh && Same(one.Target, target) &&
+            name.StartsWith(one.EffectiveUser + "@", StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -4046,8 +4046,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool save = SavePasswordCheck.IsChecked == true;
         string target = SavedPasswords.CredentialTargetOf(session, sessions);
 
-        // The target whose password was this session's; a session with another method has none.
-        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? SavedPasswords.CredentialTargetOf(original, before) : string.Empty;
+        // The target whose password was this session's; a session with another method has none, only an address.
+        string leftTarget = original is null ? string.Empty : SavedPasswords.CredentialTargetOf(original, before);
+        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? leftTarget : string.Empty;
         string filledTarget = SavedPasswords.CredentialTargetOf(_formFilled, before);
         if (session.Auth == SavedSessionAuth.Password)
         {
@@ -4073,9 +4074,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Back at the target the form was filled with, from one it never showed:
         // the password saved there meanwhile is not this Save's to forget.
-        bool wentBack = Same(target, filledTarget) && !Same(originalTarget, filledTarget);
-        if (originalTarget.Length > 0 &&
-            (session.Auth != SavedSessionAuth.Password || (!Same(originalTarget, target) && !wentBack)))
+        bool wentBack = Same(target, filledTarget) && !Same(leftTarget, filledTarget);
+        if (original is not null && !Same(leftTarget, target) && !wentBack)
+        {
+            SavedPasswords.ForgetLeft(original, before, sessions);
+        }
+        else if (originalTarget.Length > 0 && session.Auth != SavedSessionAuth.Password)
         {
             SavedPasswords.ForgetUnused(originalTarget, sessions);
         }

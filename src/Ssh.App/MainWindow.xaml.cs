@@ -4994,11 +4994,7 @@ public partial class MainWindow : Window, ITabDragSink
             if (deleted is not null)
             {
                 SavedPasswords.FollowJumpHosts(before, stored.Sessions);
-                if (deleted.Auth == SavedSessionAuth.Password)
-                {
-                    SavedPasswords.ForgetUnused(SavedPasswords.CredentialTargetOf(deleted, before), stored.Sessions, deleted: true);
-                }
-
+                SavedPasswords.ForgetLeft(deleted, before, stored.Sessions);
                 SavedPasswords.ForgetUnusedProxy(deleted, stored.Sessions);
             }
 

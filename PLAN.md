@@ -416,8 +416,10 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
   the form opens. A changed target moves a saved password, but never over one
-  that is saved for the new target: that one stays. Switching away from
-  password auth forgets it (unless another session uses that target). The
+  that is saved for the new target: that one stays. When a session with another method
+  moves to another address, the password saved for the old one is forgotten, not taken
+  along. No move forgets one that another saved session logs in with (4.1). Switching away
+  from password auth forgets it (unless another password session uses that target). The
   password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
   the stored password at once (not on Save); `never offered` with `ask again`
@@ -1733,10 +1735,11 @@ After a session or a folder is deleted the message line has `Undo`, which puts
 back exactly what the delete removed (the session in its folder and place, or
 the folder with its sessions). The offer ends at the next message, when the
 drawer closes, when the filter changes, and at any other change to the
-sessions; the deleted session's saved password is removed then, not at the
-delete (it stays while another saved session, whatever its method, logs in to the same
-address), and `window.json` remembers the pending removal as `ForgetAtStart` so
-a crash in between is cleaned up at the next start. If the file changed since
+sessions; the password saved for the deleted session's address is removed then, whatever
+the session's method was, not at the delete (it stays while another saved session,
+whatever its method, logs in to the same address), and `window.json` remembers the
+pending removal as `ForgetAtStart` so a crash in between is cleaned up at the next start.
+If the file changed since
 the delete, Undo says `saved sessions changed · nothing to undo`. When Undo
 cannot write the file it says `saved sessions could not be written · <reason>`;
 either way the session stays deleted and its saved password is removed.
@@ -1837,8 +1840,8 @@ HelpText, where a test's timeout names it.
     and `Cancel`, Cancel the default (Escape too). A session another one uses
     as its jump host says `delete hop? inner uses it as jump host`
     (`N sessions use it` for more), and deleting it leaves those sessions'
-    `jump` as it is (3.9). It forgets the saved password when no other session
-    uses that target.
+    `jump` as it is (3.9). It forgets the password saved for its address when no
+    other session logs in there (4.1).
 - **A folder header:** a click (or Enter) toggles it; right-click gives
   `Rename` (`F2` too), `Colour`, `Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and
   `Delete Folder`. `Rename` turns the name into a field
