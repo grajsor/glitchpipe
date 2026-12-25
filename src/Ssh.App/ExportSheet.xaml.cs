@@ -392,7 +392,7 @@ public partial class ExportSheet : UserControl
             layouts = new SavedLayouts().TryRead() ?? [];
         }
 
-        // Encryption runs off the window (PBKDF2): while it does, Export and
+        // Encryption runs off the window (Argon2id, about 0.4 s): while it does, Export and
         // Cancel are disabled, and a Cancel or a new sheet drops its result
         // (vetting H-4).
         int generation = ++_exportGeneration;

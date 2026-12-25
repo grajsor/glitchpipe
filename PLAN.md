@@ -2058,8 +2058,8 @@ could not be read · skipped` note.
 What `Export…` writes, picked with `Browse…`; sessions keep their folders
 (the folder field starts empty).
 
-- **Format:** `{"format":"shh-sessions","version":3,"exported":…,"sealed":{"kdf":"pbkdf2-sha256","iterations":600000,"salt":…,"nonce":…,"tag":…,"data":…}}`.
-  `sealed` is AES-256-GCM (AAD `shh-sessions/3`), key from PBKDF2-SHA256 of
+- **Format:** `{"format":"shh-sessions","version":4,"exported":…,"sealed":{"kdf":"argon2id","memoryKib":65536,"iterations":3,"salt":…,"nonce":…,"tag":…,"data":…}}`.
+  `sealed` is AES-256-GCM (AAD `shh-sessions/4`), key from Argon2id (RFC 9106, version 1.3, one lane, 32 bytes) of
   the passphrase, over the UTF-8 inner object
   `{"parts":["sessions","passwords","settings","keys","commands","layouts"],"sessions":[…],"folderColours":{…},"passwords":{…},"settings":{…},"layouts":[…]}`.
   `parts` lists in enum order the parts the file holds, written in lowercase
@@ -2071,8 +2071,8 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `passwords` without `sessions` is refused), `settings` (only the names of the
   ticked `settings`, `keys` and `commands` parts: `AppSettings.ProfileSettingNames`,
   `keys` and `commands`), and `layouts` (the `layouts` array of
-  `layouts.json`). Version 1 and 2 files (passwords encrypted under `secrets`,
-  or none) are still read; another format, a version above 3, a file over
+  `layouts.json`). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 1 and 2 files (passwords encrypted under `secrets`
+  with PBKDF2-SHA256, or none) are still read; another format, a version above 4, a file over
   4 MiB or over 2,000 sessions, or an inner object that breaks a rule below is
   refused whole; an invalid session is a refused row. The inner object is
   refused with `the export file's parts do not match what it holds` when
@@ -2087,12 +2087,13 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `AppSettings.NamesOf`, a folder colour that is empty or not
   `SessionColours.IsValid`, a layout whose `SavedLayouts.NameError` is not
   null, a layout whose name repeats an earlier one (case ignored: the first is
-  kept) and an empty or null password are silently dropped. A version above 3
-  says `the export file is version {N}; this app reads versions 1 to 3`, and a
+  kept) and an empty or null password are silently dropped. A version above 4
+  says `the export file is version {N}; this app reads versions 1 to 4`, and a
   bad `sealed` block says `the export file is damaged`.
 - **Encryption:** every export is encrypted whole (the user). `sealed` has a
-  16-byte salt, a 12-byte nonce, a 16-byte tag and 600,000 iterations written;
-  a file's count must be 100,000–1,000,000.
+  16-byte salt, a 12-byte nonce, a 16-byte tag. One try of a passphrase costs 64 MiB of memory and three passes over it, about
+  0.4 s: a graphics card has no room to try many at once, as it could with PBKDF2, and an export leaves the PC. A file's
+  own numbers must be 19–256 MiB and 2–10 passes; in a version 1 to 3 file 100,000–1,000,000 iterations.
   A higher count is refused as damaged before any derivation: a future stronger
   format needs a new file `version`, never a silent higher count. The export
   and import key work runs off the UI thread; the sheet says `encrypting…`
@@ -2103,7 +2104,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   asks again. Passwords go to Credential Manager only for imported password
   sessions and their proxies, and never replace one already saved here
   (`kept your saved password for …`).
-- **Importing a version 3 file:** the sheet asks for the passphrase first;
+- **Importing a version 3 or 4 file:** the sheet asks for the passphrase first;
   nothing is written before the passphrase opens the file. A wrong passphrase (or a
   damaged file) says `wrong passphrase (or the file is damaged) · nothing was
   imported` and asks again. Once decrypted, the file's parts are listed with

@@ -14931,10 +14931,10 @@ public sealed partial class AcceptanceTests
             new ProfileExport(Enum.GetValues<ProfilePart>().ToHashSet(), [web, nas],
                 new Dictionary<string, string> { ["work"] = "blue", ["home"] = "green" },
                 new Dictionary<string, string> { ["bmr@nas.lan"] = "nas-secret-1" }, settings, [layout]),
-            "correct horse", DateTimeOffset.Now, SessionExchange.MinIterations));
+            "correct horse", DateTimeOffset.Now, SessionExchange.MinCost));
         File.WriteAllText(subset, SessionExchange.WriteProfile(
             new ProfileExport(new HashSet<ProfilePart> { ProfilePart.Settings, ProfilePart.Keys }, [], new Dictionary<string, string>(), null, settings, []),
-            "correct horse", DateTimeOffset.Now, SessionExchange.MinIterations));
+            "correct horse", DateTimeOffset.Now, SessionExchange.MinCost));
 
         await using AppDriver app = await StartAsync();
         string settingsBefore = File.ReadAllText(app.SettingsPath);

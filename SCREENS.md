@@ -841,12 +841,12 @@ message                                   [Cancel] [Import 3 sessions]
   user/auth/key and a flexible notes column (`Warn` for what is left behind,
   `Bad` for refusals).
 - `ImportGlobalNotes` is a `FieldNote` at the value edge.
-- `ImportDecryptRow` is a `FormRow` shown only for a sealed version 3 file,
+- `ImportDecryptRow` is a `FormRow` shown only for a sealed file (version 3 or 4),
   until it is decrypted: the `passphrase` label, the choice `ImportFilePassphraseField`
   (`File passphrase`) and the `Decrypt` button 8 after it; Enter in the field
   decrypts. A wrong passphrase says `wrong passphrase (or the file is damaged) ·
   nothing was imported` and selects the field again.
-- `ImportPartsRow` is the export sheet's include row for a decrypted version 3
+- `ImportPartsRow` is the export sheet's include row for a decrypted version 3 or 4
   file: `FormRow` with the `include` label and a `WrapPanel` of `FormCheck`s —
   `everything`, `sessions`, `passwords`, `settings`, `keys`, `commands`,
   `layouts`. `everything` starts ticked, ticks every held part and greys every
@@ -859,7 +859,7 @@ message                                   [Cancel] [Import 3 sessions]
 - The `passwords` row is a `FormRow` with the `passwords` label, the
   `FormCheck` at the value edge, then the inline `passphrase` label and the
   choice password box. It shows only for a version 1 or 2 export file that has
-  passwords; version 3 files use `ImportDecryptRow` and `ImportPartsRow`.
+  passwords; version 3 and 4 files use `ImportDecryptRow` and `ImportPartsRow`.
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
   It is disabled while the sessions part is unticked.
 - Under the card, 8 px down: the message, then `Cancel` and
