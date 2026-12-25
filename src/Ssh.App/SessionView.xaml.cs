@@ -399,6 +399,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         /// <summary>What the server refused before it asks this, in words; null when nothing was.</summary>
         public string? Refused { get; init; }
+
+        /// <summary>What the server says above its question.</summary>
+        public string Instruction { get; } = Jump.Auth.Instruction;
+
         public string? Answer { get; set; }
     }
     private LoginReuse? _loginReuse;
@@ -1970,8 +1974,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ResetTerminalModes(); // it may have printed some
             }
 
-            ShowNotice((session.ShellFailedAtOnce ? "\r\n[the server ended the shell at once" : "[the server gives this account no shell") +
-                " · Files (SFTP) in the tab's menu may work]\r\n");
+            ShowNotice(session.ShellFailedAtOnce
+                ? "\r\n[the server ended the shell at once · the tab's menu has Files (SFTP) and Reconnect]\r\n"
+                : "[the server gives this account no shell · Files (SFTP) in the tab's menu may work]\r\n");
         }
     }
 
@@ -2819,14 +2824,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Replace: the stored key of that type becomes the server's, then connect again.</summary>
     private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
     {
+        string path = KnownHostsPath;
         try
         {
-            KnownHosts.For(KnownHostsPath).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+            // Off the window's thread: the write waits a moment for a program that has the file open.
+            await Task.Run(() => KnownHosts.For(path).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
             return;
+        }
+
+        if (_disposed || _connecting || IsConnected || IsFormShown)
+        {
+            return; // the tab went on meanwhile
         }
 
         // Connects again as Reconnect does from the status line.
@@ -3094,16 +3106,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Forget: every entry for the host and port goes at once, as Forget saved password does.</summary>
-    private void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
+    private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
     {
         if (!TryHostKeyTarget(out string host, out int port))
         {
             return;
         }
 
+        string path = KnownHostsPath;
         try
         {
-            KnownHosts.For(KnownHostsPath).Remove(host, port);
+            await Task.Run(() => KnownHosts.For(path).Remove(host, port)); // as Replace: it may wait for the file
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -4036,8 +4049,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool save = SavePasswordCheck.IsChecked == true;
         string target = SavedPasswords.CredentialTargetOf(session, sessions);
 
-        // The target whose password was this session's; a session with another method has none.
-        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? SavedPasswords.CredentialTargetOf(original, before) : string.Empty;
+        // The target whose password was this session's; a session with another method has none, only an address.
+        string leftTarget = original is null ? string.Empty : SavedPasswords.CredentialTargetOf(original, before);
+        string originalTarget = original is { Auth: SavedSessionAuth.Password } ? leftTarget : string.Empty;
         string filledTarget = SavedPasswords.CredentialTargetOf(_formFilled, before);
         if (session.Auth == SavedSessionAuth.Password)
         {
@@ -4063,9 +4077,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Back at the target the form was filled with, from one it never showed:
         // the password saved there meanwhile is not this Save's to forget.
-        bool wentBack = Same(target, filledTarget) && !Same(originalTarget, filledTarget);
-        if (originalTarget.Length > 0 &&
-            (session.Auth != SavedSessionAuth.Password || (!Same(originalTarget, target) && !wentBack)))
+        bool wentBack = Same(target, filledTarget) && !Same(leftTarget, filledTarget);
+        if (original is not null && !Same(leftTarget, target) && !wentBack)
+        {
+            SavedPasswords.ForgetLeft(original, before, sessions);
+        }
+        else if (originalTarget.Length > 0 && session.Auth != SavedSessionAuth.Password)
         {
             SavedPasswords.ForgetUnused(originalTarget, sessions);
         }
@@ -7246,7 +7263,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             lockUser: true,
             passphrase: request.Key is not null,
             question: request.Question,
-            echoed: request.Echoed);
+            echoed: request.Echoed,
+            instruction: request.Instruction);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
         _rdpJumpLoginDialog = dialog;
         SetBadge("asks", WarnBrush);
@@ -10049,7 +10067,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 .Select(forward => $" · fwd {forward.Forward.Display}: target refused")) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
-            (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
+            (_agentOffInSettings && session.HasShell ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && session.HasShell && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
@@ -10082,7 +10100,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint}{terminal}{refusalReasons}" +
             (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
-        Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
+        Brush brush = warnings.Length > 0 || (session.HasShell && (_forwardAgentAsked || _x11Asked is not null)) || _delegationAsked
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);

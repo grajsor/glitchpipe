@@ -61,8 +61,12 @@ to this file first.
   exact duplicate check, and flushed to disk; two concurrent first connects
   write one line.
 - When `known_hosts` is a link, what counts is the file it leads to: it is read again
-  when that file changes, and written there, so the link stays. A file that another
-  program has open is tried again for up to a second before a connect is refused.
+  when that file changes, and written there, so the link stays. A link whose file is not
+  there refuses the connect, `cannot read known_hosts: it is a link to <file>, which is not
+  there`, and makes nothing: else a changed or revoked key would pass for an unknown one.
+- A file that another program has open is tried again for up to a second before a connect
+  is refused, by every tab for itself. The window never waits for it: the form's row of
+  known keys stays hidden then, and Replace and Forget write in the background.
 
 ### 2.2 The allow-list
 
@@ -435,8 +439,10 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
   the form opens. A changed target moves a saved password, but never over one
-  that is saved for the new target: that one stays. Switching away from
-  password auth forgets it (unless another password session uses that target). The
+  that is saved for the new target: that one stays. When a session with another method
+  moves to another address, the password saved for the old one is forgotten, not taken
+  along. No move forgets one that another saved session logs in with (4.1). Switching away
+  from password auth forgets it (unless another password session uses that target). The
   password row's state says
   `saved · leave empty to use it` with `Forget saved password`, which deletes
   the stored password at once (not on Save); `never offered` with `ask again`
@@ -942,10 +948,11 @@ target, never the tunnel's `127.0.0.1` port.
   session editor saves it). Unknown host keys ask one question per host, in
   the tab's terminal (an RDP tab's jump host asks in its RDP dialog). The jump
   host's own keyboard-interactive prompts are asked in the terminal too, for an RDP
-  tab on the page of its dialog that asks the jump host's password, with the server's
-  words as the label (of several lines the last is the label, the others stand above it;
+  tab on the page of its dialog that asks the jump host's password: the server's
+  instruction and its whole question stand above the box, the box's label is `answer`,
   a hidden answer shows dots, an echoed one what is typed, and Enter alone is an answer
-  too). There a refused key goes on to the password question as well.
+  too. An instruction that comes with the password question stands there as well; the
+  server's banner does not. There a refused key goes on to the password question too.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried; the form keeps the target's method), `jump host hop could not reach db:22: …` with the jump host's own
   reason, `connect failed: Connection refused` (retried, like an
@@ -1538,26 +1545,28 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   went through and the server refuses the terminal or the shell, or closes their channel
   in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
   says `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
-  its status line `connected · no shell · …`, and what is typed goes nowhere. `Files
-  (SFTP)` and the forwards work as in any connected tab; commands after login, the log
-  and what is sent to all tabs are not for it, nor are saved commands, paste and
-  `Install Public Key…`, whose command needs a shell. A Duplicate of it shares its
-  connection as any does (3.6) and has no shell either. It ends with its connection, and
-  Reconnect and the automatic reconnect make it anew. A server that opens no channel
-  at all, or that ends the connection as it refuses, still ends the connect with its
-  reason.
+  its status line `connected · no shell · …`, without agent or X11 forwarding, which need
+  a shell, and what is typed goes nowhere. `Files (SFTP)` and the forwards work as in any
+  connected tab; commands after login, the log and what is sent to all tabs are not for
+  it, nor are saved commands, paste and `Install Public Key…`, whose command needs a
+  shell. A Duplicate of it shares its connection as any does (3.6) and has no shell
+  either. It ends with its connection, and Reconnect and the automatic reconnect make it
+  anew. A server that opens no channel at all, or that ends the connection as it
+  refuses, still ends the connect with its reason.
 - **A shell that the server gives and ends at once** is no shell either (the user,
   2026-12-24): OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
   It counts when the shell ends by itself within 5 s of its start, with an exit status
   other than 0 or by a signal, before anything was sent to it (what the terminal answers
   by itself is not sent by anyone), and the connection is still up half a second later.
   What it printed stays in the terminal, below it stands
-  `[the server ended the shell at once · Files (SFTP) in the tab's menu may work]`, and
-  from there the tab is the one above; a log that had begun ends with it. A Duplicate
-  whose own shell ends so becomes one too, whatever the first tab has. Commands after
-  login are typed 200 ms after the first output (3.4), when such a shell has ended, and
-  are not sent then. Anything else is an ending like `exit` (3.7): status 0, a later end,
-  one after something was sent, a connection that ends with it.
+  `[the server ended the shell at once · the tab's menu has Files (SFTP) and Reconnect]`
+  (Reconnect for a login script that failed), and from there the tab is the one above; a
+  log that had begun ends with it. A Duplicate whose own shell ends so becomes one too,
+  whatever the first tab has. Commands after login are typed 200 ms after the first
+  output (3.4), when such a shell has ended, and are not sent then. Anything else is an
+  ending like `exit` (3.7): status 0, a later end, one after something was sent, a
+  connection that ends with it. A line that is lost before the server has closed the
+  shell is a loss, whatever status came before it.
 
 ## 4. Saved sessions
 
@@ -1757,10 +1766,11 @@ After a session or a folder is deleted the message line has `Undo`, which puts
 back exactly what the delete removed (the session in its folder and place, or
 the folder with its sessions). The offer ends at the next message, when the
 drawer closes, when the filter changes, and at any other change to the
-sessions; the deleted session's saved password is removed then, not at the
-delete (it stays while another saved session, whatever its method, logs in to the same
-address), and `window.json` remembers the pending removal as `ForgetAtStart` so
-a crash in between is cleaned up at the next start. If the file changed since
+sessions; the password saved for the deleted session's address is removed then, whatever
+the session's method was, not at the delete (it stays while another saved session,
+whatever its method, logs in to the same address), and `window.json` remembers the
+pending removal as `ForgetAtStart` so a crash in between is cleaned up at the next start.
+If the file changed since
 the delete, Undo says `saved sessions changed · nothing to undo`. When Undo
 cannot write the file it says `saved sessions could not be written · <reason>`;
 either way the session stays deleted, and its saved password goes by the rule above.

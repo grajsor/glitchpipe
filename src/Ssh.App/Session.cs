@@ -95,6 +95,12 @@ public sealed class AuthRequest
     /// </summary>
     public Action<string>? ShowLoginText { get; set; }
 
+    /// <summary>
+    /// The instruction of the keyboard-interactive request that asks now, sanitized as above: a page that asks has no
+    /// terminal above its question. Empty when there is none, and while the password method asks.
+    /// </summary>
+    public string Instruction { get; set; } = string.Empty;
+
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
 
@@ -1405,6 +1411,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // SSH.NET raises this only for the server's channel close, never for a
         // broken connection: it is what tells an exit from a loss.
         shell.Closed += (_, _) => _shellExited.Set();
+        if (!shell.CanWrite && _client is { IsConnected: true })
+        {
+            _shellExited.Set(); // it was closed before this listened
+        }
     }
 
     /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor; without a shell the monitor alone.</summary>
@@ -1790,7 +1800,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public bool Write(byte[] data, bool takeOwnership = false)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (_shell is null || _shellFailedAtOnce || data.Length == 0)
+        if (_shell is null || data.Length == 0)
         {
             return false;
         }
@@ -1870,6 +1880,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _shell = null;
         ColorTermAdvertised = false;
         RefusedEnvironment = [];
+        AgentForwarded = false;
+        AgentForwardedAllKeys = false;
+        AgentForwardedHasKey = false;
+        X11Forwarded = false;
     }
 
     private async Task WriteLoopAsync(ShellStream shell)
@@ -1904,9 +1918,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            if (_shellFailedAtOnce)
+            if (_shellFailedAtOnce && !shell.CanWrite)
             {
-                return; // the reader says whether the connection goes on
+                return; // its channel is closed: the reader says whether the connection goes on
             }
 
             // Input can no longer reach the remote: the session is over even if
@@ -2108,7 +2122,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 }
 
                 GiveUpWhenSilent(client, ref received, ref silentLooks);
-                if (!client.IsConnected && !(_shellFailedAtOnce && HasShell)) // the reader ends that one
+                if (!client.IsConnected && !(_shellFailedAtOnce && _shellExited.IsSet && HasShell)) // the reader ends that one
                 {
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
                     return;
@@ -2842,6 +2856,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     auth.TryRefused?.Invoke(Refused(lastPassword is not null));
                 }
 
+                auth.Instruction = KeyboardInteractivePolicy.LoginText(e.Instruction);
                 _ = ShowServerText(e.Instruction, KeyboardInteractivePolicy.MaxLoginTextLines);
                 foreach (AuthenticationPrompt prompt in e.Prompts)
                 {
@@ -2879,6 +2894,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 user,
                 attempt =>
                 {
+                    auth.Instruction = string.Empty;
                     lastTried = passwordMethod;
                     if (attempt > 0)
                     {
@@ -3473,7 +3489,28 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            return OpenShellWithEnvironment(client, modes);
+            // On a thread of its own: when the server closes the channel between two requests, SSH.NET waits out its
+            // time limit for an answer that cannot come. Looked at twice: one that came before the close still counts.
+            ShellStream? asked = null;
+            Task<ShellStream?> opening = Task.Factory.StartNew(
+                () => OpenShellWithEnvironment(client, modes, made => asked = made),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+            for (bool closed = false; Task.WaitAny([opening], 250) < 0;)
+            {
+                if (closed)
+                {
+                    // What it still throws at its time limit is no news to anyone.
+                    _ = opening.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                    WithoutShell();
+                    return null;
+                }
+
+                closed = Volatile.Read(ref asked) is { CanWrite: false } && client.IsConnected;
+            }
+
+            return opening.GetAwaiter().GetResult();
         }
         catch (MissingMemberException)
         {
@@ -3500,7 +3537,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// larval state (before the shell request). This drives ShellStream's own
     /// channel through the pinned internals: open, pty, env, shell.
     /// </summary>
-    private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes)
+    private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes, Action<ShellStream> made)
     {
         PropertyInfo? sessionProperty = typeof(SshClient).GetProperty(
             "Session",
@@ -3526,6 +3563,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         var shell = (ShellStream)constructor.Invoke([sshSession, ShellBufferSize, false]);
+        made(shell);
         try
         {
             // The window opens only as the terminal reads (fkshh.14), so a slow

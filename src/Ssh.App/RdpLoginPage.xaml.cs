@@ -6,7 +6,8 @@ namespace Ssh.App;
 /// <summary>
 /// The RDP login dialog's page: the target, a pre-filled user, the password,
 /// the save tick when the session can keep one, and Connect/Cancel. A jump
-/// host's server may ask something else instead, in its own words (PLAN.md 3.9).
+/// host's server may ask something else instead, in its own words, which stand
+/// above the box (PLAN.md 3.9).
 /// The owner decides what an answer means and closes the dialog (PLAN.md 3.13).
 /// </summary>
 public partial class RdpLoginPage : UserControl
@@ -24,7 +25,8 @@ public partial class RdpLoginPage : UserControl
         bool lockUser = false,
         bool passphrase = false,
         string? question = null,
-        bool echoed = false)
+        bool echoed = false,
+        string instruction = "")
     {
         _passphrase = passphrase;
         _question = question is not null;
@@ -48,15 +50,21 @@ public partial class RdpLoginPage : UserControl
 
         if (question is not null)
         {
-            string[] lines = question.TrimEnd().Split('\n');
-            string label = lines[^1].Trim() is { Length: > 0 } words ? words : "answer";
-            PasswordLabel.Text = label;
-            QuestionLines.Text = string.Join('\n', lines[..^1]).Trim();
-            QuestionLines.Visibility = QuestionLines.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            string asked = question.Trim();
+            string last = asked[(asked.LastIndexOf('\n') + 1)..];
+            PasswordLabel.Text = "answer";
             PasswordField.Visibility = echoed ? Visibility.Collapsed : Visibility.Visible;
             AnswerField.Visibility = echoed ? Visibility.Visible : Visibility.Collapsed;
-            System.Windows.Automation.AutomationProperties.SetName(echoed ? AnswerField : PasswordField, label);
+            System.Windows.Automation.AutomationProperties.SetName(echoed ? AnswerField : PasswordField, last.Length > 0 ? last : "answer");
         }
+
+        QuestionLines.Text = $"{instruction}\n{question}".Trim();
+        QuestionArea.Visibility = QuestionLines.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        QuestionArea.Loaded += (_, _) =>
+        {
+            QuestionArea.Focusable = QuestionArea.ScrollableHeight > 0;
+            QuestionArea.ScrollToEnd(); // a long text ends with what is asked
+        };
 
         SaveCheck.Visibility = canSave ? Visibility.Visible : Visibility.Collapsed;
         SaveCheck.IsChecked = canSave && save;
