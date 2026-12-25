@@ -55,6 +55,12 @@ public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime C
     /// <summary>Where a link on this PC points, read with the listing; null for anything else.</summary>
     public string? LinkTarget { get; init; }
 
+    /// <summary>
+    /// What a name on this PC is that looks like an empty file and is none, such as a link or a socket that WSL made; null
+    /// for all others. It is moved and deleted as the file it looks like; synchronise, which could never copy it, leaves it out.
+    /// </summary>
+    public FileKind? NotAFile { get; init; }
+
     /// <summary>A file of this PC whose content is only in the cloud: reading it would fetch it.</summary>
     public bool OnlyInCloud { get; init; }
 

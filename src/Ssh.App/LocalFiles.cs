@@ -194,19 +194,30 @@ public sealed class LocalFiles : IFileSide
     private const FileAttributes InCloud = (FileAttributes)0x441000;
 
     /// <summary>
-    /// A link .NET gives no target for, as WSL makes them on a Windows drive: it looks like an empty file that
-    /// cannot be opened. The other files with such a mark are files: those kept in the cloud, and deduplicated ones.
+    /// What a name of 0 bytes with a reparse point is that .NET knows no target for: WSL's links, pipes, sockets and
+    /// devices on a Windows drive, and the Store's stand-ins for programs. None can be opened. The other files with
+    /// such a mark are files: those kept in the cloud, and deduplicated ones.
     /// </summary>
-    private static bool IsOtherLink(FileSystemInfo info) =>
-        info is FileInfo { Length: 0 } &&
-        (info.Attributes & (FileAttributes.ReparsePoint | InCloud)) == FileAttributes.ReparsePoint &&
-        LocalCopy.StandsForAnother(info.FullName);
+    private static FileKind? NotAFile(FileSystemInfo info)
+    {
+        if (info is not FileInfo { Length: 0 } ||
+            (info.Attributes & (FileAttributes.ReparsePoint | InCloud)) != FileAttributes.ReparsePoint)
+        {
+            return null;
+        }
+
+        // IO_REPARSE_TAG_APPEXECLINK; AF_UNIX, LX_FIFO, LX_CHR and LX_BLK; and the bit that any kind of link has.
+        uint tag = LocalCopy.ReparseTag(info.FullName);
+        return tag is 0x8000001B or (>= 0x80000023 and <= 0x80000026) ? FileKind.Other
+            : (tag & 0x20000000) != 0 ? FileKind.Link
+            : null;
+    }
 
     private static FileEntry Entry(FileSystemInfo info)
     {
         FileAttributes attributes = info.Attributes;
         string? target = (attributes & FileAttributes.ReparsePoint) != 0 ? info.LinkTarget : null;
-        FileKind kind = target is not null || IsOtherLink(info)
+        FileKind kind = target is not null
             ? FileKind.Link
             : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
         long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;
@@ -214,6 +225,7 @@ public sealed class LocalFiles : IFileSide
         return new FileEntry(info.Name, kind, size, info.LastWriteTimeUtc, hidden)
         {
             LinkTarget = target,
+            NotAFile = target is null ? NotAFile(info) : null,
             OnlyInCloud = (attributes & InCloud) != 0,
         };
     }

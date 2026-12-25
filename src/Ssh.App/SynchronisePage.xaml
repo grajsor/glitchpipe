@@ -11,8 +11,12 @@
              automation:AutomationProperties.AutomationId="SynchronisePage">
     <!-- PLAN.md 7.1: a page in the app's one modal dialog, wider than a form. Its
          height is fixed, so that the window does not grow while the folders are read. -->
-    <DockPanel>
-        <StackPanel x:Name="FieldsPart" DockPanel.Dock="Top" Margin="0,0,0,8">
+    <DockPanel KeyboardNavigation.TabNavigation="Local">
+        <StackPanel x:Name="FieldsPart"
+                    DockPanel.Dock="Top"
+                    Margin="0,0,0,8"
+                    KeyboardNavigation.TabNavigation="Local"
+                    KeyboardNavigation.TabIndex="1">
             <WrapPanel>
                 <DockPanel Style="{StaticResource FormRow}">
                     <TextBlock Text="which way" Style="{StaticResource FormLabel}" />
@@ -55,7 +59,11 @@
             </DockPanel>
         </StackPanel>
 
-        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+        <!-- Tab comes here last, after the list. -->
+        <DockPanel DockPanel.Dock="Bottom"
+                   Margin="0,12,0,0"
+                   KeyboardNavigation.TabNavigation="Local"
+                   KeyboardNavigation.TabIndex="3">
             <!-- The question's two take the place of the other two. -->
             <StackPanel DockPanel.Dock="Right"
                         Orientation="Horizontal"
@@ -98,6 +106,7 @@
 
         <Border Style="{StaticResource Card}">
             <ListView x:Name="List"
+                      TabIndex="2"
                       Template="{StaticResource FlatListViewTemplate}"
                       Margin="0,0,0,5"
                       Padding="0"

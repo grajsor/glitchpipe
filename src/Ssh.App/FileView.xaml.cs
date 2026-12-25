@@ -1955,11 +1955,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private async Task ReadAfterWorkAsync(bool nothingDeleted)
     {
+        // Now, as a server that does not answer makes the panes wait; and after them, as a pane that is read
+        // again says its selection in the status.
+        SayNothingDeleted();
         await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
-        if (nothingDeleted && !_disposed)
+        SayNothingDeleted();
+
+        void SayNothingDeleted()
         {
-            // Last: a pane that is read again says its selection in the status.
-            ShowStatus("nothing deleted: not everything was copied", "Warn");
+            if (nothingDeleted && !_disposed)
+            {
+                ShowStatus("nothing deleted: not everything was copied", "Warn");
+            }
         }
     }
 

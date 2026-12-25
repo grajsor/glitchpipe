@@ -3451,7 +3451,8 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   on both sides at every depth. A folder that only one side has is one line, `img\ · 12 files`, and goes with everything in it; it is read to the
   bottom all the same. A file here that has a partner is asked for its size and time itself: Windows' list of a folder is behind for a file a program
   still has open, or one changed through another hard link. Compare does the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
-  (`3 links left out`; one that WSL made on a Windows drive is a link too), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
+  (`3 links left out`; one that WSL made on a Windows drive is a link too, and its sockets and pipes and the Store's stand-ins for programs are no files, though the panes show and move them all as
+  empty ones), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
 - **`skip`** takes names to leave out as the copy dialog's does (`.git/; node_modules/; *.log`, a `/` at the end for folders). What it names is left out on both sides before it is read, at every depth,
   and counted, `5 left out`, a folder as one; a folder with something left out in it is never deleted. A changed `skip` reads both sides again, when typing has stopped for a moment or at Enter, which
   does not start then; a pattern that is none is said as in the copy dialog, and `Start` is off. The field keeps its text for the tab's next synchronise.

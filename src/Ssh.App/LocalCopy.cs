@@ -24,9 +24,6 @@ internal static class LocalCopy
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
     private const uint CreateFileFlagOpenReparsePoint = 0x00200000;
     private const int FileAttributeTagInfo = 9;
-
-    /// <summary>The bit in the tag of a reparse point that is a link of any kind (IsReparseTagNameSurrogate).</summary>
-    private const uint NameSurrogate = 0x20000000;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
     private const uint AccessDelete = 0x00010000;
@@ -256,8 +253,8 @@ internal static class LocalCopy
         return !handle.IsInvalid;
     }
 
-    /// <summary>The path is a link, of whatever kind; false too when it cannot be asked.</summary>
-    public static bool StandsForAnother(string path)
+    /// <summary>What kind of reparse point the path is; 0 when it is none, or cannot be asked.</summary>
+    public static uint ReparseTag(string path)
     {
         using SafeFileHandle handle = CreateFileW(
             Extended(path),
@@ -267,9 +264,9 @@ internal static class LocalCopy
             OpenExisting,
             CreateFileFlagBackupSemantics | CreateFileFlagOpenReparsePoint,
             IntPtr.Zero);
-        return !handle.IsInvalid &&
-            GetFileInformationByHandleEx(handle, FileAttributeTagInfo, out AttributeTag found, Marshal.SizeOf<AttributeTag>()) &&
-            (found.Tag & NameSurrogate) != 0;
+        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, FileAttributeTagInfo, out AttributeTag found, Marshal.SizeOf<AttributeTag>())
+            ? found.Tag
+            : 0;
     }
 
     /// <summary>

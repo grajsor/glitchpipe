@@ -56,7 +56,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null, FileFilter? skip = n
     /// </summary>
     public bool LeavesOut(FileEntry child) => !_skip.Takes(child.Name, child.Kind == FileKind.Folder) || (child.Kind == FileKind.Folder
         ? Folders.TryGetValue(child.Name, out SeenFolder? folder) && folder.Unread
-        : child.Kind != FileKind.File && _leftOut.Contains(child.Name));
+        : (child.NotAFile ?? child.Kind) != FileKind.File && _leftOut.Contains(child.Name));
 
     /// <summary>The folder's own entries are the ones seen, and there are no others.</summary>
     public bool Holds(IReadOnlyCollection<FileEntry> now) =>
@@ -102,9 +102,13 @@ internal sealed class SeenFolder(SeenFolder? parent = null, FileFilter? skip = n
         if (channel is null)
         {
             // Windows drops the last dot or blank of a name: this would list another folder, maybe the one it is in.
-            return Path.GetFileName(folder) is { Length: > 0 } name && FileNames.WindowsProblem(name) is { } problem
-                ? throw new IOException(problem)
-                : await new LocalFiles().ListAsync(folder, stop).ConfigureAwait(false);
+            if (Path.GetFileName(folder) is { Length: > 0 } name && FileNames.WindowsProblem(name) is { } problem)
+            {
+                throw new IOException(problem);
+            }
+
+            IReadOnlyList<FileEntry> here = await new LocalFiles().ListAsync(folder, stop).ConfigureAwait(false);
+            return [.. here.Select(entry => entry.NotAFile is { } kind ? entry with { Kind = kind } : entry)];
         }
 
         var entries = new List<FileEntry>();
