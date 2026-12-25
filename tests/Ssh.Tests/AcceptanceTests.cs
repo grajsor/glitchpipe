@@ -11725,7 +11725,14 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
 
         await term.RunAsync(sign + "'echo denied-$((5*5))'");
-        await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the sign question");
+        // Somebody types while it comes, a Tab and an Enter among it: that signs nothing.
+        for (int press = 0, since = 0; press < 400 && since < 4; press++)
+        {
+            since += app.IsShown("ConfirmText") ? 1 : 0;
+            await app.KeyAsync(since == 0 ? 0x08 : since % 2 == 1 ? 0x09 : 0x0D);
+        }
+
+        Assert.IsTrue(app.IsShown("ConfirmText"), "typing on does not answer the sign question");
         StringAssert.Contains(app.Text("ConfirmText"), "asks your agent to sign");
         app.Invoke("ConfirmCancelButton");
         await term.WaitForAsync("Permission denied");
