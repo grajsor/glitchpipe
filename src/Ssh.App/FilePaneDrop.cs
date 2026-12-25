@@ -20,6 +20,9 @@ public partial class FilePane
     /// <summary>The drag has looked at the rows as they are now: a drop goes where that look said.</summary>
     private bool _dropSeen;
 
+    /// <summary>What the drag over the list brings; not held, as another program may wait for it to be let go.</summary>
+    private readonly WeakReference<IDataObject> _dropData = new(null!);
+
     /// <summary>The link a drag was over last, and whether it leads to a folder; null while that is not known.</summary>
     private FileRow? _dropLink;
     private bool? _dropLinkIsFolder;

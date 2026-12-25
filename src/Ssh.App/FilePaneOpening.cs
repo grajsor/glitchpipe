@@ -22,6 +22,8 @@ public partial class FilePane
         /// <summary>For whoever asks for it once more. True: it is shown. False: it did not open. Null: another took over.</summary>
         public TaskCompletionSource<bool?> End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public bool IsOn(IFileSide other) => ReferenceEquals(side, other);
+
         public bool Is(IFileSide other, string path, FolderPlace? wanted) =>
             ReferenceEquals(side, other) && string.Equals(folder, path, StringComparison.Ordinal) &&
             (wanted is null || ReferenceEquals(wanted, place));
@@ -33,6 +35,12 @@ public partial class FilePane
     /// <summary>The folder that is not there after half a second; null when none is.</summary>
     internal string? LateFolder => _asked is { Late: true } asked ? asked.Folder : _coming is { Late: true } late ? late.Folder : null;
 
+    /// <summary>The folder the pane will show: the one on its way, else the one it shows; null when it goes to the other side.</summary>
+    internal string? GoesTo => !_opening || _coming is not { } coming ? Folder : coming.IsOn(Side) ? coming.Folder : null;
+
+    /// <summary>The pane has shown a folder: before that it stands empty.</summary>
+    internal bool HasShown => _builtSide is not null;
+
     /// <summary>What comes of the opening of this very folder; null when it is not on its way.</summary>
     private Task<bool?>? OnItsWay(IFileSide side, string folder, FolderPlace? place = null)
     {
@@ -41,7 +49,12 @@ public partial class FilePane
             return null;
         }
 
-        SetAsked(null);
+        if (_opening)
+        {
+            // Not for the pane's first folder, which a re-read may ask for too.
+            SetAsked(null);
+        }
+
         return coming.End.Task;
     }
 
@@ -65,6 +78,12 @@ public partial class FilePane
         _reloadAfter |= opening is not null && _listing && !_opening;
         if (opening is null)
         {
+            if (!Reloading)
+            {
+                // The folder shown was asked for: the pane stays.
+                SetAsked(null);
+            }
+
             SetComing(null);
             return null;
         }
@@ -109,9 +128,9 @@ public partial class FilePane
     private async Task SayLateAsync(Opening opening)
     {
         await Task.Delay(LateAfter).ConfigureAwait(true);
+        opening.Late = true;
         if ((ReferenceEquals(_coming, opening) || ReferenceEquals(_asked, opening)) && !_stopped)
         {
-            opening.Late = true;
             LateChanged?.Invoke();
         }
     }

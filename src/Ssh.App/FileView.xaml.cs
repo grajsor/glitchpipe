@@ -157,6 +157,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.Owner = this;
         LeftPane.RowsDropped += DropRows;
         RightPane.RowsDropped += DropRows;
+        LeftPane.DropTaken += PutAwayMessage;
+        RightPane.DropTaken += PutAwayMessage;
         LeftPane.PathsDropped += DropPaths;
         RightPane.PathsDropped += DropPaths;
         LeftPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
@@ -256,7 +258,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
                 ActivatePane(RightPane);
                 UpdatePrompt();
-                if (SelectionShown && LeftPane.LastFailure is { } reason)
+                if (SelectionShown && !LeftPane.HasShown && LeftPane.LastFailure is { } reason)
                 {
                     // The right one was slow, and `opening …` took the line.
                     ShowFailed($"{LeftPane.Folder}: {reason}");
@@ -2625,10 +2627,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ? given
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
 
-    /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
     /// <summary>The server's files on their way to the viewer program.</summary>
     private readonly HashSet<string> _fetching = [];
 
+    /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
     private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer, Action<string, string> say, Func<bool> wanted)
     {
         string program = Path.GetFileName(viewer);
@@ -2653,13 +2655,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         RemoteFiles remote = side as RemoteFiles ?? _files;
         string remotePath = remote.Join(folder, entry.Name);
+        say($"fetching {entry.Name} …", "Dim");
         if (!_fetching.Add(remotePath))
         {
             // Asked for once more while it is on its way.
             return;
         }
 
-        say($"fetching {entry.Name} …", "Dim");
         string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
         string target = Path.Combine(viewFolder, entry.Name);
         try
@@ -2806,6 +2808,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The one place the key row, the keyboard, the command line and (Task 5) the menu call.</summary>
     public void RunKey(KeyCommand command) => RunKey(command, null);
 
+    /// <summary>What the last command said has had its time (PLAN.md 7.1).</summary>
+    private void PutAwayMessage()
+    {
+        if (!SelectionShown && !_viewerOpen)
+        {
+            UpdateStatus();
+        }
+    }
+
     /// <summary><paramref name="row"/>: the one the row menu is for, which its View and Edit take wherever the keyboard is.</summary>
     private void RunKey(KeyCommand command, FileEntry? row)
     {
@@ -2814,11 +2825,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (!SelectionShown && !_viewerOpen)
-        {
-            // What the last command said has had its time (PLAN.md 7.1).
-            UpdateStatus();
-        }
+        PutAwayMessage();
 
         if (ActsOnRows(command))
         {
@@ -3091,13 +3098,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    /// <summary>A pane that shows the renamed folder, or one inside it, goes along to its new path, unless it is on its way elsewhere.</summary>
+    /// <summary>A pane that shows the renamed folder or one inside it, or is on its way there, goes along to its new path.</summary>
     private void FollowRename(IFileSide side, string was, string now)
     {
         bool local = side is LocalFiles;
-        foreach (FilePane pane in new[] { LeftPane, RightPane }.Where(pane => !pane.IsOpening && IsSide(pane.Side, local) && IsInFolder(local, pane.Folder, was)))
+        foreach (FilePane pane in new[] { LeftPane, RightPane }.Where(pane => IsSide(pane.Side, local)))
         {
-            _ = pane.GoAsync(now + pane.Folder[was.Length..]);
+            if (pane.GoesTo is { } folder && IsInFolder(local, folder, was))
+            {
+                _ = pane.GoAsync(now + folder[was.Length..]);
+            }
         }
     }
 

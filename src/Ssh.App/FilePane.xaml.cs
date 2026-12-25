@@ -69,6 +69,9 @@ public partial class FilePane : UserControl
     /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
     public event Action<FilePane, FilePane, IFileSide, IFileSide, string, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
 
+    /// <summary>A drop was taken, whatever comes of it: what the line said before it is over.</summary>
+    public event Action? DropTaken;
+
     /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
     public event Action<FilePane, IFileSide, string, IReadOnlyList<string>>? PathsDropped;
 
@@ -237,8 +240,13 @@ public partial class FilePane : UserControl
             _watcher = null;
             LeavePlace();
             Side = side;
+            bool typing = IsTypingPath;
             Folder = folder;
-            PathField.Text = folder;
+            if (!typing)
+            {
+                PathField.Text = folder;
+            }
+
             _selectAfter = place?.Row ?? row;
             UpdateSideHeading();
             Build(entries, sameFolder: false);
@@ -329,10 +337,11 @@ public partial class FilePane : UserControl
                 LeavePlace();
             }
 
+            bool typing = same ? PathField.IsKeyboardFocusWithin : IsTypingPath;
             Folder = folder;
 
-            // A path being typed for this folder is not erased by a reload (review F096).
-            if (!same || !PathField.IsKeyboardFocusWithin)
+            // A path being typed is not erased by a reload (review F096), nor by a slow folder that comes now.
+            if (!typing)
             {
                 PathField.Text = folder;
             }
@@ -1304,11 +1313,6 @@ public partial class FilePane : UserControl
     {
         OleDrag.ShowsMove = false;
         LightDrop(null);
-        if (!new Rect(List.RenderSize).Contains(e.GetPosition(List)))
-        {
-            // Not from one cell to the next: a new drag asks anew where a link leads.
-            ForgetDrop();
-        }
     }
 
     /// <summary>
@@ -1317,6 +1321,13 @@ public partial class FilePane : UserControl
     private void List_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        if (!_dropData.TryGetTarget(out IDataObject? data) || !ReferenceEquals(data, e.Data))
+        {
+            // A new drag: it asks anew where a link leads.
+            ForgetDrop();
+            _dropData.SetTarget(e.Data);
+        }
+
         (e.Effects, _, FileRow? row) = DropPlace(e);
         LightDrop(row);
         _dropSeen = true;
@@ -1342,6 +1353,7 @@ public partial class FilePane : UserControl
             return;
         }
 
+        DropTaken?.Invoke();
         if (_drag is { } drag)
         {
             bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
@@ -1819,8 +1831,14 @@ public partial class FilePane : UserControl
         }
 
         e.Handled = true;
-        await GoTypedAsync(PathField.Text).ConfigureAwait(true);
+        _entered = PathField.Text;
+        await GoTypedAsync(_entered).ConfigureAwait(true);
     }
+
+    /// <summary>The path that was entered last: while it stands in the field nobody types.</summary>
+    private string? _entered;
+
+    private bool IsTypingPath => PathField.IsKeyboardFocusWithin && PathField.Text != Folder && PathField.Text != _entered;
 
     /// <summary>
     /// Shows what was typed or pasted; nothing is ever done to it. It is opened as a folder at once,
@@ -1831,7 +1849,7 @@ public partial class FilePane : UserControl
         IFileSide side = Side;
         bool local = side is LocalFiles;
         string from = Folder;
-        Opening asked = Ask(side, typed);
+        Opening asked = Ask(side, string.IsNullOrWhiteSpace(typed) ? side.Home : typed);
         try
         {
             await GoAskedAsync(asked, side, local, from, typed).ConfigureAwait(true);
@@ -1896,7 +1914,7 @@ public partial class FilePane : UserControl
         if (reason is null)
         {
             // Null too when another path or a swap of the panes overtook it.
-            if (PathField.IsKeyboardFocusWithin && Shows(local, folder))
+            if (PathField.IsKeyboardFocusWithin && !IsTypingPath && Shows(local, folder))
             {
                 FocusList();
             }
@@ -1938,7 +1956,7 @@ public partial class FilePane : UserControl
             }
         }
 
-        if (PathField.IsKeyboardFocusWithin)
+        if (PathField.IsKeyboardFocusWithin && !IsTypingPath)
         {
             GoToRow(name);
         }
