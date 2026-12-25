@@ -15,7 +15,7 @@ public sealed class KeyboardInteractiveTests
     public void The_password_answers_the_first_hidden_prompt_once()
     {
         int asked = 0;
-        var policy = new KeyboardInteractivePolicy(() => "pw", _ => { asked++; return "code"; });
+        var policy = new KeyboardInteractivePolicy(_ => "pw", _ => { asked++; return "code"; });
         Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
         Assert.AreEqual("code", policy.Answer(Hidden("Verification code:")));
         Assert.AreEqual("code", policy.Answer(Hidden("Another:")));
@@ -26,7 +26,7 @@ public sealed class KeyboardInteractiveTests
     public void A_hidden_prompt_in_a_later_request_is_asked_not_the_password()
     {
         int asked = 0;
-        var policy = new KeyboardInteractivePolicy(() => "pw", _ => { asked++; return "code"; });
+        var policy = new KeyboardInteractivePolicy(_ => "pw", _ => { asked++; return "code"; });
         Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
         Assert.AreEqual("code", policy.Answer(Hidden("Verification code:")));
         Assert.AreEqual(1, asked);
@@ -42,7 +42,7 @@ public sealed class KeyboardInteractiveTests
     [TestMethod]
     public void Without_an_echoed_asker_an_echoed_prompt_is_empty()
     {
-        var policy = new KeyboardInteractivePolicy(() => "pw", _ => throw new InvalidOperationException("ask"));
+        var policy = new KeyboardInteractivePolicy(_ => "pw", _ => throw new InvalidOperationException("ask"));
         Assert.AreEqual(string.Empty, policy.Answer(Echoed("login as:")));
         Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
     }
@@ -50,7 +50,7 @@ public sealed class KeyboardInteractiveTests
     [TestMethod]
     public void Without_an_asker_a_second_hidden_prompt_refuses()
     {
-        var policy = new KeyboardInteractivePolicy(() => "pw", null);
+        var policy = new KeyboardInteractivePolicy(_ => "pw", null);
         Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
         Assert.IsNull(policy.Answer(Hidden("Verification code:")));
     }
@@ -65,7 +65,7 @@ public sealed class KeyboardInteractiveTests
     [TestMethod]
     public void An_asker_that_returns_null_refuses()
     {
-        var policy = new KeyboardInteractivePolicy(() => "pw", _ => null);
+        var policy = new KeyboardInteractivePolicy(_ => "pw", _ => null);
         Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
         Assert.IsNull(policy.Answer(Hidden("Verification code:")));
     }

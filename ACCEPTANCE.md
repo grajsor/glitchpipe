@@ -266,7 +266,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The form lists every other saved session as a jump host; connecting asks once per host key and shows `via jump hop`; `jump` is saved | `A_jump_host_is_another_saved_session` |
 | A password jump host without a saved password asks in the tab's terminal first, with its own header and `Password:`; the typed password is not in the scrollback, never offered for saving; the tab connects `via jump hop` | `A_jump_host_asks_its_login_in_the_terminal` |
 | In a jump chain every hop asks its own login in the terminal, nearest first; the tab connects `via jump outer → mid` | `A_jump_chain_is_made_of_saved_sessions` |
-| A wrong jump password says `Access denied` and asks again; three end the tab `disconnected · login failed` with Reconnect, and the target is never contacted | `A_jump_host_asks_its_login_in_the_terminal` |
+| A wrong jump password says `Access denied` and asks again; three end the tab `disconnected · jump host hop: authentication failed: the server refused the password` with Reconnect, and the target is never contacted | `A_jump_host_asks_its_login_in_the_terminal` |
 | Escape at the jump host's question prints `^C` and ends the tab `disconnected · login cancelled` with Reconnect; only the jump asked | `A_jump_host_asks_its_login_in_the_terminal` |
 | Duplicate reuses the jump host's typed password; the copy connects without asking for it | `A_jump_host_asks_its_login_in_the_terminal` |
 | `ProxyJump` with one alias is imported as the jump host, a chain only when each hop's own `ProxyJump` names the one before it; `user@host:port` and `none` are not | `SshConfigTests.Only_a_single_alias_proxy_jump_is_imported` |
