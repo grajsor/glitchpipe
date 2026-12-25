@@ -94,6 +94,10 @@ server_id() {
     printf '%s\n' "$refs" | awk -v ref="$1" '$2 == ref { print $1; exit }'
 }
 
+# Tells the signing Pi "<tag> <sha256>"; at most a minute, so that a Pi that
+# hangs holds up no release.
+tell_signer() { timeout 60 ssh signer "$1 $2" 2>&1; }
+
 # The text of release $1, checked: its tag must sum up every change since the
 # last release (release-notes.sh). Only the history is fetched, no files.
 release_text() {
@@ -274,7 +278,8 @@ publish() {
         # An untested release went out first: this run (the tag push's release
         # gate) is its check, not its publish. Never overwrite.
         echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
-        curl -fsS -H "$auth" "$api/releases/tags/$VERSION" | jq -e --arg s "Ssh.App-$VERSION.exe.sig" 'any(.assets[]; .name == $s)' >/dev/null \
+        out_there=$(curl -fsS -H "$auth" "$api/releases/tags/$VERSION") || return 0
+        printf '%s' "$out_there" | jq -e --arg s "Ssh.App-$VERSION.exe.sig" 'any(.assets[]; .name == $s)' >/dev/null \
             || echo "::warning::$VERSION is out but not signed: the log of the run that made it has its exe's sha256 (TOOLING.md \"Signing a release\")"
         return 0
     fi
@@ -286,7 +291,7 @@ publish() {
     # Before the release is there, so that no cut from here on leaves one the
     # signer has not heard of: its hourly check then signs it.
     echo "sha256 of the exe: $hash"
-    ssh signer "$VERSION $hash" || echo "the signer does not answer; it is asked again at the end"
+    tell_signer "$VERSION" "$hash" || echo "the signer does not answer; it is asked again at the end"
     body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     body=$(printf '%s\n\n%s' "$text" "$body")
@@ -310,7 +315,7 @@ publish() {
     # Now it can sign: only the exe whose SHA-256 it was told, never just what
     # stands on the release's page.
     tries=1
-    until answer=$(ssh signer "$VERSION $hash" 2>&1); do
+    until answer=$(tell_signer "$VERSION" "$hash"); do
         if [ $tries -ge 6 ]; then
             echo "::warning::$VERSION is not signed: the signer could not be told ($answer). On the CI box, as runner: ssh signer '$VERSION $hash' (TOOLING.md \"Signing a release\")"
             return 0

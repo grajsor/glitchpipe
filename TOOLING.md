@@ -410,18 +410,19 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   no passphrase) and a Forgejo token (`token`) are in
   `/var/lib/glitchpipe-signer/` (0700, `glsigner` only), put there by the
   user. `journalctl -u glitchpipe-signer` shows what it signed; `--dry-run`
-  says what it would sign. A damaged `releases.json` stops it: repair it, then `systemctl reset-failed glitchpipe-signer.service` and
+  says what it would sign. A damaged `releases.json` stops it: mend it (`{"told": {}, "signed": {"<tag>": "<sha256>"}}`; the journal has every tag it signed with its hash), then `systemctl reset-failed glitchpipe-signer.service` and
   `systemctl restart glitchpipe-signer.path`.
 - **The spare key.** An installed app takes an update only from a key it already knows, so a key that
   is lost or stolen can be replaced only by one that was in `UpdateKey.cs` before. The user makes the spare with
   `new-update-key.ps1 -Folder <a USB stick's folder>` and a passphrase, and keeps it off every computer; only its public half is ever handed on.
-  An app only ever looks at the latest release, so a copy that was not started for weeks skips the ones between. Whatever key it is offered must be one it
-  has had since: that is the spare.
+  An app only ever looks at the latest release, so a copy that was not started for weeks skips the ones between, and takes that latest release only from a key it already
+  knows: that is the spare.
   - *The signing key is lost:* the next release brings two new keys in `UpdateKey.cs`, one for the Pi and a new spare, beside the old spare; the lost one's line
     goes. Sign it, **and every release after it until few old copies can be left**, by hand with the old spare (`sign-release.ps1 -Folder <the stick's folder>`). Only then the Pi gets its
-    new key and signs again. The key in README's check is the old spare's until then, the Pi's new one after it.
-  - *It is stolen:* first revoke the Pi's Forgejo token (it lies in the same folder, and writes releases) and stop the Pi (`systemctl disable --now
-    glitchpipe-signer.timer glitchpipe-signer.path`). Then the same. A copy that has not taken a release since
+    new key: `PUBLIC_KEYS` in `glitchpipe-signer.py` has it, `install.sh` is run there again, and the user puts the key file in place. From that release on a copy that has taken none signed with
+    the old spare needs a download by hand. The key in README's check is the old spare's until then, the Pi's new one after it.
+  - *It is stolen:* first revoke the Forgejo tokens that lay beside it (on the Pi, and in the keys folder when it was taken from there), stop the Pi (`systemctl disable --now
+    glitchpipe-signer.timer glitchpipe-signer.path`) and delete the key file on it (`install.sh` starts the signer again wherever one lies). Then the same, with a new token for the Pi. A copy that has not taken a release since
     still trusts the stolen key, so say so on the releases page too.
   - A copy from before the first release that carries the spare knows only the Pi's key. Neither case has a cure for it but a download by hand.
 
