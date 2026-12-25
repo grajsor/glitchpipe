@@ -98,6 +98,9 @@ public partial class FilePane
 
         public required StrongBox<FilePane>? WatchedBy { get; init; }
 
+        /// <summary>The dragged columns: what was cut is as wide in the other pane.</summary>
+        public required Dictionary<string, double> Widths { get; init; }
+
         /// <summary>The watcher's timer runs, this long between two looks; null when nothing changed.</summary>
         public required TimeSpan? ChangedIn { get; init; }
 
@@ -128,6 +131,7 @@ public partial class FilePane
         Offset = FindScroller(List)?.VerticalOffset ?? 0,
         Sort = (_sort, _descending),
         BuiltSort = (_builtSort, _builtDescending),
+        Widths = _draggedWidths,
         Watcher = _watcher,
         WatchedBy = _watchedBy,
         ChangedIn = _changed.IsEnabled ? _changed.Interval : null,
@@ -153,6 +157,7 @@ public partial class FilePane
         _listing = false;
         _reloadAfter = false;
         _going = null;
+        SetComing(null);
         _selectAfter = shown.SelectAfter;
         _dragStart = null;
         _dragRow = null;
@@ -164,6 +169,7 @@ public partial class FilePane
         _builtSide = shown.BuiltSide;
         (_sort, _descending) = shown.Sort;
         (_builtSort, _builtDescending) = shown.BuiltSort;
+        _draggedWidths = shown.Widths;
         UpdateSideHeading();
         FolderSizes = shown.Sizes;
 

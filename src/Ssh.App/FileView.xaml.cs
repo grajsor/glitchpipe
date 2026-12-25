@@ -106,6 +106,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private string _pillQuestion = string.Empty;
     private bool _naming;
     private bool _shownBefore;
+
+    /// <summary>The day the panes' changed times are said for.</summary>
+    private DateTime _day = DateTime.Now.Date;
     private bool _loadedOnce;
     private NameMode _nameMode;
     private FilePane? _namePane;
@@ -184,6 +187,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.Failed += ShowFailed;
         LeftPane.Warned += message => ShowStatus(message, "Warn");
         RightPane.Warned += message => ShowStatus(message, "Warn");
+        LeftPane.LateChanged += SayOpening;
+        RightPane.LateChanged += SayOpening;
         LeftPane.StarClicked += OpenFavourites;
         RightPane.StarClicked += OpenFavourites;
         InitFavourites();
@@ -2043,6 +2048,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        DateTime now = DateTime.Now;
+        if (_day != now.Date)
+        {
+            _day = now.Date;
+            LeftPane.SayChangedTimes(now);
+            RightPane.SayChangedTimes(now);
+            _searchPage?.SayChangedTimes(now);
+        }
+
         FilesState state = FilesConnection.Next(
             _files.IsConnected,
             _terminalClosed,
@@ -2682,6 +2696,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void UpdateStatus()
     {
+        if ((_activePane.LateFolder ?? OtherPane(_activePane).LateFolder) is { } late)
+        {
+            // Until it is there, whatever else could be said; the pane in use's first.
+            ShowStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
+            _selectionStatus = StatusLine.Text;
+            return;
+        }
+
         // While a server file is being edited its line stays: the plan's text,
         // not the connected line a reload of the panes would put back.
         if (_edits is { AnyOpen: true } && _editStatus is { Text.Length: > 0 } edit)
@@ -3133,6 +3155,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (e.Key == Key.Escape && inConsole)
         {
             // The command line's own Escape empties its line.
+            return;
+        }
+
+        // Before a copy's: the folder on its way was asked for last. In a path field only its own pane's.
+        if (e.Key == Key.Escape && !e.IsRepeat && !(e.OriginalSource is DependencyObject at && Console.IsAncestorOf(at)) &&
+            (_activePane.GiveUpOpening() || (e.OriginalSource is not TextBox && OtherPane(_activePane).GiveUpOpening())))
+        {
+            e.Handled = true;
             return;
         }
 

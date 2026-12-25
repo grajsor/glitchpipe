@@ -85,6 +85,7 @@ public partial class FilePane : UserControl
         InitMarking();
         InitPattern();
         InitFilter();
+        InitColumns();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -198,7 +199,14 @@ public partial class FilePane : UserControl
             return null;
         }
 
+        if (row is null && OnItsWay(side, folder, place) is { } sameOne)
+        {
+            return await sameOne.ConfigureAwait(true);
+        }
+
         int generation = ++_generation;
+        Opening? opening = BeginOpening(side, folder, place);
+        bool? shown = null;
         _opening = true;
         _listing = true;
         _going = place;
@@ -214,6 +222,7 @@ public partial class FilePane : UserControl
             _listing = false;
             _going = null;
             _reloadAfter = false;
+            SetComing(null);
             LastFailure = null;
             _watcher?.Dispose();
             _watcher = null;
@@ -228,6 +237,7 @@ public partial class FilePane : UserControl
             ReachPlace(place);
             FolderChanged?.Invoke();
             SayCut(entries);
+            shown = true;
             return true;
         }
         catch (OperationCanceledException) when (generation != _generation || _stopped)
@@ -243,9 +253,11 @@ public partial class FilePane : UserControl
             }
 
             string reason = OneLine(ex.Message);
+            shown = false;
             _opening = false;
             _listing = false;
             _going = null;
+            SetComing(null);
             LastFailure = reason;
             if (_reloadAfter)
             {
@@ -256,6 +268,10 @@ public partial class FilePane : UserControl
             Failed?.Invoke($"{folder}: {reason}");
             return false;
         }
+        finally
+        {
+            opening?.End.TrySetResult(shown);
+        }
     }
 
     public async Task<string?> GoAsync(string folder, bool quiet = false)
@@ -265,7 +281,15 @@ public partial class FilePane : UserControl
             return null;
         }
 
+        if (OnItsWay(Side, folder) is { } sameOne)
+        {
+            // Of a quiet one, whoever asked first makes something: once is enough.
+            return await sameOne.ConfigureAwait(true) is false && !quiet ? LastFailure : null;
+        }
+
         int generation = ++_generation;
+        Opening? opening = BeginOpening(Side, folder, place: null);
+        bool? shown = null;
         _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
         _listing = true;
         _going = null;
@@ -280,7 +304,9 @@ public partial class FilePane : UserControl
             _opening = false;
             _listing = false;
             _reloadAfter = false;
+            SetComing(null);
             LastFailure = null;
+            shown = true;
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal) && SameSide(_builtSide, Side);
             if (!same)
             {
@@ -327,8 +353,10 @@ public partial class FilePane : UserControl
                     _selectAfter = null;
                 }
 
+                shown = false;
                 _opening = false;
                 _listing = false;
+                SetComing(null);
                 LastFailure = reason;
                 if (_reloadAfter)
                 {
@@ -343,6 +371,10 @@ public partial class FilePane : UserControl
             }
 
             return reason;
+        }
+        finally
+        {
+            opening?.End.TrySetResult(shown);
         }
     }
 
@@ -531,6 +563,15 @@ public partial class FilePane : UserControl
         await ReloadAsync().ConfigureAwait(true);
     }
 
+    /// <summary>Another day has begun: the rows stay, and say it.</summary>
+    internal void SayChangedTimes(DateTime now)
+    {
+        foreach (FileRow row in _every)
+        {
+            row.SayChanged(now);
+        }
+    }
+
     /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
     public void SelectAfterReload(string name)
     {
@@ -610,14 +651,13 @@ public partial class FilePane : UserControl
             // A row whose name and entry did not change is kept: a folder being
             // written into re-lists its whole self, and every row used to be
             // made again (vetting G-6). Only in the same folder, so the cursor
-            // never stays on a same-named row of another one (vetting R45-4), and
-            // only a row made today, as its date text depends on the day (vetting R45-5).
+            // never stays on a same-named row of another one (vetting R45-4).
             var was = new Dictionary<string, FileRow>(sameFolder ? before.Count : 0, StringComparer.Ordinal);
             if (sameFolder)
             {
                 foreach (FileRow row in before)
                 {
-                    if (!row.IsUp && row.BuiltOn == now.Date)
+                    if (!row.IsUp)
                     {
                         was[row.Entry.Name] = row;
                     }
@@ -859,16 +899,29 @@ public partial class FilePane : UserControl
 
     private void UpdateNameWidth()
     {
-        // 4: the headings' edges; 11: the scroll bar; 68 each: size and changed.
-        double name = List.ActualWidth - 4 - 11 - 68 - 68;
-        bool permissions = Side is RemoteFiles && name - 92 >= 180;
-        name -= permissions ? 92 : 0;
-        bool owners = permissions && name - 152 >= 180;
-        name -= owners ? 152 : 0;
-        ShowColumn(PermissionsColumn, permissions);
-        ShowColumn(OwnerColumn, owners);
-        ShowColumn(GroupColumn, owners);
-        NameColumn.Width = Math.Max(80, name);
+        double room = RoomForColumns;
+        if (_heldEdge is null)
+        {
+            // Not under a drag: a column that comes or goes would take the edge from the pointer.
+            double name = room - Wanted(SizeColumn) - Wanted(ChangedColumn);
+            bool permissions = Side is RemoteFiles && name - Wanted(PermissionsColumn) >= LeastName;
+            bool owners = permissions &&
+                name - Wanted(PermissionsColumn) - Wanted(OwnerColumn) - Wanted(GroupColumn) >= LeastName;
+            ShowColumn(PermissionsColumn, permissions);
+            ShowColumn(OwnerColumn, owners);
+            ShowColumn(GroupColumn, owners);
+        }
+
+        double missing = LeastName - room + Beside().Sum(Wanted);
+        foreach (GridViewColumn column in Beside())
+        {
+            // The pane has become too narrow for what was dragged: that much is given back until there is room again.
+            double back = Math.Clamp(missing, 0, Math.Max(0, Wanted(column) - _usualWidths[HeadingOf(column)]));
+            column.Width = Wanted(column) - back;
+            missing -= back;
+        }
+
+        NameColumn.Width = Math.Max(80, room - Beside().Sum(column => column.Width));
     }
 
     /// <summary>A column, just before `changed`; it stays put when it is already as asked.</summary>
@@ -1796,7 +1849,6 @@ public partial class FilePane : UserControl
         {
             Entry = entry;
             IsUp = up;
-            BuiltOn = now.Date;
             Hidden = !up && entry.Hidden;
 
             // A drive's name ends with its own backslash: C:\ (PLAN.md 7.1).
@@ -1806,10 +1858,7 @@ public partial class FilePane : UserControl
                 : string.Empty;
             Display = FileWords.Visible(entry.Name) + suffix;
             SizeText = entry.Kind == FileKind.File ? FileText.Size(entry.Size) : string.Empty;
-            bool dated = !up && entry.Changed != DateTime.MinValue;
-            ChangedText = dated
-                ? FileText.Changed(entry.Changed.ToLocalTime(), now)
-                : string.Empty;
+            SayChanged(now);
             Permissions = up ? string.Empty : entry.Permissions;
             Owner = up ? string.Empty : entry.Owner;
             Group = up ? string.Empty : entry.Group;
@@ -1819,9 +1868,6 @@ public partial class FilePane : UserControl
         public FileEntry Entry { get; }
 
         public bool IsUp { get; }
-
-        /// <summary>The day <see cref="ChangedText"/> was made for: "09:05" today is "3 dec" on another (vetting R45-5).</summary>
-        public DateTime BuiltOn { get; }
 
         public bool Hidden { get; }
 
@@ -1882,7 +1928,18 @@ public partial class FilePane : UserControl
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        public string ChangedText { get; }
+        public string ChangedText { get; private set; } = string.Empty;
+
+        /// <summary>The changed time in the words of this day: "09:05" today is "3 dec" on another (vetting R45-5).</summary>
+        internal void SayChanged(DateTime now)
+        {
+            string text = IsUp || Entry.Changed == DateTime.MinValue ? string.Empty : FileText.Changed(Entry.Changed.ToLocalTime(), now);
+            if (text != ChangedText)
+            {
+                ChangedText = text;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChangedText)));
+            }
+        }
 
         /// <summary>The whole changed time, for the column's tooltip; made when it is asked for (vetting G-6).</summary>
         public string? ChangedFull => IsUp || Entry.Changed == DateTime.MinValue

@@ -3188,7 +3188,8 @@ defaults, 5), typing jumps to a name (searching as Windows does, a capital like 
 goes there as an arrow would: marks stay, rows picked with Ctrl or Shift do not), Ctrl and Shift select
 as in Explorer, PgUp and PgDn go what the list shows, less a row, with files marked too, and a heading sorts (again reverses). The mouse's
 back and forward buttons over a pane go back and forward in it (below). A name, owner or group that is cut shows whole in a tooltip. A
-column that is made wider or narrower keeps that width while the tab is open, and `name` takes what the others leave. A path field's Enter goes
+column that is made wider or narrower keeps that width while the tab is open (a double-click on its edge fits it to what the rows need), and `name` takes what
+the others leave, at least 180 px, and has no edge of its own to drag; Ctrl+U takes the widths along. A path field's Enter goes
 there. It takes what people paste: a file's path (or a link's to one) shows its folder with the file selected and
 the keyboard on it; quotes around the whole path are left out; on this PC `%APPDATA%` and the like are filled in, `C:` is that drive's top, `\sub` is on the
 pane's own drive, `D:sub` is refused with `type the whole path`, and a separator at the end makes no difference (the same rules on the
@@ -3197,7 +3198,7 @@ program or its own menu), and so does a key that acts on the rows: what stands o
 `<folder>: <reason>` in `Bad` and the pane stays where it was; on this PC so does one whose name ends with a dot or a
 space, and `F3` and `F4` on such a file: Windows drops that end, and would open the neighbour without it; a slow listing
 overtaken by a newer one is given up. A folder that is not there after half a second says `opening <folder> …` until it is, and
-opening it again meanwhile does nothing. `changed` shows the time for today, day and month within about six months, also over a new year, and else
+opening it again meanwhile does nothing; Escape gives it up, before it stops a copy, and the pane stays where it was. `changed` shows the time for today, day and month within about six months, also over a new year, and else
 the year; at midnight the rows shown are drawn anew.
 The status is `connected · <host>`; one selected file adds ` · <name>, <size>`, a folder its name alone until Space has counted it, a link
 ` · <name> → <where it points>` (a server is asked for that once the row has been selected for a moment; a local listing asks only on a reparse point);

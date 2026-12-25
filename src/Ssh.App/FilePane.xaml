@@ -128,12 +128,13 @@
                 </ListView.ItemContainerStyle>
                 <ListView.View>
                     <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource FileHeading}">
-                        <GridViewColumn x:Name="NameColumn" Header="name" Width="200">
+                        <GridViewColumn x:Name="NameColumn" Header="name" Width="200" HeaderContainerStyle="{StaticResource FileHeadingRest}">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
                                     <DockPanel>
                                         <local:SignText Text="{Binding SignText}" Style="{StaticResource RowSign}" />
-                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Display}" ToolTipOpening="Cell_ToolTipOpening" />
                                     </DockPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
@@ -155,14 +156,16 @@
                         <GridViewColumn x:Name="OwnerColumn" Header="owner" Width="76">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Owner}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Owner}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Owner}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="GroupColumn" Header="group" Width="76">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Group}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Group}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Group}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

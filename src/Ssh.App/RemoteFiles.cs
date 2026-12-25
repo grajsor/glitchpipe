@@ -194,8 +194,22 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     {
         var entries = new List<FileEntry>();
         int names = 0;
-        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+
+        // Told to stop while the server still opens the folder, this waits for the first name, though its caller
+        // does not: stopped before that nobody would close the folder, and it stays open there as long as the channel.
+        bool open = false;
+        using var reading = new CancellationTokenSource();
+        using CancellationTokenRegistration stopped = stop.Register(() =>
         {
+            if (Volatile.Read(ref open))
+            {
+                reading.Cancel();
+            }
+        });
+        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, reading.Token).ConfigureAwait(false))
+        {
+            Volatile.Write(ref open, true);
+            stop.ThrowIfCancellationRequested();
             if (file.Name is "." or "..")
             {
                 continue;

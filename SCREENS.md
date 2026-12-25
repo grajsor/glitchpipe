@@ -1084,7 +1084,7 @@ above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
 `SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
 folder or `..` in `Acc`, a hidden name in `Dim` (`SelFg` on a selected row), the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
-the card's colour, with a gripper). Columns, in this order: `name` the rest less
+the card's colour, with a gripper but for `name`'s). Columns, in this order: `name` the rest less
 the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 `group` 76 (the last three on a pane showing the server only; the name keeps at least
 180 px: as the window narrows, `owner` and `group` go first, then

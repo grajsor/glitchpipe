@@ -1850,6 +1850,23 @@
         <Setter Property="HorizontalContentAlignment" Value="Right" />
     </Style>
 
+    <!-- The name's in a file pane, with no edge to drag: it takes what the other columns leave. -->
+    <Style x:Key="FileHeadingRest" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeading}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridViewColumnHeader">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="FileHeadingLast" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeadingRight}">
         <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
