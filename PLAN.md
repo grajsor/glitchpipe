@@ -3910,7 +3910,7 @@ wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels (not to the field's own menu, another program or a question of the app's: the name stays, and the keyboard comes back to it), and the pane reloads with the keyboard on the new name, which is selected;
 with files marked the marks stay instead, so that F7 can make the folder they go to (a marked file that is renamed stays marked).
-A refused name says `<name>: <reason>` in `Bad`, and a rename that failed for another reason `<old> to <new>: <reason>`. The other pane goes along when it shows the renamed folder or one inside it. With more than one marked, F2 opens the window of Rename many (above).
+A refused name says `<name>: <reason>` in `Bad`, and a rename that failed for another reason `<old> to <new>: <reason>`. The other pane goes along when it shows the renamed folder or one inside it, or is on its way there. With more than one marked, F2 opens the window of Rename many (above).
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
@@ -3929,7 +3929,7 @@ A file already there that no answer lets be replaced is skipped `already there`.
 row menu (the right button held, or the menu key) has `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`,
 `Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, `New Folder` and `New File`; dragging between the panes copies, with Shift
 moves, and a drop from Explorer onto the server's pane copies. A drop on a folder's row goes into that folder, on `..` into the folder above, and the
-row is lit as under the pointer while the drag is over it; anywhere else it goes into the folder shown. What is gone when it is read (7-Zip takes its files away as soon as they are dropped) is a
+row is lit as under the pointer while the drag is over it; anywhere else it goes into the folder shown. When the rows changed since the drag last looked, the drop is refused with `the list changed under the pointer · drop it again`. What is gone when it is read (7-Zip takes its files away as soon as they are dropped) is a
 failure in the copy's row: `it is not there any more · 7-Zip, for one, takes a file away as soon as it is dropped`. While moving or
 deleting the pill says `moving`/`deleting` and the close question says
 `stop the move…`/`stop deleting…`. Deletes here go to the Recycle Bin up to
