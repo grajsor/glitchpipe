@@ -235,7 +235,7 @@ public sealed record SavedSession
     }
 
     private AuthRequest AuthAsJump() => Auth == SavedSessionAuth.Password
-        ? new AuthRequest { Kind = AuthKind.Password, SavedPassword = () => SavedPasswords.Read(Target) }
+        ? new AuthRequest { Kind = AuthKind.Password, SavedPassword = () => SavedPasswords.ReadForLogin(EffectiveUser, Host, Port) }
         : new AuthRequest
         {
             Kind = Auth switch

@@ -818,6 +818,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         finally
         {
+            if (!batch.Done.Task.IsCompleted)
+            {
+                // Something nobody expected ended it: whoever waits for it must not wait for ever.
+                batch.Stopped = true;
+                Complete(batch);
+            }
+
             batch.ListingStop.Cancel();
             _batch = null;
             lock (_gate)
@@ -1007,6 +1014,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
+    /// <summary>Why a file whose name ends as a part's is neither copied nor synchronised.</summary>
+    internal const string PartOfCopy = "a part of a copy that is not whole";
+
+    internal static bool IsPartName(string name) => name.EndsWith(".shh-part", StringComparison.OrdinalIgnoreCase);
+
     private void Complete(Batch batch)
     {
         CopyReport report = batch.Report();
@@ -1058,6 +1070,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (IsOwnPartName(item, batch))
             {
+                return true;
+            }
+
+            if (item.Entry.Kind != FileKind.Folder && IsPartName(item.ToName ?? item.Entry.Name))
+            {
+                // The copy of its neighbour writes and removes that name itself.
+                batch.Skipped.Add(new CopyProblem(item.Entry.Name, PartOfCopy));
                 return true;
             }
 
@@ -3437,9 +3456,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             copy?.Dispose();
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // A dead channel is already gone.
+            // A dead channel is already gone. Nothing may leave here: the queue would stop for good, with nobody told.
         }
     }
 

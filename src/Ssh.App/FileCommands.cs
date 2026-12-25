@@ -509,6 +509,11 @@ public sealed class FileCommands(IFileDesk desk)
         if (common.Length > part.Length)
         {
             string begun = folderPart + common;
+            if (begun == "~")
+            {
+                begun = "./~"; // as Quote writes it: what is typed next may be a /
+            }
+
             string text = quotedWord ? quote + begun
                 : FileWords.Quote(begun) is { } whole && whole != begun ? whole[..^1]
                 : begun;

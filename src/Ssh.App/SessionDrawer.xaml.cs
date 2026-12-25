@@ -1675,6 +1675,11 @@ public partial class SessionDrawer : UserControl
             _store.UseBackup();
             Reload();
             SetMessage("backup in use · the unreadable file is kept as sessions.json.bad", "Dim");
+            SavedPasswords.FollowReturnedJumpHosts(_sessions);
+        }
+        catch (Win32Exception ex)
+        {
+            SetMessage(ex.Message, "Warn");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {

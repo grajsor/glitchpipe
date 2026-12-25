@@ -251,7 +251,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowSettingsNotice();
         ShowImportOffer();
         StartupTrace.Mark("crash-notice-done");
-        await WaitForQuestionsAsync();
+        await WaitForCrashAnswerAsync();
         StartupTrace.Mark("questions-waited");
         Task tabs = OpenStartupTabsAsync();
         _startupBegun.TrySetResult();
@@ -4960,7 +4960,7 @@ public partial class MainWindow : Window, ITabDragSink
             ? "1 edit was not saved to the server"
             : $"{edits.Count} edits were not saved to the server";
         string copy = edits[0].Copy;
-        AskNotice(text, "Open Folder", () => ExplorerOpener.SelectFile(copy));
+        AskNotice(text, "Open Folder", () => ExplorerOpener.SelectFile(copy), overModal: true);
     }
 
     /// <summary>
@@ -5070,11 +5070,12 @@ public partial class MainWindow : Window, ITabDragSink
             AskNotice(
                 $"the last session ended with an error · report in {report}",
                 "Open Folder",
-                () => ExplorerOpener.SelectFile(report));
+                () => ExplorerOpener.SelectFile(report),
+                overModal: true);
             return;
         }
 
-        Ask(new Question
+        Ask(_offersCrashTabs = new Question
         {
             Text = CrashNotice.Text(report, total),
             Action = CrashNotice.ReopenLabel(total),
@@ -5152,13 +5153,20 @@ public partial class MainWindow : Window, ITabDragSink
         AskNotice(
             notice,
             "Open Folder",
-            () => ExplorerOpener.SelectFile(File.Exists(AppSettings.BadFilePath) ? AppSettings.BadFilePath : AppSettings.FilePath));
+            () => ExplorerOpener.SelectFile(File.Exists(AppSettings.BadFilePath) ? AppSettings.BadFilePath : AppSettings.FilePath),
+            overModal: true);
     }
 
-    /// <summary>The crash notice owns the question line first; the connection dialog opens after it is answered.</summary>
-    private Task WaitForQuestionsAsync()
+    /// <summary>The crash notice that offers to reopen the tabs; null without one.</summary>
+    private Question? _offersCrashTabs;
+
+    /// <summary>
+    /// The start waits only for the answer that says which tabs it opens. Any other notice may stand for hours, and
+    /// no tab is recorded before the start's own are there (PLAN.md 7).
+    /// </summary>
+    private Task WaitForCrashAnswerAsync()
     {
-        if (_questions.Current is null)
+        if (!Asks())
         {
             return Task.CompletedTask;
         }
@@ -5166,7 +5174,7 @@ public partial class MainWindow : Window, ITabDragSink
         var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Handler()
         {
-            if (_questions.Current is null)
+            if (!Asks())
             {
                 _questions.Changed -= Handler;
                 answered.TrySetResult();
@@ -5175,6 +5183,9 @@ public partial class MainWindow : Window, ITabDragSink
 
         _questions.Changed += Handler;
         return answered.Task;
+
+        bool Asks() => _offersCrashTabs is { } crash &&
+            (ReferenceEquals(_questions.Current, crash) || _questions.Waiting.Contains(crash));
     }
 
 
@@ -7120,25 +7131,6 @@ public partial class MainWindow : Window, ITabDragSink
         bool quitting = AppWindows.Quitting;
         bool last = AppWindows.All.Count == 1;
 
-        CloseDrawer();
-        if (_settingsDialog is { } settings)
-        {
-            CloseSettings(settings);
-        }
-
-        if (_aboutDialog is { } about)
-        {
-            CloseAbout(about);
-        }
-
-        if (_localProgramDialog is { } localProgram)
-        {
-            CloseLocalProgram(localProgram);
-        }
-
-        _forwardsCard?.Close();
-        _updateCard?.Close();
-        _pendingView?.HideForm();
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
@@ -7164,12 +7156,34 @@ public partial class MainWindow : Window, ITabDragSink
                     }
                 },
                 Source = QuestionSource.User,
+                AllowOverModal = true, // the taskbar's Close and Alt+F4 reach a window under its dialog
                 More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
                     ? [new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving)]
                     : [],
             });
             return;
         }
+
+        // Only now: Cancel above leaves Settings and a half filled form as they were.
+        CloseDrawer();
+        if (_settingsDialog is { } settings)
+        {
+            CloseSettings(settings);
+        }
+
+        if (_aboutDialog is { } about)
+        {
+            CloseAbout(about);
+        }
+
+        if (_localProgramDialog is { } localProgram)
+        {
+            CloseLocalProgram(localProgram);
+        }
+
+        _forwardsCard?.Close();
+        _updateCard?.Close();
+        _pendingView?.HideForm();
 
         // The close really happens: the hidden Settings window must not outlive
         // its owner, or the app would never exit.
@@ -7210,6 +7224,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (!quitting && !last)
         {
+            // Its own start may still wait for the crash notice, which goes with it: nobody else turns the recording on.
+            s_tabsRecordable |= !_startupBegun.Task.IsCompleted;
             RecordAll(closing: this);
         }
 

@@ -881,6 +881,15 @@ public partial class ImportSheet : UserControl
                 Live.Announce(ImportMessage);
                 return;
             }
+
+            try
+            {
+                SavedPasswords.FollowReturnedJumpHosts(sessions);
+            }
+            catch (Win32Exception ex)
+            {
+                failures.Add($"but {ex.Message}");
+            }
         }
 
         if (passwords is not null)

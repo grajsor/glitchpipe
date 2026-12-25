@@ -350,6 +350,13 @@ public static class SavedPasswords
     }
 
     /// <summary>
+    /// The list came from an import or the backup: a remote desktop's password that waited under the name of a
+    /// jump host nobody had (<c>via ?name</c>) goes along with the one that is there again.
+    /// </summary>
+    public static void FollowReturnedJumpHosts(IReadOnlyList<SavedSession> sessions) =>
+        FollowJumpHosts([.. sessions.Where(session => session.Protocol == SessionProtocol.Rdp)], sessions);
+
+    /// <summary>
     /// The password an export file has for <paramref name="target"/>. A file made before 2026-12-24 has a remote
     /// desktop's under its older name: taken when all sessions in the file with that user, host and port
     /// go one way, through the jump host in <paramref name="target"/> or one the file does not have.
