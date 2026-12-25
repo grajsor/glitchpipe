@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Ssh.App;
@@ -230,6 +231,80 @@ public static class FileWords
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>What .NET says, without the path it puts between quotes, and what Windows says, each with the words for it here.</summary>
+    private static readonly Dictionary<string, string> ShortReasons = MakeShortReasons();
+
+    private static Dictionary<string, string> MakeShortReasons()
+    {
+        const string NotThere = "it is not there";
+        const string NotAllowed = "Windows does not allow it";
+        const string OpenElsewhere = "it is open in another program";
+        const string AlreadyThere = "already there";
+        const string TooLong = "the path is too long";
+        const string NetworkNotThere = "the network name is not there";
+        const string NetworkGone = "the network name is gone";
+        const string NoAnswer = "the network does not answer";
+        const string Full = "the disk is full";
+        var reasons = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Could not find file"] = NotThere,
+            ["Could not find a part of the path"] = NotThere,
+            ["Unable to find the specified file"] = NotThere,
+            ["Access to the path is denied"] = NotAllowed,
+            ["Attempted to perform an unauthorized operation"] = NotAllowed,
+            ["The process cannot access the file because it is being used by another process"] = OpenElsewhere,
+            ["The file already exists"] = AlreadyThere,
+            ["Cannot create because a file or directory with the same name already exists"] = AlreadyThere,
+            ["The path is too long, or a component of the specified path is too long"] = TooLong,
+        };
+
+        // Windows' own sentences are in its language, so they are asked of it by their numbers (winerror.h).
+        foreach ((int error, string words) in new[]
+        {
+            (2, NotThere), (3, NotThere), (15, NotThere), (5, NotAllowed), (32, OpenElsewhere), (33, OpenElsewhere),
+            (80, AlreadyThere), (183, AlreadyThere), (206, TooLong), (19, "the disk is write-protected"), (21, "the drive is not ready"),
+            (39, Full), (112, Full), (53, NetworkNotThere), (67, NetworkNotThere), (55, NetworkGone), (64, NetworkGone),
+            (59, NoAnswer), (121, NoAnswer), (1231, NoAnswer), (123, "Windows takes no such name"), (267, "it is not a folder"),
+        })
+        {
+            reasons[Marshal.GetPInvokeErrorMessage(error).Trim().TrimEnd('.')] = words;
+        }
+
+        return reasons;
+    }
+
+    /// <summary>
+    /// Why something did not work, on one line and for a line that has named the file or folder already: the sentences of
+    /// .NET and SSH.NET say the path once more, and the reason after it is what a narrow line cuts off. The common ones are
+    /// said shortly; one that is not known stays as it came, but for a path hung on its end. By its text and not by its
+    /// kind, as many a reason has been through another exception on its way here.
+    /// </summary>
+    public static string Reason(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string bare = line;
+        int open = line.IndexOf('\'', StringComparison.Ordinal);
+        int close = line.LastIndexOf('\'');
+        if (open >= 0 && close > open)
+        {
+            string before = line[..open].TrimEnd();
+            string after = line[(close + 1)..];
+            if (after is "" or "." && Array.Find([" :", " Path:"], end => before.EndsWith(end, StringComparison.Ordinal)) is { } hung)
+            {
+                // The sentence stands whole before it: "The device is not ready. : 'E:\'", "No such file. Path: '/x'."
+                line = before[..^hung.Length].TrimEnd('.', ' ');
+                bare = line;
+            }
+            else
+            {
+                bare = before + after;
+            }
+        }
+
+        return ShortReasons.GetValueOrDefault(bare.TrimEnd('.'), line);
     }
 
     private static bool Match(string pattern, int p, string name, int n, bool ignoreCase)

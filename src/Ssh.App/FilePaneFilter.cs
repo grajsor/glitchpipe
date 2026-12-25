@@ -27,6 +27,12 @@ public partial class FilePane
     /// </summary>
     private FileRow? _hiddenCursor;
 
+    /// <summary>
+    /// The row the keyboard is on, <c>..</c> too; null when there is none. One that stands in for a row the filter hides
+    /// counts only when it is selected: else nothing on the screen says that it is the one.
+    /// </summary>
+    internal FileEntry? KeyboardRow => _hiddenCursor is null || List.SelectedItems.Contains(_cursor) ? _cursor?.Entry : null;
+
     private void InitFilter()
     {
         FilterField.TextChanged += (_, _) => ApplyFilter();
@@ -125,7 +131,7 @@ public partial class FilePane
 
     private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (LeftForMenuOrProgram(e))
+        if (ComesBack(FilterField, e))
         {
             return;
         }

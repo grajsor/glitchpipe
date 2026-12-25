@@ -15,6 +15,9 @@ public partial class FileView
     /// <summary>The status <see cref="UpdateStatus"/> wrote last; a count renews only that, never a message.</summary>
     private string _selectionStatus = string.Empty;
 
+    /// <summary>The line is the selection's: no command's word, edit or viewer stands there.</summary>
+    private bool SelectionShown => StatusLine.Text == _selectionStatus;
+
     private sealed record PatternWindow(ModalDialog Dialog, PatternPage Page, FilePane Pane, bool Local, string Folder, bool Mark);
 
     private void OpenPattern(bool mark)
@@ -120,7 +123,7 @@ public partial class FileView
 
     private void OnFolderCounted()
     {
-        if (StatusLine.Text == _selectionStatus)
+        if (SelectionShown)
         {
             UpdateStatus();
         }

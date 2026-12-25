@@ -133,6 +133,12 @@ public partial class FilePane : UserControl
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
     public event Action<KeyCommand>? KeyRequested;
 
+    /// <summary>The row menu's View or Edit, for the one row the menu is for: the keys take the row the keyboard is on.</summary>
+    public event Action<KeyCommand, FileEntry>? RowRequested;
+
+    /// <summary>The one row the open row menu is for; null when it is for several or none.</summary>
+    private FileEntry? _menuRow;
+
     /// <summary>Explorer is reading a drag from the server's pane; the tab counts it as copying.</summary>
     public event Action<ServerDrag>? DraggedOut;
 
@@ -1293,7 +1299,7 @@ public partial class FilePane : UserControl
 
         bool drives = Side is LocalFiles && Folder.Length == 0;
         bool selected = !drives && Selected.Count > 0;
-        bool one = !drives && Selected.Count == 1;
+        _menuRow = !drives && Selected is [var only] ? only : null;
         SayWhatFor(drives ? [] : Selected);
         KeyMap keys = AppSettings.Current.KeyMap;
         foreach (object entry in menu.Items)
@@ -1310,7 +1316,7 @@ public partial class FilePane : UserControl
                 {
                     "Copy" or "Move" or "Rename" or "Delete" or "Copy Name" or "Name to Command Line" => selected,
                     "Permissions" => selected && Side is RemoteFiles,
-                    "Edit" => one && Selected[0].Kind is (FileKind.File or FileKind.Link),
+                    "View" or "Edit" => _menuRow is { Kind: FileKind.File or FileKind.Link },
                     "New Folder" or "New File" => !drives,
                     _ => item.IsEnabled,
                 };
@@ -1324,7 +1330,18 @@ public partial class FilePane : UserControl
         {
             // A click on an item closes the menu; UI Automation's Invoke does not.
             RowMenu.IsOpen = false;
-            KeyRequested?.Invoke(command);
+
+            // Closing, it gives the keyboard back to where it was: after a pen's long press maybe the other pane.
+            Activated?.Invoke(this);
+            if (command is not (KeyCommand.FileView or KeyCommand.FileEdit))
+            {
+                KeyRequested?.Invoke(command);
+            }
+            else if (Selected.FirstOrDefault(entry => entry.Name == _menuRow?.Name) is { } row)
+            {
+                // By name: read again while the menu was open, the row can have another size, or be gone.
+                RowRequested?.Invoke(command, row);
+            }
         }
     }
 
@@ -1476,9 +1493,7 @@ public partial class FilePane : UserControl
     /// <summary>A path that was typed and not entered goes: over the rows stands the folder they are of.</summary>
     private void PathField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        // Not for a question of the app's or a dialog: that gives the keyboard back to the field.
-        if (!LeftForMenuOrProgram(e) &&
-            !(e.NewFocus is Visual taken && !ReferenceEquals(PresentationSource.FromVisual(taken), PresentationSource.FromVisual(this))))
+        if (!ComesBack(PathField, e))
         {
             ShowPath();
         }
@@ -1487,9 +1502,19 @@ public partial class FilePane : UserControl
     /// <summary>The heading names the folder of the rows, whatever was typed there.</summary>
     internal void ShowPath() => PathField.Text = Folder;
 
-    /// <summary>The field's own menu, for a paste, or another program has the keyboard: it comes back.</summary>
-    private bool LeftForMenuOrProgram(KeyboardFocusChangedEventArgs e) =>
-        e.NewFocus is MenuBase or MenuItem || (e.NewFocus is null && Window.GetWindow(this) is not { IsActive: true });
+    /// <summary>
+    /// The keyboard went from <paramref name="field"/> only to a menu, as its own for a paste, to another program, or to a
+    /// question or a dialog of the app's: it comes back, and what is typed stays. Anywhere else in the app the field is left.
+    /// </summary>
+    internal static bool ComesBack(FrameworkElement field, KeyboardFocusChangedEventArgs e) => e.NewFocus switch
+    {
+        null => Window.GetWindow(field) is not { IsActive: true },
+        MenuBase or MenuItem => true,
+        Visual taken => Window.GetWindow(taken) is ModalDialog ||
+            (Window.GetWindow(field) is MainWindow { QuestionCardOpen: true } &&
+                !ReferenceEquals(PresentationSource.FromVisual(taken), PresentationSource.FromVisual(field))),
+        _ => false,
+    };
 
     private async Task OpenAsync(FileRow row)
     {
@@ -1757,7 +1782,7 @@ public partial class FilePane : UserControl
 
     private static string OneLine(string message)
     {
-        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string line = FileWords.Reason(message);
         return line.Length == 0 ? "could not be opened" : line;
     }
 
