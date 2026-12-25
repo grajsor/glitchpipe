@@ -1612,8 +1612,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             catch (OperationCanceledException)
             {
-                // The last ones asked for may still be under way, and a late one would take a new file away. The server
-                // answers in order: with the answer to this they are done, and without one the places are held.
+                // The last ones asked for may still be under way, and a late one would take a new file away. A server that
+                // answers in order, as OpenSSH does, has done them when it answers this; without an answer the places are held.
                 try
                 {
                     _ = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
