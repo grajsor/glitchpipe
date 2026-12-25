@@ -1942,6 +1942,8 @@ public partial class FilePane : UserControl
 
         if (found is not { Name: { } name } file)
         {
+            // First: the other pane's `opening …` would take the line back.
+            SetAsked(null);
             Failed?.Invoke($"{folder}: {reason}");
             return;
         }
