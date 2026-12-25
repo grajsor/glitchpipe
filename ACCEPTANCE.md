@@ -584,7 +584,7 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 - [ ] **A scene `.nfo` in the viewer:** block art shows with no gaps at 100 %, 125 % and 150 %, block and box characters reaching their cells' edges (tests cover the geometry).
 - [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither flash nor tone; the tone follows `tone` and `length`, and `Play` sounds them before saving.
-- [ ] **A bell while the app is behind another window:** its taskbar button flashes until the window comes forward.
+- [ ] **A bell, or a copy's question, while the app is behind another window:** its taskbar button flashes until the window comes forward, and not while the window is in front.
 - [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
 - [ ] **F4 with an empty `editor` setting:** a server `.txt` opens in Windows' app for the type, a type with no app in Notepad; a save reaches the server. A `.bat` opens in Notepad (its edit action) and nothing runs; an `.exe` opens Notepad.
 - [ ] **F4 with a real editor** (Notepad, or vim): the save goes back to the server, `saved to <host>` appears, and a file changed on the server meanwhile asks before the copy replaces it.

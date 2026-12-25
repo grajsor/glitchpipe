@@ -2584,7 +2584,8 @@ the defaults; a bad one, as above.
   selection) and gives the terminal the keyboard. Alt+C and Escape work from any
   control in the bar; Enter and Space press a focused button, and Enter,
   Shift+Enter step the find from the field (D31). The copy and paste keys act on the
-  field while it has the keyboard, never on the terminal; the paste box's text the same. An empty field clears the
+  field while the bar has the keyboard, never on the terminal; in the paste box on
+  its text. An empty field clears the
   highlights and the count. A click in the terminal closes the bar. The bar
   belongs to its tab: switching hides it and coming back shows its text. An
   RDP tab has no find.
@@ -2842,7 +2843,8 @@ the defaults; a bad one, as above.
     its own (`Acc` at 0.2 with a 1 px `Acc` border, no radius); releasing moves
     or splits and the dragged tab keeps the keyboard; Escape or a lost capture
     puts it back. However it ends, the active tab has the keyboard after it, as after
-    the strip's arrows, a switch in the `≡` menu and a cancelled form. The window keeps the mouse capture for the whole drag.
+    the strip's arrows, a switch in the `≡` menu and a cancelled form. The window
+    keeps the mouse capture for the whole drag.
     Every divider drags (the 6 px gap is its hit area, `SizeWE` / `SizeNS`),
     the terminals re-fit live, an RDP tab's remote screen resizes once the
     drag ends (its own 300 ms resize debounce), and a double-click on a
@@ -4073,9 +4075,9 @@ modal dialog cannot start a drag (the disabled window gives it no press).
 **The keyboard stays in the window that is typed in.** Nothing in another window of
 the app takes it by itself: a question's card there opens without it, an RDP tab's
 login or host-key page waits, and an ended tab's `Reconnect`, a form that comes back
-and a tab that connects wait too. They get it when their window is in front again, a card also when the user left it
-for another window or program. A question the user caused there (`Exit` in another
-window) brings its window forward.
+and a tab that connects wait too. They get it when their window is in front again,
+a card also when the user left it for another window or program. A question the user
+caused there (`Exit` in another window) brings its window forward.
 Whatever waits there for an answer (a card with a Cancel, a tab that `asks`) makes
 the taskbar button of its window flash until the window comes forward, also when
 another program is in front, whatever the bell setting. A second start that names

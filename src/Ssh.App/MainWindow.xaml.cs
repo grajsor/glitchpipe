@@ -86,11 +86,11 @@ public partial class MainWindow : Window, ITabDragSink
     private long _confirmShownAt;
     private bool _cardWaits; // for this window to come forward: then the card gets the keyboard
     private Question? _cardKeyboardFor; // the question that has had it
-    private bool _cardGuarded; // what is typed on does not answer it (PLAN.md 7),
-    private bool _cardFollows; // nor a second Enter after the question before it,
-    private long _cardKeyboardAt; // for a second from here
-    private bool _cardMoved; // a Tab among it was held back
+    private bool _cardGuarded; // what is typed on does not answer it (PLAN.md 7)
+    private long _cardKeyboardAt; // for a second from here,
     private long _cardKeyAt; // and until half a second without a key, or three seconds are over
+    private bool _cardMoved; // a Tab among those keys was held back
+    private bool _cardFollows; // the next question of the copy that _cardAnswered was about
     private Question? _cardAnswered;
     private long _cardAnsweredAt;
     private const int TypedOnMs = 1000;
