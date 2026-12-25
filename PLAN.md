@@ -3884,7 +3884,8 @@ CR LF and a wrapped line as one line, and says `copied <size>`. A selection stay
 and goes when the encoding changes. What of it is not in the loaded part of the file (about 64 KiB either side of the
 screen) is read for the copy, which says `copying <size> …` until then, from the file that is open, also when a log was rotated since; a newer
 copy takes the place of one that is still reading; more than 10 MB is not copied and says
-`too big to copy · 10 MB at most` in `Warn`. `w` turns wrap on and off (off at first
+`too big to copy · 10 MB at most` in `Warn`. A copy that fails says `nothing was copied · <name>: <reason>` in `Bad`, and in `Warn`
+`nothing was copied · there is no text there now` or `another program holds the clipboard · nothing was copied`. `w` turns wrap on and off (off at first
 for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
 Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
 mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and

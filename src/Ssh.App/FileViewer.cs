@@ -78,7 +78,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private const long CopyMost = 10L * 1024 * 1024;
     private Copying? _copying;
 
-    private sealed record Copying(long From, long To);
+    private sealed record Copying(long From, long To, ViewerEncoding Encoding);
 
     /// <summary>The window, first row, encoding, wrap width and end the current lines were made for (vetting G-5).</summary>
     private (long Start, int Count, long First, ViewerEncoding Encoding, int Wrap, bool AtEnd)? _linesFor;
@@ -153,7 +153,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             return;
         }
 
-        var copy = new Copying(from, to);
+        var copy = new Copying(from, to, _encoding);
         if (_copying == copy)
         {
             return; // a held Ctrl+C
@@ -162,7 +162,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _copying = null;
         if (from >= _start && to <= _start + _count)
         {
-            PutOnClipboard(_buffer.AsSpan((int)(from - _start), (int)(to - from)), from);
+            PutOnClipboard(_buffer.AsSpan((int)(from - _start), (int)(to - from)), copy);
             return;
         }
 
@@ -196,6 +196,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             if (ReferenceEquals(_copying, copy))
             {
                 _copying = null;
+                Fail(source, ex);
                 Said?.Invoke($"nothing was copied · {source.Name}: {FileWords.Reason(ex.Message)}", "Bad");
             }
 
@@ -203,12 +204,13 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         _copying = null;
-        PutOnClipboard(bytes.AsSpan(0, count), from);
+        PutOnClipboard(bytes.AsSpan(0, count), copy);
     }
 
-    private void PutOnClipboard(ReadOnlySpan<byte> bytes, long offset)
+    private void PutOnClipboard(ReadOnlySpan<byte> bytes, Copying copy)
     {
-        string text = ViewerText.Selected(bytes[(offset == 0 ? ViewerText.MarkLength(bytes, _encoding) : 0)..], _encoding);
+        int mark = copy.From == 0 ? ViewerText.MarkLength(bytes, copy.Encoding) : 0;
+        string text = ViewerText.Selected(bytes[mark..], copy.Encoding);
         if (text.Length == 0)
         {
             Said?.Invoke("nothing was copied · there is no text there now", "Warn");
@@ -388,9 +390,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         if (past != 0 && !_loading)
         {
             int rows = Math.Clamp((int)(Math.Abs(past) / cellHeight) + 1, 1, 10);
-            if (past > 0 && (_failure is not null || _start + _count >= _length))
+            if (past > 0 && _start + _count >= _length)
             {
-                // The last line stays at the bottom, also the last one there is when the connection is gone.
+                // The last line stays at the bottom.
                 rows = Math.Clamp(_lines.Count - Rows() - IndexAtTop(), 0, rows);
             }
 
@@ -1143,9 +1145,10 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         Rebuild();
         long from = _top;
         int index = IndexAtTop() + rows;
+        bool more = true;
 
         // Home, End or the scroll bar, asked for meanwhile, takes over from a long way.
-        while (_wish is null or { To: Where.Here } &&
+        while (more && _wish is null or { To: Where.Here } &&
             _lines.Count > 0 && ((index < 0 && _start > 0) || (index >= _lines.Count && _start + _count < _length)))
         {
             int edge = index < 0 ? 0 : _lines.Count - 1;
@@ -1160,17 +1163,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
             Rebuild();
             index = IndexAtTop() + left;
-            if (_lines.Count == 0 || (left < 0 ? _lines[0].Offset >= first : _start + _count <= end))
-            {
-                // Nothing more came: a screenful of what is there stays.
-                index = left < 0 ? 0 : Math.Max(IndexAt(from), _lines.Count - Rows());
-                break;
-            }
+            more = _lines.Count > 0 && (left < 0 ? _lines[0].Offset < first : _start + _count > end);
         }
 
         if (_lines.Count > 0)
         {
-            _top = _lines[Math.Clamp(index, 0, _lines.Count - 1)].Offset;
+            // Nothing more came, or reads fail: a screenful of what is there stays.
+            int last = more && !HasFailed ? _lines.Count - 1 : Math.Max(IndexAt(from), _lines.Count - Rows());
+            _top = _lines[Math.Clamp(index, 0, last)].Offset;
             await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
             if (generation == _generation)
             {
