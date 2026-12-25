@@ -570,9 +570,11 @@ public sealed class Overlay
         }
 
         IntPtr above = GetWindow(highest, GwHwndPrev);
-        if (above != popup && above != IntPtr.Zero && (GetWindowLongPtr(above, GwlExStyle).ToInt64() & WsExTopmost) == 0)
+        if (above != popup)
         {
-            _ = SetWindowPos(popup, above, 0, 0, 0, 0, flags);
+            // Nothing above, or only a window that is always on top: the first place below those.
+            bool first = above == IntPtr.Zero || (GetWindowLongPtr(above, GwlExStyle).ToInt64() & WsExTopmost) != 0;
+            _ = SetWindowPos(popup, first ? IntPtr.Zero : above, 0, 0, 0, 0, flags);
         }
     }
 

@@ -8287,7 +8287,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (msg == WmCaptureChanged && lParam != _terminalHwnd)
         {
             _selectionGesture = false;
-            _ownButtons = 0;
+            _ownButtons &= ~1; // the right one never has the mouse
             ReleaseProgramsButtons();
         }
 

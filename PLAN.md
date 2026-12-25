@@ -3107,10 +3107,13 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   put in it. The crash notice, the startup tabs (or the drawer or the
   connection dialog) and the jump list's refresh begin after its first
   drawing; what a second start hands over in that moment waits for the startup
-  tabs. Only a crash notice that offers to reopen the tabs holds them until it is
-  answered; any other notice stands beside them, unanswered as long as the user likes,
-  and the open tabs are recorded for the next start meanwhile. The same when the window
-  of an unanswered crash notice is closed and another one stays.
+  tabs. A crash notice holds all of it until it is answered: the answer may say
+  which tabs open, and a tab that ends the app must not open at every start
+  before the user can reach Settings. Any other notice holds only the drawer and
+  the connection dialog, which come after it; the startup tabs, the last tabs and
+  a second start's open beside it, and the open tabs are recorded for the next
+  start meanwhile. They are recorded too when the window of an unanswered crash
+  notice is closed and another one stays.
 
 ### 7.1 The file tab
 
@@ -4029,8 +4032,8 @@ writes its place then.
 **Closing a window and the app.** Closing a window that still has tabs closes
 them, with the app's usual close question (`CloseQuestions.ForWindow`)
 when any is connected or has unsent edits; the question counts that window's
-tabs only, and Cancel leaves everything in the window as it was, open Settings and a half filled
-connection form too. Closing the last window quits the app. `Exit` in the tab
+tabs only, and Cancel leaves an open Settings and a half filled connection form as they were.
+Closing the last window quits the app. `Exit` in the tab
 menu `≡` (`TabMenuExit`, after a separator below `About`, on `≡` only, no key)
 quits the app: with one window it is that window's close; with more it asks
 once over every window's connected tabs, copies and edits, then saves every
