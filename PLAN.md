@@ -3668,7 +3668,7 @@ reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
 folder are skipped `a link`, and a device or pipe is `not a file`. A file the server does not answer for
 within a minute fails, and so may those that go beside it on the same channel when nothing of them moves either; the next ones go on over a new channel (a big upload, which goes alone, waits as long as the server needs). A server that
-leaves three in a row without an answer or a channel, with nothing done in between, ends the copy: its row says `stopped`, and the last
+leaves three in a row without an answer or a channel, while nothing moves and no other file is answered for in between, ends the copy: its row says `stopped`, and the last
 failed name is the first one left, with its folder, `left, and all after it: the server does not answer` (and each that still waited for its question, `left: the server does not answer`). The changed
 time is kept; a download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
