@@ -889,22 +889,26 @@ public sealed class WindowsRdpTests
         IntPtr window = new(app.Window.Current.NativeWindowHandle);
         IntPtr input = FindChild(window, "IHWindowClass");
         Assert.AreNotEqual(IntPtr.Zero, input, "the Remote Desktop control's input window");
+        // Right after the resize the desktop is not drawn yet, and that stands still
+        // too, in one colour (nightly 962): wait for a drawn one, still for a second.
         IReadOnlyList<string> beforePixels = [];
+        long stillSince = 0;
         await AppDriver.WaitAsync(
             () =>
             {
-                (int width, int _, IReadOnlyList<string> one) = AppDriver.WindowPixels(window);
-                (int width2, int _, IReadOnlyList<string> two) = AppDriver.WindowPixels(window);
-                if (width != width2 || !SamePixels(one, two))
+                (int _, int _, IReadOnlyList<string> now) = AppDriver.WindowPixels(window);
+                if (!SamePixels(beforePixels, now))
                 {
+                    beforePixels = now;
+                    stillSince = Environment.TickCount64;
                     return false;
                 }
 
-                beforePixels = two;
-                return true;
+                return Environment.TickCount64 - stillSince >= 1000 &&
+                    now.CountBy(pixel => pixel).Max(colour => colour.Value) < now.Count * 0.99;
             },
             TimeSpan.FromSeconds(15),
-            "the remote desktop is stable before Win+R");
+            "the remote desktop is drawn and still before Win+R");
         int sentAt = TraceText().Length;
         File.AppendAllText(seam, "LWin down\nR down\nR up\nLWin up\n");
         await AppDriver.WaitAsync(
