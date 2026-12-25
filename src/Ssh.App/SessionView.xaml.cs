@@ -1968,8 +1968,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ResetTerminalModes(); // it may have printed some
             }
 
-            ShowNotice((session.ShellFailedAtOnce ? "\r\n[the server ended the shell at once" : "[the server gives this account no shell") +
-                " · Files (SFTP) in the tab's menu may work]\r\n");
+            ShowNotice(session.ShellFailedAtOnce
+                ? "\r\n[the server ended the shell at once · the tab's menu has Files (SFTP) and Reconnect]\r\n"
+                : "[the server gives this account no shell · Files (SFTP) in the tab's menu may work]\r\n");
         }
     }
 
@@ -10027,7 +10028,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 .Select(forward => $" · fwd {forward.Forward.Display}: target refused")) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
             (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
-            (_agentOffInSettings ? " · agent forwarding off in settings" : string.Empty) +
+            (_agentOffInSettings && session.HasShell ? " · agent forwarding off in settings" : string.Empty) +
             (_forwardAgentAsked && session.HasShell && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
@@ -10060,7 +10061,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint}{terminal}{refusalReasons}" +
             (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
-        Brush brush = warnings.Length > 0 || _forwardAgentAsked || _x11Asked is not null || _delegationAsked
+        Brush brush = warnings.Length > 0 || (session.HasShell && (_forwardAgentAsked || _x11Asked is not null)) || _delegationAsked
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);

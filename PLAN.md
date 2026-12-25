@@ -1508,25 +1508,27 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   went through and the server refuses the terminal or the shell, or closes their channel
   in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
   says `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
-  its status line `connected · no shell · …`, and what is typed goes nowhere. `Files
-  (SFTP)` and the forwards work as in any connected tab; commands after login, the log
-  and what is sent to all tabs are not for it, nor are saved commands, paste and
-  `Install Public Key…`, whose command needs a shell. A Duplicate of it shares its
-  connection as any does (3.6) and has no shell either. It ends with its connection, and
-  Reconnect and the automatic reconnect make it anew. A server that opens no channel
-  at all still ends the connect with its reason.
+  its status line `connected · no shell · …`, without agent or X11 forwarding, which need
+  a shell, and what is typed goes nowhere. `Files (SFTP)` and the forwards work as in any
+  connected tab; commands after login, the log and what is sent to all tabs are not for
+  it, nor are saved commands, paste and `Install Public Key…`, whose command needs a
+  shell. A Duplicate of it shares its connection as any does (3.6) and has no shell
+  either. It ends with its connection, and Reconnect and the automatic reconnect make it
+  anew. A server that opens no channel at all still ends the connect with its reason.
 - **A shell that the server gives and ends at once** is no shell either (the user,
   2026-12-24): OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
   It counts when the shell ends by itself within 5 s of its start, with an exit status
   other than 0 or by a signal, before anything was sent to it (what the terminal answers
   by itself is not sent by anyone), and the connection is still up half a second later.
   What it printed stays in the terminal, below it stands
-  `[the server ended the shell at once · Files (SFTP) in the tab's menu may work]`, and
-  from there the tab is the one above; a log that had begun ends with it. A Duplicate
-  whose own shell ends so becomes one too, whatever the first tab has. Commands after
-  login are typed 200 ms after the first output (3.4), when such a shell has ended, and
-  are not sent then. Anything else is an ending like `exit` (3.7): status 0, a later end,
-  one after something was sent, a connection that ends with it.
+  `[the server ended the shell at once · the tab's menu has Files (SFTP) and Reconnect]`
+  (Reconnect for a login script that failed), and from there the tab is the one above; a
+  log that had begun ends with it. A Duplicate whose own shell ends so becomes one too,
+  whatever the first tab has. Commands after login are typed 200 ms after the first
+  output (3.4), when such a shell has ended, and are not sent then. Anything else is an
+  ending like `exit` (3.7): status 0, a later end, one after something was sent, a
+  connection that ends with it. A line that is lost before the server has closed the
+  shell is a loss, whatever status came before it.
 
 ## 4. Saved sessions
 
