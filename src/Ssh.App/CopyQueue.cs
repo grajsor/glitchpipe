@@ -504,6 +504,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>When something last moved: a byte up or down, or an answer, which the next request shows (<see cref="IsQuiet"/>).</summary>
     private long _movedAt;
 
+    /// <summary>When a byte of a file last moved.</summary>
+    private long _byteAt;
+
+    /// <summary>
+    /// Whether no byte moved while an answer was waited for in vain, as it was when the silent channel was closed: after
+    /// that nothing can move, as what still waits on a closed channel sits out its minute.
+    /// </summary>
+    private bool? _nothingMoved;
+
     /// <summary>How many files are being sent.</summary>
     private int _sending;
 
@@ -1345,7 +1354,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             string name = state.Over is { } there && (!state.OfSource || ex is IncompleteCopyException) ? there : item.Entry.Name;
             bool silent = IsSilence(ex);
-            batch.Failed.Add(new CopyProblem(name, silent && ex is InvalidOperationException or SshConnectionException ? NoAnswer : OneLine(ex.Message)));
+            batch.Failed.Add(new CopyProblem(name, silent && ex is not IncompleteCopyException ? NoAnswer : OneLine(ex.Message)));
             if (silent)
             {
                 LeaveIfSilent(ex);
@@ -3902,7 +3911,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>Why a file failed that was cut off with the channel another one had no answer on.</summary>
+    /// <summary>Why a file failed that had no answer, or was cut off with the channel another one had none on.</summary>
     private const string NoAnswer = "the server did not answer";
 
     /// <summary>The server did not answer in time, or the channel was closed under it because it did not answer another.</summary>
@@ -3956,6 +3965,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             silent = [.. _silent];
             _silent.Clear();
+            if (_unanswered)
+            {
+                // A little less than the wait: the last files may have been asked a little after the first.
+                _nothingMoved ??= Environment.TickCount64 - Interlocked.Read(ref _byteAt) > (RemoteFiles.AnswerWait - StopWait).TotalMilliseconds;
+            }
         }
 
         foreach (SftpClient channel in silent)
@@ -3966,8 +3980,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>
     /// Nothing is under way on the channel any more: silent ones go, and the server is asked for a channel again. The
-    /// silence counts toward giving up when nothing at all moved while the answer was waited for (the last files may have
-    /// been asked a little after the first): on a slow line one file waits so long for its bytes behind the others'.
+    /// silence counts toward giving up when no byte moved meanwhile: on a slow line one file waits so long behind the others'.
     /// </summary>
     private void EndSilence(Batch batch)
     {
@@ -3979,7 +3992,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         CloseSilent();
         lock (_channelGate)
         {
-            if (_noChannel is not null || IsQuiet(RemoteFiles.AnswerWait - StopWait))
+            if (_noChannel is not null || _nothingMoved == true)
             {
                 batch.NotAnswered();
             }
@@ -3989,6 +4002,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             _noChannel = null;
+            _nothingMoved = null;
             _unanswered = false;
         }
     }
@@ -4012,6 +4026,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             // The next batch asks for a channel of its own.
             DropChannel();
+            _nothingMoved = null;
             _unanswered = false;
         }
 
@@ -4295,6 +4310,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch, string? route = null)
     {
         Moved();
+        if (done > 0)
+        {
+            Interlocked.Exchange(ref _byteAt, Environment.TickCount64);
+        }
+
         DateTime now = DateTime.UtcNow;
         bool last = total > 0 && done == total;
 
