@@ -52,6 +52,12 @@ public sealed class FileCommands(IFileDesk desk)
     /// <summary>The one channel every server command and Tab completion share (vetting F-12).</summary>
     private SftpClient? _command;
 
+    /// <summary>
+    /// The channel Tab asks on, until the server has answered it all. A Tab that is given up can still be waiting
+    /// there, and whatever came next on it would wait behind that: it takes another channel.
+    /// </summary>
+    private SftpClient? _tabChannel;
+
     /// <summary>The tab closed: no channel is opened after that.</summary>
     private bool _closed;
 
@@ -155,7 +161,7 @@ public sealed class FileCommands(IFileDesk desk)
                     await ChangeOwnerAsync(group: true, args, stop).ConfigureAwait(false);
                     break;
                 case "ln":
-                    await LinkAsync(args, stop).ConfigureAwait(false);
+                    await LinkAsync(line, args, stop).ConfigureAwait(false);
                     break;
                 case "clear":
                     desk.Clear();
@@ -208,15 +214,21 @@ public sealed class FileCommands(IFileDesk desk)
             };
             if (changed is { } serverSide)
             {
-                try
-                {
-                    await desk.ChangedAsync(serverSide).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-                {
-                    // The tab is closing.
-                }
+                await ReadAgainAsync(serverSide).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>The panes of a side read their folder again.</summary>
+    private async Task ReadAgainAsync(bool server)
+    {
+        try
+        {
+            await desk.ChangedAsync(server).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // The tab is closing.
         }
     }
 
@@ -318,7 +330,7 @@ public sealed class FileCommands(IFileDesk desk)
     /// The one command channel, opened on its first use: each command used to
     /// open its own, and on OpenSSH that is a round trip and a new sftp-server
     /// process every time (vetting F-12). A channel the connection left behind
-    /// is replaced.
+    /// is replaced, and so is one that a Tab nobody waits for any more is still on.
     /// </summary>
     private SftpClient Channel()
     {
@@ -326,7 +338,7 @@ public sealed class FileCommands(IFileDesk desk)
         lock (_channelGate)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
-            if (_command is { IsConnected: true } open)
+            if (_command is { IsConnected: true } open && open != _tabChannel)
             {
                 return open;
             }
@@ -425,7 +437,11 @@ public sealed class FileCommands(IFileDesk desk)
         desk.Print("stopped");
     }
 
-    public async Task<Completion?> CompleteAsync(string line, int cursor)
+    /// <summary>
+    /// What Tab puts into the line. <paramref name="stop"/> gives it up: nobody waits for it then, and it goes on
+    /// only until the server has answered what it was asked last.
+    /// </summary>
+    public async Task<Completion?> CompleteAsync(string line, int cursor, CancellationToken stop = default)
     {
         ArgumentNullException.ThrowIfNull(line);
         List<FileWord> words = [.. FileWords.Split(line)];
@@ -445,12 +461,19 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         // Only a word quoted from its first character, or not at all, is completed.
-        if (word is not null && line.AsSpan(word.Start + 1, cursor - word.Start - 1).IndexOfAny('"', '\'') >= 0)
+        if (word is not null && cursor > word.Start && line.AsSpan(word.Start + 1, cursor - word.Start - 1).IndexOfAny('"', '\'') >= 0)
         {
             return null;
         }
 
-        int index = word is null ? words.Count : words.IndexOf(word);
+        // At a word's first letter a name of its own goes in before it.
+        bool before = word is not null && cursor == word.Start;
+        if (before)
+        {
+            word = null;
+        }
+
+        int index = words.Count(other => other.End < cursor);
         string prefix = word is null
             ? string.Empty
             : line[word.Start..cursor].TrimStart('"', '\'');
@@ -461,8 +484,8 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         string command = words[0].Text;
-        int options = words.Take(index).Skip(1).Count(before => IsOptionOf(command, before));
-        (bool server, int? expected) = SideFor(command, index - 1 - options);
+        int position = index - 1 - words.Take(index).Skip(1).Count(other => IsOptionOf(command, other));
+        (bool server, int? expected) = SideFor(command, position);
         if (expected is null)
         {
             return null;
@@ -486,8 +509,8 @@ public sealed class FileCommands(IFileDesk desk)
         bool quotedWord = word is not null && word.Quoted;
         string quote = quotedWord ? line[word!.Start].ToString() : string.Empty;
         IReadOnlyList<string> names = server
-            ? await RemoteNamesAsync(folder).ConfigureAwait(false)
-            : (await desk.Here.ListAsync(folder).ConfigureAwait(false)).Select(entry => entry.Name).ToList();
+            ? await AskForTabAsync(channel => RemoteNamesAsync(channel, folder, stop), stop).ConfigureAwait(false)
+            : (await desk.Here.ListAsync(folder, stop).ConfigureAwait(false)).Select(entry => entry.Name).ToList();
         var matches = names
             .Where(name => name.StartsWith(part, server ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
             .Where(name => FileWords.Quote(folderPart + name) is not null)
@@ -503,22 +526,22 @@ public sealed class FileCommands(IFileDesk desk)
             bool isFolder;
             if (server)
             {
-                SftpClient channel = Channel();
-                isFolder = await IsServerFolderAsync(channel, JoinRemote(folder, matches[0]), CancellationToken.None).ConfigureAwait(false);
+                isFolder = await AskForTabAsync(channel => IsServerFolderAsync(channel, JoinRemote(folder, matches[0]), CancellationToken.None), stop).ConfigureAwait(false);
             }
             else
             {
                 isFolder = Directory.Exists(Path.Combine(folder, matches[0]));
             }
 
-            string text = CompleteOne(folderPart + matches[0], isFolder, server);
+            // A folder is left open for what is in it, but not where the next word begins.
+            string text = CompleteOne(Pointed(folderPart + matches[0]), isFolder && !before, server);
             return new Completion(replaceStart, cursor - replaceStart, text, []);
         }
 
         string common = Common(matches, ignoreCase: !server);
         if (common.Length > part.Length || folderPart + common == "~")
         {
-            string begun = folderPart + common;
+            string begun = Pointed(folderPart + common);
             if (begun == "~")
             {
                 begun = "./~"; // as Quote writes it: what is typed next may be a /
@@ -531,6 +554,45 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         return new Completion(replaceStart, 0, string.Empty, matches);
+
+        // What a link points to keeps a quoted ~ as it is (LinkAsync): in quotes the home folder is written out.
+        string Pointed(string path) =>
+            command == "ln" && position == 0 && path.StartsWith("~/", StringComparison.Ordinal) && (quotedWord || FileWords.Quote(path) != path)
+                ? HomePath(path)
+                : path;
+    }
+
+    /// <summary>One question of Tab's to the server, on the channel the commands use too.</summary>
+    private async Task<T> AskForTabAsync<T>(Func<SftpClient, Task<T>> ask, CancellationToken stop)
+    {
+        SftpClient channel = Channel();
+        lock (_channelGate)
+        {
+            // Given up by now, the channel may be the next command's already.
+            stop.ThrowIfCancellationRequested();
+            _tabChannel = channel;
+        }
+
+        SftpClient? answered = channel;
+        try
+        {
+            return await ask(channel).ConfigureAwait(false);
+        }
+        catch (SshOperationTimeoutException)
+        {
+            answered = null; // the server may still be at it: the channel stays Tab's
+            throw;
+        }
+        finally
+        {
+            lock (_channelGate)
+            {
+                if (_tabChannel == answered)
+                {
+                    _tabChannel = null;
+                }
+            }
+        }
     }
 
     private static Completion? CompleteCommands(string prefix, int start, int cursor)
@@ -590,7 +652,7 @@ public sealed class FileCommands(IFileDesk desk)
                     continue;
                 }
 
-                PrintRemoteItems(items, longFormat, all, columns);
+                PrintRemoteItems(items, longFormat, columns);
             }
             else
             {
@@ -645,17 +707,10 @@ public sealed class FileCommands(IFileDesk desk)
                 continue;
             }
 
-            items.Add(new RemoteItem(
-                JoinRemote(folder, file.Name),
-                file.Name,
-                file.IsDirectory,
-                file.IsSymbolicLink,
-                Details(file.Attributes),
-                file.IsDirectory ? 0 : (long)file.Attributes.Size,
-                file.Attributes.LastWriteTimeUtc));
+            items.Add(ItemOf(JoinRemote(folder, file.Name), file.Name, file.Attributes));
         }
 
-        PrintRemoteItems(items, longFormat, all: true, columns);
+        PrintRemoteItems(items, longFormat, columns);
     }
 
     private async Task ListHereFolderAsync(string folder, bool longFormat, bool all, int columns)
@@ -664,10 +719,9 @@ public sealed class FileCommands(IFileDesk desk)
         PrintLocalItems([.. entries.Select(entry => new LocalItem(Path.Combine(folder, entry.Name), entry.Name, entry.Kind, entry))], longFormat, all, columns);
     }
 
-    private void PrintRemoteItems(List<RemoteItem> items, bool longFormat, bool all, int columns)
+    private void PrintRemoteItems(List<RemoteItem> items, bool longFormat, int columns)
     {
         List<RemoteItem> shown = [.. items
-            .Where(item => all || !item.Name.StartsWith('.'))
             .OrderBy(item => item.IsFolder ? 0 : 1)
             .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)];
         if (longFormat)
@@ -713,11 +767,12 @@ public sealed class FileCommands(IFileDesk desk)
 
         int detailsWidth = rows.Max(row => row.Details.Length);
         int sizeWidth = rows.Max(row => row.Size.Length);
+        int changedWidth = rows.Max(row => Changed(row.Changed).Length);
         var lines = new List<string>(rows.Count);
         foreach (var row in rows)
         {
-            string line = $"{row.Details.PadRight(detailsWidth)} {row.Size.PadLeft(sizeWidth)} {Changed(row.Changed)} {row.Name}".TrimEnd();
-            lines.Add(row.Details.Length == 0 ? line.TrimStart() : line);
+            string details = detailsWidth == 0 ? string.Empty : row.Details.PadRight(detailsWidth) + " ";
+            lines.Add($"{details}{row.Size.PadLeft(sizeWidth)} {Changed(row.Changed).PadRight(changedWidth)} {row.Name}".TrimEnd());
         }
 
         desk.Print(string.Join('\n', lines));
@@ -725,20 +780,24 @@ public sealed class FileCommands(IFileDesk desk)
 
     private void PrintColumns(List<string> names, int columns)
     {
-        if (names.Count == 0)
+        if (names.Count > 0)
         {
-            return;
+            desk.Print(InColumns(names, columns));
         }
+    }
 
-        int width = names.Max(name => name.Length) + 2;
+    /// <summary>Names beside each other, as many as a row takes; a wide character fills two cells of it.</summary>
+    internal static string InColumns(IReadOnlyList<string> names, int columns)
+    {
+        int width = names.Max(ViewerText.Cells) + 2;
         int perRow = Math.Max(1, Math.Max(columns, 1) / width);
         var lines = new List<string>();
         for (int i = 0; i < names.Count; i += perRow)
         {
-            lines.Add(string.Join(string.Empty, names.Skip(i).Take(perRow).Select(name => name.PadRight(width))).TrimEnd());
+            lines.Add(string.Concat(names.Skip(i).Take(perRow).Select(name => name + new string(' ', width - ViewerText.Cells(name)))).TrimEnd());
         }
 
-        desk.Print(string.Join('\n', lines));
+        return string.Join('\n', lines);
     }
 
     private async Task ChangeFolderAsync(bool server, FileWord[] args)
@@ -967,20 +1026,34 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task AnnounceAsync(string label, Task<CopyReport> copy, bool server)
     {
-        CopyReport report = await copy.ConfigureAwait(false);
-        Say(label, report.Summary);
-        foreach (CopyProblem problem in report.Skipped.Concat(report.Failed).Concat(report.Grew).Take(20))
+        try
         {
-            Say(problem.Name, problem.Reason);
+            CopyReport report = await copy.ConfigureAwait(false);
+            Say(label, report.Summary);
+            foreach (CopyProblem problem in report.Skipped.Concat(report.Failed).Concat(report.Grew).Take(20))
+            {
+                Say(problem.Name, problem.Reason);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Nobody waits for this task, and it began in a tab that may be closing: said if there is still a line to say it on.
+            Say(label, OneLine(ex.Message));
         }
 
-        await desk.ChangedAsync(server).ConfigureAwait(false);
+        await ReadAgainAsync(server).ConfigureAwait(false);
     }
 
     private async Task RemoveAsync(FileWord[] args, CancellationToken stop)
     {
         if (!TryFlags("rm", args, "r", out string flags, out FileWord[] words))
         {
+            return;
+        }
+
+        if (words.Length == 0)
+        {
+            desk.Print("rm: a name is needed");
             return;
         }
 
@@ -1226,7 +1299,12 @@ public sealed class FileCommands(IFileDesk desk)
                 try
                 {
                     (string target, SftpFileAttributes attributes) = await ToSetAsync(item, channel, stop).ConfigureAwait(false);
-                    attributes.SetPermissions(mode);
+
+                    // Three digits say nothing of a folder's set-user and set-group bits, as in a shell on Linux: a group's folder stays one.
+                    int kept = args[0].Text.Length == 3 && attributes.IsDirectory
+                        ? (attributes.IsUIDBitSet ? 4000 : 0) + (attributes.IsGroupIDBitSet ? 2000 : 0)
+                        : 0;
+                    attributes.SetPermissions((short)(mode + kept));
                     channel.SetAttributes(target, attributes);
                     }
                 catch (Exception ex) when (ex is not OperationCanceledException && !IsGone(ex))
@@ -1290,7 +1368,7 @@ public sealed class FileCommands(IFileDesk desk)
         return attributes.IsSymbolicLink && !(item.IsLink && path == item.Path) ? throw new IOException(CopyQueue.NoFileNow(link: true)) : (path, attributes);
     }
 
-    private async Task LinkAsync(FileWord[] args, CancellationToken stop)
+    private async Task LinkAsync(string line, FileWord[] args, CancellationToken stop)
     {
         if (!TryFlags("ln", args, "s", out string flags, out FileWord[] words) || !flags.Contains('s') || words.Length < 2)
         {
@@ -1298,7 +1376,18 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        string target = words[0].Text;
+        // The text a link keeps is what was typed: it counts from the link's own folder, and only a shell knows ~.
+        FileWord pointed = words[0];
+        string target = pointed.Text;
+        if (pointed.Bare == "~" || pointed.Bare.StartsWith("~/", StringComparison.Ordinal))
+        {
+            target = HomePath(target);
+        }
+        else if (target.StartsWith("./~", StringComparison.Ordinal) && line[pointed.Start] is '"' or '\'' && line[pointed.Start + 1] == '~')
+        {
+            target = target[2..]; // the ./ is Split's, for the names on the server
+        }
+
         string linkPath = LiteralPath(words[1].Text);
         SftpClient channel = Channel();
         if (await RemoteAttributesAsync(channel, linkPath, stop).ConfigureAwait(false) is not null)
@@ -1372,8 +1461,7 @@ public sealed class FileCommands(IFileDesk desk)
 
             if (await RemoteAttributesAsync(channel, resolved, stop).ConfigureAwait(false) is { } found)
             {
-                items.Add(new RemoteItem(resolved, NameRemote(resolved), found.IsDirectory, found.IsSymbolicLink,
-                    Details(found), found.IsDirectory ? 0 : (long)found.Size, found.LastWriteTimeUtc));
+                items.Add(ItemOf(resolved, NameRemote(resolved), found));
             }
 
             return items;
@@ -1388,8 +1476,7 @@ public sealed class FileCommands(IFileDesk desk)
             {
                 if (FileWords.Matches(pattern, file.Name, ignoreCase: false))
                 {
-                    items.Add(new RemoteItem(JoinRemote(wildcardFolder, file.Name), file.Name, file.IsDirectory, file.IsSymbolicLink,
-                        Details(file.Attributes), file.IsDirectory ? 0 : (long)file.Attributes.Size, file.Attributes.LastWriteTimeUtc));
+                    items.Add(ItemOf(JoinRemote(wildcardFolder, file.Name), file.Name, file.Attributes));
                 }
             }
         }
@@ -1483,12 +1570,13 @@ public sealed class FileCommands(IFileDesk desk)
             : (ParentRemote(resolved), NameRemote(resolved), null);
     }
 
-    private async Task<IReadOnlyList<string>> RemoteNamesAsync(string folder)
+    /// <summary>Stopped only between two answers: nobody would close a folder that the server is still opening.</summary>
+    private static async Task<IReadOnlyList<string>> RemoteNamesAsync(SftpClient channel, string folder, CancellationToken stop)
     {
-        SftpClient channel = Channel();
         var names = new List<string>();
         await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, folder, CancellationToken.None).ConfigureAwait(false))
         {
+            stop.ThrowIfCancellationRequested();
             names.Add(file.Name);
         }
 
@@ -1657,7 +1745,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
         else if (path.StartsWith("~/", StringComparison.Ordinal))
         {
-            path = desk.Server.Home + path[1..];
+            path = HomePath(path);
         }
         else if (!path.StartsWith('/'))
         {
@@ -1665,6 +1753,13 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         return Normalize(path);
+    }
+
+    /// <summary>A path that starts with <c>~</c>, from the server's root on; the rest of it stays as it is.</summary>
+    private string HomePath(string typed)
+    {
+        string home = desk.Server.Home;
+        return typed == "~" ? home : (home == "/" ? string.Empty : home) + typed[1..];
     }
 
     private static string Normalize(string path)
@@ -1705,12 +1800,22 @@ public sealed class FileCommands(IFileDesk desk)
         return path[(slash + 1)..];
     }
 
+    /// <summary>What the server says of a name, in a list or asked for by itself.</summary>
+    private static RemoteItem ItemOf(string path, string name, SftpFileAttributes attributes) =>
+        new(path, name, attributes.IsDirectory, attributes.IsSymbolicLink, Details(attributes),
+            attributes.IsDirectory ? 0 : (long)attributes.Size, attributes.LastWriteTimeUtc)
+        {
+            // One of no kind at all is a server's that does not say, and is taken for a file.
+            IsOther = attributes.IsNamedPipe || attributes.IsSocket || attributes.IsCharacterDevice || attributes.IsBlockDevice,
+        };
+
     /// <summary>
     /// The entry the listing already described: the name's own lstat was a
     /// round trip per matched file that changed nothing (vetting F-6).
+    /// A pipe or a device is told apart: the copy skips it, as it may never end or never answer.
     /// </summary>
     private static FileEntry EntryFor(RemoteItem item) =>
-        new(item.Name, item.IsLink ? FileKind.Link : item.IsFolder ? FileKind.Folder : FileKind.File,
+        new(item.Name, item.IsLink ? FileKind.Link : item.IsFolder ? FileKind.Folder : item.IsOther ? FileKind.Other : FileKind.File,
             item.IsFolder ? 0 : item.Size, item.Changed, item.Name.StartsWith('.'))
         {
             Details = item.Details,
@@ -1724,8 +1829,17 @@ public sealed class FileCommands(IFileDesk desk)
         $"{(attributes.GroupCanRead ? 'r' : '-')}{(attributes.GroupCanWrite ? 'w' : '-')}{(attributes.GroupCanExecute ? 'x' : '-')}" +
         $"{(attributes.OthersCanRead ? 'r' : '-')}{(attributes.OthersCanWrite ? 'w' : '-')}{(attributes.OthersCanExecute ? 'x' : '-')}";
 
-    private static string Changed(DateTime utc) =>
-        utc == DateTime.MinValue ? string.Empty : utc.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+    /// <summary>The time of this year's files, and the date with its year of others.</summary>
+    private static string Changed(DateTime utc)
+    {
+        if (utc == DateTime.MinValue)
+        {
+            return string.Empty;
+        }
+
+        DateTime changed = utc.ToLocalTime();
+        return changed.ToString(changed.Year == DateTime.Now.Year ? "MM-dd HH:mm" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
 
     private static bool IsOctal(string text) =>
         text.Length is 3 or 4 && text.All(character => character is >= '0' and <= '7');
@@ -1838,7 +1952,11 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     private sealed record RemoteItem(string Path, string Name, bool IsFolder, bool IsLink,
-        string Details = "", long Size = 0, DateTime Changed = default);
+        string Details = "", long Size = 0, DateTime Changed = default)
+    {
+        /// <summary>A pipe, a socket or a device.</summary>
+        public bool IsOther { get; init; }
+    }
 
     private sealed record LocalItem(string Path, string Name, FileKind Kind, FileEntry Entry);
 }

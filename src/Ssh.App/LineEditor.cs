@@ -490,17 +490,26 @@ public sealed class LineEditor(Action<string> show)
 
         string prompt = VisiblePrompt();
         string line = _line.ToString();
-        int available = Math.Max(1, _columns - prompt.Length);
-        int start = WindowStart(line, available);
+        int available = Math.Max(1, _columns - ViewerText.Cells(prompt));
 
         // Only the columns that fit are sent: with a long pasted line the rest
         // of it used to be drawn off screen on every key (vetting I-7). The cut
-        // counts grapheme clusters, not UTF-16 units: an accent made of two
-        // units, or a surrogate pair, is one column, and each cluster takes at
-        // least one, so the row is never short (vetting R45-9).
+        // counts the cells of grapheme clusters, not UTF-16 units: an accent
+        // made of two units is one column (vetting R45-9), a wide character two.
+        // The character the caret stands on is always whole in the row, and
+        // behind the last one there is a cell for the caret.
         int[] boundaries = Boundaries(line);
-        int last = FirstAtOrAfter(boundaries, start) + available;
-        int end = last < boundaries.Length ? Math.Max(start, boundaries[last]) : line.Length;
+        int caret = FirstAtOrAfter(boundaries, _cursor);
+        int own = caret < boundaries.Length ? Math.Max(1, CellsAt(line, boundaries, caret)) : 1;
+        int first = Back(line, boundaries, caret, available - own);
+        int last = first;
+        for (int left = available; last < boundaries.Length && (left -= CellsAt(line, boundaries, last)) >= 0;)
+        {
+            last++;
+        }
+
+        int start = first < boundaries.Length ? Math.Min(boundaries[first], _cursor) : _cursor;
+        int end = Math.Max(_cursor, last < boundaries.Length ? boundaries[last] : line.Length);
 
         string visible = line[start..end];
         int before = Math.Clamp(_cursor - start, 0, visible.Length);
@@ -517,19 +526,29 @@ public sealed class LineEditor(Action<string> show)
     private string VisiblePrompt()
     {
         int half = Math.Max(1, _columns / 2);
-        return _prompt.Length <= half ? _prompt : "…" + _prompt[(_prompt.Length - half + 1)..];
-    }
-
-    private int WindowStart(string line, int available)
-    {
-        if (line.Length <= available)
+        if (ViewerText.Cells(_prompt) <= half)
         {
-            return 0;
+            return _prompt;
         }
 
-        int start = Math.Max(0, _cursor - available);
-        int snapped = BoundaryAtOrAfter(line, start);
-        return snapped <= _cursor ? snapped : start;
+        int[] boundaries = StringInfo.ParseCombiningCharacters(_prompt);
+        int first = Back(_prompt, boundaries, boundaries.Length, half - 1);
+        return first < boundaries.Length ? "…" + _prompt[boundaries[first]..] : "…";
+    }
+
+    /// <summary>The cells of the character that starts at a boundary.</summary>
+    private static int CellsAt(string text, int[] boundaries, int at) =>
+        ViewerText.Cells(text, boundaries[at], at + 1 < boundaries.Length ? boundaries[at + 1] : text.Length);
+
+    /// <summary>The boundary so many cells before another one, or as near to it as whole characters come.</summary>
+    private static int Back(string text, int[] boundaries, int from, int cells)
+    {
+        while (from > 0 && (cells -= CellsAt(text, boundaries, from - 1)) >= 0)
+        {
+            from--;
+        }
+
+        return from;
     }
 
     /// <summary>The line whose boundaries <see cref="_boundaries"/> holds.</summary>
@@ -595,13 +614,6 @@ public sealed class LineEditor(Action<string> show)
             at++;
         }
 
-        return at < boundaries.Length ? boundaries[at] : text.Length;
-    }
-
-    private int BoundaryAtOrAfter(string text, int index)
-    {
-        int[] boundaries = Boundaries(text);
-        int at = FirstAtOrAfter(boundaries, index);
         return at < boundaries.Length ? boundaries[at] : text.Length;
     }
 }

@@ -40,13 +40,13 @@ public static class ViewerText
     private static readonly (char First, char Last)[] Wide =
     [
         ('\u1100', '\u115F'), ('\u231A', '\u231B'), ('\u2329', '\u232A'), ('\u23E9', '\u23EC'), ('\u23F0', '\u23F0'),
-        ('\u23F3', '\u23F3'), ('\u25FD', '\u25FE'), ('\u2614', '\u2615'), ('\u2648', '\u2653'), ('\u267F', '\u267F'),
-        ('\u2693', '\u2693'), ('\u26A1', '\u26A1'), ('\u26AA', '\u26AB'), ('\u26BD', '\u26BE'), ('\u26C4', '\u26C5'),
+        ('\u23F3', '\u23F3'), ('\u25FD', '\u25FE'), ('\u2614', '\u2615'), ('\u2630', '\u2637'), ('\u2648', '\u2653'), ('\u267F', '\u267F'),
+        ('\u268A', '\u268F'), ('\u2693', '\u2693'), ('\u26A1', '\u26A1'), ('\u26AA', '\u26AB'), ('\u26BD', '\u26BE'), ('\u26C4', '\u26C5'),
         ('\u26CE', '\u26CE'), ('\u26D4', '\u26D4'), ('\u26EA', '\u26EA'), ('\u26F2', '\u26F3'), ('\u26F5', '\u26F5'),
         ('\u26FA', '\u26FA'), ('\u26FD', '\u26FD'), ('\u2705', '\u2705'), ('\u270A', '\u270B'), ('\u2728', '\u2728'),
         ('\u274C', '\u274C'), ('\u274E', '\u274E'), ('\u2753', '\u2755'), ('\u2757', '\u2757'), ('\u2795', '\u2797'),
         ('\u27B0', '\u27B0'), ('\u27BF', '\u27BF'), ('\u2B1B', '\u2B1C'), ('\u2B50', '\u2B50'), ('\u2B55', '\u2B55'),
-        ('\u2E80', '\u303E'), ('\u3041', '\u3247'), ('\u3250', '\u4DBF'), ('\u4E00', '\uA4C6'), ('\uA960', '\uA97C'),
+        ('\u2E80', '\u303E'), ('\u3041', '\u3247'), ('\u3250', '\uA4C6'), ('\uA960', '\uA97C'),
         ('\uAC00', '\uD7A3'), ('\uF900', '\uFAD9'), ('\uFE10', '\uFE19'), ('\uFE30', '\uFE6B'), ('\uFF01', '\uFF60'),
         ('\uFFE0', '\uFFE6'),
     ];
@@ -326,6 +326,36 @@ public static class ViewerText
         }
 
         return (own, all, own == 2 || IsWide(text[at]) ? 2 : 1);
+    }
+
+    /// <summary>
+    /// The cells of a character on the command line, from <paramref name="start"/> up to <paramref name="end"/>, by the
+    /// same rule. More than two it never takes: the terminal draws an emoji that is joined of several as one.
+    /// </summary>
+    internal static int Cells(string text, int start, int end)
+    {
+        int cells = 0;
+        while (start < end && cells < 2)
+        {
+            (_, int all, int own) = CharacterAt(text, start);
+            cells += own;
+            start += all;
+        }
+
+        return Math.Min(cells, 2);
+    }
+
+    /// <summary>The cells of a whole text there.</summary>
+    internal static int Cells(string text)
+    {
+        int cells = 0;
+        for (int at = 0, length; at < text.Length; at += length)
+        {
+            length = StringInfo.GetNextTextElementLength(text, at);
+            cells += Cells(text, at, at + length);
+        }
+
+        return cells;
     }
 
     /// <summary>An accent, or a Hangul vowel or end that is written after its first letter. Not U+FE0F: the emoji it makes needs the cell.</summary>

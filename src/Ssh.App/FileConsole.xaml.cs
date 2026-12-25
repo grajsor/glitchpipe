@@ -1,6 +1,5 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using Renci.SshNet.Common;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -38,6 +37,9 @@ public partial class FileConsole : UserControl
     private FileCommands? _commands;
     private Action? _stopCopies;
     private CancellationTokenSource? _running;
+
+    /// <summary>A Tab that waits for its answer; null too once it was given up.</summary>
+    private CancellationTokenSource? _completing;
     private bool _rightPressTookSelection;
     private bool _closed;
 
@@ -63,6 +65,7 @@ public partial class FileConsole : UserControl
         {
             if (_editor is not null && !_closed)
             {
+                GiveUpTab(); // it was asked for the folder shown before
                 _editor.Prompt = value;
             }
         }
@@ -75,7 +78,11 @@ public partial class FileConsole : UserControl
         _bridge = new TerminalBridge();
         _bridge.Resized += (columns, _) => _editor!.Columns = (int)Math.Max(columns, 1);
         _editor = new LineEditor(text => _bridge.Show(text)) { Prompt = ">" };
-        _bridge.InputWithoutSession += text => _editor.Feed(text);
+        _bridge.InputWithoutSession += text =>
+        {
+            GiveUpTab();
+            _editor.Feed(text);
+        };
         _editor.Entered += line => _ = RunAsync(line);
         _editor.TabPressed += () => _ = CompleteAsync();
         _editor.Interrupted += OnInterrupted;
@@ -103,6 +110,7 @@ public partial class FileConsole : UserControl
     {
         if (!_closed)
         {
+            GiveUpTab();
             _editor?.InsertNames(quoted);
         }
     }
@@ -156,6 +164,7 @@ public partial class FileConsole : UserControl
 
         // Not Cancel: the command would go on, and close its channel, on this thread.
         _ = _running?.CancelAsync();
+        GiveUpTab();
         _commands?.Close();
         if (_host is not null)
         {
@@ -271,6 +280,7 @@ public partial class FileConsole : UserControl
 
         if (msg.message == WmChar)
         {
+            GiveUpTab();
             _editor.Feed(((char)(long)msg.wParam).ToString());
             handled = true;
             return;
@@ -325,6 +335,7 @@ public partial class FileConsole : UserControl
             // The console keeps the OS focus while the tab is open, so View
             // must reach the tab from here too (PLAN.md 7.1).
             handled = true;
+            GiveUpTab();
             if (!repeated)
             {
                 PaneKey?.Invoke(KeyCommand.FileView);
@@ -340,6 +351,11 @@ public partial class FileConsole : UserControl
         }
 
         handled = true;
+        if (action != ConsoleAction.Complete)
+        {
+            GiveUpTab();
+        }
+
         switch (action)
         {
             case ConsoleAction.Complete:
@@ -418,56 +434,56 @@ public partial class FileConsole : UserControl
         }
     }
 
+    /// <summary>
+    /// A key, a paste or another folder came while Tab still waits: nothing of it goes into the line any more.
+    /// Not Cancel, as above.
+    /// </summary>
+    private void GiveUpTab()
+    {
+        _ = _completing?.CancelAsync();
+        _completing = null;
+    }
+
     private async Task CompleteAsync()
     {
-        if (_commands is null || _editor is null || _running is not null)
+        // Another Tab meanwhile asks the same: it waits with the first.
+        if (_commands is null || _editor is null || _running is not null || _completing is not null || _closed)
         {
             return;
         }
 
         string line = _editor.Line;
         int cursor = _editor.Cursor;
-        Completion? completion;
+        Completion? completion = null;
+        using var completing = new CancellationTokenSource();
+        _completing = completing;
         try
         {
-            completion = await Task.Run(() => _commands.CompleteAsync(line, cursor)).ConfigureAwait(true);
+            completion = await Task.Run(() => _commands.CompleteAsync(line, cursor, completing.Token)).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or IOException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Nobody waits for this task. A folder that cannot be read has nothing to complete, whatever the reason.
+        }
+
+        if (completing.IsCancellationRequested)
         {
             return;
         }
 
-        if (_editor.Line != line || _editor.Cursor != cursor)
-        {
-            // The line changed while Tab was being answered.
-            return;
-        }
-
-        if (completion is null)
+        _completing = null;
+        if (completion is null || _editor.Line != line || _editor.Cursor != cursor)
         {
             return;
         }
 
         if (completion.Choices.Count > 0)
         {
-            _editor.Print(Choices(completion.Choices, _editor.Columns));
+            _editor.Print(FileCommands.InColumns([.. completion.Choices.Select(FileWords.Visible)], _editor.Columns));
             return;
         }
 
         _editor.Replace(completion.Start, completion.Length, completion.Text);
-    }
-
-    private static string Choices(IReadOnlyList<string> choices, int columns)
-    {
-        int width = choices.Max(choice => choice.Length) + 2;
-        int perRow = Math.Max(1, Math.Max(columns, 1) / Math.Max(width, 1));
-        var lines = new List<string>();
-        for (int i = 0; i < choices.Count; i += perRow)
-        {
-            lines.Add(string.Join(string.Empty, choices.Skip(i).Take(perRow).Select(choice => choice.PadRight(width))).TrimEnd());
-        }
-
-        return string.Join('\n', lines);
     }
 
     private void OnInterrupted(bool dropped)
@@ -518,6 +534,7 @@ public partial class FileConsole : UserControl
         {
             if (Clipboard.ContainsText())
             {
+                GiveUpTab();
                 _editor.Paste(Clipboard.GetText());
             }
         }
