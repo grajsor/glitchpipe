@@ -88,10 +88,10 @@ public partial class MainWindow : Window, ITabDragSink
     private Question? _cardKeyboardFor; // the question that has had it
     private bool _cardGuarded; // what is typed on does not answer it (PLAN.md 7)
     private long _cardKeyboardAt; // for a second from here,
-    private long _cardKeyAt; // and until half a second without a key, or three seconds are over
+    private long _cardKeyAt; // and until half a second without a key
     private bool _cardMoved; // a Tab among those keys was held back
     private bool _cardFollows; // the next question of the copy that _cardAnswered was about
-    private Question? _cardAnswered;
+    private Question? _cardAnswered; // and no key went elsewhere since
     private long _cardAnsweredAt;
     private const int TypedOnMs = 1000;
     private const int TypingPauseMs = 500;
@@ -4351,12 +4351,11 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         long now = Environment.TickCount64;
+        bool answers = key is Key.Enter or Key.Space;
         bool moves = key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down;
-        if ((_cardFollows && moves) ||
-            (now - _cardKeyboardAt >= TypedOnMs && now - _cardKeyAt >= TypingPauseMs) ||
-            now - _cardKeyboardAt >= TypedOnMostMs)
+        if ((_cardFollows && moves) || (now - _cardKeyboardAt >= TypedOnMs && now - _cardKeyAt >= TypingPauseMs))
         {
-            if (_cardMoved && key is Key.Enter or Key.Space)
+            if (_cardMoved && answers)
             {
                 // Meant for the button that Tab would have gone to, not for the one that has the keyboard.
                 _cardMoved = false;
@@ -4366,6 +4365,11 @@ public partial class MainWindow : Window, ITabDragSink
 
             _cardGuarded = false;
             return false;
+        }
+
+        if (answers && !_cardMoved && now - _cardKeyboardAt >= TypedOnMostMs)
+        {
+            return false; // pressed again and again: for the button the card opened on, never for one a Tab went to
         }
 
         _cardMoved |= moves;
@@ -6741,8 +6745,16 @@ public partial class MainWindow : Window, ITabDragSink
     // ------------------------------------------------------------- keyboard
 
     /// <summary>The question card's keys come by here first, and Shift+Tab is the card's own.</summary>
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) =>
-        HandleAppKey(e, inForm: QuestionPopup.Child is { IsKeyboardFocusWithin: true });
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        bool inCard = QuestionPopup.Child is { IsKeyboardFocusWithin: true };
+        if (!inCard)
+        {
+            _cardAnswered = null; // pressed before the copy's next question was there: its Tab is not in that card
+        }
+
+        HandleAppKey(e, inForm: inCard);
+    }
 
     /// <summary>
     /// The app's own keys (PLAN.md 6, 7); false when the key belongs to whatever

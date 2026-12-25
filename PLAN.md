@@ -3059,11 +3059,12 @@ the defaults; a bad one, as above.
   system double-click time after the card appears, it ignores mouse presses.
   A question the app asks by itself (a copy that meets a file, a signature, a
   changed key) is not answered by what is being typed: for the first second it has
-  the keyboard, and on until half a second passes without a key (three seconds at
-  the most), it ignores every plain key but Escape. After a Tab or an arrow it
-  ignored, the first Enter or Space is ignored too: it was meant for another button.
-  One that follows an answer (the next file of a copy) takes Tab and the arrows at
-  once, and then Enter and Space. One the user caused takes them all at once.
+  the keyboard, and on until half a second passes without a key, it ignores every
+  plain key but Escape. After a Tab or an arrow it ignored, the first Enter or Space
+  is ignored too: it was meant for another button. With none, Enter or Space pressed
+  again and again counts after three seconds. One that follows an answer (the next
+  file of a copy) takes Tab and the arrows at once, and then Enter and Space, unless
+  a key went elsewhere before it was there. One the user caused takes them all at once.
   The window's own questions hang at the right,
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
