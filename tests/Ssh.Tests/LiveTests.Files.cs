@@ -1766,7 +1766,7 @@ public sealed partial class LiveTests
                         queue,
                         [Item("pack", FileKind.Folder, 0, a, b, work: FileWork.Move)],
                         TimeSpan.FromSeconds(60));
-                    Assert.AreEqual("1 moved", moved.Summary, moved.Summary);
+                    Assert.AreEqual("1 folder moved", moved.Summary, moved.Summary);
                     Assert.AreEqual(inode, RemoteRun($"stat -c %i '{b}/pack/move.txt'").Trim(), "renamed, not copied");
                     Assert.AreEqual("move.txt", RemoteRun($"readlink '{b}/pack/link'").Trim(), "a link moves as a link");
 
