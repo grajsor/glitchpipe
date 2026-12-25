@@ -649,8 +649,10 @@ as tall as its sessions — one row high when empty, with
 wrapped) where a name would be, at most ten rows, then it scrolls — with `Up`,
 `Down`, `Make Active` and `Remove` under it (`Make Active` greyed with no
 selection and on the chosen row), then the `add` row, then
-`reopen the tabs from last time` as a `FormCheck`, then `check for updates
-(once a day, from scm.safehex.se)` as a `FormCheck` under it), Keyboard and Commands
+`reopen the tabs from last time` as a `FormCheck`; under it the card `updates`:
+the `FormCheck` `check when the app starts`, then `while it runs` with a list at
+`ChoiceWidth` (`every hour`, `every 12 hours`, `every day`, `every week`, `never`)
+and the hint `from scm.safehex.se`), Keyboard and Commands
 (`commands`: the note, the examples and the box; the box is as tall as its
 lines, one line when empty, and grows up to the page's height, then scrolls;
 the card ends under it).

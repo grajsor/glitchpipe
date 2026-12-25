@@ -7,6 +7,16 @@ using System.Threading.Tasks;
 
 namespace Ssh.App;
 
+/// <summary>How often the app checks for an update while it runs (PLAN.md Updates).</summary>
+public enum CheckEvery
+{
+    Hour,
+    HalfDay,
+    Day,
+    Week,
+    Never,
+}
+
 public enum NotOfferedKind
 {
     UpToDate,
@@ -14,7 +24,6 @@ public enum NotOfferedKind
     BadSignature,
     DevBuild,
     NoKey,
-    ChecksOff,
     NoRelease,
     Other,
 }
@@ -176,13 +185,13 @@ public static class UpdateCheck
     /// <summary>A check and its download end by then: a body read that stalls has no other limit (review F037).</summary>
     private static readonly TimeSpan OverallLimit = TimeSpan.FromMinutes(30);
 
-    public static async Task<UpdateResult> RunAsync(bool manual = false, CancellationToken cancellationToken = default)
+    public static async Task<UpdateResult> RunAsync(CancellationToken cancellationToken = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(OverallLimit);
         try
         {
-            return await RunCoreAsync(manual, limit.Token).ConfigureAwait(false);
+            return await RunCoreAsync(limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -190,13 +199,8 @@ public static class UpdateCheck
         }
     }
 
-    private static async Task<UpdateResult> RunCoreAsync(bool manual, CancellationToken cancellationToken)
+    private static async Task<UpdateResult> RunCoreAsync(CancellationToken cancellationToken)
     {
-        if (!manual && !AppSettings.Current.CheckForUpdates)
-        {
-            return new UpdateResult.NotOffered("checks are off", NotOfferedKind.ChecksOff);
-        }
-
         string? overrideUrl = Environment.GetEnvironmentVariable("SSH_UPDATE_URL") is { Length: > 0 } url
             ? url.Trim()
             : null;

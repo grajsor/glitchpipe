@@ -2333,7 +2333,7 @@ which sounds the typed values without saving them — `highlight` and `logs`),
 delays and the give-up time — `wake`, `agent forwarding` — the master switch
 and the option to ask before each forwarded signature — and `agent keys`
 (3.10)), **Files** (the editor and the viewer), **Startup** (the sessions that
-connect at startup, in their order; reopening the tabs; the update check), **Keyboard** (every command's key) and
+connect at startup, in their order; reopening the tabs; the update checks), **Keyboard** (every command's key) and
 **Commands** (the saved commands); only the chosen page shows. Each section is
 a card with its name on top (SCREENS.md 7.5). The first open in a run shows
 Appearance; later opens show the page showing when Settings last closed (this
@@ -2464,7 +2464,8 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
 | `agentForwarding`, `askBeforeAgentSigns` | false, false | the master switch for agent forwarding, and the question before each forwarded signature (3.10) |
-| `checkForUpdates` | true | the daily check for a newer signed release (Updates) |
+| `checkForUpdates` | true | check for a newer signed release when the app starts (Updates) |
+| `updateInterval` | `day` | how often to check while it runs: `hour`, `halfDay`, `day`, `week` or `never`; a file or a profile without it, from before it was a setting, reads as `never` when its `checkForUpdates` is false |
 | `commands`, `renames` | (empty) | the saved commands (4.1) and what the rename window keeps (7.1) |
 | `neverOfferSave` | (empty) | the targets whose password save offer got Never (2.4) |
 
@@ -4138,10 +4139,12 @@ and the repaint work, and it has the keyboard in its new window.
 
 ## Updates
 
-A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with the
-setting `checkForUpdates` on (default on) and a public key built in
-(`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo) checks Forgejo's
-releases: 30 s after the window is shown, then every 24 hours while it runs.
+A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with a public
+key built in (`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo) checks
+Forgejo's releases 30 s after the window is shown (the setting
+`checkForUpdates`, default on), and while it runs every hour, every 12 hours,
+every day (the default), every week or never (`updateInterval`), counted from the
+app's start or the last of these checks. A changed interval counts at once.
 A development build never checks, and an empty key means no network call at
 all. Instead, a development build with a build time (`BuildTime`, set by
 `build.ps1`) shows in every window, where the update pill would be, how long
@@ -4204,8 +4207,8 @@ single-instance lock, and only then carries on; after 30 s it opens its window
 without handing itself over, and takes the lock and the handoff pipe once the
 old copy exits.
 
-Settings → Startup has `check for updates (once a day, from scm.safehex.se)`.
-Opening About runs a check at once, even with `checkForUpdates` off (a dev
+Settings → Startup has both in a card of their own, `updates`.
+Opening About runs a check at once, even with both off (a dev
 build and a missing key still check nothing). About has no `updates` row; the
 note after the version, right after it, is:
 

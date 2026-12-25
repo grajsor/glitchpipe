@@ -73,6 +73,7 @@ public sealed record AppSettings
         "logKeepDays",
         "reopenTabs",
         "checkForUpdates",
+        "updateInterval",
         "keepAliveSeconds",
         "compression",
         "reconnectAutomatically",
@@ -170,6 +171,11 @@ public sealed record AppSettings
         foreach (string name in counted)
         {
             resultJson[name] = readJson[name]?.DeepClone();
+        }
+
+        if (counted.Contains("checkForUpdates") && !incoming.ContainsKey("updateInterval"))
+        {
+            resultJson["updateInterval"] = null; // from before it was a setting: UpdatesEvery
         }
 
         var resultNotRead = new List<string>();
@@ -364,8 +370,17 @@ public sealed record AppSettings
     /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
     public bool ReopenTabs { get; init; }
 
-    /// <summary>Check for a newer signed release once a day (PLAN.md Updates); on by default.</summary>
+    /// <summary>Check for a newer signed release when the app starts (PLAN.md Updates); on by default.</summary>
     public bool CheckForUpdates { get; init; } = true;
+
+    /// <summary>How often to check while the app runs; null until it is chosen: <see cref="UpdatesEvery"/>.</summary>
+    public CheckEvery? UpdateInterval { get; init; }
+
+    /// <summary>
+    /// The interval in use. A file from before it was a setting has only <see cref="CheckForUpdates"/>, and off
+    /// meant no check at all.
+    /// </summary>
+    public CheckEvery UpdatesEvery() => UpdateInterval ?? (CheckForUpdates ? CheckEvery.Day : CheckEvery.Never);
 
     /// <summary>
     /// The commands whose key was changed on the Keyboard page, name → key
@@ -623,6 +638,7 @@ public sealed record AppSettings
             s => s with { BellToneMilliseconds = defaults.BellToneMilliseconds });
         read = Fix(!Enum.IsDefined(read.TabTitle), "tabTitle", s => s with { TabTitle = defaults.TabTitle });
         read = Fix(!Enum.IsDefined(read.DrawerPlacement), "drawerPlacement", s => s with { DrawerPlacement = defaults.DrawerPlacement });
+        read = Fix(read.UpdateInterval is { } every && !Enum.IsDefined(every), "updateInterval", s => s with { UpdateInterval = defaults.UpdateInterval });
         read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
         read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
         read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
