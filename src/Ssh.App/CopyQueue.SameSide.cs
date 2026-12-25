@@ -1195,8 +1195,9 @@ public sealed partial class CopyQueue
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             target?.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
@@ -1282,8 +1283,9 @@ public sealed partial class CopyQueue
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             target.Dispose();
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
@@ -1476,8 +1478,8 @@ public sealed partial class CopyQueue
             throw;
         }
 
-        await using SftpFileStream input = opened;
-        PacedStream paced = Paced(input);
+        await using var end = new SourceEnd(opened);
+        PacedStream paced = Paced(opened);
         try
         {
             await WriteFromAsync(target, paced, 0, progress).ConfigureAwait(false);
@@ -1527,6 +1529,7 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex)
         {
+            LeaveIfSilent(ex);
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
             return false;
         }
@@ -1587,12 +1590,14 @@ public sealed partial class CopyQueue
 
     private async Task TryDeleteServerFileAsync(string path)
     {
+        using CancellationTokenSource limit = CleanUpLimit();
         try
         {
-            await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);
+            await Channel().DeleteFileAsync(path, limit.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
         {
+            LeaveIfSilent(limit.IsCancellationRequested ? new TimeoutException() : ex);
         }
     }
 

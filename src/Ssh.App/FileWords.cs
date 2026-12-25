@@ -132,7 +132,7 @@ public static class FileWords
             return false;
         }
 
-        return Match(pattern, 0, name, 0, ignoreCase);
+        return Match(pattern, name, ignoreCase);
     }
 
     /// <summary>
@@ -143,7 +143,7 @@ public static class FileWords
     {
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(name);
-        return Match(pattern, 0, name, 0, ignoreCase);
+        return Match(pattern, name, ignoreCase);
     }
 
     /// <summary>The name as it may be typed: no quotes when it needs none, else <c>"</c> or <c>'</c>.</summary>
@@ -310,57 +310,43 @@ public static class FileWords
         return ShortReasons.GetValueOrDefault(bare.TrimEnd('.'), line);
     }
 
-    private static bool Match(string pattern, int p, string name, int n, bool ignoreCase)
+    private static bool Match(string pattern, string name, bool ignoreCase)
     {
-        while (p < pattern.Length)
-        {
-            char character = pattern[p];
-            if (character == '*')
-            {
-                p++;
-                while (p < pattern.Length && pattern[p] == '*')
-                {
-                    p++;
-                }
+        int p = 0;
+        int n = 0;
 
+        // Only the last * is gone back to, each time one letter further on: what the ones before it took can stay
+        // as short as it is. Trying every place of each of them took seconds for one long name.
+        int afterStar = -1;
+        int from = 0;
+        while (n < name.Length)
+        {
+            if (p < pattern.Length && pattern[p] == '*')
+            {
+                afterStar = ++p;
+                from = n;
                 if (p == pattern.Length)
                 {
                     return true;
                 }
-
-                for (int i = n; i <= name.Length; i++)
-                {
-                    if (Match(pattern, p, name, i, ignoreCase))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
             }
-
-            if (n >= name.Length)
-            {
-                return false;
-            }
-
-            if (character == '?')
+            else if (p < pattern.Length && (pattern[p] == '?' || Same(pattern[p], name[n], ignoreCase)))
             {
                 p++;
                 n++;
-                continue;
             }
-
-            if (!Same(character, name[n], ignoreCase))
+            else if (afterStar >= 0)
+            {
+                p = afterStar;
+                n = ++from;
+            }
+            else
             {
                 return false;
             }
-
-            p++;
-            n++;
         }
 
-        return n == name.Length;
+        return pattern.AsSpan(p).IndexOfAnyExcept('*') < 0;
     }
 
     private static bool Same(char left, char right, bool ignoreCase) =>

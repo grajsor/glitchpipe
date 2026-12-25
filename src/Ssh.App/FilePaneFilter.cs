@@ -47,6 +47,9 @@ public partial class FilePane
 
     public bool FilterHasKeyboard => FilterField.IsKeyboardFocusWithin;
 
+    /// <summary>Its strip is there, and the next Escape is the strip's.</summary>
+    internal bool FilterIsOpen => _filterOpen;
+
     /// <summary>Opens the strip, or goes back to its field.</summary>
     public void OpenFilter()
     {
