@@ -2790,6 +2790,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         RepeatedKeyboardInteractiveAuthenticationMethod MakeKeyboardInteractive()
         {
+            // What a prompt may call the login: a host by its first name too, a user without its domain.
+            string[] names = [user, user[(user.LastIndexOf('\\') + 1)..], host, host.Split('.')[0]];
             KeyboardInteractivePolicy? policy = null;
             bool answered = false;
             bool sayRefused = false;
@@ -2817,14 +2819,15 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 policy = new KeyboardInteractivePolicy(
                     second ? null : text => AnswerPassword(attempt, AsServer(text)),
                     auth.AskKeyboardPrompt is null ? null : text => AskStep(auth.AskKeyboardPrompt, text),
-                    auth.AskEchoedPrompt is null ? null : text => AskStep(auth.AskEchoedPrompt, text));
+                    auth.AskEchoedPrompt is null ? null : text => AskStep(auth.AskEchoedPrompt, text),
+                    names);
                 return true;
 
                 string? AskStep(Func<string, string?>? ask, string text)
                 {
                     if (stepAsked != "the code")
                     {
-                        stepAsked = KeyboardInteractivePolicy.NamesCode(text) ? "the code" : "the answer";
+                        stepAsked = KeyboardInteractivePolicy.NamesCode(text, names) ? "the code" : "the answer";
                     }
 
                     return ask?.Invoke(AsServer(text));

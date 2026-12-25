@@ -24,16 +24,19 @@ public sealed partial class KeyboardInteractivePolicy
     private readonly Func<string, string?>? _password;
     private readonly Func<string, string?>? _ask;
     private readonly Func<string, string?>? _askEchoed;
+    private readonly string[] _names;
     private bool _passwordUsed;
 
     public KeyboardInteractivePolicy(
         Func<string, string?>? password,
         Func<string, string?>? ask,
-        Func<string, string?>? askEchoed = null)
+        Func<string, string?>? askEchoed = null,
+        params string[] names)
     {
         _password = password;
         _ask = ask;
         _askEchoed = askEchoed;
+        _names = names;
     }
 
     /// <summary>The answer, or null to refuse the method.</summary>
@@ -52,7 +55,7 @@ public sealed partial class KeyboardInteractivePolicy
             return _askEchoed is { } ask ? ask(PromptText(request)) : string.Empty;
         }
 
-        if (!_passwordUsed && _password is not null && AsksPassword(request))
+        if (!_passwordUsed && _password is not null && AsksPassword(request, _names))
         {
             _passwordUsed = true;
             return _password(PromptText(request));
@@ -65,16 +68,34 @@ public sealed partial class KeyboardInteractivePolicy
     /// Whether a hidden prompt gets the password (PLAN.md 2.3): one with words in it, none of which names a code. A
     /// prompt wrongly left out is still asked, in the server's own words; one wrongly let in gets the password.
     /// </summary>
-    public static bool AsksPassword(string request) => AccountWord().Replace(request, " ").Any(char.IsLetter) && !NamesCode(request);
+    public static bool AsksPassword(string request, params string[] names) =>
+        WithoutNames(request, names).Any(char.IsLetter) && !NamesCode(request, names);
 
     /// <summary>
     /// Whether a prompt asks for a code, a token, a PIN or another factor. An account in it (<c>Password for
-    /// me@codehost:</c>) is a name and says nothing.
+    /// me@codehost:</c>) is a name and says nothing, and so is one of the login's own <paramref name="names"/>, its
+    /// user and host (<c>Password for push01:</c>). Of a prompt with a notice above it (<c>Approved users only.</c>)
+    /// the words that a notice has as well count in the question alone, its last line.
     /// </summary>
-    public static bool NamesCode(string request) => CodeWords().IsMatch(AccountWord().Replace(request, " "));
+    public static bool NamesCode(string request, params string[] names)
+    {
+        string text = WithoutNames(request, names).TrimEnd();
+        string question = text[(text.LastIndexOfAny(['\n', '\r']) + 1)..];
+        return CodeWords().IsMatch(text) || WordsOfCodes().IsMatch(question.Any(char.IsLetter) ? question : text);
+    }
+
+    // A name without an @ only where a prompt has one: a user may be called code.
+    private static string WithoutNames(string request, string[] names) =>
+        names.Where(name => name.Length > 0).Aggregate(
+            AccountWord().Replace(request, " "),
+            (text, name) => Regex.Replace(
+                text,
+                $@"(?<=\bfor ['""]?){Regex.Escape(name)}(?![\w-])|(?<![\w-]){Regex.Escape(name)}(?='s )",
+                " ",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
 
     // The account alone, not what stands right beside it: OTP[me@host], and the languages that put no spaces.
-    [GeneratedRegex(@"[A-Za-z0-9._+$\\]*@[A-Za-z0-9.-]+")]
+    [GeneratedRegex(@"[A-Za-z0-9._%+$\\-]*@[A-Za-z0-9._-]+")]
     private static partial Regex AccountWord();
 
     // Most are parts of words, since German, Dutch and the Nordic languages write them together with others
@@ -86,15 +107,21 @@ public sealed partial class KeyboardInteractivePolicy
         @"c[oó]d(?:e|i|\b)|(?<!adgangs)k[oó]d(?!eord)|kood|код|コード|番号|코드|인증|보안카드|(?<!密)[码碼]|επαλήθευσ|קוד|رمز|कोड|รหัส(?!ผ่าน)|mã xác" +
         // what makes the code or stands for it, and what a server says to one
         @"|token|jeton|令牌|短信|(?<![a-z0-9])pin(?![a-z0-9])|\bпин\b|otp(?![a-z0-9])|(?<![a-z0-9])(?:[2m]fa|sms|duo|u2f|(?:sms|push|photo|m)?tan)(?![a-z0-9])" +
-        @"|authenticator|authy|google|yubikey|secur ?id|passkey|s/key|grid|phone|mobile|number|digit|push|approve|\bstep\b" +
-        @"|challenge|response|r[eé]ponse|respuesta|antwort|question" +
+        @"|authenticator|authy|yubikey|secur ?id|passkey|s/key|challenge|response|r[eé]ponse|respuesta|antwort" +
         // a password for one use is a code
-        @"|one[- ]?time|temporary|dynamic|eng[aå]ng|einmal|eenmalig|usage unique|solo uso|uso [uú]nico|monouso|kertak|jednor[aá]z|egyszer|одноразов|tek kullan|μίας χρήσης|ワンタイム|一次性|动态|動態|일회용" +
-        // the second factor or password; SSSD's "First Factor" is the password, and so is what a Cisco switch asks
-        // below "User Access Verification"
-        @"|(?<!user access )v[eé]rif|second|(?<![a-z0-9])2nd|zweite|(?<!\b(?:first|erster|premier|första|første|primer|primo|primeiro|primul|eerste|první) )fa(?:[ck]t(?:o|eu)r|tor|ttore)\b",
+        @"|one[- ]?time|eng[aå]ng|einmal|eenmalig|usage unique|solo uso|uso [uú]nico|monouso|kertak|jednor[aá]z|egyszer|одноразов|tek kullan|μίας χρήσης|ワンタイム|一次性|动态|動態|일회용" +
+        // the second factor; SSSD's "First Factor" is the password, and so is what a Cisco switch asks below
+        // "User Access Verification"
+        @"|(?<!user access )v[eé]rif|(?<!\b(?:first|erster|premier|första|første|primer|primo|primeiro|primul|eerste|první) )fa(?:[ck]t(?:o|eu)r|tor|ttore)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CodeWords();
+
+    // What a question for a code may say instead, and any other text too; and the second password, which is another one.
+    [GeneratedRegex(
+        @"google|grid|phone|mobile|number|digit|push|approve|\bstep\b|\bpress\b|temporary|dynamic|question|\banswer|(?:backup|recovery) key" +
+        @"|second(?!s)|(?<![a-z0-9])2nd|zweite|deuxi[eè]me|segund|tweede|втор|第二",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WordsOfCodes();
 
     /// <summary>
     /// The server's question: its last line on one line, and the lines above it as

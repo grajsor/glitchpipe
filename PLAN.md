@@ -195,10 +195,12 @@ The form's authentication `method` is one of:
     the usual login modules and of the languages they are translated to (`code`,
     `passcode`, `token`, `OTP`, `PIN`, `one-time`, `verification`, `second factor`,
     `phone`, `challenge`; `kod`, `Einmal…`, `usage unique`, `код`, `验证码`, `인증번호` and
-    the like). An account in the prompt (`Password for me@codehost:`) does not count,
-    and neither do SSSD's `First Factor`, a Cisco switch's `User Access Verification`
-    and the Danish `adgangskode`, which are the password. No list is complete, so where
-    the password is typed for such a prompt the question is the server's words, not the
+    the like). An account in the prompt (`Password for me@codehost:`) does not count, nor
+    does the login's own user or host (`Password for push01:`). A notice above the
+    question (`Approved users only.`) counts only with a word that means nothing else,
+    such as `code` or `token`. SSSD's `First Factor`, a Cisco switch's `User Access
+    Verification` and the Danish `adgangskode` are the password. No list is complete, so
+    where the password is typed for such a prompt the question is the server's words, not the
     app's `Password: `. A server that takes the password only this way gives the same
     three tries, each of them the whole login again, its code too. Once the password
     method has used up its tries, keyboard-interactive is not started.
