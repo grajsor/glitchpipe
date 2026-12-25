@@ -1902,6 +1902,8 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
+        // The start's own targets are built: a second start's may come. Their logins may wait for the user.
+        _startupBegun.TrySetResult();
         var starts = new List<Task>();
         foreach ((SessionView view, SavedSession session) in pending.Connects)
         {
@@ -5182,17 +5184,22 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>
     /// The start has no recorded or startup tabs to open: the drawer, the form or a named session comes after the
     /// notices, which have the keyboard. What the user or a second start opens meanwhile is recorded: a notice may
-    /// stand for hours. Not after Reopen, whose tabs come next.
+    /// stand for hours. Not after Reopen or an update, whose tabs come next.
     /// </summary>
     private Task WaitForNoticesAsync()
     {
-        _startupBegun.TrySetResult();
-        if (_reopenAfterCrash is not null)
+        // After an update there is always a record, and it may be empty.
+        if (_reopenAfterCrash is { } tabs && AnyOpenable(tabs, SavedSessionStore.Shared.Read().Sessions))
         {
             return Task.CompletedTask;
         }
 
         s_tabsRecordable = true;
+        if (_questions.Current is not null)
+        {
+            _startupBegun.TrySetResult();
+        }
+
         return WaitForAsync(() => _questions.Current is not null);
     }
 
