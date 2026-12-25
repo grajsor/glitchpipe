@@ -614,6 +614,7 @@ public partial class SettingsPage : UserControl
         SettingsCommands.Text = settings.Commands;
         ReopenTabsCheck.IsChecked = settings.ReopenTabs;
         CheckUpdatesCheck.IsChecked = settings.CheckForUpdates;
+        UpdateIntervalCombo.SelectedIndex = (int)settings.UpdatesEvery();
         foreach (KeyRow row in _keyRows)
         {
             row.Chord = settings.KeyMap[row.Info.Command];
@@ -820,6 +821,7 @@ public partial class SettingsPage : UserControl
             Commands = SettingsCommands.Text,
             ReopenTabs = ReopenTabsCheck.IsChecked == true,
             CheckForUpdates = CheckUpdatesCheck.IsChecked == true,
+            UpdateInterval = UpdateIntervalCombo.SelectedIndex >= 0 ? (CheckEvery)UpdateIntervalCombo.SelectedIndex : CheckEvery.Day,
             Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
         if (!AppSettings.TryValidate(settings, out string error))

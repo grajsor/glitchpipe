@@ -34,6 +34,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static bool _updateDismissed;
     private static bool _updateChecking;
     private static DispatcherTimer? _updateTimer;
+    private static long _updateCountedFrom; // the start's check, or its time with none; then each one the timer made
     private static UpdateResult? _updateResult;
     private static DispatcherTimer? _buildAgeTimer;
 
@@ -5364,6 +5365,11 @@ public partial class MainWindow : Window, ITabDragSink
             after.ApplyTheme();
         }
 
+        if (before.UpdatesEvery() != after.UpdatesEvery())
+        {
+            ScheduleUpdateCheck();
+        }
+
         foreach (MainWindow window in AppWindows.All)
         {
             window.ShowKeys();
@@ -5424,7 +5430,7 @@ public partial class MainWindow : Window, ITabDragSink
         _aboutContent = content;
         SetAboutVersionNote(_updateResult, _updateChecking);
         dialog.ShowOver();
-        _ = RunUpdateCheckAsync(manual: true);
+        _ = RunUpdateCheckAsync();
     }
 
     /// <summary>Closes About; the keyboard goes back to the active tab.</summary>
@@ -5446,7 +5452,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     // ----------------------------------------------------------------- update
 
-    /// <summary>30 s after the window shows, then every 24 hours while it runs (PLAN.md Updates).</summary>
+    /// <summary>30 s after the window shows, when the start checks, then at the chosen interval while it runs (PLAN.md Updates).</summary>
     private static void StartUpdateTimer()
     {
         if (_updateTimer is not null)
@@ -5469,13 +5475,43 @@ public partial class MainWindow : Window, ITabDragSink
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delayMs) };
         _updateTimer.Tick += async (_, _) =>
         {
-            _updateTimer!.Interval = TimeSpan.FromHours(24);
-            await RunUpdateCheckAsync();
+            bool check = _updateCountedFrom != 0 || AppSettings.Current.CheckForUpdates;
+            _updateCountedFrom = Environment.TickCount64;
+            ScheduleUpdateCheck();
+            if (check)
+            {
+                await RunUpdateCheckAsync();
+            }
         };
         _updateTimer.Start();
     }
 
-    private static async Task RunUpdateCheckAsync(bool manual = false)
+    /// <summary>Sets the timer for the next check while the app runs: after each one, and when the interval was changed.</summary>
+    private static void ScheduleUpdateCheck()
+    {
+        if (_updateTimer is null || _updateCountedFrom == 0)
+        {
+            return; // the start's comes first
+        }
+
+        _updateTimer.Stop();
+        TimeSpan? every = AppSettings.Current.UpdatesEvery() switch
+        {
+            CheckEvery.Hour => TimeSpan.FromHours(1),
+            CheckEvery.HalfDay => TimeSpan.FromHours(12),
+            CheckEvery.Week => TimeSpan.FromDays(7),
+            CheckEvery.Never => null,
+            _ => TimeSpan.FromDays(1),
+        };
+        if (every is { } interval)
+        {
+            double left = interval.TotalMilliseconds - (Environment.TickCount64 - _updateCountedFrom);
+            _updateTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1000, left));
+            _updateTimer.Start();
+        }
+    }
+
+    private static async Task RunUpdateCheckAsync()
     {
         if (_updateChecking)
         {
@@ -5486,7 +5522,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetAboutVersionNote(_updateResult, checking: true);
         try
         {
-            ApplyUpdateResult(await UpdateCheck.RunAsync(manual));
+            ApplyUpdateResult(await UpdateCheck.RunAsync());
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {

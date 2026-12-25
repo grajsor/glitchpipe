@@ -994,10 +994,31 @@
                                               Style="{StaticResource FormCheck}"
                                               Content="reopen the tabs from last time"
                                               automation:AutomationProperties.AutomationId="ReopenTabsCheck" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="updates">
+                                <StackPanel>
                                     <CheckBox x:Name="CheckUpdatesCheck"
                                               Style="{StaticResource FormCheck}"
-                                              Content="check for updates (once a day, from scm.safehex.se)"
+                                              Content="check when the app starts"
                                               automation:AutomationProperties.AutomationId="CheckUpdatesCheck" />
+                                    <DockPanel Style="{StaticResource FormRow}">
+                                        <TextBlock Text="while it runs" Style="{StaticResource FormLabel}" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <ComboBox x:Name="UpdateIntervalCombo"
+                                                      Width="{StaticResource ChoiceWidth}"
+                                                      ToolTip="how often to check while the app runs, counted from its start; About checks at once"
+                                                      automation:AutomationProperties.Name="Check for updates while the app runs"
+                                                      automation:AutomationProperties.AutomationId="UpdateIntervalCombo">
+                                                <ComboBoxItem Content="every hour" />
+                                                <ComboBoxItem Content="every 12 hours" />
+                                                <ComboBoxItem Content="every day" />
+                                                <ComboBoxItem Content="every week" />
+                                                <ComboBoxItem Content="never" />
+                                            </ComboBox>
+                                            <TextBlock Text="from scm.safehex.se" Style="{StaticResource FieldHint}" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
                             </HeaderedContentControl>
                         </StackPanel>
