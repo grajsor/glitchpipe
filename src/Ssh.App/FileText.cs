@@ -205,6 +205,13 @@ public static class FileText
     {
         var parts = new string?[Folder + 1];
         parts[Folder] = progress.ToFolder.Length > 0 ? FileWords.Visible(progress.ToFolder) : null;
+        if (progress.Waits is { } waits)
+        {
+            // Nothing is on its way: this is all there is to say, and it stays in a narrow row as the percentage does.
+            parts[Percentage] = waits;
+            return parts;
+        }
+
         parts[Route] = string.IsNullOrEmpty(progress.Route) ? null : progress.Route;
 
         bool counting = StillCounting(progress);

@@ -3407,7 +3407,7 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   or a text`.
 - What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
   channel of its own, several folders at a time there, those nearest the top first; the window, the terminal and a copy go on: with a text no more is on the way than for a copy. A server that
-  leaves a question on it without an answer for three minutes ends it, `stopped: the server did not answer`; from the fifth second on the line says how long it has been silent, ` · waiting for the server · 40 s`, until the next answer comes (a folder answers with its first names) (it answers one after the other, so behind slow folders the others wait too). No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
+  leaves a question on it without an answer for three minutes ends it, `stopped: the server did not answer`; from the fifth second on the line says how long it has been silent, ` · waiting for the server · 40 s`, until the next answer comes (a folder answers with its first names; it answers one after the other, so behind slow folders the others wait too). No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
   text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, on the server none in `/proc` and none the list gives 0 bytes (some of
   those never end; on this PC the list can be behind for a file that a program has open, so they are); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
 - `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
@@ -3562,7 +3562,7 @@ left`, along the bottom edge an `Acc` line as long as the share done, and a `×`
 that stops it (Escape in a list also stops it). Where the tab is too narrow for
 all of it the parts go in this order: the speed, the route, the sizes, the file
 count, the folder, the time left; the name (cut with `…` at the end), the
-percentage and the `×` always stay. When done the row says
+percentage and the `×` always stay. While it waits for a server that did not answer the last one, the right says only `waiting for the server · 12 s`. When done the row says
 `CopyReport.Summary` after a `✓` in `Ok`, or after a `!` in `Bad` with the
 row's border and the words in `Bad` when a file failed (no mark when it was
 stopped or nothing was copied, moved or deleted); it stays until its `×`
@@ -4000,7 +4000,7 @@ name counts one more for each 64 letters): the pane says `<folder>: only the fir
 `too many names in one folder`; for a search, the size of a folder and a change of permissions it is a folder that could not be read. Another folder, `Stop` and the tab's close end a
 list that is on its way. A stopped copy that the server holds up ends once nothing has moved for 5 s (at once, when that is so already), after 10 s at the latest:
 its channel is closed, and what still waited there hears so at once (while a server copies a block of a file itself, silent until that is done, only the 10 s count).
-A server that only paused does what it was asked later: for the rest of the minute that an answer has, the next work of that tab that writes on the server waits, and its row says
+A server that only paused does what it was asked later: for the rest of the minute that an answer has, the next copy, move, delete or save of that tab that writes on the server waits, and its row says
 `waiting for the server · 12 s`; a download starts at once. A server that answers nothing at all, not on a new channel either, can hold a stopped upload up for some 10 s more:
 it is still asked to delete the half files.
 

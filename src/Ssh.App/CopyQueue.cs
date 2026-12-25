@@ -73,7 +73,8 @@ public sealed record CopyProgress(
     long? BatchTotal = null,
     double BatchBytesPerSecond = 0,
     string? Route = null,
-    bool ForEdit = false);
+    bool ForEdit = false,
+    string? Waits = null);
 
 public sealed record CopyProblem(string Name, string Reason);
 
@@ -630,7 +631,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 if (clock.Elapsed > StopWait || (!_copiesThere && IsQuiet(StopQuiet)))
                 {
-                    HoldPlaces();
+                    HoldPlaces(stopped);
                     LeaveChannel();
                     CloseSilent();
                     Moved();
@@ -657,8 +658,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// next copy's half file in place, a late delete take a new file away. So for the rest of the minute that an answer has,
     /// this queue writes nothing there, and no other tab writes where this one did.
     /// </summary>
-    private void HoldPlaces()
+    private void HoldPlaces(Batch? batch)
     {
+        if (batch is null || !WritesThere(batch))
+        {
+            return;
+        }
+
         long until = Interlocked.Read(ref _movedAt) + (long)RemoteFiles.AnswerWait.TotalMilliseconds;
         if (until > Interlocked.Read(ref _heldUntil))
         {
@@ -666,19 +672,27 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
+    private static bool WritesThere(Batch batch) =>
+        batch.Items.Any(item => ItemUsesServer(item) && (item.Direction != CopyDirection.ToHere || item.Work != FileWork.Copy));
+
     private async Task WaitForPlacesAsync(Batch batch)
     {
-        if (!batch.Items.Any(item => ItemUsesServer(item) && (item.Direction != CopyDirection.ToHere || item.Work != FileWork.Copy)))
+        if (!WritesThere(batch))
         {
-            return; // it only reads there
+            return;
         }
 
         CopyItem first = batch.Items[0];
         var waited = Stopwatch.StartNew();
-        while (!_stopped && Environment.TickCount64 < Interlocked.Read(ref _heldUntil))
+        while (!_stopped && _server.HasConnection && Environment.TickCount64 < Interlocked.Read(ref _heldUntil))
         {
-            Report(first.Entry.Name, first.ToFolder, 0, first.Entry.Size, first.Work, waited, $"waiting for the server · {(int)waited.Elapsed.TotalSeconds} s");
+            if ((int)waited.Elapsed.TotalSeconds is > 0 and int seconds)
+            {
+                Report(first.Entry.Name, first.ToFolder, 0, first.Entry.Size, first.Work, waited, waits: $"waiting for the server · {seconds} s");
+            }
+
             await Task.Delay(250).ConfigureAwait(false);
+            batch.BatchWatch.Restart(); // the wait is no part of its speed
         }
     }
 
@@ -695,7 +709,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             catch (TimeoutException)
             {
                 // The copy did not end in 5 s; closing the channel below ends it.
-                HoldPlaces();
+                HoldPlaces(_batch);
             }
         }
 
@@ -1023,7 +1037,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             int at = index++;
             bool small = IsSmall(item);
-            long asks = small ? AsksFor(item, batch) : 0;
+            long asks = small ? AsksFor(item) : 0;
+            if (asks > 0 && !HasRoomFor(asks) && StaysHere(item, batch))
+            {
+                asks = 0;
+            }
+
             if (!small)
             {
                 alive = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
@@ -1082,18 +1101,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>What a small file from the server has on the way at a time, at least.</summary>
-    private static long AsksFor(CopyItem item, Batch batch) =>
-        item.Direction == CopyDirection.ToHere && !StaysHere(item, batch) ? Math.Min(item.Entry.Size, ReadBlock) : 0;
+    private static long AsksFor(CopyItem item) => item.Direction == CopyDirection.ToHere ? Math.Min(item.Entry.Size, ReadBlock) : 0;
 
     /// <summary>Whether it is here already and, by its time in the list, is not copied.</summary>
     private static bool StaysHere(CopyItem item, Batch batch)
     {
-        if (!batch.SkipAll && !batch.OverwriteOlder)
+        // The server chose the name: one that is no plain file name here leads elsewhere.
+        string name = item.ToName ?? item.Entry.Name;
+        if ((!batch.SkipAll && !batch.OverwriteOlder) || FileNames.WindowsProblem(name) is not null)
         {
             return false;
         }
 
-        var here = new FileInfo(Path.Combine(item.ToFolder, item.ToName ?? item.Entry.Name));
+        var here = new FileInfo(Path.Combine(item.ToFolder, name));
         return here.Exists && (batch.SkipAll || !IsNewer(item.Entry.Changed, here.LastWriteTimeUtc));
     }
 
@@ -1592,6 +1612,16 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             catch (OperationCanceledException)
             {
+                // The last ones asked for may still be under way, and a late one would take a new file away. The server
+                // answers in order: with the answer to this they are done, and without one the places are held.
+                try
+                {
+                    _ = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (SftpException)
+                {
+                }
+
                 return;
             }
 
@@ -4438,7 +4468,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch, string? route = null)
+    private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch, string? route = null, string? waits = null)
     {
         Moved();
         if (done > 0)
@@ -4487,7 +4517,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             batchTotal,
             batchSeconds > 0 ? batchDone / batchSeconds : 0,
             route,
-            batch?.ForEdit == true);
+            batch?.ForEdit == true,
+            waits);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);

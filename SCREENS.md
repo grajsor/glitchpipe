@@ -1111,7 +1111,7 @@ moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Car
 at least 32 high, 10 px before the text and 6 after the last button, buttons
 `Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
 and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
-card's bottom edge as long as the share done; done, a `✓` in `Ok` or, when a file
+card's bottom edge as long as the share done; while it waits only `waiting for the server · 12 s`; done, a `✓` in `Ok` or, when a file
 failed, `!`, the words and the card's border in `Bad`, then `Show`/`Hide` when there are names. The not-saved row: the border
 in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
 line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
