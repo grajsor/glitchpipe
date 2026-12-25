@@ -12,32 +12,56 @@
     <!-- PLAN.md 7.1: a page in the app's one modal dialog, wider than a form. Its
          height is fixed, so that the window does not grow while the folders are read. -->
     <DockPanel>
-        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <DockPanel Style="{StaticResource FormRow}">
-                <TextBlock Text="which way" Style="{StaticResource FormLabel}" />
-                <ComboBox x:Name="WayCombo"
-                          SelectionChanged="WayCombo_SelectionChanged"
-                          automation:AutomationProperties.Name="which way"
-                          automation:AutomationProperties.AutomationId="SynchroniseWay">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+        <StackPanel x:Name="FieldsPart" DockPanel.Dock="Top" Margin="0,0,0,8">
+            <WrapPanel>
+                <DockPanel Style="{StaticResource FormRow}">
+                    <TextBlock Text="which way" Style="{StaticResource FormLabel}" />
+                    <ComboBox x:Name="WayCombo"
+                              SelectionChanged="WayCombo_SelectionChanged"
+                              automation:AutomationProperties.Name="which way"
+                              automation:AutomationProperties.AutomationId="SynchroniseWay">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </DockPanel>
+                <CheckBox x:Name="InsideBox"
+                          Content="also the folders inside"
+                          IsChecked="True"
+                          Margin="24,0,0,0"
+                          VerticalAlignment="Center"
+                          Checked="InsideBox_Changed"
+                          Unchecked="InsideBox_Changed"
+                          automation:AutomationProperties.AutomationId="SynchroniseInside" />
+            </WrapPanel>
+            <DockPanel Style="{StaticResource FormRow}" LastChildFill="True">
+                <TextBlock Text="skip" Style="{StaticResource FormLabel}" />
+                <TextBox x:Name="SkipField"
+                         Width="{Binding Width, ElementName=WayCombo}"
+                         ToolTip="files to leave out, such as *.log; a folder ends with /, such as node_modules/"
+                         TextChanged="SkipField_TextChanged"
+                         PreviewKeyDown="SkipField_PreviewKeyDown"
+                         automation:AutomationProperties.Name="skip"
+                         automation:AutomationProperties.AutomationId="SynchroniseSkip" />
+                <TextBlock x:Name="SkipProblem"
+                           Style="{StaticResource FieldHint}"
+                           Foreground="{StaticResource Bad}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           automation:AutomationProperties.LiveSetting="Polite"
+                           automation:AutomationProperties.AutomationId="SynchroniseSkipProblem" />
             </DockPanel>
-            <CheckBox x:Name="InsideBox"
-                      Content="also the folders inside"
-                      IsChecked="True"
-                      Margin="24,0,0,0"
-                      VerticalAlignment="Center"
-                      Checked="InsideBox_Changed"
-                      Unchecked="InsideBox_Changed"
-                      automation:AutomationProperties.AutomationId="SynchroniseInside" />
-        </WrapPanel>
+        </StackPanel>
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
+            <!-- The question's two take the place of the other two. -->
+            <StackPanel DockPanel.Dock="Right"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Top"
+                        Margin="16,0,0,0"
+                        PreviewMouseDown="Buttons_PreviewMouseDown">
                 <Button x:Name="StartButton"
                         Content="Start"
                         MinWidth="96"
@@ -46,10 +70,23 @@
                         IsEnabled="False"
                         Click="Start_Click"
                         automation:AutomationProperties.AutomationId="SynchroniseStart" />
-                <Button Content="Cancel"
+                <Button x:Name="CancelButton"
+                        Content="Cancel"
                         Margin="8,0,0,0"
                         Click="Cancel_Click"
                         automation:AutomationProperties.AutomationId="SynchroniseCancel" />
+                <Button x:Name="YesButton"
+                        MinWidth="96"
+                        Padding="18,5"
+                        Visibility="Collapsed"
+                        Click="Yes_Click"
+                        automation:AutomationProperties.AutomationId="SynchroniseYes" />
+                <Button x:Name="BackButton"
+                        Content="Back"
+                        Margin="8,0,0,0"
+                        Visibility="Collapsed"
+                        Click="Back_Click"
+                        automation:AutomationProperties.AutomationId="SynchroniseBack" />
             </StackPanel>
             <TextBlock x:Name="CountsText"
                        Foreground="{StaticResource Fg}"
@@ -94,21 +131,27 @@
                         <GridViewColumn x:Name="LeftNoteColumn">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding LeftNote}" Style="{StaticResource RowNote}" TextAlignment="Right" ToolTip="{Binding LeftChanged}" />
+                                    <DockPanel ToolTip="{Binding LeftChanged}">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding LeftNewer}" Style="{StaticResource RowMark}" />
+                                        <TextBlock Text="{Binding LeftNote}" Style="{StaticResource RowNote}" TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="ArrowColumn">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Button Content="{Binding Arrow}"
-                                            Style="{StaticResource RowArrow}"
-                                            IsEnabled="{Binding CanTurn}"
-                                            ToolTip="{Binding Words}"
-                                            ToolTipService.ShowOnDisabled="True"
-                                            Click="Arrow_Click"
-                                            automation:AutomationProperties.Name="{Binding Words}"
-                                            automation:AutomationProperties.AutomationId="SynchroniseArrow" />
+                                    <!-- Off with the fields while the window asks. -->
+                                    <Border IsEnabled="{Binding IsEnabled, ElementName=FieldsPart}">
+                                        <Button Content="{Binding Arrow}"
+                                                Style="{StaticResource RowArrow}"
+                                                IsEnabled="{Binding CanTurn}"
+                                                ToolTip="{Binding Words}"
+                                                ToolTipService.ShowOnDisabled="True"
+                                                Click="Arrow_Click"
+                                                automation:AutomationProperties.Name="{Binding Words}"
+                                                automation:AutomationProperties.AutomationId="SynchroniseArrow" />
+                                    </Border>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
@@ -122,7 +165,10 @@
                         <GridViewColumn x:Name="RightNoteColumn">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding RightNote}" Style="{StaticResource RowNote}" TextAlignment="Right" ToolTip="{Binding RightChanged}" />
+                                    <DockPanel ToolTip="{Binding RightChanged}">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding RightNewer}" Style="{StaticResource RowMark}" />
+                                        <TextBlock Text="{Binding RightNote}" Style="{StaticResource RowNote}" TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

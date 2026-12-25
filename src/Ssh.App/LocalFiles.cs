@@ -193,11 +193,20 @@ public sealed class LocalFiles : IFileSide
     /// <summary>FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS; .NET has a name only for the first.</summary>
     private const FileAttributes InCloud = (FileAttributes)0x441000;
 
+    /// <summary>
+    /// A link .NET gives no target for, as WSL makes them on a Windows drive: it looks like an empty file that
+    /// cannot be opened. The other files with such a mark are files: those kept in the cloud, and deduplicated ones.
+    /// </summary>
+    private static bool IsOtherLink(FileSystemInfo info) =>
+        info is FileInfo { Length: 0 } &&
+        (info.Attributes & (FileAttributes.ReparsePoint | InCloud)) == FileAttributes.ReparsePoint &&
+        LocalCopy.StandsForAnother(info.FullName);
+
     private static FileEntry Entry(FileSystemInfo info)
     {
         FileAttributes attributes = info.Attributes;
         string? target = (attributes & FileAttributes.ReparsePoint) != 0 ? info.LinkTarget : null;
-        FileKind kind = target is not null
+        FileKind kind = target is not null || IsOtherLink(info)
             ? FileKind.Link
             : (attributes & FileAttributes.Directory) != 0 ? FileKind.Folder : FileKind.File;
         long size = kind == FileKind.File && info is FileInfo file ? file.Length : 0;

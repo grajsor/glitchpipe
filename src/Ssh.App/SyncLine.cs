@@ -49,6 +49,9 @@ internal sealed class SyncLine(
     string? held = null,
     string? noCopy = null) : INotifyPropertyChanged
 {
+    /// <summary>Behind the time of a file that an older one is to replace.</summary>
+    private const string Newer = " · newer";
+
     private SyncWay _way;
     private SyncChoice _choice = SyncChoice.Leave;
 
@@ -84,13 +87,35 @@ internal sealed class SyncLine(
 
     public bool CanTurn => held is null;
 
+    /// <summary>An older file goes over a newer one.</summary>
+    public bool ReplacesNewer => (_choice, sign) is (SyncChoice.ToRight, PaneSign.Older) or (SyncChoice.ToLeft, PaneSign.Newer);
+
+    /// <summary>What it does is asked about first: something is lost by it.</summary>
+    public bool IsAsked => ReplacesNewer || _choice is SyncChoice.DeleteLeft or SyncChoice.DeleteRight;
+
     public string LeftName => NameOf(left);
 
     public string RightName => NameOf(right);
 
-    public string LeftNote => NoteOf(left);
+    public string LeftNote => NoteOf(left, Times.Left);
 
-    public string RightNote => NoteOf(right);
+    public string RightNote => NoteOf(right, Times.Right);
+
+    public string LeftNewer => ReplacesNewer && _choice == SyncChoice.ToLeft ? Newer : string.Empty;
+
+    public string RightNewer => ReplacesNewer && _choice == SyncChoice.ToRight ? Newer : string.Empty;
+
+    /// <summary>The longer of the two sizes and times, with the word that a turn of the arrow can put behind it.</summary>
+    public string LongestNote
+    {
+        get
+        {
+            (string Left, string Right) times = Times;
+            string one = NoteOf(left, times.Left) + (held is null && sign == PaneSign.Newer ? Newer : string.Empty);
+            string other = NoteOf(right, times.Right) + (held is null && sign == PaneSign.Older ? Newer : string.Empty);
+            return one.Length > other.Length ? one : other;
+        }
+    }
 
     public string? LeftChanged => ChangedOf(left);
 
@@ -205,7 +230,7 @@ internal sealed class SyncLine(
         SyncChoice.DeleteRight => Gone(right.Side),
         _ when held is null && noCopy is not null => $"left alone: {noCopy}",
         _ when held is null && !MayGo && Wanted(_way) is SyncChoice.DeleteLeft or SyncChoice.DeleteRight =>
-            "left alone: a link or something that could not be read is in it",
+            "left alone: something in it is left out or could not be read",
         _ => "left alone",
     };
 
@@ -230,9 +255,42 @@ internal sealed class SyncLine(
         return FileWords.Visible(part.Shown) + files;
     }
 
-    private static string NoteOf(SyncPart part) => part.Unread ? "could not be read" : part.Entry is { Kind: FileKind.File } entry
-        ? $"{FileText.Size(entry.Size)} · {FileText.Changed(entry.Changed.ToLocalTime(), DateTime.Now)}"
+    private static string NoteOf(SyncPart part, string time) => part.Unread ? "could not be read" : part.Entry is { Kind: FileKind.File } entry
+        ? $"{FileText.Size(entry.Size)} · {time}"
         : string.Empty;
+
+    /// <summary>
+    /// The files' times as the panes show them. This line is about which is the newer one: two that read the
+    /// same are both longer (PLAN.md 7.1), and have their seconds when only those tell them apart.
+    /// </summary>
+    private (string Left, string Right) Times
+    {
+        get
+        {
+            DateTime now = DateTime.Now;
+            DateTime one = (left.Entry?.Changed ?? default).ToLocalTime();
+            DateTime other = (right.Entry?.Changed ?? default).ToLocalTime();
+            (string Left, string Right) times = (FileText.Changed(one, now), FileText.Changed(other, now));
+            if (times.Left != times.Right || left.Entry?.Kind != FileKind.File || right.Entry?.Kind != FileKind.File)
+            {
+                return times;
+            }
+
+            // An hour of today, a day of this half year or a year, and so are both.
+            string[] longer = times.Left.Contains(':', StringComparison.Ordinal) ? ["HH:mm"]
+                : times.Left.Contains(' ', StringComparison.Ordinal) ? ["d MMM HH:mm"]
+                : ["yyyy-MM-dd", "yyyy-MM-dd HH:mm"];
+            string[] seconds = sign is PaneSign.Newer or PaneSign.Older ? [longer[^1] + ":ss"] : [];
+            foreach (string format in longer.Concat(seconds).TakeWhile(_ => times.Left == times.Right))
+            {
+                times = (In(one, format), In(other, format));
+            }
+
+            return times;
+
+            static string In(DateTime time, string format) => time.ToString(format, CultureInfo.InvariantCulture).ToLowerInvariant();
+        }
+    }
 
     /// <summary>With the seconds: two files can differ by three.</summary>
     private static string? ChangedOf(SyncPart part) => part.Entry is { Kind: FileKind.File } entry
