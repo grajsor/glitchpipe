@@ -3174,8 +3174,9 @@ line and its tooltip, the status line, the command line); the path field keeps
 the path as it is. Hidden names are dimmed (not on a selected row), and a folder's name is in `Acc`.
 The pane in use has an `Acc` border, and a pane is the one in use only after a
 key or a click. Enter
-or a double-click opens a folder (or a link to one), Backspace
-goes up and selects the folder it came from, Tab changes pane, Alt+F1 (`left
+or a double-click opens a folder (or a link to one) and shows a file, or a link to one, as `F3` does (it never runs, edits or
+changes anything; held down it does so once); a link that leads nowhere, or to what may not be read, says `<name>: <reason>` in `Bad`. Backspace
+goes up and selects the folder it came from, at a drive's top the drive, Tab changes pane, Alt+F1 (`left
 pane's side`) and Alt+F2 (`right pane's side`) switch their pane and give its
 list the keyboard, Ctrl+R reads
 both again, Insert marks a row and moves down (also from a row the arrows or a click
@@ -3185,14 +3186,25 @@ another folder clears them, a new folder starts fresh), the right mouse button m
 Insert does (below) (these and the F keys are the Keyboard page's
 defaults, 5), typing jumps to a name (searching as Windows does, a capital like a small letter; it
 goes there as an arrow would: marks stay, rows picked with Ctrl or Shift do not), Ctrl and Shift select
-as in Explorer, and a heading sorts (again reverses). A path field's Enter goes
-there and Escape puts the old path back; so does leaving the field without Enter (not for another
+as in Explorer, PgUp and PgDn go what the list shows, less a row, with files marked too, and a heading sorts (again reverses). The mouse's
+back and forward buttons over a pane go back and forward in it (below). A name, owner or group that is cut shows whole in a tooltip. A
+column that is made wider or narrower keeps that width while the tab is open, and `name` takes what the others leave. A path field's Enter goes
+there. It takes what people paste: a file's path (or a link's to one) shows its folder with the file selected and
+the keyboard on it; quotes around the whole path are left out; on this PC `%APPDATA%` and the like are filled in, `C:` is that drive's top, `\sub` is on the
+pane's own drive, `D:sub` is refused with `type the whole path`, and a separator at the end makes no difference (the same rules on the
+command line, but for the quotes, which are its own). Escape puts the old path back; so does leaving the field without Enter (not for another
 program or its own menu), and so does a key that acts on the rows: what stands over them is always their folder. A folder that cannot be opened says
 `<folder>: <reason>` in `Bad` and the pane stays where it was; on this PC so does one whose name ends with a dot or a
 space, and `F3` and `F4` on such a file: Windows drops that end, and would open the neighbour without it; a slow listing
-overtaken by a newer one is dropped. One selected link shows where it points; a local listing asks for a link
-target only on a reparse point.
-The status is `connected · <host>`, then ` · N selected, <size>`.
+overtaken by a newer one is given up. A folder that is not there after half a second says `opening <folder> …` until it is, and
+opening it again meanwhile does nothing. `changed` shows the time for today, day and month within about six months, also over a new year, and else
+the year; at midnight the rows shown are drawn anew.
+The status is `connected · <host>`; one selected file adds ` · <name>, <size>`, a folder its name alone until Space has counted it, a link
+` · <name> → <where it points>` (a server is asked for that once the row has been selected for a moment; a local listing asks only on a reparse point);
+more add ` · N selected, <size>`, with
+`and 3 folders` after the size for folders nobody has counted (`4 selected, 12 KB and 3 folders`; only folders: `3 folders selected`). What does not fit is whole in the line's tooltip, and a
+reason does not say the path a second time. While the connection is lost the line says so when that happens or changes, not over and over: what a
+command says meanwhile stays until the next command, selection or change, as it does with a connection.
 **The right mouse button marks,** as in Total Commander (2026-12-23). A right
 click on a row marks it, or unmarks it when it was selected, and gives it the
 keyboard without moving down. Dragging with the right button does to every row
@@ -3239,7 +3251,7 @@ The two sides act on what was pressed last also while a terminal beside the tab 
   another folder or the folder is counted again; the list's order does not change
   by it. While a name is being typed Space belongs to the name.
 - These four keys act only while a list has the keyboard: in a path field and on
-  the command line they type. Of all the keys here only back and forward repeat
+  the command line they type. Of all the keys here, F2 to F8 too, only back and forward repeat
   while they are held.
 - **Swap the panes:** Ctrl+U shows in each pane what the other showed: side,
   folder, rows, sorting, marks, the keyboard's row and the counted sizes. Nothing is
@@ -3513,7 +3525,8 @@ every depth. A folder with no matching file is still made; a move leaves the
 left-out files where they are and so the folders that hold them. What a filter
 leaves out is not a problem and is not listed one by one: the report says
 ` · 5 left out` after the skipped part and before the failed part, with
-nothing else to say `nothing copied · 5 left out`; a folder left out counts as
+nothing else to say `nothing copied · 5 left out`; folders that were made or moved with no file in them count as folders (`2 folders
+copied`, `1 folder moved`), and only a copy that did nothing says `nothing copied`; a folder left out counts as
 one (not its contents), and the progress count and total count only what
 matches. `if it exists` holds for the whole batch: `overwrite` replaces the
 files there with no question, `skip` leaves them with no question, and
@@ -3632,8 +3645,8 @@ original and says `copied, but the original is kept: it could be the same
 file`, and before a write in place the two are read and compared as far as they
 are alike: with the same content it is skipped `the same file`. A folder
 moved into one that was there is removed only when the two are known to be two.
-An existing file asks first (F5, F6 and drags; typed copies
-overwrite) with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
+An existing file asks first, by the name it has there (F5, F6 and drags; typed copies
+overwrite), with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
 `Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
 copy: a file there is replaced only when the one being copied is more than 2 s
 newer, else skipped as `not newer`; the file the question was about is decided
@@ -3757,7 +3770,7 @@ copy goes quiet; one upload at a time, and a save during one starts one more, so
 the last bytes win. The copy is read, in one go and while the program may have it open, as Excel leaves a workbook, and a program can save
 again in any way while a save goes up: that save starts anew with the new bytes, up to five times, before it is a failure. While another copy of the tab
 runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`; stopping the copy does not stop them, and stopping the save itself takes a Replace back. Before uploading, a server file that changed since it was
-opened or last uploaded (size or changed time) asks `<name> changed on <host>
+opened (as it was when it was fetched, not as an older list showed it) or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`. It is looked at once more right before it is
 replaced: changed while the save was on its way, it asks then, but once a save: a file that changes again after the answer is a failure. What the app's own last save left there is no change of
@@ -3830,8 +3843,9 @@ edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
-**Viewing:** `F3 View` (or `View` in the row menu) shows a file, from either
-pane; a link to a file shows the file it points to; a folder, a link to
+**Viewing:** `F3 View` (or `View` in the row menu, or Enter or a double-click on it) shows a file, from either
+pane; `F3` and `F4` take the row the keyboard is on, whatever is marked, and the row menu's `View` and `Edit` the one row the menu is for (grey for
+several); a link to a file shows the file it points to; a folder, a link to
 anything else or `..` says `only a file can be viewed` in `Warn`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the command line, in a window of any size (a part of the tab
@@ -3893,7 +3907,7 @@ kept.
 current key. The buttons fill the tab's width and follow it (2026-12-23), equally
 wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
-losing the keyboard cancels, and the pane reloads with the keyboard on the new name, which is selected;
+losing the keyboard cancels (not to the field's own menu, another program or a question of the app's: the name stays, and the keyboard comes back to it), and the pane reloads with the keyboard on the new name, which is selected;
 with files marked the marks stay instead, so that F7 can make the folder they go to (a marked file that is renamed stays marked).
 A refused name says `<name>: <reason>` in `Bad`. With more than one marked, F2 opens the window of Rename many (above).
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
@@ -3901,7 +3915,10 @@ list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
 `delete <name> and everything in it from <host>? it cannot be undone`), here
 `move <name> to the Recycle Bin?`; the answer deletes only what was asked
-about, and a changed selection says `the selection changed · nothing deleted`.
+about, and a changed selection says `the selection changed · nothing deleted`. F8 again asks anew, about what is selected now.
+A folder of this PC can be renamed, moved and deleted while a pane of the app shows it or something in it.
+What Windows refuses says why: `it is open in another program`, `Windows does not allow it`; a file that is gone already counts as deleted.
+An upload that the server breaks off with a bare `Failure` after it took some of it says `the server could not write it, its disk may be full or your quota used up`.
 A server file that is there but that the server answers with a bare `Failure`
 (a Windows server does so for a locked file) says `<name>: the server could not
 open it, it may be in use`.
@@ -3910,7 +3927,8 @@ link by a delete, at any depth; its target stays.
 A file already there that no answer lets be replaced is skipped `already there`. The
 row menu (the right button held, or the menu key) has `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`,
 `Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, `New Folder` and `New File`; dragging between the panes copies, with Shift
-moves, and a drop from Explorer onto the server's pane copies. What is gone when it is read (7-Zip takes its files away as soon as they are dropped) is a
+moves, and a drop from Explorer onto the server's pane copies. A drop on a folder's row goes into that folder, on `..` into the folder above, and the
+row is lit as under the pointer while the drag is over it; anywhere else it goes into the folder shown. What is gone when it is read (7-Zip takes its files away as soon as they are dropped) is a
 failure in the copy's row: `it is not there any more · 7-Zip, for one, takes a file away as soon as it is dropped`. While moving or
 deleting the pill says `moving`/`deleting` and the close question says
 `stop the move…`/`stop deleting…`. Deletes here go to the Recycle Bin up to
