@@ -55,7 +55,7 @@ public partial class FilePane : UserControl
 
     // This PC's folder is watched; a change reads it again at most every 500 ms (PLAN.md 7.1).
     private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private FileSystemWatcher? _watcher;
+    private FolderWatcher? _watcher;
 
     /// <summary>The pane the watcher reports to: it changes when the panes swap.</summary>
     private StrongBox<FilePane>? _watchedBy;
@@ -86,6 +86,9 @@ public partial class FilePane : UserControl
         InitPattern();
         InitFilter();
         InitColumns();
+
+        // A row made anew under a drag is lit by the drag's next look.
+        RowsBuilt += _ => LightDrop(null);
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -124,6 +127,12 @@ public partial class FilePane : UserControl
 
     /// <summary>The rows were made anew: another folder, or this one read again and found changed.</summary>
     public event Action<FilePane>? RowsBuilt;
+
+    /// <summary>
+    /// Enter or a double-click on a file, or on a link that opened as no folder: with the reason why
+    /// not then, else null. The tab shows it as F3 does (PLAN.md 7.1).
+    /// </summary>
+    public event Action<FilePane, FileEntry, string?>? FileOpened;
 
     /// <summary>The star beside the drop-down was clicked (PLAN.md 7.1).</summary>
     public event Action<FilePane>? StarClicked;
@@ -476,33 +485,21 @@ public partial class FilePane : UserControl
 
         try
         {
-            var watcher = new FileSystemWatcher(Folder)
-            {
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size |
-                               NotifyFilters.LastWrite | NotifyFilters.Attributes,
-                IncludeSubdirectories = false,
-                InternalBufferSize = 64 * 1024,
-            };
             var watchedBy = new StrongBox<FilePane>(this);
-            watcher.Created += (_, _) => Changed(watchedBy);
-            watcher.Deleted += (_, _) => Changed(watchedBy);
-            watcher.Changed += (_, _) => Changed(watchedBy);
-            watcher.Renamed += (_, _) => Changed(watchedBy);
+
             // Too many changes at once, or the folder went away: read it all
             // again, with a new watcher, since this one has stopped (review F097).
-            watcher.Error += (_, _) => Dispatcher.InvokeAsync(() =>
+            _watcher = new FolderWatcher(Folder, () => Changed(watchedBy), ended => Dispatcher.InvokeAsync(() =>
             {
                 FilePane pane = watchedBy.Value!;
-                if (ReferenceEquals(pane._watcher, watcher))
+                if (ReferenceEquals(pane._watcher, ended))
                 {
                     pane._watcher = null;
-                    watcher.Dispose();
+                    ended.Dispose();
                 }
 
                 pane.StartChanged();
-            });
-            watcher.EnableRaisingEvents = true;
-            _watcher = watcher;
+            }));
             _watchedBy = watchedBy;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
@@ -511,7 +508,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>On the watcher's thread: the first change of a burst starts the 500 ms timer.</summary>
+    /// <summary>On another thread, the watcher's mostly: the first change of a burst starts the 500 ms timer.</summary>
     private void Changed(StrongBox<FilePane> watchedBy) => Dispatcher.InvokeAsync(() => watchedBy.Value!.StartChanged());
 
     private void StartChanged()
@@ -589,7 +586,18 @@ public partial class FilePane : UserControl
             return;
         }
 
-        _selectAfter = Path.GetFileName(Folder.TrimEnd('\\', '/'));
+        if (Side is LocalFiles)
+        {
+            // A drive's row is called D:\.
+            _selectAfter = parent.Length == 0 ? Path.GetPathRoot(Folder) : Path.GetFileName(Folder.TrimEnd('\\', '/'));
+        }
+        else
+        {
+            // Here a \ is a letter like any other.
+            string folder = Folder.TrimEnd('/');
+            _selectAfter = folder[(folder.LastIndexOf('/') + 1)..];
+        }
+
         await GoAsync(parent).ConfigureAwait(true);
     }
 
@@ -961,7 +969,8 @@ public partial class FilePane : UserControl
             }
         }
 
-        if (_marking && Keyboard.Modifiers == ModifierKeys.None &&
+        // A page is ours with no marks too: WPF's is a row longer, and none of the rows seen stays in sight.
+        if ((_marking || e.Key is Key.PageUp or Key.PageDown) && Keyboard.Modifiers == ModifierKeys.None &&
             e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
             e.Handled = true;
@@ -1017,7 +1026,7 @@ public partial class FilePane : UserControl
             case Key.Enter when (Keyboard.Modifiers & ModifierKeys.Control) == 0:
                 // Ctrl+Enter is another command's, or no one's when its key was changed.
                 e.Handled = true;
-                if (e.IsRepeat)
+                if (FileView.IsHeld(e))
                 {
                     // Held on from a field or a folder just opened: one press opens one thing.
                     return;
@@ -1067,10 +1076,33 @@ public partial class FilePane : UserControl
         }
     }
 
+    /// <summary>The mouse's back and forward buttons, anywhere over the pane: its folder back and forward (PLAN.md 7.1).</summary>
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnPreviewMouseDown(e);
+        if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (HoldsRow)
+        {
+            // The row under another button belongs to the folder shown.
+            return;
+        }
+
+        // On this pane, and the keyboard on its row, as from its menu.
+        FocusRowInSight();
+        Activated?.Invoke(this);
+        KeyRequested?.Invoke(e.ChangedButton == MouseButton.XButton1 ? KeyCommand.FileBack : KeyCommand.FileForward);
+    }
+
     private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
-        // The right button marks (PLAN.md 7.1); any other clears the marks.
-        if (e.ChangedButton != MouseButton.Right && RowAt(e.OriginalSource) is not null)
+        // The left button clears the marks (PLAN.md 7.1); the right one marks.
+        if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is not null)
         {
             _marking = false;
         }
@@ -1260,19 +1292,28 @@ public partial class FilePane : UserControl
             : DragDropEffects.None;
     }
 
-    private void List_DragLeave(object sender, DragEventArgs e) => OleDrag.ShowsMove = false;
+    private void List_DragLeave(object sender, DragEventArgs e)
+    {
+        OleDrag.ShowsMove = false;
+        LightDrop(null);
+    }
 
+    /// <summary>
+    /// DragEnter too: from one cell of a row to the next WPF raises a leave and an enter, and the row would go dark in between.
+    /// </summary>
     private void List_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        e.Effects = EffectFor(e);
+        (e.Effects, _, FileRow? row) = DropPlace(e);
+        LightDrop(row);
     }
 
     private void List_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        e.Effects = EffectFor(e);
+        (e.Effects, string folder, _) = DropPlace(e);
         OleDrag.ShowsMove = false;
+        LightDrop(null);
         if (e.Effects == DragDropEffects.None)
         {
             return;
@@ -1281,14 +1322,14 @@ public partial class FilePane : UserControl
         if (_drag is { } drag)
         {
             bool move = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
-            RowsDropped?.Invoke(drag.Source, this, drag.Side, Side, drag.Folder, drag.Entries, Folder, move);
+            RowsDropped?.Invoke(drag.Source, this, drag.Side, Side, drag.Folder, drag.Entries, folder, move);
             return;
         }
 
         if (Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop) &&
             e.Data.GetData(DataFormats.FileDrop) is string[] paths)
         {
-            PathsDropped?.Invoke(this, Side, Folder, paths);
+            PathsDropped?.Invoke(this, Side, folder, paths);
         }
     }
 
@@ -1410,6 +1451,8 @@ public partial class FilePane : UserControl
             return;
         }
 
+        // The list scrolls by whole rows, so what it shows is counted in rows.
+        int page = Math.Max(1, (int)(FindScroller(List)?.ViewportHeight ?? 0) - 1);
         int index = _cursor is null ? 0 : IndexOfCursor();
         int target = key switch
         {
@@ -1417,13 +1460,41 @@ public partial class FilePane : UserControl
             Key.Down or Key.Right => Math.Min(_rows.Count - 1, index + 1),
             Key.Home => 0,
             Key.End => _rows.Count - 1,
-            Key.PageUp => Math.Max(0, index - 10),
-            Key.PageDown => Math.Min(_rows.Count - 1, index + 10),
+            Key.PageUp => Math.Max(0, index - page),
+            Key.PageDown => Math.Min(_rows.Count - 1, index + page),
             _ => index,
         };
         _cursor = _rows[target];
         _cursorIndex = target;
+        if (_marking)
+        {
+            FocusCursor();
+            return;
+        }
+
+        // With no marks the row it reaches is the selection, as with an arrow, and so is `..`, which FocusCursor leaves out.
+        _picked = false;
+        SelectOnly(_cursor);
         FocusCursor();
+        if (_cursor.IsUp)
+        {
+            SelectOnly(_cursor);
+        }
+
+        List.StartRangeAt(_cursor);
+    }
+
+    private void SelectOnly(FileRow row)
+    {
+        _syncing = true;
+        try
+        {
+            List.SelectRows([row]);
+        }
+        finally
+        {
+            _syncing = false;
+        }
     }
 
     /// <summary>The cursor's place, kept from the last move so marking does not scan every row (vetting G-10).</summary>
@@ -1586,10 +1657,27 @@ public partial class FilePane : UserControl
         if (row.Entry.Kind == FileKind.Folder)
         {
             await GoAsync(Side.Join(Folder, row.Entry.Name)).ConfigureAwait(true);
+            return;
         }
-        else if (row.Entry.Kind == FileKind.Link)
+
+        // With Ctrl or Shift a click picks rows, and Enter is not F3.
+        bool view = Keyboard.Modifiers == ModifierKeys.None;
+        string? noFolder = null;
+        if (row.Entry.Kind == FileKind.Link)
         {
-            await GoAsync(Side.Join(Folder, row.Entry.Name), quiet: true).ConfigureAwait(true);
+            bool local = Side is LocalFiles;
+            string folder = Folder;
+            noFolder = await GoAsync(Side.Join(folder, row.Entry.Name), quiet: true).ConfigureAwait(true);
+            if (noFolder is null || _stopped || !Shows(local, folder))
+            {
+                // It is open, or another folder was asked for meanwhile.
+                return;
+            }
+        }
+
+        if (view)
+        {
+            FileOpened?.Invoke(this, row.Entry, noFolder);
         }
     }
 
@@ -1661,6 +1749,9 @@ public partial class FilePane : UserControl
         // WPF raises this for two quick right clicks too.
         if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row)
         {
+            // This press opens the row: moved on, it drags none and selects none.
+            _dragStart = null;
+            List.ReleaseMouseCapture();
             await OpenAsync(row).ConfigureAwait(true);
         }
     }
@@ -1844,6 +1935,7 @@ public partial class FilePane : UserControl
     {
         private long? _counted;
         private PaneSign? _sign;
+        private bool _takesDrop;
 
         public FileRow(FileEntry entry, bool up, bool local, DateTime now)
         {
@@ -1875,7 +1967,10 @@ public partial class FilePane : UserControl
 
         public string SizeText { get; private set; }
 
-        /// <summary>What was counted in this folder, null when nothing was. Only this and <see cref="Sign"/> change in a row.</summary>
+        /// <summary>
+        /// What was counted in this folder, null when nothing was. Only this, <see cref="Sign"/>, <see cref="ChangedText"/> and
+        /// <see cref="TakesDrop"/> change in a row.
+        /// </summary>
         public long? Counted
         {
             get => _counted;
@@ -1900,6 +1995,20 @@ public partial class FilePane : UserControl
                 {
                     _sign = value;
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+                }
+            }
+        }
+
+        /// <summary>A drag is over the row, and a drop goes into its folder.</summary>
+        public bool TakesDrop
+        {
+            get => _takesDrop;
+            set
+            {
+                if (_takesDrop != value)
+                {
+                    _takesDrop = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TakesDrop)));
                 }
             }
         }

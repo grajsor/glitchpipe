@@ -94,7 +94,7 @@ public partial class FilePane
 
         public required (FileSort By, bool Descending) BuiltSort { get; init; }
 
-        public required FileSystemWatcher? Watcher { get; init; }
+        public required FolderWatcher? Watcher { get; init; }
 
         public required StrongBox<FilePane>? WatchedBy { get; init; }
 

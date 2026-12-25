@@ -226,7 +226,10 @@ public sealed class LocalFiles : IFileSide
 
         if (Directory.Exists(oldPath))
         {
-            Directory.Move(oldPath, newPath);
+            using (FolderWatcher.LetGo([oldPath]))
+            {
+                Directory.Move(oldPath, newPath);
+            }
         }
         else
         {
