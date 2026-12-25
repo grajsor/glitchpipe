@@ -227,7 +227,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                     RightPane.GoAsync(RightPane.Side.Home)).ConfigureAwait(true);
                 ActivatePane(RightPane);
                 UpdatePrompt();
-                RightPane.FocusList();
+
+                // The folders came when they did: not from the drawer, say, or a path typed meanwhile.
+                if (Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false } &&
+                    !(Keyboard.FocusedElement is TextBox field && IsAncestorOf(field)))
+                {
+                    RightPane.FocusList();
+                }
             }
 
             DragTrace.Write("files loaded");
@@ -2991,8 +2997,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        // Not held on from the press that closed a filter: one press does one thing. In a field it is the field's.
-        if (e.Key == Key.Escape && _copying && !e.IsRepeat && e.OriginalSource is not TextBox)
+        // Not held on from the press that closed a filter: one press does one thing. In a field, or on the
+        // command line (WPF's focus is nowhere then), it is theirs.
+        if (e.Key == Key.Escape && _copying && !e.IsRepeat && e.OriginalSource is not TextBox &&
+            !(e.OriginalSource is DependencyObject from && Console.IsAncestorOf(from)))
         {
             e.Handled = true;
             _queue?.Stop();

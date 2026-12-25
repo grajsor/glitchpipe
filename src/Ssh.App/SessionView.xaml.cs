@@ -1414,13 +1414,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (Dispatcher.CheckAccess())
         {
-            FocusForConnect();
+            FocusTerminalByItself();
             return;
         }
 
         try
         {
-            Dispatcher.Invoke(FocusForConnect);
+            Dispatcher.Invoke(FocusTerminalByItself);
         }
         catch (TaskCanceledException)
         {
@@ -2598,7 +2598,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             RdpEndedTitle.Text = TabTitle;
             ShowRdpEndedText(_rdpEndReason.Length > 0 ? ReasonText.ForCard(_rdpEndReason) : StatusText.Text);
-            if (IsActive)
+            if (IsActive && Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false })
             {
                 RdpEndedReconnect.Focus();
             }
@@ -5075,7 +5075,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool jumpTypedPassphrase = false;
         SavedLogin own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
         List<SavedLogin> logins = [own]; // in the order they are made, the tab's own last
-        FocusForConnect();
+        FocusTerminalByItself();
 
         // What is saved for this login: its session's own, else one for exactly its user, host and port.
         string? savedTarget = SavedPasswordTarget();
@@ -5595,7 +5595,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CloseConnectedForm();
         if (!IsFormShown)
         {
-            FocusForConnect();
+            FocusTerminalByItself();
         }
 
         // What a lost connection must ask for before it can retry (PLAN.md 3.7). One typed and saved in the same go is a saved one.
@@ -7794,19 +7794,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowMessage($"{reason} · close this tab and open a new one", "Bad");
     }
 
-    /// <summary>A connect the user asked for takes the keyboard; the tab's own retry leaves it where somebody types.</summary>
-    private void FocusForConnect()
-    {
-        if (_retrying)
-        {
-            FocusTerminalByItself();
-            return;
-        }
-
-        FocusTerminal();
-    }
-
-    /// <summary>Nobody pressed anything here just now: not from the find bar, the drawer, a card, a menu, a question or a dialog (PLAN.md 3.7).</summary>
+    /// <summary>For a connection, which arrives when it does: not from the find bar, the drawer, a card, a menu, a question or a dialog (PLAN.md 3.7).</summary>
     private void FocusTerminalByItself()
     {
         if (!FindBar.IsKeyboardFocusWithin && Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false })
@@ -7814,8 +7802,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             FocusTerminal();
         }
     }
-
-    private bool _retrying; // RetryAsync's connect, from the timer (r too, but then the terminal has the keyboard)
 
     private void FocusTerminal([CallerMemberName] string caller = "")
     {
@@ -9676,18 +9662,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connectCancel = null; // an earlier attempt's cancel is not this one's
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
         long started = Stopwatch.GetTimestamp();
-        _retrying = true;
-        bool connected;
-        try
-        {
-            connected = await ConnectAsync(retrying: true);
-        }
-        finally
-        {
-            _retrying = false;
-        }
-
-        if (connected)
+        if (await ConnectAsync(retrying: true))
         {
             CountAttempt(started); // for a connection that does not last
             if (!_connected)
@@ -10841,7 +10816,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         int before = KeyTracePath is null ? 0 : ScrolledBack();
-        if (_connecting && e.Key == Key.Escape && !_login.IsAsking && !FindBar.IsKeyboardFocusWithin)
+
+        // The find bar and the paste box, their buttons too: what is typed there is not the terminal's.
+        TextBox? field = FindBar.IsKeyboardFocusWithin ? FindField : PasteBox.Child is { IsKeyboardFocusWithin: true } ? PasteBoxText : null;
+        if (_connecting && e.Key == Key.Escape && !_login.IsAsking && field is null)
         {
             e.Handled = true;
             CancelConnect();
@@ -10853,9 +10831,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // ours (their keys are the Keyboard page's, PLAN.md 5).
         KeyMap keys = AppSettings.Current.KeyMap;
         bool copy = keys.Matches(KeyCommand.Copy, e);
-        if (e.OriginalSource is TextBox field)
+        if (field is not null)
         {
-            // The find field's and the paste box's own: what is typed there is not the terminal's.
             if (copy || keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e))
             {
                 e.Handled = true;

@@ -6305,10 +6305,9 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (sender is ContextMenu menu)
         {
-            menu.IsOpen = false;
+            menu.IsOpen = false; // its Closed says who has the keyboard then
         }
 
-        _active?.RefreshFocus();
         e.Handled = true;
     }
 

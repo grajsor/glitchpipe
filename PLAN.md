@@ -827,8 +827,8 @@ refusal should decide (7.1).
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
   still works. A terminal that says `press r` has the keyboard whenever its tab
   is selected, so `r` works after a tab switch, a closed drawer, a dismissed
-  question or a cancelled `Edit Session…` too. A connection that is lost, an attempt
-  and a login after it take the keyboard only when nobody types elsewhere: not from
+  question or a cancelled `Edit Session…` too. A connection, first or after a loss, its
+  questions and its end take the keyboard only when nobody types elsewhere: not from
   the find bar, nor from the drawer, a card, a menu, a sheet, a question or a dialog.
   Cancel or Escape (in the find bar it closes the bar) while an
   attempt is connecting ends the retrying: `[reconnect cancelled · press r to
