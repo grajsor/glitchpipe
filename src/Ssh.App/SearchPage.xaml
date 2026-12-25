@@ -131,7 +131,7 @@
                             <GridViewColumn Header="changed" Width="68" HeaderContainerStyle="{StaticResource FileHeadingLast}">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding ChangedText}" Style="{StaticResource RowNote}" TextAlignment="Right" ToolTip="{Binding ChangedFull}" />
+                                        <TextBlock Text="{Binding Row.ChangedText}" Style="{StaticResource RowNote}" TextAlignment="Right" ToolTip="{Binding ChangedFull}" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>

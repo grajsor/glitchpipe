@@ -52,17 +52,37 @@ public sealed class LocalFiles : IFileSide
         return Task.FromResult(Path.GetFullPath(path));
     }
 
-    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<FileEntry>>(() =>
+    public async Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default)
     {
-        if (folder.Length == 0)
+        Task<IReadOnlyList<FileEntry>> listed = Task.Run<IReadOnlyList<FileEntry>>(() =>
         {
-            return DriveInfo.GetDrives()
-                .Select(drive => new FileEntry(drive.Name, FileKind.Folder, 0, DateTime.MinValue, false))
-                .ToList();
-        }
+            if (folder.Length == 0)
+            {
+                return DriveInfo.GetDrives()
+                    .Select(drive => new FileEntry(drive.Name, FileKind.Folder, 0, DateTime.MinValue, false))
+                    .ToList();
+            }
 
-        return Enumerate(folder).ToList();
-    }, cancellationToken);
+            var entries = new List<FileEntry>();
+            foreach (FileEntry entry in Enumerate(folder))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                entries.Add(entry);
+            }
+
+            return entries;
+        }, cancellationToken);
+        try
+        {
+            return await listed.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Windows may hold it, for a drive that sleeps say: left alone, and what it ends with is nobody's fault to report.
+            _ = listed.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+    }
 
     /// <summary>What a folder holds, one by one as Windows gives it; not for the list of drives.</summary>
     internal static IEnumerable<FileEntry> Enumerate(string folder) =>

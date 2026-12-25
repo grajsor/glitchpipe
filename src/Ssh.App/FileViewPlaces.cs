@@ -58,6 +58,31 @@ public partial class FileView
             ? shown with { Side = _files, ReadAgain = true }
             : shown;
 
+    /// <summary>The last line <see cref="SayOpening"/> wrote.</summary>
+    private string _openingStatus = string.Empty;
+
+    /// <summary>
+    /// A folder that is not there after half a second is said until it is, the pane in use's
+    /// first; then the line is the usual one again. An open viewer's line stays.
+    /// </summary>
+    private void SayOpening()
+    {
+        if (_disposed || _viewerOpen)
+        {
+            return;
+        }
+
+        if ((_activePane.LateFolder ?? OtherPane(_activePane).LateFolder) is { } folder)
+        {
+            ShowStatus($"opening {(folder.Length == 0 ? "the drives" : folder)} …", "Dim");
+            _openingStatus = StatusLine.Text;
+        }
+        else if (StatusLine.Text == _openingStatus)
+        {
+            UpdateStatus();
+        }
+    }
+
     /// <summary>The other pane shows the side and folder of the pane in use; the keyboard stays.</summary>
     private async Task ShowSameFolderAsync()
     {
