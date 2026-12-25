@@ -61,6 +61,9 @@ public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime C
     /// </summary>
     public FileKind? NotAFile { get; init; }
 
+    /// <summary>The entry as synchronise takes it (<see cref="NotAFile"/>).</summary>
+    public FileEntry AsItIs => NotAFile is { } kind ? this with { Kind = kind } : this;
+
     /// <summary>A file of this PC whose content is only in the cloud: reading it would fetch it.</summary>
     public bool OnlyInCloud { get; init; }
 

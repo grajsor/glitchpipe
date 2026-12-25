@@ -1124,14 +1124,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         item.Work is FileWork.Copy or FileWork.Move && item.Entry.Kind == FileKind.File && item.Entry.Size <= SmallFile;
 
     /// <summary>
-    /// A folder's entries as items, in order; a link inside a copied folder is skipped. In a synchronise's
+    /// A folder's entries as items, in order; a link, a pipe or a device inside a copied folder is skipped. In a synchronise's
     /// folder (<paramref name="seen"/>) what its list left out is not a problem again, and nothing may be
     /// there yet where the others go.
     /// </summary>
     private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, SeenThere? seen, Func<FileEntry, CopyItem> item)
     {
-        foreach (FileEntry child in children)
+        foreach (FileEntry listed in children)
         {
+            FileEntry child = seen is null ? listed : listed.AsItIs;
             if (seen?.Inside?.LeavesOut(child) == true)
             {
                 continue;
@@ -1152,9 +1153,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 continue;
             }
 
-            if (child.Kind == FileKind.Link)
+            if (child.Kind is FileKind.Link or FileKind.Other)
             {
-                batch.Skipped.Add(new CopyProblem(child.Name, "a link"));
+                batch.Skipped.Add(new CopyProblem(child.Name, child.Kind == FileKind.Link ? "a link" : "not a file"));
                 continue;
             }
 
@@ -4353,7 +4354,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                             break;
                         case CopyDirection.ToServer:
                         case CopyDirection.OnThisPc:
-                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), batch.Filter, counted, stop).ConfigureAwait(false);
+                            await CountLocalAsync(Path.Combine(item.FromFolder, item.Entry.Name), item.Seen is not null, batch.Filter, counted, stop).ConfigureAwait(false);
                             break;
                         default:
                             throw new NotSupportedException("unknown copy direction");
@@ -4398,7 +4399,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return listing;
     }
 
-    private async Task CountLocalAsync(string path, FileFilter filter, Counted counted, CancellationToken stop)
+    private async Task CountLocalAsync(string path, bool synchronise, FileFilter filter, Counted counted, CancellationToken stop)
     {
         IReadOnlyList<FileEntry> entries;
         try
@@ -4420,9 +4421,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (entry.Kind == FileKind.Folder && filter.Takes(entry.Name, folder: true))
             {
-                await CountLocalAsync(Path.Combine(path, entry.Name), filter, counted, stop).ConfigureAwait(false);
+                await CountLocalAsync(Path.Combine(path, entry.Name), synchronise, filter, counted, stop).ConfigureAwait(false);
             }
-            else if (entry.Kind == FileKind.File && filter.Takes(entry.Name, folder: false))
+            else if ((synchronise ? entry.AsItIs : entry).Kind == FileKind.File && filter.Takes(entry.Name, folder: false))
             {
                 // A link inside a copied folder is skipped by the copy, so it is not counted.
                 counted.Files++;

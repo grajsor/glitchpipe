@@ -56,7 +56,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null, FileFilter? skip = n
     /// </summary>
     public bool LeavesOut(FileEntry child) => !_skip.Takes(child.Name, child.Kind == FileKind.Folder) || (child.Kind == FileKind.Folder
         ? Folders.TryGetValue(child.Name, out SeenFolder? folder) && folder.Unread
-        : (child.NotAFile ?? child.Kind) != FileKind.File && _leftOut.Contains(child.Name));
+        : child.Kind != FileKind.File && _leftOut.Contains(child.Name));
 
     /// <summary>The folder's own entries are the ones seen, and there are no others.</summary>
     public bool Holds(IReadOnlyCollection<FileEntry> now) =>
@@ -88,7 +88,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null, FileFilter? skip = n
 
     /// <summary>A plain file with the size and time of the one seen.</summary>
     public static bool IsSameFile(FileEntry was, FileEntry? now) =>
-        now is not null && was.Kind == FileKind.File && now.Kind == FileKind.File && was.Size == now.Size && was.Changed == now.Changed;
+        now is { Kind: FileKind.File, NotAFile: null } && was.Kind == FileKind.File && was.Size == now.Size && was.Changed == now.Changed;
 
     public static string Join(bool local, string folder, string name) =>
         local ? Path.Combine(folder, name) : folder == "/" ? "/" + name : folder + "/" + name;
@@ -108,7 +108,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null, FileFilter? skip = n
             }
 
             IReadOnlyList<FileEntry> here = await new LocalFiles().ListAsync(folder, stop).ConfigureAwait(false);
-            return [.. here.Select(entry => entry.NotAFile is { } kind ? entry with { Kind = kind } : entry)];
+            return [.. here.Select(entry => entry.AsItIs)];
         }
 
         var entries = new List<FileEntry>();
