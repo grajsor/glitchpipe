@@ -36,6 +36,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private int _left;
     private bool _wrap;
     private ViewerEncoding _encoding = ViewerEncoding.Utf8;
+
+    /// <summary>The encoding was read from the file's start, or the user chose it.</summary>
+    private bool _encodingKnown;
     private IReadOnlyList<ViewerLine> _lines = [];
     private string _status = string.Empty;
     private CancellationTokenSource? _stop;
@@ -193,7 +196,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             if (ReferenceEquals(_copying, copy))
             {
                 _copying = null;
-                Said?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)} · nothing was copied", "Bad");
+                Said?.Invoke($"nothing was copied · {source.Name}: {FileWords.Reason(ex.Message)}", "Bad");
             }
 
             return;
@@ -253,9 +256,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             }
         }
 
-        if (find && (offset < _start || offset >= _start + _count))
+        if ((offset < _start || offset >= _start + _count) && (find || HasFailed))
         {
-            return; // a find whose part of the file could not be read: the text stays
+            return; // that part of the file could not be read: the text stays
         }
 
         _top = offset;
@@ -434,9 +437,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             _wrap = value;
             _left = 0;
             Rebuild();
-            if (seen)
+            if (seen && !_loading)
             {
-                ShowFind();
+                ShowFind(); // not when it is on its way to another place
             }
         }
     }
@@ -452,6 +455,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             }
 
             _encoding = value;
+            _encodingKnown = true;
             ClearSelection();
             Rebuild();
             FindAgain();
@@ -484,6 +488,8 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _stop = new CancellationTokenSource();
         _turn = new SemaphoreSlim(1);
         _wrap = ViewerText.WrapByDefault(source.Name);
+        _encoding = ViewerEncoding.Utf8;
+        _encodingKnown = false;
         _top = 0;
         _left = 0;
         _count = 0;
@@ -492,14 +498,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         try
         {
             await LoadWindowAsync(0, generation).ConfigureAwait(true);
-
-            // A newer file may be open by now: its bytes are not this one's (F6-8).
-            if (generation != _generation)
-            {
-                return;
-            }
-
-            _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
         }
         finally
         {
@@ -1152,7 +1150,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         {
             int edge = index < 0 ? 0 : _lines.Count - 1;
             int left = index - edge;
-            (long start, int count) = (_start, _count);
+            (long first, long end) = (_lines[0].Offset, _start + _count);
             _top = _lines[edge].Offset;
             await LoadWindowAsync(_top, generation).ConfigureAwait(true);
             if (generation != _generation)
@@ -1162,7 +1160,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
             Rebuild();
             index = IndexAtTop() + left;
-            if (left < 0 ? _start >= start : _start + _count <= start + count)
+            if (_lines.Count == 0 || (left < 0 ? _lines[0].Offset >= first : _start + _count <= end))
             {
                 // Nothing more came: a screenful of what is there stays.
                 index = left < 0 ? 0 : Math.Max(IndexAt(from), _lines.Count - Rows());
@@ -1198,6 +1196,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         // shown from there, never skipped to its end (review F051).
         int before = (int)Math.Clamp(_top - _start, 0, _count);
         int skip = ViewerText.PartialLineLength(_buffer.AsSpan(0, before), _start, _encoding);
+        if (skip == before)
+        {
+            // All of it before the wanted row is a line that began earlier: shown too, or there is no way up into it.
+            skip = ViewerText.PartialLineLength([], _start, _encoding);
+        }
+
         long first = _start + skip;
 
         int wrap = _wrap ? Columns() : 0;
@@ -1291,7 +1295,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private async Task LoadWindowAsync(long top, int generation)
     {
-        // A second and a third try only where the file is much shorter than it was.
+        // A second and a third try only where the file is shorter than it was.
         for (int tries = 0; tries < 3 && _source is not null; tries++)
         {
             (long start, int wanted) = ViewerText.Window(Math.Clamp(top, 0, _length), _length);
@@ -1313,9 +1317,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 }
 
                 SetLength(read > 0 || start == 0 ? start + read : Math.Min(start, length));
-                if (read == 0 && start > 0)
+                if (start > 0 && start + read < top && (tries < 2 || read == 0))
                 {
-                    continue;
+                    continue; // around its end as it is now
                 }
             }
 
@@ -1324,6 +1328,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             _start = start;
             _count = read;
             _linesFor = null; // the same place can hold something else by now
+            if (!_encodingKnown && start == 0)
+            {
+                _encodingKnown = true;
+                _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), _source.Name);
+            }
+
             return;
         }
     }
@@ -1384,6 +1394,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         _length = length;
         _top = Math.Min(_top, length);
+        _findFrom = Math.Min(_findFrom, length);
+        if (_find is { } find && find.Offset + find.Bytes > length)
+        {
+            _find = null; // it was in what is gone
+            PlaceCurrentFind();
+            FindChanged?.Invoke(string.Empty, false);
+        }
+
         _anchor = _anchor is { } anchor ? Math.Min(anchor, length) : null;
         _caret = _caret is { } caret ? Math.Min(caret, length) : null;
 

@@ -120,7 +120,7 @@ public sealed class LocalViewSource : IViewSource
     private LocalViewSource(string path)
     {
         _path = path;
-        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared);
+        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared, bufferSize: 0); // what it holds may be written anew
     }
 
     /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
@@ -170,6 +170,12 @@ public sealed class RemoteViewSource : IViewSource
     private readonly SftpFileStream _stream;
     private readonly string _path;
 
+    /// <summary>
+    /// SSH.NET keeps what it has read ahead, the file's end or a refusal too, until it is to read elsewhere: the
+    /// file may have grown since then, or may be read now.
+    /// </summary>
+    private bool _askAnew;
+
     private RemoteViewSource(RemoteFiles files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
@@ -205,6 +211,7 @@ public sealed class RemoteViewSource : IViewSource
         {
             try
             {
+                _askAnew = true;
                 return Length = _stream.Length;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -219,6 +226,12 @@ public sealed class RemoteViewSource : IViewSource
     {
         try
         {
+            if (_askAnew)
+            {
+                _askAnew = false;
+                _ = _stream.Seek(offset + (1024 * 1024), SeekOrigin.Begin);
+            }
+
             if (_stream.Position != offset)
             {
                 _ = _stream.Seek(offset, SeekOrigin.Begin);
@@ -229,6 +242,7 @@ public sealed class RemoteViewSource : IViewSource
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
             // Of any kind: the viewer may close the source while this reads.
+            _askAnew = true;
             throw new IOException(ex.Message, ex);
         }
     }, cancellationToken);
