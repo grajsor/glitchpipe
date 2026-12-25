@@ -4034,12 +4034,12 @@ an unknown word is `<word>: no such command · help lists them`. `rm` refuses
 is written: `<word>: you are in it`; a link is deleted, never followed, at any
 depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
 `rename` and `ln -s` act on the link itself. Three digits for `chmod` leave a folder's set-user and set-group bits as they are, as in
-a shell on Linux; four set them. An unquoted `~` or `~/` at the start of what `ln -s` points to is the home folder; the rest stays as typed.
+a shell on Linux; four set them. An unquoted `~` or `~/` at the start of what `ln -s` points to is the home folder; the rest stays as typed, a quoted `~/` too (Tab writes the home folder out there).
 `get` and `mget` skip what is no file, folder or link, `not a file`, as the panes do. A name typed with its dot is listed (`ls .bashrc`);
 `ls -l` shows the time of this year's files and the date with the year of older ones. A command that needs a name and has none says so, `rm: a name is needed`. Tab completes a command or a name
 on the side the command uses for that word, quoting the whole path and keeping a folder's
 quote open, keeping the typed folder and matching the server's case; several names give their common beginning or a list; at the first letter of a word it puts a name before it. The next key or Ctrl+C gives up a Tab that
-still waits for the server. A wide character (Chinese, Japanese, Korean, emoji) counts as the two cells it takes, so the caret is always in sight. A word runs to
+still waits for the server; another Tab waits with it. A wide character (Chinese, Japanese, Korean, emoji) counts as the two cells it takes, so the caret is always in sight. A word runs to
 the next blank, as in a shell (`"my dir"/*` is one name), and any quoted part
 makes it literal: no wildcard, and a quoted `~` alone is a name, never home, before a `/` too (`"~"/x`). A file or folder that is
 really named `~` is written `./~`, by Tab and by Ctrl+Enter, since `"~/` is home.
