@@ -3588,14 +3588,15 @@ once more with the server's size and time taken at the start, and only that copy
 can fail as `it changed during the copy`. A move to this PC is checked the same way
 before the file has its name; then, right before the original goes, once more: a difference there
 keeps both and reports `copied, but it changed meanwhile: the
-original is kept` (so does a log that has grown). A move to this PC, or between two drives here, writes the
+original is kept` (so does a log that has grown; over an old file here, whose place only a whole one takes, it is
+`it changed during the copy`). An original that is gone by then leaves the copy, when every byte came: it is the only one. A move to this PC, or between two drives here, writes the
 copy to the disk before the original is removed; when that fails the item
 fails with the reason and the original stays.
 When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same
 place continues from the part's length when the source's size and time are what
 they were and the part's first and last 64 KiB are the source's own (files unpacked from one archive all have one
-time); otherwise it starts again and replaces the part. Stop, Cancel and a
+time); otherwise, also when the server does not let the part be read back, it starts again and replaces the part. Stop, Cancel and a
 failure on this PC's side (a full disk, a locked file) still remove the part. A
 download's part is marked with the source's time when it is kept, so it
 continues after a restart too; an upload's part is remembered by its file tab, so
@@ -3715,8 +3716,9 @@ part. Both folders' final paths (links, junctions and subst drives resolved by
 `the same folder` only when the new name equals the old one ignoring case. A target equal to or under
 the item's own path at a path boundary is `into itself`. Two items of one name in one copy never write one file: the first to
 start has the name, the other is skipped `already there`, in every direction (on a server that tells `README` from `readme`, exactly
-that name). Two tabs of the app that send a file to one place on one server do not either: the second fails with
-`another copy is writing it`. Work between two PC folders needs no connection: its batches do not
+that name). Two tabs of the app that write to one place on one server (one address with one host key), by an upload or a copy on the
+server, do not either: the second fails with `another copy is writing it`, until the first's tab or connection is closed. A
+file that a typed `mput` or `mget` names twice is copied once. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
 and pace begin at the first batch that uses the server, once per run, and always
 ask the current connection. When the connection goes only waiting batches that

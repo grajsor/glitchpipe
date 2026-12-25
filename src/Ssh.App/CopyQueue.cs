@@ -559,6 +559,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
+        _closed = true;
         try
         {
             await Task.Run(DropChannel).WaitAsync(Session.CloseWait).ConfigureAwait(false);
@@ -2163,15 +2164,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             // its part is not a whole file (2026-12-10). A file larger at the end
             // than at the start, with every byte of that size written, has grown (a
             // log): what was written is what it held at the start, and the copy is
-            // kept (2026-12-23). A move looks once more after the rename, and keeps
-            // a grown file's original.
+            // kept (2026-12-23). A move keeps the original of a file that has changed,
+            // so there it never replaces an old file here; and with the original gone
+            // meanwhile, what came is the only one there is.
             (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
             bool same = before is { } from && after is { } to &&
                 done == from.Size && done == to.Size && from.Changed == to.Changed;
             if (!same)
             {
-                bool grown = before is { Size: > 0 } start && after is { } end && end.Size > start.Size && done == start.Size;
-                if (listed || !grown)
+                bool complete = before is { Size: > 0 } start && done == start.Size;
+                bool kept = work == FileWork.Move && after is null
+                    ? complete
+                    : complete && after?.Size > before?.Size && !(work == FileWork.Move && File.Exists(destination));
+                if (!kept || (listed && after is not null))
                 {
                     DeleteLocal(part);
                     if (listed) continue;
@@ -2241,6 +2246,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         (long Size, DateTime Changed)? after = await RemoteSourceAsync(remotePath).ConfigureAwait(false);
         long copied = new FileInfo(destination).Length;
+        if (after is null && copied == before?.Size)
+        {
+            return true; // somebody else removed it meanwhile: the file is here, and not there
+        }
+
         if (before is not { } from || after is not { } to || from.Size != to.Size || from.Changed != to.Changed || copied != to.Size)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, "copied, but it changed meanwhile: the original is kept"));
@@ -2346,7 +2356,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         string destination = _server.Join(toFolder, fileName);
 
         // Two of one name would write one part file: the first to start owns it, as here (review F032).
-        string named = ServerPathCase(destination) == StringComparison.Ordinal ? destination : destination.ToUpperInvariant();
+        string named = PlaceName(destination);
         if (batch.ServerWritten.Contains(named) || !batch.ServerClaims.TryClaim(named, localPath))
         {
             batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
@@ -2584,24 +2594,42 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private const string WrittenElsewhere = "another copy is writing it";
 
-    /// <summary>The server files that some tab of the app is sending a file to now.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> s_sending = new(StringComparer.Ordinal);
+    /// <summary>The server files that some tab of the app is writing now.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PlaceClaim> s_sending = new(StringComparer.Ordinal);
+
+    /// <summary>The tab is closed: a write that the server holds up still ends by itself, up to a minute later.</summary>
+    private volatile bool _closed;
 
     /// <summary>
-    /// The part file has a fixed name, so that a cut copy can go on. Two tabs that send to one place would remove each
-    /// other's, and put a half one in place. Null while another one has the place.
+    /// The part file has a fixed name, so that a cut copy can go on. Two tabs that write to one place would remove each
+    /// other's, and put a half one in place. Null while another one has the place; one whose tab or connection is gone
+    /// has it no more.
     /// </summary>
     private PlaceClaim? ClaimPlace(string named)
     {
-        string server = _server.Server;
-        string place = $"{server[(server.LastIndexOf('@') + 1)..]} {named}";
-        return s_sending.TryAdd(place, 0) ? new PlaceClaim(place) : null;
+        RemoteFiles server = _server;
+        var claim = new PlaceClaim($"{server.Machine} {named}", () => _closed || !server.HasConnection);
+        return ReferenceEquals(s_sending.AddOrUpdate(claim.Place, claim, (_, held) => held.IsOver() ? claim : held), claim) ? claim : null;
     }
 
-    private sealed class PlaceClaim(string place) : IDisposable
+    private sealed class PlaceClaim(string place, Func<bool> isOver) : IDisposable
     {
-        public void Dispose() => _ = s_sending.TryRemove(place, out _);
+        public string Place => place;
+
+        public Func<bool> IsOver => isOver;
+
+        /// <summary>Only its own: another copy may have taken the place over.</summary>
+        public void Dispose() => _ = s_sending.TryRemove(new KeyValuePair<string, PlaceClaim>(place, this));
     }
+
+    /// <summary>Another tab writes a part of this name now, since this one is closed: the late clean-up leaves it alone.</summary>
+    private bool IsTakenOver(string part) =>
+        _closed && part.EndsWith(".shh-part", StringComparison.Ordinal) &&
+        s_sending.TryGetValue($"{_server.Machine} {PlaceName(part[..^".shh-part".Length])}", out PlaceClaim? held) && !held.IsOver();
+
+    /// <summary>A server's name as it tells names apart: a Windows server does not by their case.</summary>
+    private static string PlaceName(string destination) =>
+        ServerPathCase(destination) == StringComparison.Ordinal ? destination : destination.ToUpperInvariant();
 
     /// <summary>The file here that is sent. An edit's is read while its program has it open.</summary>
     private Stream OpenToSend(string path)
@@ -2725,7 +2753,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
         }
 
-        if (expected is not null && there.Size > 0 && !_server.IsOpenSsh &&
+        if (expected is not null && !_server.IsOpenSsh &&
             await RemoteAttributesAsync(destination).ConfigureAwait(false) is { IsRegularFile: true, Size: 0 } emptied)
         {
             // A server that empties what is opened for writing has just done that: so it is still the one expected.
@@ -3369,18 +3397,25 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         using var local = OpenToSend(localPath);
+        try
+        {
+            await using SftpFileStream left = await OpenSourceAsync(part).ConfigureAwait(false);
+
+            // Somebody else's cut upload of that name, or an older one of this file, is not gone on with.
+            if (!await StartsWithAsync(local, left, seen.Size).ConfigureAwait(false))
+            {
+                return null;
+            }
+        }
+        catch (Exception ex) when (!IsGone(ex))
+        {
+            // An account that may only upload cannot read it back: then nobody can tell, and it starts over.
+            return null;
+        }
+
         ServerTarget file;
         try
         {
-            await using (SftpFileStream left = await OpenSourceAsync(part).ConfigureAwait(false))
-            {
-                // Somebody else's cut upload of that name, or an older one of this file, is not gone on with.
-                if (!await StartsWithAsync(local, left, seen.Size).ConfigureAwait(false))
-                {
-                    return null;
-                }
-            }
-
             file = new(part, await Channel().OpenUploadAsync(part, FileMode.Open, CancellationToken.None).ConfigureAwait(false), ServerTargetKind.File);
         }
         catch (SftpPathNotFoundException)
@@ -3630,6 +3665,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>Removes a part as the path it is: a planted link goes, its target stays.</summary>
     private async Task DeleteRemoteFileAsync(string path)
     {
+        if (IsTakenOver(path))
+        {
+            return;
+        }
+
         try
         {
             await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);
@@ -3715,9 +3755,22 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// </summary>
     private async Task<bool> IsPartOfAsync(string part, long length, string remotePath)
     {
-        await using var here = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
-        await using SftpFileStream there = await OpenSourceAsync(remotePath).ConfigureAwait(false);
-        return await StartsWithAsync(there, here, length).ConfigureAwait(false);
+        FileStream here;
+        try
+        {
+            here = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It has the access rules of the file it is to replace, which may not let the user read it.
+            return false;
+        }
+
+        await using (here)
+        {
+            await using SftpFileStream there = await OpenSourceAsync(remotePath).ConfigureAwait(false);
+            return await StartsWithAsync(there, here, length).ConfigureAwait(false);
+        }
     }
 
     private static async Task<bool> StartsWithAsync(Stream whole, Stream part, long length)

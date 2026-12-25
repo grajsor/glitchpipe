@@ -1051,7 +1051,17 @@ public sealed partial class CopyQueue
             {
                 return;
             }
+        }
 
+        using IDisposable? alone = ClaimPlace(PlaceName(destination));
+        if (alone is null)
+        {
+            batch.Failed.Add(new CopyProblem(entry.Name, WrittenElsewhere));
+            return;
+        }
+
+        if (found is not null)
+        {
             if (moveByCopy)
             {
                 if (found.IsSymbolicLink)
@@ -1501,6 +1511,11 @@ public sealed partial class CopyQueue
 
     private async Task TryDeleteServerFileAsync(string path)
     {
+        if (IsTakenOver(path))
+        {
+            return;
+        }
+
         try
         {
             await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);
