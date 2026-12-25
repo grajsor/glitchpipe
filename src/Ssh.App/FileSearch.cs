@@ -241,7 +241,16 @@ internal sealed class FileSearch(
             await using (file.ConfigureAwait(false))
             {
                 int reads = 0;
-                return await ViewerFind.ContainsAsync(file, size, text, stop, () => file.MaxReadAhead = server.ReadsAhead(reads++)).ConfigureAwait(false);
+                try
+                {
+                    return await ViewerFind.ContainsAsync(file, size, text, stop, () => file.MaxReadAhead = server.ReadsAhead(reads++)).ConfigureAwait(false);
+                }
+                catch (SshOperationTimeoutException)
+                {
+                    // It ends the search; the file's close, which nobody answers either, would hold that up as long again.
+                    server.Channel.OperationTimeout = TimeSpan.FromSeconds(1);
+                    throw;
+                }
             }
         }
         finally
