@@ -3423,7 +3423,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
 - A file on the server that a copy from this tab left half written (`incomplete on the server`, below) is newer than the whole one here. It is shown and always left alone,
   `a copy over it was cut: check it and copy it again`, until a copy has written it whole or both sides are the same. A folder that only the server has is left alone too when one is in it,
-  `a cut copy left a file in it half: check it and copy it again`: it would come here as a whole one.
+  `a cut copy left a file in it half: check it and copy it again`: copied, it would be here as a whole one, and it may be the only one there is.
 - A question about an earlier list goes when the window is opened again or another list is started: `Delete` always does the list it was asked for last.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
@@ -3468,9 +3468,11 @@ move in the same folder under a new name works; under the same name, also in
 another case, it is skipped `the same folder`. A file `x.shh-part` copied or
 moved to `x`, on one side or between the two, is skipped `the copy itself uses that name`
 (ignoring case) before anything is touched, whatever the folders: that is the part name the copy writes, and one folder can
-have two names (F2 renames such a file). Any other file whose name on the target side would end in `.shh-part` is
-skipped `a part of a copy that is not whole`, marked by itself or inside a folder, as Synchronise leaves it
-out: the copy of its neighbour `x` writes and removes that name itself. On this PC a path such as `D:sub` or
+have two names (F2 renames such a file). Any other file whose name on the target side would end in
+`.shh-part` is skipped, marked by itself or inside a folder that is copied file by file: `a part of a copy that is not
+whole`, or, when only the new name ends so, `a name that ends in .shh-part is the copy's own`. The copy of its neighbour
+`x` writes and removes that name itself. Synchronise leaves such a file out (one inside a folder is counted as left out),
+and the copy of an edit may have the name. On this PC a path such as `D:sub` or
 `\sub` is refused with `type the whole path`, and `D:` is the drive's root.
 
 Filters are lists separated by `;` with `*` and `?`, ignoring case on this PC

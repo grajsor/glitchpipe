@@ -144,9 +144,9 @@ internal sealed class FolderSync
             {
                 channel?.Dispose();
             }
-            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
             {
-                // The connection is already gone.
+                // The connection is already gone: the list that was read is as good.
             }
         }
     }

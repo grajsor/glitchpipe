@@ -398,7 +398,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             channel?.Dispose();
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // A dead channel is already gone.
         }
@@ -506,7 +506,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         string common = Common(matches, ignoreCase: !server);
-        if (common.Length > part.Length)
+        if (common.Length > part.Length || folderPart + common == "~")
         {
             string begun = folderPart + common;
             if (begun == "~")

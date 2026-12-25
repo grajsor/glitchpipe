@@ -2340,7 +2340,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}/~' && printf root > '{remote}/shh-root-1.txt'");
+        RemoteRun($"mkdir -p '{remote}/~' '{remote}/~$plan' && printf root > '{remote}/shh-root-1.txt'");
         try
         {
             (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
@@ -2357,7 +2357,7 @@ public sealed partial class LiveTests
                     Assert.AreEqual("root", RemoteRun($"cat '{remote}/shh-root-1.txt'").Trim(), "the file in the folder is still there");
 
                     // A folder really named ~: with the / after it, home would be meant.
-                    Assert.AreEqual("./~/", (await commands.CompleteAsync("rm -r ~", 7))?.Text);
+                    Assert.AreEqual("./~", (await commands.CompleteAsync("rm -r ~", 7))?.Text);
 
                     desk.Reset();
                     await commands.RunAsync("ls /et*", 80, CancellationToken.None);
