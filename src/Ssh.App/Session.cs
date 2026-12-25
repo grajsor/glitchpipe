@@ -1627,14 +1627,49 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
-        EndsChannel(ex) ? "the server sent a message that cannot be read" : OneLine(ex.Message);
+        EndsChannel(ex) ? "the server sent a message that cannot be read" : ServerClosed(ex) ?? OneLine(ex.Message);
+
+    /// <summary>
+    /// An end that came from the server, in the app's words for SSH.NET's: with what the server said when it said
+    /// goodbye, without SSH.NET's name for its number. Null for any other exception.
+    /// </summary>
+    private static string? ServerClosed(Exception ex)
+    {
+        if (ex is not SshConnectionException { Message: { } message })
+        {
+            return null;
+        }
+
+        if (message is "An established connection was aborted by the server." or "Client not connected.")
+        {
+            return ClosedByServer;
+        }
+
+        return GoodbyePattern().Match(message) is not { Success: true } goodbye ? null
+            : SaysNothing(goodbye.Groups["text"].Value) ? ClosedByServer
+            : $"{ClosedByServer}: {Cut(OneLine(goodbye.Groups["text"].Value))}";
+    }
+
+    private const string ClosedByServer = "the server closed the connection";
+
+    [GeneratedRegex(@"^The connection was closed by the server: (?<text>.*) \(\w+\)\.$", RegexOptions.Singleline)]
+    private static partial Regex GoodbyePattern();
+
+    private static bool SaysNothing(string text) => text.All(c => c == '.' || char.IsWhiteSpace(c));
+
+    /// <summary>A server's or a proxy's own words, no longer than a status line can take, and never half a character.</summary>
+    private static string Cut(string text)
+    {
+        const int Most = 120;
+        return text.Length <= Most ? text : text[..(char.IsHighSurrogate(text[Most - 1]) ? Most - 1 : Most)] + "…";
+    }
 
     /// <summary>
     /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
     /// Who waits for an answer hears of the end a moment before the client says it.
     /// </summary>
     private static string DescribeRefusal(SshClient client, Exception ex) =>
-        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : OneLine(ex.Message);
+        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : ServerClosed(ex) ?? OneLine(ex.Message);
 
     /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
     private static void DisposeQuietly(IDisposable? client)
@@ -2594,6 +2629,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             // connection took with it ends in a null as well: only one the login took is a cancel.
             bool cancelled = ex is SshConnectException { Cancelled: true } || (loginCancelled && passwordMethod?.Cancelled == true);
             string[]? taken = MethodsTaken(ex);
+            // A login that failed is not repeated by itself: with a key refused, the line may well have been cut for
+            // that. A password sent after it has a rule of its own (twice in a row, SessionView).
+            bool keyRefused = keyMethod is { AllowedAuthentications: not null, KeyAccepted: false } && !passwordTried;
             string message = cancelled
                 ? "login cancelled"
                 : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
@@ -2612,7 +2650,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 PasswordAllowed = passwordAllowed,
                 LoginFailed = true,
                 PasswordNotRefused = passwordMethod?.Accepted == true || (ex is SshConnectException && !askedAgain),
-                Retryable = IsRetryable(ex),
+                Retryable = IsRetryable(ex) && !keyRefused,
                 ChangedHostKey = _changedHostKey,
             };
         }
@@ -3066,9 +3104,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     {
         SocketException or SshOperationTimeoutException => true,
 
-        // None is what SSH.NET gives a request on a connection that is gone already.
+        // None is what SSH.NET gives a request on a connection that is gone already; the last two are a server's
+        // goodbye for now: it is full, or going down.
         SshConnectionException connection => connection.InnerException is SocketException or IOException ||
-            connection.DisconnectReason is DisconnectReason.ConnectionLost or DisconnectReason.None,
+            connection.DisconnectReason is DisconnectReason.ConnectionLost or DisconnectReason.None or
+                DisconnectReason.TooManyConnections or DisconnectReason.ServiceNotAvailable,
         ProxyException proxy => !ProxyRefusals.Any(refusal => proxy.Message.StartsWith(refusal, StringComparison.Ordinal)),
         _ => false,
     };
@@ -3079,6 +3119,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     private static readonly string[] ProxyRefusals =
     [
+        "HTTP: Status code 401,",
         "HTTP: Status code 403,",
         "HTTP: Status code 407,",
         "SOCKS5: Connection not allowed by ruleset",
@@ -3146,7 +3187,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             switch (ex)
             {
                 case ProxyException refused:
-                    return $"proxy {proxy.Display}: {OneLine(refused.Message)}";
+                    return $"proxy {proxy.Display}: {Cut(OneLine(refused.Message))}";
                 case SocketException socket:
                     return $"proxy: {DescribeSocket(socket, proxy.Host, proxy.Port)}";
                 case SshConnectionException { InnerException: SocketException socket }:
@@ -3226,23 +3267,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private static string NoSshServer(string did, string said, string host, int port)
     {
         string text = $"{DisplayHost(host, port)} {did} · is the port right?";
-        if (said.Length == 0)
-        {
-            return text;
-        }
-
-        string line = OneLine(said);
-        return $"{text} · it said: {(line.Length > 120 ? line[..120] + "…" : line)}";
+        return SaysNothing(said) ? text : $"{text} · it said: {Cut(OneLine(said))}";
     }
 
     private static string DescribeConnection(SshConnectionException ex, string host, int port)
     {
-        string message = OneLine(ex.Message);
-        if (message is "An established connection was aborted by the server" or "Client not connected")
+        if (ServerClosed(ex) is { } closed)
         {
-            return $"{DisplayHost(host, port)} closed the connection";
+            // Without a word of its own the server is named: there may be several in between.
+            return closed == ClosedByServer ? $"{DisplayHost(host, port)} closed the connection" : closed;
         }
 
+        string message = OneLine(ex.Message);
         Match match = NegotiationPattern().Match(message);
         if (match.Success)
         {
@@ -3255,11 +3291,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             };
             // ext-info-* and kex-strict-* are protocol markers sent in the kex
             // list, not algorithms anyone could pick.
-            string offers = string.Join(',', match.Groups["offers"].Value
+            string[] offers = [.. match.Groups["offers"].Value
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(name => !name.StartsWith("ext-info-", StringComparison.Ordinal) &&
-                               !name.StartsWith("kex-strict-", StringComparison.Ordinal)));
-            return $"no common {kind}: server offers only {offers} · too old for this app";
+                               !name.StartsWith("kex-strict-", StringComparison.Ordinal))];
+            return $"no common {kind}: server offers only {string.Join(',', offers)}{(offers.Any(IsOld) ? " · too old for this app" : string.Empty)}";
         }
 
         if (message.Contains("Host key validation failed", StringComparison.OrdinalIgnoreCase) ||
@@ -3270,6 +3306,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         return message;
     }
+
+    /// <summary>An algorithm the app leaves out for its age (PLAN.md 2.2); others may be newer than the app, or only not in its list.</summary>
+    private static bool IsOld(string algorithm) =>
+        algorithm.StartsWith("ssh-rsa", StringComparison.Ordinal) || algorithm.StartsWith("ssh-dss", StringComparison.Ordinal) ||
+        OldAlgorithms.Any(old => algorithm.Contains(old, StringComparison.Ordinal));
+
+    private static readonly string[] OldAlgorithms = ["sha1", "md5", "cbc", "3des", "arcfour", "ripemd", "blowfish", "cast128"];
 
     private static string DescribeSocket(SocketException ex, string host, int port) => ex.SocketErrorCode switch
     {

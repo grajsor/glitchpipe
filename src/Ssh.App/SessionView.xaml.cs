@@ -6264,7 +6264,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     try
                     {
                         connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
-                            jump, session.Host, session.Port, KnownHostsPath, AskHostKeyInRdpDialog, cancellationToken: tunnelCancel));
+                            jump,
+                            session.Host,
+                            session.Port,
+                            KnownHostsPath,
+                            AskHostKeyInRdpDialog,
+                            new ConnectOptions { KeepAlive = session.OptionsWith(AppSettings.Current).KeepAlive },
+                            tunnelCancel));
                     }
                     finally
                     {
@@ -9483,7 +9489,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
-            GiveUpReconnect(reason, "\r\n");
+            // It did reconnect, and lost it again.
+            ShowNotice($"\r\n[connection lost: {reason} · given up after {Describe(_retryGiveUp)} · press r to retry]\r\n");
+            ShowEnded(reason, "closed", BadBrush);
             return;
         }
 
@@ -9606,7 +9614,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CountAttempt(started);
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
-            GiveUpReconnect(why, string.Empty);
+            ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
+            ShowEnded(why, "closed", BadBrush);
             return; // waits for r
         }
 
@@ -9621,12 +9630,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
             : TimeSpan.Zero;
         _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
-    }
-
-    private void GiveUpReconnect(string why, string before)
-    {
-        ShowNotice($"{before}[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
-        ShowEnded(why, "closed", BadBrush);
     }
 
     private void StopReconnect()
