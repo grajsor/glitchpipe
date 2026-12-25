@@ -1849,7 +1849,7 @@ index 44aa89e..4d08e6f 100644
  
          protected static byte SocketReadByte(Socket socket, TimeSpan readTimeout)
 diff --git a/src/Renci.SshNet/Connection/HttpConnector.cs b/src/Renci.SshNet/Connection/HttpConnector.cs
-index 07e713d..6db75ad 100644
+index 07e713d..a509056 100644
 --- a/src/Renci.SshNet/Connection/HttpConnector.cs
 +++ b/src/Renci.SshNet/Connection/HttpConnector.cs
 @@ -3,6 +3,7 @@
@@ -1860,20 +1860,19 @@ index 07e713d..6db75ad 100644
  using System.Text.RegularExpressions;
  
  using Microsoft.Extensions.Logging;
-@@ -34,7 +35,11 @@ namespace Renci.SshNet.Connection
+@@ -34,7 +35,10 @@ namespace Renci.SshNet.Connection
  #pragma warning disable MA0204 // Remove unnecessary partial modifier; not true for all targets
      internal sealed partial class HttpConnector : ProxyConnector
      {
 -        private const string HttpResponsePattern = @"HTTP/(?<version>\d[.]\d) (?<statusCode>\d{3}) (?<reasonPhrase>.+)$";
-+        // fkshh.31: what a proxy may send before the connection is through; no real one comes near.
++        // fkshh.31: the longest line a proxy may send before the connection is through; no real one comes near.
 +        private const int MaximumLineLength = 8192;
-+        private const int MaximumBodyLength = 64 * 1024;
 +
 +        private const string HttpResponsePattern = @"HTTP/(?<version>\d[.]\d) (?<statusCode>\d{3})( (?<reasonPhrase>.*))?$";
          private const string HttpHeaderPattern = @"(?<fieldName>[^\[\]()<>@,;:\""/?={} \t]+):(?<fieldValue>.+)?";
  
  #if NET
-@@ -58,9 +63,10 @@ public HttpConnector(ISocketFactory socketFactory, ILoggerFactory loggerFactory)
+@@ -58,9 +62,10 @@ public HttpConnector(ISocketFactory socketFactory, ILoggerFactory loggerFactory)
  
          protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socket socket)
          {
@@ -1885,7 +1884,7 @@ index 07e713d..6db75ad 100644
                                                                                  connectionInfo.Port)));
  
              // Send proxy authorization if specified
-@@ -68,7 +74,7 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+@@ -68,14 +73,14 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
              {
                  var authorization = string.Format(CultureInfo.InvariantCulture,
                                                    "Proxy-Authorization: Basic {0}\r\n",
@@ -1894,21 +1893,41 @@ index 07e713d..6db75ad 100644
                  SocketAbstraction.Send(socket, SshData.Ascii.GetBytes(authorization));
              }
  
-@@ -109,7 +115,12 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+             SocketAbstraction.Send(socket, SshData.Ascii.GetBytes("\r\n"));
+ 
+             HttpStatusCode? statusCode = null;
+-            var contentLength = 0;
++            var contentLength = 0L;
+ 
+             while (true)
+             {
+@@ -109,7 +114,8 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
                      var fieldName = headerMatch.Result("${fieldName}");
                      if (fieldName.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
                      {
 -                        contentLength = int.Parse(headerMatch.Result("${fieldValue}"), CultureInfo.InvariantCulture);
-+                        // No length holds in the answer to a CONNECT (RFC 9110, 9.3.6), but some old proxies send a short page.
-+                        if (!int.TryParse(headerMatch.Result("${fieldValue}"), NumberStyles.Integer, CultureInfo.InvariantCulture, out contentLength) ||
-+                            contentLength > MaximumBodyLength)
-+                        {
-+                            contentLength = 0;
-+                        }
++                        // fkshh.31: a length that is no number counts as none
++                        _ = long.TryParse(headerMatch.Result("${fieldValue}"), NumberStyles.Integer, CultureInfo.InvariantCulture, out contentLength);
                      }
  
                      continue;
-@@ -171,7 +182,12 @@ private static string SocketReadLine(Socket socket, TimeSpan readTimeout)
+@@ -118,11 +124,11 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+                 // check if we've reached the CRLF which separates request line and headers from the message body
+                 if (response.Length == 0)
+                 {
+-                    // read response body if specified
+-                    if (contentLength > 0)
++                    // read response body if specified (fkshh.31: in pieces, its length is only what the proxy says)
++                    var piece = new byte[4096];
++                    while (contentLength > 0)
+                     {
+-                        var contentBody = new byte[contentLength];
+-                        _ = SocketRead(socket, contentBody, 0, contentLength, connectionInfo.Timeout);
++                        contentLength -= SocketRead(socket, piece, 0, (int)Math.Min(contentLength, piece.Length), connectionInfo.Timeout);
+                     }
+ 
+                     break;
+@@ -171,7 +177,12 @@ private static string SocketReadLine(Socket socket, TimeSpan readTimeout)
                      return encoding.GetString(buffer.ToArray(), 0, buffer.Count - 2);
                  }
              }

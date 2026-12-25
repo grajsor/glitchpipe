@@ -265,18 +265,22 @@ public sealed class SshConnectException : Exception
 
     /// <summary>
     /// The server did not say no to the password it was sent: it took it and wanted one more step, a code, say, which
-    /// failed, or the user ended the login at a question after it.
+    /// failed, or the user ended the login at a question after it, or the server had no room or was going down.
     /// </summary>
     public bool PasswordNotRefused { get; init; }
+
+    /// <summary>The server refused a key and then only cut the line, which may have been for that.</summary>
+    public bool CutAfterKey { get; init; }
 
     /// <summary>The user cancelled a login question (passphrase or password).</summary>
     public bool Cancelled { get; init; }
 
     /// <summary>
     /// The server could not be reached or the connection broke: trying again
-    /// later may work. False for refusals (auth, host key, algorithms).
+    /// later may work. False for refusals (auth, host key, algorithms), and set so
+    /// once a login's <see cref="CutAfterKey"/> repeats itself.
     /// </summary>
-    public bool Retryable { get; init; }
+    public bool Retryable { get; set; }
 
     /// <summary>The jump host whose own connection failed; null when it was the target's, or the way to a host failed.</summary>
     public JumpHost? Hop { get; init; }
@@ -1694,7 +1698,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return null;
         }
 
-        if (message is "An established connection was aborted by the server." or "Client not connected.")
+        if (message is "An established connection was aborted by the server." or "Client not connected." ||
+            ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted })
         {
             return ClosedByServer;
         }
@@ -2411,7 +2416,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
-            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, OneLine(e.Exception.Message));
+            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, ServerClosed(e.Exception) ?? OneLine(e.Exception.Message));
 
             // Recorded as soon as it is logged in: whatever fails next — even
             // AddForwardedPort on a jump host that just closed — the catch's
@@ -2451,6 +2456,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Cancelled = ex.Cancelled,
                 LoginFailed = ex.LoginFailed,
                 PasswordNotRefused = ex.PasswordNotRefused,
+                CutAfterKey = ex.CutAfterKey,
                 ChangedHostKey = ex.ChangedHostKey,
                 Hop = jump,
             };
@@ -2458,7 +2464,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {
             DisposeJump();
-            throw new SshConnectException($"jump host {jump.Name}: {OneLine(ex.Message)}", ex) { Retryable = true, Hop = jump };
+            throw new SshConnectException($"jump host {jump.Name}: {ServerClosed(ex) ?? OneLine(ex.Message)}", ex) { Retryable = true, Hop = jump };
         }
     }
 
@@ -2721,9 +2727,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             // connection took with it ends in a null as well: only one the login took is a cancel.
             bool cancelled = ex is SshConnectException { Cancelled: true } || (loginCancelled && passwordMethod?.Cancelled == true);
             string[]? taken = MethodsTaken(ex);
-            // A login that failed is not repeated by itself: with a key refused, the line may well have been cut for
-            // that. A password sent after it has a rule of its own (twice in a row, SessionView).
-            bool keyRefused = keyMethod is { AllowedAuthentications: not null, KeyAccepted: false } && !passwordTried;
+            DisconnectReason? goodbye = (ex as SshConnectionException)?.DisconnectReason;
 
             // SSH_MSG_USERAUTH_PASSWD_CHANGEREQ, the only one of that number a password can be answered with.
             bool expired = passwordSent && !passwordInKeyboard && ex is SshException &&
@@ -2747,8 +2751,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
                 LoginFailed = true,
-                PasswordNotRefused = PasswordTaken() || expired || (ex is SshConnectException && !askedAgain),
-                Retryable = IsRetryable(ex) && !keyRefused,
+                PasswordNotRefused = PasswordTaken() || expired || (ex is SshConnectException && !askedAgain) ||
+                    goodbye is DisconnectReason.TooManyConnections or DisconnectReason.ServiceNotAvailable,
+                CutAfterKey = keyMethod is { AllowedAuthentications: not null, KeyAccepted: false } && !passwordTried &&
+                    goodbye is DisconnectReason.ConnectionLost or DisconnectReason.None && ServerClosed(ex) is not null,
+                Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };
         }

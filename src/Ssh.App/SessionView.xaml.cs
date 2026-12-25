@@ -299,8 +299,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _refusedSaved = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The logins at which the connection was lost right after their saved password was sent. Twice in a row counts as refused.</summary>
-    private readonly HashSet<string> _lostAtSaved = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// The logins at which the connection was lost right after their saved password was sent, or after a key was
+    /// refused. Twice in a row counts as refused.
+    /// </summary>
+    private readonly HashSet<string> _lostAtLogin = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>One login of one connect, the tab's own or that of <paramref name="hop"/>, and its saved password.</summary>
     private sealed class SavedLogin(string target, JumpHost? hop = null)
@@ -2095,7 +2098,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connectFromForm = false;
         _typedSecret = TypedSecretKind.None;
         _refusedSaved.Clear();
-        _lostAtSaved.Clear();
+        _lostAtLogin.Clear();
         _loginReuse?.Dispose();
         _loginReuse = null;
         if (session.Protocol == SessionProtocol.Rdp)
@@ -5687,14 +5690,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>
     /// A connect is over; <paramref name="logins"/> are in the order they were made. The login that
     /// <paramref name="ex"/> says failed is returned when its saved password was the last thing its server got: the
-    /// next connect asks, or it would be sent for good. A line that is only lost may be the network's doing, once.
+    /// next connect asks, or it would be sent for good. A line that is only lost may be the network's doing, once;
+    /// after a refused key too, and the second time <paramref name="ex"/> is not retried.
     /// The logins before it went through, and with no failure all did.
     /// </summary>
     private SavedLogin? JudgeSavedPasswords(IReadOnlyList<SavedLogin> logins, SshConnectException? ex)
     {
         foreach (SavedLogin login in logins)
         {
-            bool lostBefore = _lostAtSaved.Remove(login.Target);
+            bool lostBefore = _lostAtLogin.Remove(login.Target);
             if (ex is null || !ReferenceEquals(login.Hop, ex.Hop))
             {
                 if (login.Sent)
@@ -5703,6 +5707,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 }
 
                 continue;
+            }
+
+            if (ex.CutAfterKey)
+            {
+                ex.Retryable &= !lostBefore;
+                _ = _lostAtLogin.Add(login.Target);
+                return null;
             }
 
             if (!login.Sent || ex is not { LoginFailed: true, Cancelled: false, PasswordNotRefused: false })
@@ -5715,7 +5726,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _refusedSaved[login.Target] = SavedPasswords.Writes;
             }
 
-            _ = _lostAtSaved.Add(login.Target);
+            _ = _lostAtLogin.Add(login.Target);
             return login;
         }
 

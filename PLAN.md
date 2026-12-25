@@ -330,7 +330,8 @@ patch is written to be offered upstream; what upstream takes leaves it.
   from then on, so that nothing sends it again by itself: until a login with a
   saved password works, a password is saved or the session is opened anew. A connection lost right
   after the saved password was sent, twice in a row, counts as refused; a wrong code
-  after an accepted password does not, by whichever method it was accepted, nor does Cancel at a question after it. The saved password of a jump host's own session
+  after an accepted password does not, by whichever method it was accepted, nor does Cancel at a question after it, nor
+  a server that says goodbye because it has too many connections or is going down. The saved password of a jump host's own session
   goes by the same rules, each jump host for itself.
 - Credential Manager's names ignore case: a password saved or removed under a name
   replaces or removes the one in other capitals too.
@@ -854,9 +855,10 @@ refusal should decide (7.1).
   delay and the give-up time.
 - **Only what can work later is retried:** an unreachable server, a timeout,
   a cut connection, also between the login and the shell, a server that says goodbye because it has too many
-  connections or is going down. A login that failed is not repeated by itself: neither when the server says
-  why, nor when the line is only cut once it has refused a key (a saved password sent after the key has a rule
-  of its own, 2.4). A refusal (auth, host key, algorithms) stops at once and
+  connections or is going down. A login that failed is not repeated by itself when the server says why. When the
+  line is only cut after it has refused a key, that may be why or not (of two keys the first may be refused at
+  every login): the second time in a row at the same login, a jump host's too, ends the reconnect (a saved
+  password sent after the key: 2.4). A refusal (auth, host key, algorithms) stops at once and
   ends the tab with the reason on the status line and `Reconnect`/`Edit
   Session…` (no dialog); a changed host key is never retried into. So does an
   attempt that never reached the server because a question was declined or a
