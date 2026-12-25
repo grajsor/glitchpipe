@@ -557,6 +557,15 @@ public partial class ImportSheet : UserControl
             ImportEverythingCheck.IsChecked = true;
             _updatingParts = false;
             UpdateImportState();
+
+            // The passphrase's row is gone, and the keyboard with it.
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (generation == _generation && !IsKeyboardFocusWithin)
+                {
+                    _ = ImportEverythingCheck.Focus();
+                }
+            });
             return true;
         }
         catch (CryptographicException)

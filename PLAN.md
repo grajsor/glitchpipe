@@ -827,7 +827,10 @@ refusal should decide (7.1).
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
   still works. A terminal that says `press r` has the keyboard whenever its tab
   is selected, so `r` works after a tab switch, a closed drawer, a dismissed
-  question or a cancelled `Edit Session…` too. Cancel or Escape while an
+  question or a cancelled `Edit Session…` too. A connection that is lost, an attempt
+  and a login after it take the keyboard only when nobody types elsewhere: not from
+  the find bar, nor from the drawer, a card, a menu, a sheet, a question or a dialog.
+  Cancel or Escape (in the find bar it closes the bar) while an
   attempt is connecting ends the retrying: `[reconnect cancelled · press r to
   retry]`, the tab `connect cancelled`.
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
@@ -1269,7 +1272,8 @@ without reconnecting the jump); cancelling the target's login closes it.
   shows the ended tab with `Reconnect` and `Edit Session…`. An RDP tab also
   shows them in a card in the middle of its area. The card's `Reconnect` takes
   the keyboard only when its tab has it: a tab that ends in another group
-  leaves the keyboard where it is, and gets it when its group does. A direct
+  leaves the keyboard where it is, and gets it when its group does; so does one in
+  another window (7.2). A direct
   RDP tab whose control has no connection to the port 2 s after the start
   checks the port then: a refusal, an unreachable network or an unknown host
   ends the tab at once as `failed`, with the card and status line the control's
@@ -2579,7 +2583,8 @@ the defaults; a bad one, as above.
   a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
   selection) and gives the terminal the keyboard. Alt+C and Escape work from any
   control in the bar; Enter and Space press a focused button, and Enter,
-  Shift+Enter step the find from the field (D31). An empty field clears the
+  Shift+Enter step the find from the field (D31). The copy and paste keys act on the
+  field while it has the keyboard, never on the terminal; the paste box's text the same. An empty field clears the
   highlights and the count. A click in the terminal closes the bar. The bar
   belongs to its tab: switching hides it and coming back shows its text. An
   RDP tab has no find.
@@ -2836,7 +2841,8 @@ the defaults; a bad one, as above.
     shows nothing. The landing place is drawn over the window in a `Popup` of
     its own (`Acc` at 0.2 with a 1 px `Acc` border, no radius); releasing moves
     or splits and the dragged tab keeps the keyboard; Escape or a lost capture
-    puts it back. The window keeps the mouse capture for the whole drag.
+    puts it back. However it ends, the active tab has the keyboard after it, as after
+    the strip's arrows, a switch in the `≡` menu and a cancelled form. The window keeps the mouse capture for the whole drag.
     Every divider drags (the 6 px gap is its hit area, `SizeWE` / `SizeNS`),
     the terminals re-fit live, an RDP tab's remote screen resizes once the
     drag ends (its own 300 ms resize debounce), and a double-click on a
@@ -3048,8 +3054,11 @@ the defaults; a bad one, as above.
   it (the user, 2026-12-20). A tab's
   question hangs under that tab's pill, in whichever strip it is, and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
-  system double-click time after the card appears, it ignores mouse presses;
-  the keyboard is never blocked. The window's own questions hang at the right,
+  system double-click time after the card appears, it ignores mouse presses.
+  A question the app asks by itself (a copy that meets a file, a signature, a
+  changed key) ignores Enter and Space for the first second it has the keyboard,
+  so that what is being typed does not answer it; one the user caused takes them
+  at once. The window's own questions hang at the right,
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
   except a connected tab's close question: a press anywhere else in the app (another
@@ -4056,6 +4065,15 @@ the native window. The target window is activated and the moved tab keeps the
 keyboard; the window it left keeps its active tab, unless that is the one that
 moved; Escape or a lost capture puts it back. A pill in a window with a
 modal dialog cannot start a drag (the disabled window gives it no press).
+
+**The keyboard stays in the window that is typed in.** Nothing in another window of
+the app takes it by itself: a question's card there opens without it, an RDP tab's
+login or host-key page waits, and an ended tab's `Reconnect`, a form that comes back
+and a tab that connects wait too. They get it when their window is in front again.
+Whatever waits there for an answer (a card with a Cancel, a tab that `asks`) makes
+the taskbar button of its window flash until the window comes forward, also when
+another program is in front, whatever the bell setting. A second start that names
+nothing brings the window forward and leaves the keyboard where it was in it.
 
 **Tear-off.** A pill dropped outside every app window opens a new window at
 the drop point, with no launcher, holding that tab live. A point where another

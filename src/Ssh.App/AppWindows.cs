@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
 
 namespace Ssh.App;
 
@@ -208,6 +210,43 @@ internal static class AppWindows
     /// <summary>The app's window in front, its dialogs counting as it; null when another program is.</summary>
     public static MainWindow? InFront() =>
         ByHandle.TryGetValue(GetAncestor(GetForegroundWindow(), 3 /* GA_ROOTOWNER */), out MainWindow? window) && Windows.Contains(window) ? window : null;
+
+    /// <summary>
+    /// The user works in another of the app's windows than <paramref name="window"/> (a dialog counts as its owner):
+    /// nothing in this one takes the keyboard by itself (PLAN.md 7.2). Any focus here, WPF's too, would bring it forward.
+    /// </summary>
+    public static bool AnotherInFront(Window window) => InFront() is { } front && !ReferenceEquals(front, Root(window));
+
+    private static Window Root(Window window)
+    {
+        while (window.Owner is { } owner)
+        {
+            window = owner;
+        }
+
+        return window;
+    }
+
+    /// <summary>
+    /// For a window's PreviewGotKeyboardFocus: a field that is given the keyboard while another of the app's windows is
+    /// in front only becomes the one that gets it when this window comes forward. True when it was held back.
+    /// </summary>
+    public static bool HoldFocus(Window window, KeyboardFocusChangedEventArgs e)
+    {
+        // Windows' own focus is here already when it is the user who comes to this window.
+        if (e.NewFocus is not DependencyObject focus || !AnotherInFront(window) ||
+            GetAncestor(GetFocus(), 3 /* GA_ROOTOWNER */) == new WindowInteropHelper(Root(window)).Handle)
+        {
+            return false;
+        }
+
+        e.Handled = true;
+        FocusManager.SetFocusedElement(FocusManager.GetFocusScope(focus), e.NewFocus);
+        return true;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

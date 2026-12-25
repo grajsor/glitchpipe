@@ -1527,6 +1527,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         _asks = Math.Max(0, _asks + (on ? 1 : -1));
         RaiseCopyState();
+        if (on && Window.GetWindow(this) is { } window)
+        {
+            BellSignal.Attention(window);
+        }
     });
 
     private async Task WaitActiveAsync(CancellationToken token)
@@ -2987,8 +2991,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        // Not held on from the press that closed a filter: one press does one thing.
-        if (e.Key == Key.Escape && _copying && !e.IsRepeat)
+        // Not held on from the press that closed a filter: one press does one thing. In a field it is the field's.
+        if (e.Key == Key.Escape && _copying && !e.IsRepeat && e.OriginalSource is not TextBox)
         {
             e.Handled = true;
             _queue?.Stop();
