@@ -1627,26 +1627,132 @@ public partial class FilePane : UserControl
         }
 
         e.Handled = true;
-        string typed = PathField.Text;
+        await GoTypedAsync(PathField.Text).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Shows what was typed or pasted; nothing is ever done to it. It is opened as a folder at once,
+    /// which it mostly is, and looked at only when that fails: a file is selected in its folder.
+    /// </summary>
+    private async Task GoTypedAsync(string typed)
+    {
+        IFileSide side = Side;
+        bool local = side is LocalFiles;
+        string from = Folder;
+        string path = typed.Trim();
+        if (path.Length > 2 && path[0] is '"' or '\'' && path[^1] == path[0])
+        {
+            // As Explorer copies a path, and as a shell shows one with a blank.
+            path = path[1..^1];
+        }
+
+        if (local && path.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(path, UriKind.Absolute, out Uri? link))
+        {
+            path = link.LocalPath;
+        }
+
+        if (path != typed && await LocateAsync(side, typed, from).ConfigureAwait(true) is not null)
+        {
+            // The blanks or quotes are the name's own: Copy Path writes it exactly.
+            path = typed;
+        }
+
+        string folder = path;
+        string? reason;
+        int generation = _generation;
         try
         {
-            IFileSide side = Side;
-            string folder = await side.ResolveAsync(typed, Folder).ConfigureAwait(true);
-            if (ReferenceEquals(side, Side))
+            folder = await side.ResolveAsync(path, from).ConfigureAwait(true);
+            if (!ReferenceEquals(side, Side))
             {
-                // Else the panes swapped meanwhile, and the path is not one of this side.
-                // Null too when another path or a swap of the panes overtook it.
-                if (await GoAsync(folder).ConfigureAwait(true) is null && PathField.IsKeyboardFocusWithin && Shows(side is LocalFiles, folder))
-                {
-                    FocusList();
-                }
+                // The panes swapped meanwhile, and the path is not one of this side.
+                return;
             }
+
+            Task<string?> going = GoAsync(folder, quiet: true);
+            generation = _generation;
+            reason = await going.ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
             ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
         {
-            Failed?.Invoke($"{typed}: {OneLine(ex.Message)}");
+            reason = OneLine(ex.Message);
         }
+
+        if (reason is null)
+        {
+            // Null too when another path or a swap of the panes overtook it.
+            if (PathField.IsKeyboardFocusWithin && Shows(local, folder))
+            {
+                FocusList();
+            }
+
+            return;
+        }
+
+        (string Folder, string? Name)? found = await LocateAsync(side, path, from).ConfigureAwait(true);
+        if (!ReferenceEquals(side, Side) || (generation != _generation && !Shows(local, from)))
+        {
+            // Overtaken; a folder that was only read again is no other one.
+            return;
+        }
+
+        if (found is not { Name: { } name } file)
+        {
+            Failed?.Invoke($"{folder}: {reason}");
+            return;
+        }
+
+        // c:\ for C:\ is no other folder: the rows stay, and the filter too when it shows the file.
+        string holder = string.Equals(file.Folder, Folder, NameComparison) ? Folder : file.Folder;
+        if (!Shows(local, holder) || Named(_every, name) is null)
+        {
+            _selectAfter = name;
+            if (await GoAsync(holder).ConfigureAwait(true) is not null || !Shows(local, holder))
+            {
+                return;
+            }
+        }
+
+        if (PathField.IsKeyboardFocusWithin)
+        {
+            GoToRow(name);
+        }
+    }
+
+    /// <summary>What is there under exactly this path; null too when nobody can tell: opening it says why.</summary>
+    private static async Task<(string Folder, string? Name)?> LocateAsync(IFileSide side, string path, string from)
+    {
+        try
+        {
+            return await side.LocateAsync(path, from).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The keyboard goes to this name and it alone is selected, as by a click; a filter that hides it closes.</summary>
+    private void GoToRow(string name)
+    {
+        if (Named(_every, name) is not { } row)
+        {
+            FocusList();
+            return;
+        }
+
+        if (!_rows.Contains(row))
+        {
+            PutAwayStrip();
+        }
+
+        _cursor = row;
+        _cursorIndex = _rows.IndexOf(row);
+        _hiddenCursor = null;
+        ReachCursor();
+        FocusKeyboardRow();
     }
 
     private static string OneLine(string message)

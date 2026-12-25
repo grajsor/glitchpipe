@@ -33,9 +33,39 @@ public sealed class LocalFiles : IFileSide
 
     public string Join(string folder, string name) => folder.Length == 0 ? name : Path.Combine(folder, name);
 
-    public Task<string> ResolveAsync(string typed, string current)
+    /// <summary>Why a path that <see cref="LacksDrive"/> is refused.</summary>
+    internal const string NotWhole = "type the whole path";
+
+    /// <summary><c>D:</c> alone is the drive's top, not the folder the app happens to work in there.</summary>
+    internal static bool IsDrive(string path) => path.Length == 2 && char.IsAsciiLetter(path[0]) && path[1] == ':';
+
+    /// <summary><c>D:sub</c> depends on the app's own working folder; <c>\sub</c> is on the drive shown, and the list of drives is on none.</summary>
+    internal static bool LacksDrive(string path, string current) =>
+        Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path) && !IsDrive(path) && (path[0] is not ('\\' or '/') || current.Length == 0);
+
+    /// <summary>
+    /// <c>%APPDATA%</c> and the like filled in, unless something is there under that very name: Copy
+    /// Path writes it so, and it could not be reached in any other way.
+    /// </summary>
+    internal string Filled(string path, string current)
     {
-        string path = typed.Trim();
+        string filled = Environment.ExpandEnvironmentVariables(path);
+        if (filled == path)
+        {
+            return path;
+        }
+
+        // What comes after the name with the signs may be new, or a pattern.
+        int end = path.IndexOfAny(['\\', '/'], path.LastIndexOf('%'));
+        return Path.Exists(Path.GetFullPath(end < 0 ? path : path[..end], current.Length == 0 ? Home : current)) ? path : filled;
+    }
+
+    // Off the caller's thread, which may be the window's: a name with % is looked for.
+    public Task<string> ResolveAsync(string typed, string current) => Task.Run(() => Resolve(typed, current));
+
+    private string Resolve(string typed, string current)
+    {
+        string path = typed;
         if (path.Length == 0 || path == "~")
         {
             path = Home;
@@ -44,13 +74,48 @@ public sealed class LocalFiles : IFileSide
         {
             path = Path.Combine(Home, path[2..]);
         }
-        else if (!Path.IsPathRooted(path))
+
+        path = Filled(path, current);
+        if (IsDrive(path))
         {
-            path = Path.Combine(current.Length == 0 ? Home : current, path);
+            path += "\\";
+        }
+        else if (LacksDrive(path, current))
+        {
+            throw new IOException(NotWhole);
         }
 
-        return Task.FromResult(Path.GetFullPath(path));
+        // Anywhere in the path, not only at its end; behind \\?\ Windows takes the names as they are.
+        if (!path.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+            path.Split('\\', '/').FirstOrDefault(LeadsElsewhere) is { } name)
+        {
+            throw new IOException(FileNames.LeadsToNeighbour(name));
+        }
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, current.Length == 0 ? Home : current));
     }
+
+    private static bool LeadsElsewhere(string name) => name is not ("." or "..") && FileNames.LeadsToNeighbour(name) is not null;
+
+    public Task<(string Folder, string? Name)?> LocateAsync(string typed, string current) => Task.Run<(string, string?)?>(() =>
+    {
+        int start = typed.LastIndexOfAny(['\\', '/']) + 1;
+        string name = typed[start..];
+        if (LeadsElsewhere(name))
+        {
+            // Asked by its path, Windows would answer for the neighbour: the folder's list has the names as they are.
+            string folder = Resolve(start == 0 ? "." : typed[..start], current);
+            return Enumerate(folder).FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } found ? null
+                : found.Kind == FileKind.Folder ? (Path.Combine(folder, name), null)
+                : (folder, name);
+        }
+
+        // Asked once: a share that does not answer takes its time for every question.
+        var there = new FileInfo(Resolve(typed, current));
+        return there.Exists ? (there.DirectoryName!, there.Name)
+            : (int)there.Attributes != -1 ? (there.FullName, null)
+            : null;
+    });
 
     public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<FileEntry>>(() =>
     {

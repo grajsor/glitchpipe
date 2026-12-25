@@ -83,7 +83,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        if (Refusal(line, words) is { } refusal)
+        if ((Refusal(line, words) ?? NotWhole(words)) is { } refusal)
         {
             desk.Print(FileWords.Visible(refusal));
             return;
@@ -277,6 +277,16 @@ public sealed class FileCommands(IFileDesk desk)
                 (word.Text.Length == 0 || (!server && string.IsNullOrWhiteSpace(word.Text)))).FirstOrDefault() is { } nothing
             ? $"\"{nothing.Text}\": nothing matches"
             : null;
+    }
+
+    /// <summary>The same for a path of this PC that does not say where it is, as <c>D:sub</c>.</summary>
+    private string? NotWhole(IReadOnlyList<FileWord> words)
+    {
+        string command = words[0].Text;
+        return words.Skip(1).Where(word => !IsOptionOf(command, word))
+            .Where((word, i) => SideFor(command, i) is (false, not null) && LocalFiles.LacksDrive(word.Text, HereFolder))
+            .Select(word => $"{word.Text}: {LocalFiles.NotWhole}")
+            .FirstOrDefault();
     }
 
     /// <summary>A shell's <c>\</c> before a blank: here the word ends at the blank, and the rest is another name.</summary>
@@ -602,7 +612,7 @@ public sealed class FileCommands(IFileDesk desk)
 
                 if (items.Count == 1 && items[0].Kind == FileKind.Folder && !FileWords.HasWildcard(word))
                 {
-                    await ListHereFolderAsync(items[0].Path, longFormat, all, columns).ConfigureAwait(false);
+                    await ListHereFolderAsync(await HereAsync(word.Text).ConfigureAwait(false), longFormat, all, columns).ConfigureAwait(false);
                 }
                 else
                 {
@@ -736,7 +746,7 @@ public sealed class FileCommands(IFileDesk desk)
         string typed = args.Length == 0 ? string.Empty : args[0].Text;
         string folder = server
             ? LiteralPath(typed)
-            : await desk.Here.ResolveAsync(typed, HereFolder).ConfigureAwait(false);
+            : await HereAsync(typed).ConfigureAwait(false);
         string? refusal = server ? await desk.GoServerAsync(folder).ConfigureAwait(false) : await desk.GoHereAsync(folder).ConfigureAwait(false);
         if (refusal is not null)
         {
@@ -821,7 +831,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         FileWord source = words[0];
         string? target = words.Length > 1 ? words[1].Text : null;
-        if (HereFolder.Length == 0 && !Path.IsPathRooted(source.Text) && !source.Text.StartsWith('~'))
+        if (HereFolder.Length == 0 && !Path.IsPathRooted(desk.Here.Filled(source.Text, HereFolder)) && !source.Text.StartsWith('~'))
         {
             desk.Print("put: a full path is needed");
             return;
@@ -1389,7 +1399,10 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task<List<LocalItem>> ExpandLocalAsync(FileWord word, CancellationToken stop)
     {
-        string typed = word.Text.TrimEnd('\\', '/');
+        bool wildcard = FileWords.HasWildcard(word);
+
+        // A pattern's own part is taken as it is typed; the folder before it is filled in as it is resolved.
+        string typed = (wildcard ? word.Text : desk.Here.Filled(word.Text, HereFolder)).TrimEnd('\\', '/');
         (string folder, string pattern) = SplitPattern(typed, server: false);
         var items = new List<LocalItem>();
         string parent;
@@ -1402,7 +1415,6 @@ public sealed class FileCommands(IFileDesk desk)
             return items;
         }
 
-        bool wildcard = FileWords.HasWildcard(word);
         IReadOnlyList<FileEntry> entries;
         try
         {
@@ -1435,15 +1447,16 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         bool slash = target.EndsWith('/') || target.EndsWith('\\');
-        string resolved = await desk.Here.ResolveAsync(target, HereFolder).ConfigureAwait(false);
+        string resolved = await HereAsync(target).ConfigureAwait(false);
         if (Directory.Exists(resolved))
         {
             return (resolved, null, null);
         }
 
-        return slash
+        // A drive or a share that is not there is in no folder either.
+        return slash || Path.GetDirectoryName(resolved) is not { } folder
             ? (HereFolder, null, $"{target}: no such folder")
-            : (Path.GetDirectoryName(resolved) ?? HereFolder, Path.GetFileName(resolved), null);
+            : (folder, Path.GetFileName(resolved), null);
     }
 
     private async Task<(string Folder, string? Name, string? Refusal)> ServerTargetAsync(string? target, SftpClient channel, CancellationToken stop)
@@ -1594,6 +1607,19 @@ public sealed class FileCommands(IFileDesk desk)
     {
         int slash = server ? typed.LastIndexOf('/') : typed.LastIndexOfAny('/', '\\');
         return slash < 0 ? typed : typed[(slash + 1)..];
+    }
+
+    /// <summary>The word as this PC's path; one that cannot be one is refused by its name.</summary>
+    private async Task<string> HereAsync(string typed)
+    {
+        try
+        {
+            return await desk.Here.ResolveAsync(typed, HereFolder).ConfigureAwait(false);
+        }
+        catch (IOException ex)
+        {
+            throw new IOException($"{FileWords.Visible(typed)}: {ex.Message}", ex);
+        }
     }
 
     /// <summary>The word as this PC's folder, or null when it is not one.</summary>

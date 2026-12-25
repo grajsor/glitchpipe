@@ -113,9 +113,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
     public string Join(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
 
-    public async Task<string> ResolveAsync(string typed, string current)
+    public Task<string> ResolveAsync(string typed, string current) => RealFolderAsync(Absolute(typed, current));
+
+    private string Absolute(string typed, string current)
     {
-        string path = typed.Trim();
+        string path = typed;
         if (path.Length == 0 || path == "~")
         {
             path = Home;
@@ -130,7 +132,40 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             path = folder == "/" ? "/" + path : folder + "/" + path;
         }
 
-        return await AskAsync(browsing => browsing.ResolvePathAsync(path, CancellationToken.None)).ConfigureAwait(false);
+        return path;
+    }
+
+    public async Task<(string Folder, string? Name)?> LocateAsync(string typed, string current)
+    {
+        string path = Absolute(typed, current).TrimEnd('/');
+        string name = path[(path.LastIndexOf('/') + 1)..];
+        if (name is "" or "." or "..")
+        {
+            return (await RealFolderAsync(path + "/").ConfigureAwait(false), null);
+        }
+
+        string folder = Parent(path)!;
+        if (await FindAsync(folder, name).ConfigureAwait(false) is not { } found)
+        {
+            return null;
+        }
+
+        // A link to a file is shown where the link is, and so is one that leads nowhere.
+        return found.Kind == FileKind.Folder || (found.Kind == FileKind.Link && await LeadsToFolderAsync(path).ConfigureAwait(false))
+            ? (await RealFolderAsync(path).ConfigureAwait(false), null)
+            : (await RealFolderAsync(folder).ConfigureAwait(false), name);
+    }
+
+    private async Task<bool> LeadsToFolderAsync(string link)
+    {
+        try
+        {
+            return await IsFolderAsync(await RealFolderAsync(link).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
