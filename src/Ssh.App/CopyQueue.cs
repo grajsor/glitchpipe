@@ -4620,7 +4620,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             if (!GivenUp && _unanswered >= MostUnanswered)
             {
                 GivenUp = true;
-                Failed.Add(new CopyProblem(item.Entry.Name, "left, with all that comes after it: three times in a row the server did not answer or gave no channel"));
+                Failed.Add(new CopyProblem(item.Entry.Name, "left, and all after it: the server does not answer"));
             }
 
             return GivenUp;

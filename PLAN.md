@@ -3392,7 +3392,7 @@ then `as a number`, a field that follows the boxes and they it, and after it
   The status says `changing permissions · 120 done` and at the end `permissions of
   <name> changed` or `permissions of 340 names changed`, with ` · 2 failed: <name>:
   <reason>` in `Bad` for the first; the pane then reads its folder again. A second Alt+Enter meanwhile
-  says `permissions are still being changed`. Escape in a list stops it when no copy runs, which it would stop first, and the status says so meanwhile, `changing permissions · 120 done · Esc stops`, and
+  says `permissions are still being changed`. Escape in a list stops it when no copy runs, which it would stop first, and the status says so meanwhile, `changing permissions · 120 done · Esc stops` (` · stopping` then, until the names under way are done), and
   after it `stopped · permissions of 120 names changed`; what is changed stays so. Closing the tab stops it too. In the dialog `Cancel` and Escape change nothing.
 
 **Search** (2026-12-23; drawn and picked): Alt+F7, or `Search…` in the `≡` menu, opens the window `search`:
@@ -3665,7 +3665,9 @@ continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
 folder are skipped `a link`, and a device or pipe is `not a file`. A file the server does not answer for
-within a minute fails, and so may those that go beside it on the same channel; the next ones go on over a new channel. The changed
+within a minute fails, and so may those that go beside it on the same channel; the next ones go on over a new channel. A server that
+leaves three in a row without an answer or a channel, with nothing done in between, ends the copy: its row says `stopped`, and the last
+failed name is the first one left, `left, and all after it: the server does not answer`. The changed
 time is kept; a download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
 VPN). On the server, a copy goes from one folder to another of the same server:
