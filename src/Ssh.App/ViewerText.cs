@@ -15,11 +15,10 @@ public enum ViewerEncoding
 }
 
 /// <param name="Text">What the row shows, one place a cell: the second cell of a wide character is <see cref="ViewerText.SecondCell"/>.</param>
-/// <param name="EndsLine">The row ends with the file's line end; false for a row that only wrapped or was cut.</param>
 /// <param name="Lead">The spaces the row starts with that are the rest of a tab the row before it holds.</param>
 /// <param name="Marks">The accents that stand on a character, by the cell it starts in; null: none in this row.</param>
 public readonly record struct ViewerLine(
-    long Offset, int Bytes, string Text, bool EndsLine = false, int Lead = 0, IReadOnlyList<(int Cell, string Text)>? Marks = null);
+    long Offset, int Bytes, string Text, int Lead = 0, IReadOnlyList<(int Cell, string Text)>? Marks = null);
 
 /// <summary>How a file is read as text in the viewer (PLAN.md 7.1).</summary>
 public static class ViewerText
@@ -244,7 +243,6 @@ public static class ViewerText
                     offset + byteAt[lineStart],
                     byteAt[endChar] - byteAt[lineStart],
                     lineText.ToString(),
-                    terminator > 0,
                     lead,
                     marks));
             }
@@ -322,7 +320,7 @@ public static class ViewerText
     {
         int own = char.IsHighSurrogate(text[at]) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1]) ? 2 : 1;
         int all = own;
-        while (all < own + MostMarks && at + all < text.Length && StandsOnTheOneBefore(text[at + all]))
+        while (text[at] != ' ' && all < own + MostMarks && at + all < text.Length && StandsOnTheOneBefore(text[at + all]))
         {
             all++;
         }
@@ -528,10 +526,11 @@ public static class ViewerText
         return baseOffset == 0 ? 0 : baseOffset;
     }
 
-    public static string Status(string name, long size, long shownEnd, ViewerEncoding encoding, bool wrap)
+    /// <param name="part">The file has more than this, and only so much of it is here.</param>
+    public static string Status(string name, long size, long shownEnd, ViewerEncoding encoding, bool wrap, bool part = false)
     {
         long percent = size <= 0 ? 100 : Math.Min(100, (shownEnd * 100) / size);
-        return $"{name} · {FileText.Size(size)} · {percent} % · {Label(encoding)} · {(wrap ? "wrap on" : "wrap off")}";
+        return $"{name} · {(part ? "first " : string.Empty)}{FileText.Size(size)} · {percent} % · {Label(encoding)} · {(wrap ? "wrap on" : "wrap off")}";
     }
 
 

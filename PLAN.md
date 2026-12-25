@@ -3879,10 +3879,11 @@ too, unless `Aa` is on. A scroll bar at its right edge shows where in
 the file the screen is and can be dragged or clicked. Dragging over the text
 selects it, and past an edge the text scrolls along; Shift+click extends the selection, and `Select All` in the
 right-click menu (Ctrl+A) takes the whole file; Ctrl+C, Ctrl+Insert, the
-`copy` key or `Copy` in the right-click menu copies it as the file has it, tabs too, lines joined with
-CR LF and a wrapped line as one line. A selection stays when the text scrolls or wraps
+`copy` key or `Copy` in the right-click menu copies it as the file has it, tabs too (a NUL as a space), lines joined with
+CR LF and a wrapped line as one line, and says `copied <size>`. A selection stays when the text scrolls or wraps
 and goes when the encoding changes. What of it is not in the loaded part of the file (about 64 KiB either side of the
-screen) is read for the copy: `copying <size> …`, then `copied <size>`; more than 10 MB is not copied and says
+screen) is read for the copy, which says `copying <size> …` until then, from the file that is open, also when a log was rotated since; a newer
+copy takes the place of one that is still reading; more than 10 MB is not copied and says
 `too big to copy · 10 MB at most` in `Warn`. `w` turns wrap on and off (off at first
 for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
 Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
@@ -3903,7 +3904,7 @@ and never opened through Windows. A program that did not start says
 are deleted at start. The viewer reads 64 KiB pieces around what is shown, a
 server file over the tab's own connection, never the whole file; there is no
 size limit; a file whose size is given as 0 (those under `/proc`) is read to its end when it is opened, 16 MB and 10 s at
-most, and shown as it was then, with `<name>: only its first <size> are shown` in `Warn` when there was more; a line longer than 4,096 characters is broken there, and a line with
+most, and shown as it was then; when there was more, the status line's size is `first <size>`; a line longer than 4,096 characters is broken there, and a line with
 no end in the 64 KiB before a position is taken to start there (End in a file
 without line breaks reads only its last piece). A lost connection keeps what was
 read and says `<name>: <reason>` in `Bad`, and so does a file that opens but cannot be read; the reason stays until a read succeeds. Nothing is run, written, uploaded or

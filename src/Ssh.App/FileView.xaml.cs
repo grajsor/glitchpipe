@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -892,7 +891,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // The tab closes with a file viewed: its file or SFTP channel goes too.
             _viewerOpen = false;
             Viewer.StatusChanged -= OnViewerStatus;
-            Viewer.Failed -= OnViewerFailed;
             Viewer.Said -= ShowStatus;
             Viewer.Close();
         }
@@ -2523,7 +2521,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ViewerArea.Visibility = Visibility.Visible;
         UpdateLayout(); // the viewer reads as many rows as it has room for
         Viewer.StatusChanged += OnViewerStatus;
-        Viewer.Failed += OnViewerFailed;
         Viewer.Said += ShowStatus;
 
         // The keyboard first: from the command line it is in the terminal's own
@@ -2537,16 +2534,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            OnViewerFailed($"{source.Name}: {OneLine(ex.Message)}");
+            ShowStatus($"{source.Name}: {OneLine(ex.Message)}", "Bad");
             return;
         }
 
         OnViewerStatus();
-        if (source is HeldViewSource { IsWhole: false })
-        {
-            ShowStatus($"{source.Name}: only its first {FileText.Size(source.Length)} are shown", "Warn");
-        }
-
         if (!FindBar.FieldHasKeyboard)
         {
             // Not from a find bar opened while the file was coming.
@@ -2558,17 +2550,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         if (_viewerOpen)
         {
-            if (!Viewer.HasFailed)
-            {
-                ShowStatus(Viewer.StatusText, "Dim");
-            }
+            ShowStatus(Viewer.StatusText, Viewer.HasFailed ? "Bad" : "Dim");
 
-            string wrap = Viewer.Wrap ? "W Unwrap" : "W Wrap";
-            ViewerWrap.Content = wrap;
-            AutomationProperties.SetName(ViewerWrap, wrap);
-            string encoding = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
-            ViewerEncoding.Content = encoding;
-            AutomationProperties.SetName(ViewerEncoding, encoding);
+            // Their names for a screen reader too.
+            ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
+            ViewerEncoding.Content = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
 
             // The bar is in bytes: where the screen starts, and how much of
             // the file it shows. A file that fits has nothing to scroll.
@@ -2618,11 +2604,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    private void OnViewerFailed(string message)
-    {
-        ShowStatus(message, "Bad");
-    }
-
     private void CloseViewer()
     {
         if (!_viewerOpen)
@@ -2632,7 +2613,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _viewerOpen = false;
         Viewer.StatusChanged -= OnViewerStatus;
-        Viewer.Failed -= OnViewerFailed;
         Viewer.Said -= ShowStatus;
         FindBar.Close();
         Viewer.Close();
@@ -2794,6 +2774,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // Until it is there, whatever else could be said; the pane in use's first.
             ShowStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
             _selectionStatus = StatusLine.Text;
+            return;
+        }
+
+        if (_viewerOpen && _lost is null && _files.IsConnected)
+        {
+            OnViewerStatus(); // the line is the open file's
             return;
         }
 

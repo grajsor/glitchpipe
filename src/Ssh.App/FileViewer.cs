@@ -25,8 +25,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <summary>Reads land here and swap in only whole: a failed read keeps what is shown (review F052).</summary>
     private byte[] _spare = new byte[Piece];
 
-    /// <summary>The last read failed: its reason stays on the line until a read succeeds.</summary>
-    private bool _failed;
+    /// <summary>Why the last read failed: it stays on the line until a read succeeds.</summary>
+    private string? _failure;
+
+    /// <summary>A source does one read at a time: the parts to show and a copy's pieces take turns. Each file has its own.</summary>
+    private SemaphoreSlim _turn = new(1);
     private int _count;
     private long _start;
     private long _top;
@@ -70,7 +73,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     /// <summary>More than this is not copied: it is read whole and handed to the clipboard whole.</summary>
     private const long CopyMost = 10L * 1024 * 1024;
-    private bool _copying;
+    private Copying? _copying;
+
+    private sealed record Copying(long From, long To);
 
     /// <summary>The window, first row, encoding, wrap width and end the current lines were made for (vetting G-5).</summary>
     private (long Start, int Count, long First, ViewerEncoding Encoding, int Wrap, bool AtEnd)? _linesFor;
@@ -134,17 +139,27 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <summary>Copies the selection; nothing selected copies nothing.</summary>
     public void Copy() => _ = CopyAsync();
 
+    /// <summary>
+    /// What is not loaded is read from the file that is open, never from its path again: a log that was
+    /// rotated since then has another file there. A newer copy takes over from one that is still reading.
+    /// </summary>
     private async Task CopyAsync()
     {
-        if (_source is not { } source || _stop is not { } stop || _copying || Selection is not var (from, to))
+        if (_source is not { } source || _stop is not { } stop || Selection is not var (from, to))
         {
             return;
         }
 
-        int generation = _generation;
+        var copy = new Copying(from, to);
+        if (_copying == copy)
+        {
+            return; // a held Ctrl+C
+        }
+
+        _copying = null;
         if (from >= _start && to <= _start + _count)
         {
-            _ = PutOnClipboard(_buffer.AsSpan((int)(from - _start), (int)(to - from)), from);
+            PutOnClipboard(_buffer.AsSpan((int)(from - _start), (int)(to - from)), from);
             return;
         }
 
@@ -155,59 +170,60 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         Said?.Invoke($"copying {FileText.Size(to - from)} …", "Dim");
-        _copying = true;
+        _copying = copy;
+        CancellationToken token = stop.Token;
         byte[] bytes = new byte[to - from];
-        int read;
+        int count = 0;
         try
         {
-            CancellationToken token = stop.Token;
-            read = await ReadForFindAsync(source, async stream =>
+            for (int read = 1; read > 0 && count < bytes.Length; count += read)
             {
-                stream.Position = from;
-                return await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
-            }).ConfigureAwait(true);
+                Memory<byte> rest = bytes.AsMemory(count, Math.Min(bytes.Length - count, ViewerText.LookBack));
+                long at = from + count;
+                read = await InTurnAsync(() => source.ReadAsync(at, rest, token), token).ConfigureAwait(true);
+                if (!ReferenceEquals(_copying, copy))
+                {
+                    return;
+                }
+            }
         }
         catch (Exception ex)
         {
             // Closed, or whatever a dying connection throws.
-            if (generation == _generation)
+            if (ReferenceEquals(_copying, copy))
             {
-                _copying = false;
-                Failed?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)}");
+                _copying = null;
+                Said?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)} · nothing was copied", "Bad");
             }
 
             return;
         }
 
-        if (generation == _generation)
-        {
-            _copying = false;
-            if (PutOnClipboard(bytes.AsSpan(0, read), from))
-            {
-                Said?.Invoke($"copied {FileText.Size(read)}", "Dim");
-            }
-        }
+        _copying = null;
+        PutOnClipboard(bytes.AsSpan(0, count), from);
     }
 
-    private bool PutOnClipboard(ReadOnlySpan<byte> bytes, long offset)
+    private void PutOnClipboard(ReadOnlySpan<byte> bytes, long offset)
     {
         string text = ViewerText.Selected(bytes[(offset == 0 ? ViewerText.MarkLength(bytes, _encoding) : 0)..], _encoding);
         if (text.Length == 0)
         {
-            return false;
+            Said?.Invoke("nothing was copied · there is no text there now", "Warn");
+            return;
         }
 
         try
         {
             Clipboard.SetText(text);
-            return true;
         }
         catch (System.Runtime.InteropServices.COMException)
         {
             // The selection stays for another try.
             Said?.Invoke("another program holds the clipboard · nothing was copied", "Warn");
-            return false;
+            return;
         }
+
+        Said?.Invoke($"copied {FileText.Size(bytes.Length)}", "Dim");
     }
 
     /// <summary>Shows the file from the row that holds <paramref name="offset"/> (the scroll bar).</summary>
@@ -257,13 +273,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         _top = _lines[index].Offset;
+        await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+        if (generation != _generation)
+        {
+            return;
+        }
+
+        Rebuild();
         if (find)
         {
             FindInSight();
         }
-
-        InvalidateVisual();
-        RaiseStatus();
     }
 
     private void ClearSelection()
@@ -277,6 +297,10 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     {
         _selecting = false;
         _dragTimer.Stop();
+        if (IsMouseCaptured)
+        {
+            ReleaseMouseCapture();
+        }
     }
 
     /// <summary>The place in the file nearest to this point: the edge of a character.</summary>
@@ -358,9 +382,16 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         double cellHeight = Metrics().CellHeight;
         double past = point.Y < 0 ? point.Y : Math.Max(0, point.Y - ActualHeight);
-        if (past != 0 && !_loading && (past < 0 || ShownEnd() < _length))
+        if (past != 0 && !_loading)
         {
-            Queue(Math.Sign(past) * Math.Clamp((int)(Math.Abs(past) / cellHeight) + 1, 1, 10));
+            int rows = Math.Clamp((int)(Math.Abs(past) / cellHeight) + 1, 1, 10);
+            if (past > 0 && (_failure is not null || _start + _count >= _length))
+            {
+                // The last line stays at the bottom, also the last one there is when the connection is gone.
+                rows = Math.Clamp(_lines.Count - Rows() - IndexAtTop(), 0, rows);
+            }
+
+            Queue(Math.Sign(past) * rows);
         }
 
         int aside = _wrap ? 0 : point.X < 0 ? -2 : point.X > ActualWidth - RightInset ? 2 : 0;
@@ -379,11 +410,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (_selecting)
-        {
-            EndDrag();
-            ReleaseMouseCapture();
-        }
+        EndDrag();
     }
 
     /// <summary>Another program or window took the mouse: the button's release is not seen here.</summary>
@@ -433,14 +460,13 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     public string? SourceName => _source?.Name;
 
-    public string StatusText => _status;
+    /// <summary>Where the text is in the file, or why it cannot be read (<see cref="HasFailed"/>).</summary>
+    public string StatusText => _failure ?? _status;
 
     public event Action? StatusChanged;
 
-    /// <summary>The last read failed, and <see cref="Failed"/> said why: that stays until one succeeds.</summary>
-    public bool HasFailed => _failed;
-
-    public event Action<string>? Failed;
+    /// <summary>The last read failed.</summary>
+    public bool HasFailed => _failure is not null;
 
     /// <summary>What came of a copy: the words and their colour's name.</summary>
     public event Action<string, string>? Said;
@@ -456,6 +482,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _source = source;
         _length = source.Length;
         _stop = new CancellationTokenSource();
+        _turn = new SemaphoreSlim(1);
         _wrap = ViewerText.WrapByDefault(source.Name);
         _top = 0;
         _left = 0;
@@ -539,7 +566,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         _length = 0;
         _count = 0;
-        _failed = false;
+        _failure = null;
         _start = 0;
         _top = 0;
         _left = 0;
@@ -547,7 +574,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _linesFor = null;
         _status = string.Empty;
         _wish = null;
-        _copying = false;
+        _copying = null;
         ClearSelection();
         InvalidateVisual();
     }
@@ -833,12 +860,21 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 advances[at] = cellWidth;
             }
 
-            if (character == ' ' || char.IsLowSurrogate(character))
+            if (character is ' ' or '\uFE0F' || char.IsLowSurrogate(character))
             {
-                continue;
+                continue; // U+FE0F asks for the emoji's colours; drawn, it is a box
             }
 
             string? marks = line.Marks?.FirstOrDefault(mark => mark.Cell == at + (_wrap ? 0 : _left)).Text;
+            if (marks is not null && char.IsLetter(character))
+            {
+                // As the one character they make: a font has é but seldom joins e and its accent,
+                // and Hangul written letter by letter is drawn side by side.
+                string one = (character + marks).Normalize();
+                character = one[0];
+                marks = one.Length > 1 ? one[1..] : null;
+            }
+
             if (marks is null && BlockGlyphs.Draws(character))
             {
                 DrawCell(character, at, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
@@ -1193,7 +1229,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     {
         _status = _source is null
             ? string.Empty
-            : ViewerText.Status(_source.Name, _length, ShownEnd(), _encoding, _wrap);
+            : ViewerText.Status(_source.Name, _length, ShownEnd(), _encoding, _wrap, _source is HeldViewSource { IsWhole: false });
         StatusChanged?.Invoke();
     }
 
@@ -1284,7 +1320,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             }
 
             (_buffer, _spare) = (_spare, _buffer);
-            _failed = false;
+            _failure = null;
             _start = start;
             _count = read;
             _linesFor = null; // the same place can hold something else by now
@@ -1302,7 +1338,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
         try
         {
-            long length = await source.LengthNowAsync(stop.Token).ConfigureAwait(true);
+            long length = await InTurnAsync(() => source.LengthNowAsync(stop.Token), stop.Token).ConfigureAwait(true);
             return generation == _generation ? length : null;
         }
         catch (OperationCanceledException)
@@ -1311,13 +1347,31 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
-            if (generation == _generation)
-            {
-                _failed = true;
-                Failed?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)}");
-            }
-
+            Fail(source, ex);
             return null;
+        }
+    }
+
+    private void Fail(IViewSource source, Exception why)
+    {
+        if (source == _source)
+        {
+            _failure = $"{source.Name}: {FileWords.Reason(why.Message)}";
+            RaiseStatus();
+        }
+    }
+
+    private async Task<T> InTurnAsync<T>(Func<Task<T>> ask, CancellationToken stop)
+    {
+        SemaphoreSlim turn = _turn;
+        await turn.WaitAsync(stop).ConfigureAwait(false);
+        try
+        {
+            return await ask().ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = turn.Release();
         }
     }
 
@@ -1356,10 +1410,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         {
             while (total < wanted)
             {
-                int read = await source.ReadAsync(
-                    offset + total,
-                    _spare.AsMemory(total, wanted - total),
-                    stop.Token).ConfigureAwait(true);
+                long at = offset + total;
+                Memory<byte> rest = _spare.AsMemory(total, wanted - total);
+                int read = await InTurnAsync(() => source.ReadAsync(at, rest, stop.Token), stop.Token).ConfigureAwait(true);
                 if (read <= 0)
                 {
                     break;
@@ -1378,8 +1431,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         {
             // A dropped connection ends a server read with SSH.NET's own
             // exception; what is on screen stays and the line says why.
-            _failed = true;
-            Failed?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)}");
+            Fail(source, ex);
             return (total, true);
         }
 
