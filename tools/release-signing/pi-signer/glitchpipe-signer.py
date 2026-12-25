@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """glitchpipe-signer: signs GlitchPipe releases that have no signature yet.
 
-Runs from a systemd timer on the signing machine (TOOLING.md, Signing a
-release). For each release on Forgejo whose tag is YYMMDD.N, not older than
-the state folder's min-tag, with Ssh.App-<tag>.exe and its .sha256 but no
-.sig: it downloads the exe, checks it against the .sha256, signs it with the
-key in the state folder (ECDSA P-256 over the exe's SHA-256, DER, base64: what
+Runs on the signing machine when CI tells it of a release, and hourly from a
+systemd timer (TOOLING.md, Signing a release). For each release on Forgejo
+whose tag is YYMMDD.N, not older than the state folder's min-tag, with
+Ssh.App-<tag>.exe and its .sha256 but no .sig: it downloads the exe, checks
+that its SHA-256 is the one CI told it over ssh, signs it with the key in the
+state folder (ECDSA P-256 over the exe's SHA-256, DER, base64: what
 sign-release.ps1 writes and the app's UpdateSignature checks), verifies the
 signature, and uploads Ssh.App-<tag>.exe.sig.
 
-It refuses to sign with a key whose public half is not the one built into the
-app (EXPECTED_PUBLIC_KEY, src/Ssh.App/UpdateKey.cs). Only the standard library
+What stands on the release's page is never enough: whoever can write there is
+not CI. trigger.sh leaves an empty file <tag>_<sha256> in the requests folder;
+this program takes them, and remembers in releases.json what it was told and
+what it has signed. A tag is signed for one exe only, ever.
+
+It refuses to sign with a key whose public half is not built into the app
+(PUBLIC_KEYS, src/Ssh.App/UpdateKey.cs). Only the standard library
 and the openssl command are used.
 
     glitchpipe-signer.py              sign what is unsigned
@@ -38,14 +44,18 @@ STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/glitchpipe-signer")
 KEY = os.path.join(STATE, "glitchpipe-update.key")
 TOKEN = os.path.join(STATE, "token")
 MIN_TAG = os.path.join(STATE, "min-tag")
+RELEASES = os.path.join(STATE, "releases.json")
+REQUESTS = "/var/lib/glitchpipe-trigger/requests"
 
-# The public key in src/Ssh.App/UpdateKey.cs (made 2026-12-14).
-EXPECTED_PUBLIC_KEY = (
+# The public keys in src/Ssh.App/UpdateKey.cs.
+PUBLIC_KEYS = (
+    # made 2026-12-14
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr8lBjL3H3r6yrklmxkyaoz/vTK8E/tlUXm9THE8x"
-    "YmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q=="
+    "YmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q==",
 )
 
-TAG = re.compile(r"^(\d{6})\.(\d+)$")
+TAG = re.compile(r"^(\d{6})\.(\d+)$", re.ASCII)
+REQUEST = re.compile(r"^(\d{6}\.\d{1,5})_([0-9a-f]{64})$", re.ASCII)
 
 
 def log(message):
@@ -120,8 +130,58 @@ def read(path):
         return source.read().strip()
 
 
+def remembered():
+    """What CI told of ({"told": {tag: sha256}}) and what was signed ({"signed": {tag: sha256}})."""
+    try:
+        known = json.loads(read(RELEASES)) if os.path.exists(RELEASES) else {}
+        return {"told": dict(known.get("told", {})), "signed": dict(known.get("signed", {}))}
+    except (ValueError, TypeError, AttributeError) as error:
+        raise RuntimeError(
+            f"{RELEASES} is damaged ({error}); signing nothing. Repair it, then: "
+            "systemctl reset-failed glitchpipe-signer.service && systemctl restart glitchpipe-signer.path"
+        ) from error
+
+
+def remember(known):
+    """Written whole beside the old one and moved over it, so that a cut leaves one of the two."""
+    with open(RELEASES + ".new", "w", encoding="utf-8") as out:
+        json.dump(known, out, indent=1, sort_keys=True)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(RELEASES + ".new", RELEASES)
+
+
+def take_requests(known):
+    """Moves CI's requests into what is remembered. Every file goes, or systemd would start this again at once."""
+    names = sorted(os.listdir(REQUESTS), key=lambda name: os.lstat(os.path.join(REQUESTS, name)).st_mtime_ns)
+    refused = 0
+    for name in names:
+        match = REQUEST.match(name)
+        if not match:
+            log(f"not a request: {name!r}")
+            continue
+        tag, told = match.groups()
+        signed = known["signed"].get(tag)
+        if signed and signed != told:
+            refused += 1
+            log(f"{tag}: refused: it was signed as {signed} and is now said to be {told}; a changed release needs a new number")
+            continue
+        known["told"][tag] = told
+        log(f"{tag}: CI says {told}")
+    try:
+        if names:
+            remember(known)
+    finally:
+        for name in names:
+            os.unlink(os.path.join(REQUESTS, name))
+    return refused
+
+
 def run(dry_run):
-    if public_key_of(KEY) != EXPECTED_PUBLIC_KEY:
+    known = remembered()
+    # Before anything else can fail: a request that stays starts this again at once.
+    failures = 0 if dry_run else take_requests(known)
+    if public_key_of(KEY) not in PUBLIC_KEYS:
         raise RuntimeError(f"{KEY} is not the key built into the app (UpdateKey.cs); signing nothing")
 
     min_tag = read(MIN_TAG) if os.path.exists(MIN_TAG) else "000000.1"
@@ -131,7 +191,6 @@ def run(dry_run):
 
     token = None if dry_run else read(TOKEN)
     releases = get(f"{API}/releases?limit=50")
-    failures = 0
     for release in releases:
         tag = release.get("tag_name", "")
         key = tag_key(tag)
@@ -145,8 +204,12 @@ def run(dry_run):
         if exe_name not in assets or f"{exe_name}.sha256" not in assets:
             log(f"{tag}: waiting for {exe_name} and its .sha256")
             continue
+        told = known["signed"].get(tag) or known["told"].get(tag)
+        if not told:
+            log(f"{tag}: not signed: CI has not said which file it built (ssh signer '<tag> <sha256>', TOOLING.md)")
+            continue
         if dry_run:
-            log(f"{tag}: would sign {exe_name}")
+            log(f"{tag}: would sign {exe_name} if its SHA-256 is {told}")
             continue
 
         try:
@@ -157,12 +220,17 @@ def run(dry_run):
                 expected = get(assets[f"{exe_name}.sha256"]["browser_download_url"], raw=True).decode().split()[0].lower()
                 with open(exe_path, "rb") as source:
                     actual = hashlib.sha256(source.read()).hexdigest()
+                if actual != told:
+                    raise RuntimeError(f"{exe_name} is {actual} but CI built {told}")
                 if actual != expected:
                     raise RuntimeError(f"{exe_name} is {actual} but its .sha256 says {expected}")
+                known["signed"][tag] = actual
+                known["told"].pop(tag, None)
+                remember(known)
                 signature = sign_file(KEY, exe_path)
             upload(release["id"], f"{exe_name}.sig", signature.encode(), token)
             log(f"{tag}: signed {exe_name} (sha256 {actual})")
-        except (RuntimeError, OSError, urllib.error.URLError) as error:
+        except (RuntimeError, OSError, ValueError, IndexError, urllib.error.URLError) as error:
             failures += 1
             log(f"{tag}: not signed: {error}")
     return 1 if failures else 0
@@ -183,7 +251,7 @@ def main():
         return 0
     try:
         return run(args.dry_run)
-    except (RuntimeError, OSError, urllib.error.URLError) as error:
+    except (RuntimeError, OSError, ValueError, IndexError, urllib.error.URLError) as error:
         log(f"not run: {error}")
         return 1
 

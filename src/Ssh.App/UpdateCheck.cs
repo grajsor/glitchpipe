@@ -65,6 +65,11 @@ public static class UpdateCheck
     private const string ForgejoBase = "https://scm.safehex.se/api/v1/repos/bmr/shh";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
+    /// <summary>For a server on this PC: a proxy set in the environment would send even that to another machine.</summary>
+    private static readonly HttpClient Direct = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromMinutes(10) };
+
+    private static HttpClient For(string url) => IsOnThisPc(url) ? Direct : Http;
+
     /// <summary>A release exe is about 80 MB; a larger answer is refused as it streams.</summary>
     private const long MaxDownload = 512L * 1024 * 1024;
 
@@ -201,29 +206,25 @@ public static class UpdateCheck
 
     private static async Task<UpdateResult> RunCoreAsync(CancellationToken cancellationToken)
     {
-        string? overrideUrl = Environment.GetEnvironmentVariable("SSH_UPDATE_URL") is { Length: > 0 } url
-            ? url.Trim()
-            : null;
+        string? overrideUrl = ServerSwitch();
         string buildTag = ReleaseTag();
         if (buildTag.Length == 0 && overrideUrl is null)
         {
             return new UpdateResult.NotOffered("dev build: no updates", NotOfferedKind.DevBuild);
         }
 
-        string key = PublicKey();
-        if (key.Length == 0)
+        IReadOnlyList<string> keys = PublicKeys();
+        if (keys.All(string.IsNullOrWhiteSpace))
         {
             return new UpdateResult.NotOffered("checks are off", NotOfferedKind.NoKey);
         }
 
-        string current = Environment.GetEnvironmentVariable("SSH_UPDATE_VERSION") is { Length: > 0 } versionOverride
-            ? versionOverride.Trim()
-            : buildTag;
+        string current = VersionSwitch() ?? buildTag;
         string baseUrl = overrideUrl ?? ForgejoBase;
         string updatesDir = UpdatesFolder();
         try
         {
-            using HttpResponseMessage latest = await Http
+            using HttpResponseMessage latest = await For(baseUrl)
                 .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             latest.EnsureSuccessStatusCode();
@@ -242,7 +243,7 @@ public static class UpdateCheck
 
             string tag = offer.Tag;
             string signature;
-            using (HttpResponseMessage sigResponse = await Http
+            using (HttpResponseMessage sigResponse = await For(offer.SigUrl)
                 .GetAsync(offer.SigUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false))
             {
@@ -255,7 +256,7 @@ public static class UpdateCheck
             string part = target + ".part";
             if (File.Exists(target))
             {
-                if (UpdateSignature.Verify(target, signature, key) && IsTag(target, tag))
+                if (UpdateSignature.Verify(target, signature, keys) && IsTag(target, tag))
                 {
                     PruneUpdates(updatesDir, target);
                     return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
@@ -266,7 +267,7 @@ public static class UpdateCheck
 
             try
             {
-                using (HttpResponseMessage exeResponse = await Http
+                using (HttpResponseMessage exeResponse = await For(offer.ExeUrl)
                     .GetAsync(offer.ExeUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                     .ConfigureAwait(false))
                 {
@@ -293,7 +294,7 @@ public static class UpdateCheck
                     }
                 }
 
-                if (!UpdateSignature.Verify(part, signature, key))
+                if (!UpdateSignature.Verify(part, signature, keys))
                 {
                     TryDelete(part);
                     return new UpdateResult.NotOffered($"{tag} not offered: its signature does not verify", NotOfferedKind.BadSignature, tag);
@@ -374,14 +375,36 @@ public static class UpdateCheck
     /// which carry no release version; whoever sets it picks the key anyway.
     /// </summary>
     internal static bool IsTag(string path, string tag) =>
-        Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } ||
+        KeySwitch() is not null ||
         string.Equals(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion, tag, StringComparison.Ordinal);
 
-    /// <summary>The key releases are verified with: <c>SSH_UPDATE_KEY</c> (tests) when set, else the built-in one.</summary>
-    internal static string PublicKey() =>
-        Environment.GetEnvironmentVariable("SSH_UPDATE_KEY") is { Length: > 0 } keyOverride
-            ? keyOverride.Trim()
-            : UpdateKey.PublicKey;
+    /// <summary>The keys a release may be signed with: the tests' own (<see cref="KeySwitch"/>), else the built-in ones.</summary>
+    internal static IReadOnlyList<string> PublicKeys() =>
+        KeySwitch() is { } key ? [key] : UpdateKey.PublicKeys;
+
+    /// <summary><c>SSH_UPDATE_URL</c>, when it is a server on this PC or the built-in one; any other address does not count (PLAN.md Updates).</summary>
+    internal static string? ServerSwitch() =>
+        Switch("SSH_UPDATE_URL") is { } url && (IsOnThisPc(url) || string.Equals(url.TrimEnd('/'), ForgejoBase, StringComparison.Ordinal))
+            ? url
+            : null;
+
+    /// <summary>
+    /// <c>SSH_UPDATE_VERSION</c>, the version taken as the running one; only with a
+    /// server on this PC, or in a development build with the built-in one.
+    /// </summary>
+    internal static string? VersionSwitch() =>
+        ServerSwitch() is { } url && (IsOnThisPc(url) || ReleaseTag().Length == 0) ? Switch("SSH_UPDATE_VERSION") : null;
+
+    /// <summary><c>SSH_UPDATE_KEY</c>, the key a test signs with; only with a server on this PC.</summary>
+    private static string? KeySwitch() => ServerSwitch() is { } url && IsOnThisPc(url) ? Switch("SSH_UPDATE_KEY") : null;
+
+    private static string? Switch(string name) =>
+        Environment.GetEnvironmentVariable(name)?.Trim() is { Length: > 0 } value ? value : null;
+
+    private static bool IsOnThisPc(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? address) &&
+        (address.Scheme == Uri.UriSchemeHttp || address.Scheme == Uri.UriSchemeHttps) &&
+        address.IsLoopback;
 
     /// <summary>Reads a release JSON or .sig answer; over <see cref="MaxMetadata"/> throws <see cref="HttpRequestException"/>.</summary>
     internal static async Task<string> ReadMetadataAsync(HttpContent content, CancellationToken cancellationToken)

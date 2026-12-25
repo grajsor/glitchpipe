@@ -49,7 +49,7 @@ if [ ! -f "$HOME_DIR/.ssh/id_ed25519" ]; then
     su runner -c "ssh-keygen -q -t ed25519 -N '' -C 'shh-ci-runner' -f $HOME_DIR/.ssh/id_ed25519"
 fi
 # The signing Pi's trigger: a key of its own, which the Pi locks to dropping a
-# request file named after a tag (tools/release-signing/pi-signer/trigger.sh).
+# request file named after a tag and its exe's SHA-256 (tools/release-signing/pi-signer/trigger.sh).
 if [ ! -f "$HOME_DIR/.ssh/pi_trigger" ]; then
     su runner -c "ssh-keygen -q -t ed25519 -N '' -C 'shh-ci-pi-trigger' -f $HOME_DIR/.ssh/pi_trigger"
 fi

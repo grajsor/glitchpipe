@@ -93,7 +93,9 @@ resolve() {
     case $catalogue in true|false) ;; *) die "catalogue must be true or false" ;; esac
     case $windows_rdp in true|false) ;; *) die "windows_rdp must be true or false" ;; esac
 
-    sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
+    refs=$(git ls-remote "$SERVER/$REPO.git") || die "the server did not answer"
+    sha=$(printf '%s\n' "$refs" | awk -v ref="$ref" '$2 == "refs/heads/" ref || $2 == "refs/tags/" ref { print $1; exit }')
+    [ -n "$sha" ] || printf '%s' "$ref" | grep -Eqx '[0-9a-f]{7,40}' || die "no branch or tag '$ref' on the server"
     id="f${GITHUB_RUN_ID:-local}-$(date +%s)"
     echo "machine=$MACHINE ref=$ref sha=${sha:-?} catalogue=$catalogue windows_rdp=$windows_rdp id=$id"
     echo "filter=$filter"

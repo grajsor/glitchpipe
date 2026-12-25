@@ -142,6 +142,8 @@ public partial class App : Application, IDisposable
         {
             // Restart Now started this copy while the old window closes: wait
             // for it to go rather than hand this start to it (PLAN.md Updates).
+            // It goes once it hears that this copy runs.
+            UpdateSwap.SayRunning();
             _ = _instance.WaitToBeFirst(TimeSpan.FromSeconds(30));
         }
 
@@ -417,6 +419,7 @@ public partial class App : Application, IDisposable
         SessionView.FinishForwardWrites();
         Dispose();
         base.OnExit(e);
+        UpdateSwap.SeeItUp(); // after an update, and the lock is free for the new copy
     }
 
     public void Dispose()

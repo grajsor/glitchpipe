@@ -9,10 +9,11 @@ id glsigner >/dev/null 2>&1 || useradd --system --home-dir /nonexistent --no-cre
 install -d -m 0755 /opt/glitchpipe-signer
 install -m 0755 glitchpipe-signer.py trigger.sh /opt/glitchpipe-signer/
 install -m 0644 glitchpipe-signer.service glitchpipe-signer.timer glitchpipe-signer.path /etc/systemd/system/
-# The trigger: CI's key may only drop a request file named after a tag.
+# The trigger: CI's key may only drop a request file named after a tag and its exe's SHA-256.
 id gltrigger >/dev/null 2>&1 || useradd --system --home-dir /var/lib/glitchpipe-trigger --no-create-home --shell /bin/sh gltrigger
 install -d -o root -g root -m 0755 /var/lib/glitchpipe-trigger
-install -d -o gltrigger -g gltrigger -m 0755 /var/lib/glitchpipe-trigger/requests
+# The signer takes the requests out itself, so its group may write there.
+install -d -o gltrigger -g glsigner -m 0770 /var/lib/glitchpipe-trigger/requests
 install -d -o gltrigger -g gltrigger -m 0700 /var/lib/glitchpipe-trigger/.ssh
 if [ -f runner-trigger.pub ]; then
     printf 'command="/opt/glitchpipe-signer/trigger.sh",restrict %s\n' "$(cat runner-trigger.pub)" > /var/lib/glitchpipe-trigger/.ssh/authorized_keys

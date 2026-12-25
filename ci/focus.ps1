@@ -3,7 +3,7 @@
 # only the tests a filter names, against the fixture container, in the VM's
 # unlocked console session. Never the full gate (that is CI's, TOOLING.md "CI").
 #
-#   .\ci\focus.ps1 -Install                      # once, and after changing ci\vm-focus.ps1
+#   .\ci\focus.ps1 -Install                      # once, and after changing ci\vm-focus.ps1, ci\vm-bootstrap.ps1 or ci\infra.ps1
 #   .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." [-Catalogue] [-WindowsRdp]
 #
 # The ref must be pushed. It refuses to start while shh-gate or shh-focus runs,
@@ -49,15 +49,19 @@ function Invoke-Vm([string]$Command) {
 function ConvertTo-Base64([string]$Text) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Text)) }
 
 if ($Install) {
-    # Too long for a command line: copy the file through the container instead.
+    # Too long for a command line: copy the files through the container instead.
+    # The gate's script goes along: both read the infra.ps1 beside them, so it is first.
     $key = Join-Path $fixture 'id_ed25519'
     $known = Join-Path $fixture 'known_hosts'
     $sshArgs = @('-i', $key, '-o', 'IdentitiesOnly=yes', '-o', "UserKnownHostsFile=$known", '-o', 'BatchMode=yes')
-    & scp.exe @sshArgs (Join-Path $PSScriptRoot 'vm-focus.ps1') "$fixtureUser@${fixtureHost}:/tmp/shh-focus.ps1"
-    if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the container failed ($LASTEXITCODE)" }
-    $vmTarget = "$buildVmUser@${buildVmHost}:" + ($buildVmHome -replace '\\', '/') + '/focus.ps1'
-    & ssh.exe @sshArgs "$fixtureUser@$fixtureHost" "chmod 644 /tmp/shh-focus.ps1; u=`$(stat -c %U /var/lib/forgejo-runner); sudo -u `$u -H scp -q /tmp/shh-focus.ps1 $vmTarget; rc=`$?; rm -f /tmp/shh-focus.ps1; exit `$rc"
-    if ($LASTEXITCODE -ne 0) { throw "copying vm-focus.ps1 to the VM failed ($LASTEXITCODE)" }
+    foreach ($pair in @(@('infra.ps1', 'infra.ps1'), @('vm-bootstrap.ps1', 'gate.ps1'), @('vm-focus.ps1', 'focus.ps1'))) {
+        $source, $target = $pair
+        & scp.exe @sshArgs (Join-Path $PSScriptRoot $source) "$fixtureUser@${fixtureHost}:/tmp/shh-$target"
+        if ($LASTEXITCODE -ne 0) { throw "copying $source to the container failed ($LASTEXITCODE)" }
+        $vmTarget = "$buildVmUser@${buildVmHost}:" + ($buildVmHome -replace '\\', '/') + "/$target"
+        & ssh.exe @sshArgs "$fixtureUser@$fixtureHost" "chmod 644 /tmp/shh-$target; u=`$(stat -c %U /var/lib/forgejo-runner); sudo -u `$u -H scp -q /tmp/shh-$target $vmTarget; rc=`$?; rm -f /tmp/shh-$target; exit `$rc"
+        if ($LASTEXITCODE -ne 0) { throw "copying $source to the VM failed ($LASTEXITCODE)" }
+    }
     Invoke-Vm @"
 if (-not (Get-ScheduledTask -TaskName shh-focus -ErrorAction SilentlyContinue)) {
     `$gate = Get-ScheduledTask -TaskName shh-gate

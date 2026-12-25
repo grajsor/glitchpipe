@@ -2058,8 +2058,8 @@ could not be read · skipped` note.
 What `Export…` writes, picked with `Browse…`; sessions keep their folders
 (the folder field starts empty).
 
-- **Format:** `{"format":"shh-sessions","version":3,"exported":…,"sealed":{"kdf":"pbkdf2-sha256","iterations":600000,"salt":…,"nonce":…,"tag":…,"data":…}}`.
-  `sealed` is AES-256-GCM (AAD `shh-sessions/3`), key from PBKDF2-SHA256 of
+- **Format:** `{"format":"shh-sessions","version":4,"exported":…,"sealed":{"kdf":"argon2id","memoryKib":65536,"iterations":3,"salt":…,"nonce":…,"tag":…,"data":…}}`.
+  `sealed` is AES-256-GCM (AAD `shh-sessions/4`), key from Argon2id (RFC 9106, version 1.3, one lane, 32 bytes) of
   the passphrase, over the UTF-8 inner object
   `{"parts":["sessions","passwords","settings","keys","commands","layouts"],"sessions":[…],"folderColours":{…},"passwords":{…},"settings":{…},"layouts":[…]}`.
   `parts` lists in enum order the parts the file holds, written in lowercase
@@ -2071,8 +2071,8 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `passwords` without `sessions` is refused), `settings` (only the names of the
   ticked `settings`, `keys` and `commands` parts: `AppSettings.ProfileSettingNames`,
   `keys` and `commands`), and `layouts` (the `layouts` array of
-  `layouts.json`). Version 1 and 2 files (passwords encrypted under `secrets`,
-  or none) are still read; another format, a version above 3, a file over
+  `layouts.json`). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 1 and 2 files (passwords encrypted under `secrets`
+  with PBKDF2-SHA256, or none) are still read; another format, a version above 4, a file over
   4 MiB or over 2,000 sessions, or an inner object that breaks a rule below is
   refused whole; an invalid session is a refused row. The inner object is
   refused with `the export file's parts do not match what it holds` when
@@ -2087,12 +2087,13 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `AppSettings.NamesOf`, a folder colour that is empty or not
   `SessionColours.IsValid`, a layout whose `SavedLayouts.NameError` is not
   null, a layout whose name repeats an earlier one (case ignored: the first is
-  kept) and an empty or null password are silently dropped. A version above 3
-  says `the export file is version {N}; this app reads versions 1 to 3`, and a
+  kept) and an empty or null password are silently dropped. A version above 4
+  says `the export file is version {N}; this app reads versions 1 to 4`, and a
   bad `sealed` block says `the export file is damaged`.
 - **Encryption:** every export is encrypted whole (the user). `sealed` has a
-  16-byte salt, a 12-byte nonce, a 16-byte tag and 600,000 iterations written;
-  a file's count must be 100,000–1,000,000.
+  16-byte salt, a 12-byte nonce, a 16-byte tag. One try of a passphrase costs 64 MiB of memory and three passes over it, about
+  0.4 s: a graphics card has no room to try many at once, as it could with PBKDF2, and an export leaves the PC. A file's
+  own numbers must be 19–128 MiB and 2–4 passes; in a version 1 to 3 file 100,000–1,000,000 iterations.
   A higher count is refused as damaged before any derivation: a future stronger
   format needs a new file `version`, never a silent higher count. The export
   and import key work runs off the UI thread; the sheet says `encrypting…`
@@ -2103,7 +2104,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   asks again. Passwords go to Credential Manager only for imported password
   sessions and their proxies, and never replace one already saved here
   (`kept your saved password for …`).
-- **Importing a version 3 file:** the sheet asks for the passphrase first;
+- **Importing a version 3 or 4 file:** the sheet asks for the passphrase first;
   nothing is written before the passphrase opens the file. A wrong passphrase (or a
   damaged file) says `wrong passphrase (or the file is damaged) · nothing was
   imported` and asks again. Once decrypted, the file's parts are listed with
@@ -4211,7 +4212,8 @@ and the repaint work, and it has the keyboard in its new window.
 ## Updates
 
 A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with a public
-key built in (`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo) checks
+key built in (`UpdateKey.PublicKeys`, base64 SubjectPublicKeyInfo; one or more of them, any of which may have signed a
+release, so that a lost or stolen key can be replaced by a spare that every installed copy knows already) checks
 Forgejo's releases 30 s after the window is shown (the setting
 `checkForUpdates`, default on), and while it runs every hour, every 12 hours,
 every day (the default), every week or never (`updateInterval`), counted from the
@@ -4248,6 +4250,12 @@ version must equal the tag too, or it is not offered (`<tag> not offered: the
 signed file is another version`): an old signed release served under a new tag
 is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skipped).
 
+The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
+or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
+any proxy, which would send even that request to another machine. While a switch is set that says
+whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`),
+About names it in a row of its own, `switches`, in `Warn`: `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`.
+
 A ready update shows a pill `update <tag>` in every window's title bar before
 its menu button. Clicking a window's pill opens the update card in that window,
 under the pill, their right edges lined up: title
@@ -4268,7 +4276,15 @@ card shows `the update's signature does not verify` in `Bad`. Only then does
 it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
 `<exe>.new` to `<exe>`, start it with `--after-update`, and record and close
 every window without the close question. Until the renames, `<exe>` is never touched. A
-failed step puts the old exe back, and the card shows the error in `Bad`.
+failed step puts the old exe back (trying for 5 s while another program, such as a virus scanner, holds one of the files), and the card shows the error in `Bad`. When it
+cannot be put back the card says so, `the app is now <exe>.old: rename it back`, and the next `Restart Now` begins with putting it back.
+The windows close only once the new copy says that it runs: it says so (an event named after its process) as soon as it waits for the old
+one to go. Until then the pill says `starting <tag>`, the card `starting <tag> · this copy closes once that one runs`. A new copy that ends before that is taken away again, the old exe is put back, and the
+card, opened again if it was closed (without the keyboard, which may be in a terminal), says `<tag> ended as it started (code <n>) · the app is as it was`. One that has said nothing for 10 minutes and has no
+window is ended, with `<tag> did not come up in 10 minutes`. The reason stays in every window's card until the next `Restart Now`.
+Its windows closed and its lock released, the old copy waits, unseen, until the new one has drawn its first window (a second event). When the new
+one ends before that, however it ends, or has no window after 2 minutes (it is then ended), the old exe is put back (trying for up to 2 minutes, as the user may have started the app meanwhile) and started again, with the tabs. A notice says so at once,
+`<tag> ended before its window was up (code <n>) · this is the version you had` (or `<tag> had no window after 2 minutes · …`), and the update's card as well. At a logoff the new version stays. One that fails later than its first window is not taken back.
 The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
 reopen does, with the layout kept, whatever `reopenTabs` says. It never
@@ -4296,12 +4312,16 @@ note after the version, right after it, is:
 The link closes About and opens the update card, the same as the pill, also
 after Later hid the pill. A long note wraps before the dialog's edge.
 
+About's row `contains` names the parts others made (`SSH.NET, Windows Terminal, BouncyCastle, .NET`) with the link `licences`, which shows their notices
+in the same window (`THIRD-PARTY-NOTICES.txt`, built into the exe so that it goes along with every copy); Escape or `Back` goes back to About.
+
 Releases are signed with the user's own key, which neither the release server
-nor CI holds: the signing Pi signs a release as soon as it is published, or the
-user signs by hand (TOOLING.md, "Signing a release":
+nor CI holds. The signing Pi signs a release as soon as it is published, but only the exe whose SHA-256 the CI box told it over a key of its own: what somebody else
+puts on the release page gets no signature. The build itself is trusted: who can push a release tag, or controls the CI box or the build machine, can still get
+one. Or the user signs by hand (TOOLING.md, "Signing a release":
 `tools/release-signing/new-update-key.ps1` makes the key pair and prints the
 public key for `src/Ssh.App/UpdateKey.cs`;
-`tools/release-signing/sign-release.ps1 -Tag <YYMMDD.N>` signs and uploads). A
+`tools/release-signing/sign-release.ps1 -Tag <YYMMDD.N> -Sha256 <hash>` signs and uploads). A
 key's passphrase is asked and never stored, the token is never printed, and
 every request checks the server's TLS certificate.
 

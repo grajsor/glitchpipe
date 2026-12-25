@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Org.BouncyCastle.Crypto.Generators;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace Ssh.App;
 
@@ -29,17 +31,24 @@ public sealed record ProfileExport(
     IReadOnlyList<SavedLayout> Layouts);
 
 /// <summary>
-/// The passwords of an export file, still encrypted: AES-256-GCM under a key
-/// derived from the export passphrase (PBKDF2-SHA256). <see cref="Decrypt"/>
+/// What one try of a passphrase costs. With memory it is Argon2id (RFC 9106, one
+/// lane), which a graphics card cannot try many of at once; without, PBKDF2-SHA256,
+/// as files up to version 3 have it.
+/// </summary>
+public readonly record struct KeyCost(int Iterations, int MemoryKib);
+
+/// <summary>
+/// What an export file holds encrypted: AES-256-GCM under a key
+/// derived from the export passphrase (<see cref="KeyCost"/>). <see cref="Decrypt"/>
 /// throws <see cref="CryptographicException"/> for a wrong passphrase or a
 /// damaged file; the two cannot be told apart, by design of GCM.
 /// </summary>
 public sealed class SessionSecrets
 {
-    internal SessionSecrets(int version, int iterations, byte[] salt, byte[] nonce, byte[] tag, byte[] data)
+    internal SessionSecrets(int version, KeyCost cost, byte[] salt, byte[] nonce, byte[] tag, byte[] data)
     {
         Version = version;
-        Iterations = iterations;
+        Cost = cost;
         Salt = salt;
         Nonce = nonce;
         Tag = tag;
@@ -48,7 +57,7 @@ public sealed class SessionSecrets
 
     internal int Version { get; }
 
-    internal int Iterations { get; }
+    internal KeyCost Cost { get; }
 
     internal byte[] Salt { get; }
 
@@ -88,12 +97,7 @@ public sealed class SessionSecrets
     internal byte[] DecryptBytes(string passphrase)
     {
         ArgumentNullException.ThrowIfNull(passphrase);
-        if (Iterations > SessionExchange.MaxIterations)
-        {
-            throw new InvalidDataException("the export's passphrase settings are not supported");
-        }
-
-        byte[] key = SessionExchange.DeriveKey(passphrase, Salt, Iterations);
+        byte[] key = SessionExchange.DeriveKey(passphrase, Salt, Cost);
         byte[] plain = new byte[Data.Length];
         try
         {
@@ -156,17 +160,17 @@ public sealed record SessionExchangeFile(IReadOnlyList<ImportCandidate> Candidat
 }
 
 /// <summary>
-/// The file Export writes and Import reads (PLAN.md 4.3):
-/// <c>{"format":"shh-sessions","version":2,"exported":…,"sessions":[…],"secrets":{…}}</c>.
-/// Sessions are the objects of <c>sessions.json</c> version 4. Passwords
-/// leave Credential Manager only inside <c>secrets</c>, and only when asked.
-/// Version 1 files are still read.
+/// The file Export writes and Import reads (PLAN.md 4.3): sealed whole, version 4,
+/// <c>{"format":"shh-sessions","version":4,"exported":…,"sealed":{…}}</c>.
+/// Version 3, sealed under PBKDF2, and versions 1 and 2, whose passwords alone are
+/// encrypted (<c>secrets</c>), are still read.
 /// </summary>
 public static class SessionExchange
 {
     public const string Format = "shh-sessions";
     public const int Version = 2;
-    public const int ProfileVersion = 3;
+    public const int ProfileVersion = 4;
+    private const int Pbkdf2ProfileVersion = 3;
     public const int Iterations = 600_000;
     public const int MinPassphrase = 8;
 
@@ -177,8 +181,11 @@ public static class SessionExchange
         return parts.Any(part => part is not (ProfilePart.Sessions or ProfilePart.Passwords));
     }
 
-    /// <summary>Writes a whole profile as a sealed version 3 file.</summary>
-    public static string WriteProfile(ProfileExport export, string passphrase, DateTimeOffset exported, int iterations = Iterations)
+    /// <summary>What an export costs to open: 64 MiB, three passes, about 0.4 s.</summary>
+    public static KeyCost ProfileCost { get; } = new(Iterations: 3, MemoryKib: 64 * 1024);
+
+    /// <summary>Writes a whole profile as a sealed file; the tests seal it at the least cost.</summary>
+    public static string WriteProfile(ProfileExport export, string passphrase, DateTimeOffset exported, KeyCost? cost = null)
     {
         ArgumentNullException.ThrowIfNull(export);
         if (export.Parts.Count == 0)
@@ -196,10 +203,10 @@ public static class SessionExchange
             throw new ArgumentException($"the passphrase must be at least {MinPassphrase} characters", nameof(passphrase));
         }
 
-        return Seal(InnerText(export), passphrase, exported, iterations);
+        return Seal(InnerText(export), passphrase, exported, cost ?? ProfileCost);
     }
 
-    /// <summary>Decrypts a sealed version 3 file and reads its inner object.</summary>
+    /// <summary>Decrypts a sealed file and reads its inner object.</summary>
     public static SessionExchangeFile Open(SessionExchangeFile file, string passphrase)
     {
         ArgumentNullException.ThrowIfNull(file);
@@ -220,7 +227,7 @@ public static class SessionExchange
             CryptographicOperations.ZeroMemory(plain);
         }
 
-        return ParseInner(inner, file.Exported);
+        return ParseInner(inner, file.Exported) with { Version = file.Version };
     }
 
     /// <summary>The inner JSON object a profile export seals.</summary>
@@ -309,15 +316,15 @@ public static class SessionExchange
         return root.ToJsonString(SavedSessionStore.JsonOptions);
     }
 
-    /// <summary>Seals inner JSON as a version 3 envelope.</summary>
-    internal static string Seal(string inner, string passphrase, DateTimeOffset exported, int iterations)
+    /// <summary>Seals inner JSON in an envelope.</summary>
+    internal static string Seal(string inner, string passphrase, DateTimeOffset exported, KeyCost cost)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(passphrase);
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] nonce = RandomNumberGenerator.GetBytes(NonceSize);
         byte[] plain = Encoding.UTF8.GetBytes(inner);
-        byte[] key = DeriveKey(passphrase, salt, iterations);
+        byte[] key = DeriveKey(passphrase, salt, cost);
         byte[] data = new byte[plain.Length];
         byte[] tag = new byte[TagSize];
         try
@@ -338,8 +345,9 @@ public static class SessionExchange
             Exported = exported,
             Sealed = new SecretsJson
             {
-                Kdf = Kdf,
-                Iterations = iterations,
+                Kdf = Argon2id,
+                MemoryKib = cost.MemoryKib,
+                Iterations = cost.Iterations,
                 Salt = Convert.ToBase64String(salt),
                 Nonce = Convert.ToBase64String(nonce),
                 Tag = Convert.ToBase64String(tag),
@@ -593,6 +601,10 @@ public static class SessionExchange
     public const int MinIterations = 100_000;
     public const int MaxIterations = 1_000_000;
 
+    /// <summary>The same for Argon2id: the least that is still advised, and what takes a second or two and 128 MiB.</summary>
+    public static KeyCost MinCost { get; } = new(Iterations: 2, MemoryKib: 19 * 1024);
+    public static KeyCost MaxCost { get; } = new(Iterations: 4, MemoryKib: 128 * 1024);
+
     /// <summary>An export file larger than this is not read.</summary>
     public const long MaxFileBytes = 4 * 1024 * 1024;
 
@@ -600,7 +612,8 @@ public static class SessionExchange
     private const int SaltSize = 16;
     private const int NonceSize = 12;
     private const int KeySize = 32;
-    private const string Kdf = "pbkdf2-sha256";
+    private const string Pbkdf2 = "pbkdf2-sha256";
+    private const string Argon2id = "argon2id";
 
     internal static byte[] AssociatedData { get; } = AssociatedDataFor(Version);
 
@@ -688,12 +701,12 @@ public static class SessionExchange
             throw new InvalidDataException("not an shh export file");
         }
 
-        if (file.Version is not (1 or 2 or ProfileVersion))
+        if (file.Version is < 1 or > ProfileVersion)
         {
-            throw new InvalidDataException($"the export file is version {file.Version}; this app reads versions 1 to 3");
+            throw new InvalidDataException($"the export file is version {file.Version}; this app reads versions 1 to {ProfileVersion}");
         }
 
-        if (file.Version == ProfileVersion)
+        if (file.Version >= Pbkdf2ProfileVersion)
         {
             if (file.Sealed is null)
             {
@@ -702,8 +715,8 @@ public static class SessionExchange
 
             return new SessionExchangeFile([], null, file.Exported)
             {
-                Version = ProfileVersion,
-                Sealed = ParseSecrets(file.Sealed, ProfileVersion, "the export file is damaged"),
+                Version = file.Version,
+                Sealed = ParseSecrets(file.Sealed, file.Version, "the export file is damaged"),
             };
         }
 
@@ -739,12 +752,34 @@ public static class SessionExchange
         };
     }
 
-    internal static byte[] DeriveKey(string passphrase, byte[] salt, int iterations)
+    internal static byte[] DeriveKey(string passphrase, byte[] salt, int iterations) =>
+        DeriveKey(passphrase, salt, new KeyCost(iterations, MemoryKib: 0));
+
+    internal static byte[] DeriveKey(string passphrase, byte[] salt, KeyCost cost)
     {
         byte[] secret = Encoding.UTF8.GetBytes(passphrase);
         try
         {
-            return Rfc2898DeriveBytes.Pbkdf2(secret, salt, iterations, HashAlgorithmName.SHA256, KeySize);
+            if (cost.MemoryKib == 0)
+            {
+                return Rfc2898DeriveBytes.Pbkdf2(secret, salt, cost.Iterations, HashAlgorithmName.SHA256, KeySize);
+            }
+
+            var argon2 = new Argon2BytesGenerator();
+            argon2.Init(new Argon2Parameters.Builder(Argon2Parameters.Argon2id)
+                .WithVersion(Argon2Parameters.Version13)
+                .WithMemoryAsKB(cost.MemoryKib)
+                .WithIterations(cost.Iterations)
+                .WithParallelism(1)
+                .WithSalt(salt)
+                .Build());
+            byte[] key = new byte[KeySize];
+            _ = argon2.GenerateBytes(secret, key);
+            return key;
+        }
+        catch (OutOfMemoryException ex)
+        {
+            throw new InvalidDataException($"not enough memory: the passphrase needs {cost.MemoryKib / 1024} MB for a moment", ex);
         }
         finally
         {
@@ -775,7 +810,7 @@ public static class SessionExchange
 
         return new SecretsJson
         {
-            Kdf = Kdf,
+            Kdf = Pbkdf2,
             Iterations = iterations,
             Salt = Convert.ToBase64String(salt),
             Nonce = Convert.ToBase64String(nonce),
@@ -786,8 +821,13 @@ public static class SessionExchange
 
     private static SessionSecrets ParseSecrets(SecretsJson json, int version, string damaged)
     {
-        if (!string.Equals(json.Kdf, Kdf, StringComparison.Ordinal) ||
-            json.Iterations is < MinIterations or > MaxIterations)
+        bool argon2 = version > Pbkdf2ProfileVersion;
+        var cost = new KeyCost(json.Iterations, argon2 ? json.MemoryKib : 0);
+        bool supported = argon2
+            ? cost.Iterations >= MinCost.Iterations && cost.Iterations <= MaxCost.Iterations &&
+              cost.MemoryKib >= MinCost.MemoryKib && cost.MemoryKib <= MaxCost.MemoryKib
+            : cost.Iterations is >= MinIterations and <= MaxIterations;
+        if (!supported || !string.Equals(json.Kdf, argon2 ? Argon2id : Pbkdf2, StringComparison.Ordinal))
         {
             throw new InvalidDataException(damaged);
         }
@@ -803,7 +843,7 @@ public static class SessionExchange
                 throw new InvalidDataException(damaged);
             }
 
-            return new SessionSecrets(version, json.Iterations, salt, nonce, tag, data);
+            return new SessionSecrets(version, cost, salt, nonce, tag, data);
         }
         catch (FormatException ex)
         {
@@ -832,6 +872,9 @@ public static class SessionExchange
     private sealed class SecretsJson
     {
         public string? Kdf { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int MemoryKib { get; init; }
 
         public int Iterations { get; init; }
 

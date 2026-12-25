@@ -317,13 +317,20 @@ public sealed class SessionExchangeTests
         Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
     }
 
+    /// <summary>A version 3 file as release 261225.2's code writes it, under PBKDF2 (at the least iterations).</summary>
+    private const string Version3 = """
+        {"format":"shh-sessions","version":3,"exported":"2026-12-25T12:00:00+00:00","sealed":{"kdf":"pbkdf2-sha256","iterations":100000,"salt":"bhitX595L2er1k0Wzy6O4Q==",
+        "nonce":"SNffDPfuguM4VEDW","tag":"HNFkWwo4iQFe3xGr93zF3w==",
+        "data":"74Jpnj+ZcU0uw/81XyiCJeUo4kocwlEExyAQBFO2pU89+Kfsoih1PJhhfd6p0YVdGErcSmYw8qGEwHIx7XugXNUJvqCmIgMEandDizeGRr+LD526jJp8uVQAT5SUuXFks5gii6nj3o/WwpT7dl0x7OPjZ917Ia4VPalnBB6kB7e4Z2n2jztFVGATINLruF8ZXjNhh9Vnh/V/2RyOXFCxG1DzoJMGTlWK5GpDvdn9qBw547IiyncZSa7D6myIGy2hSODDRvnkC65xJ5oNYTQciGNXB994ug7TMRijCg0EwaTIe+CBnJuppRJhIdfCA21JsH35UB7z6aM2JC0UtHzo9FYPU6Z7aMpjhDF1aWXzXCa5wwpCJQQOHvXtecef7ky2MDBkBK2A9gUXDtvC8nnN/pfCT3kQW4qi/AV7l14WvGcnuy9RKLfcQnu4Ax44JqhzHm/nNV0ODALYh+xvInV2hxfREAR47qZ4nGxax5Cq0bXP5btPWgnIG8wngkJPo71uUaY3tkLljNlPyqGleV0I2Dfb5Sa1F4ic/KBkAjcd37c1Kam7kQHN2pqVQSYR9s6o7+EKg1o8H6OS6Skm8pidLwMf8gjs5Lj5vfWsy5v5hAO/iwP0QgvwnX/nXkor4sy3UyTAptftGdyHdHuf/XiVKgbaeRd7/CFqpwh20b9L++GNN1XSi/HQCTEAgVaVtCPwtn1bQBheJ7LEvc8UBQZ3Kqm/Md5rIVP1ShgTRkzXtt+8Vr21/uiOGPYAX/2UeUdGwRF89jF+11JWX28P4piAwT4oeCKwsJC99fuRaddG888V2hbeiiw4JH9/YVN2eZb/NrlsHausccQYjkvsasGMPPhUcOdFZtIZFt4IYzOHvRY1NOPPH4b8H+sQYKQQz6WVFQaXiOkyiKscOtNAQThA6hLD7Ym5zibUIYsCL9CZxBRLvBUx4uSPu2Uu+V7gCSkHFlQ81opeMMaDFGWNbHRmnuTGosUxz/6JHOzuEOrusZ1rBIN1w5jnb1T4XEUMg/BLb8MCha8cMQ=="}}
+        """;
+
     [TestMethod]
     public void A_profile_round_trips_every_part()
     {
         SessionExchangeFile file = SessionExchange.Open(
-            SessionExchange.Read(SessionExchange.WriteProfile(Profile(Enum.GetValues<ProfilePart>()), Pass, When, Fast)),
+            SessionExchange.Read(SessionExchange.WriteProfile(Profile(Enum.GetValues<ProfilePart>()), Pass, When, SessionExchange.MinCost)),
             Pass);
-        Assert.AreEqual(3, file.Version);
+        Assert.AreEqual(4, file.Version);
         CollectionAssert.AreEquivalent(Enum.GetValues<ProfilePart>().ToArray(), file.Parts.ToArray());
         CollectionAssert.AreEqual(new[] { Full(), Rdp() }, file.Candidates.Select(candidate => candidate.Session).ToArray());
         Assert.AreEqual(1, file.FolderColours.Count, "a colour travels only with its sessions' folders");
@@ -334,12 +341,16 @@ public sealed class SessionExchangeTests
         Assert.AreEqual("up = uptime", file.Settings["commands"]!.GetValue<string>());
         Assert.AreEqual("work", file.Layouts.Single().Name);
         Assert.AreEqual(When, file.Exported);
+
+        SessionExchangeFile older = SessionExchange.Open(SessionExchange.Read(Version3), "correct horse");
+        Assert.AreEqual("web.lan", older.Candidates.Single().Session.Host, "an earlier export still opens");
+        Assert.AreEqual("pw", older.Passwords!["deploy@web.lan"]);
     }
 
     [TestMethod]
     public void An_export_is_never_readable_without_the_passphrase()
     {
-        string text = SessionExchange.WriteProfile(Profile(Enum.GetValues<ProfilePart>()), Pass, When, Fast);
+        string text = SessionExchange.WriteProfile(Profile(Enum.GetValues<ProfilePart>()), Pass, When, SessionExchange.MinCost);
         foreach (string clear in new[] { "web.lan", "deploy", "uptime", "Ctrl+Shift+Q", "\"work\"", "\"pw\"" })
         {
             Assert.IsFalse(text.Contains(clear, StringComparison.Ordinal), $"{clear} is not in the clear");
@@ -357,7 +368,7 @@ public sealed class SessionExchangeTests
         root["sealed"]!["data"] = Convert.ToBase64String(data);
         Assert.Throws<CryptographicException>(() => SessionExchange.Open(SessionExchange.Read(root.ToJsonString()), Pass));
 
-        JsonObject envelope = JsonNode.Parse(text)!.AsObject();
+        JsonObject envelope = JsonNode.Parse(Version3)!.AsObject(); // the version is part of what is sealed
         var version2 = new JsonObject
         {
             ["format"] = SessionExchange.Format,
@@ -372,9 +383,9 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void A_sessions_only_export_is_sealed_too()
     {
-        string text = SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), Pass, When, Fast);
+        string text = SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), Pass, When, SessionExchange.MinCost);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
-        Assert.AreEqual(3, (int?)root["version"]);
+        Assert.AreEqual(4, (int?)root["version"]);
         Assert.IsFalse(text.Contains("web.lan", StringComparison.Ordinal));
         SessionExchangeFile file = SessionExchange.Open(SessionExchange.Read(text), Pass);
         Assert.IsTrue(file.Parts.SetEquals([ProfilePart.Sessions]));
@@ -386,10 +397,10 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void An_export_needs_a_passphrase()
     {
-        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), "short", When, Fast));
-        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), null!, When, Fast));
-        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Passwords), Pass, When, Fast));
-        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(), Pass, When, Fast));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), "short", When, SessionExchange.MinCost));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), null!, When, SessionExchange.MinCost));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(ProfilePart.Passwords), Pass, When, SessionExchange.MinCost));
+        Assert.ThrowsExactly<ArgumentException>(() => SessionExchange.WriteProfile(Profile(), Pass, When, SessionExchange.MinCost));
     }
 
     [TestMethod]
@@ -425,11 +436,11 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void A_newer_version_is_refused_with_its_number()
     {
-        string text = SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), Pass, When, Fast);
+        string text = SessionExchange.WriteProfile(Profile(ProfilePart.Sessions), Pass, When, SessionExchange.MinCost);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
-        root["version"] = 4;
+        root["version"] = 5;
         InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()));
-        Assert.AreEqual("the export file is version 4; this app reads versions 1 to 3", error.Message);
+        Assert.AreEqual("the export file is version 5; this app reads versions 1 to 4", error.Message);
     }
 
     [TestMethod]

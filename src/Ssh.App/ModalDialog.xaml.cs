@@ -149,6 +149,17 @@ public partial class ModalDialog : Window
         Center();
     }
 
+    /// <summary>
+    /// Another width for the dialog while it is open. With WindowChrome, WPF
+    /// drops a width set while the height follows the content.
+    /// </summary>
+    public void SetWidth(double width)
+    {
+        SizeToContent = SizeToContent.Manual;
+        Width = width;
+        SizeToContent = SizeToContent.Height;
+    }
+
     /// <summary>Puts the form back after a page.</summary>
     public void ShowForm()
     {

@@ -1,5 +1,5 @@
 [Unit]
-Description=Sign new GlitchPipe releases hourly, in case a trigger was lost
+Description=Sign GlitchPipe releases hourly that CI told of and that could not be signed then
 
 [Timer]
 OnBootSec=2min

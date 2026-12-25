@@ -36,7 +36,7 @@
   ChaCha20, SHA-2 signatures. Nothing older is ever offered.
 
 <p align="center">
-  <img src="documentation/images/hero.png" width="720" alt="Five connected tabs in their sessions' colours, one with new output and one that rang its bell; the active one runs an IRC client in tmux">
+  <img src="documentation/images/hero.png" width="720" alt="Three connected tabs side by side in one window: code in vim, btop with its graphs, and a git history as a coloured graph">
 </p>
 
 ## Features
@@ -260,10 +260,29 @@ one machine; the method and every number are in
 Download `Ssh.App-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases)** and run it.
 It needs Windows 10 or 11 (x64). The exe isn't signed, so SmartScreen may ask
-the first time. Each release also has `Ssh.App-<version>.exe.sha256`, the
-exe's SHA-256, to check a download against (`Get-FileHash
-Ssh.App-<version>.exe`).
-After that, the app offers each new release itself.
+the first time. After that, the app offers each new release itself, once it has
+checked its signature.
+
+<details>
+<summary><b>Check the first download yourself</b></summary>
+
+Each release also has `Ssh.App-<version>.exe.sig`, the author's signature. With
+it in the same folder as the exe, in PowerShell 7 (put the version in):
+
+```powershell
+$exe = "$PWD\Ssh.App-<version>.exe"
+$key = [Security.Cryptography.ECDsa]::Create()
+$key.ImportSubjectPublicKeyInfo([Convert]::FromBase64String('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr8lBjL3H3r6yrklmxkyaoz/vTK8E/tlUXm9THE8xYmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q=='), [ref]0)
+$key.VerifyData([IO.File]::ReadAllBytes($exe), [Convert]::FromBase64String((Get-Content "$exe.sig")), 'SHA256', 'Rfc3279DerSequence')
+```
+
+`True`: the author signed exactly this file. Anything else: don't run it. The
+key is the one in [src/Ssh.App/UpdateKey.cs](src/Ssh.App/UpdateKey.cs).
+
+`Ssh.App-<version>.exe.sha256` only shows that a download arrived whole
+(`Get-FileHash`).
+
+</details>
 
 To build it yourself, you need git and the
 [.NET 11 SDK](https://dotnet.microsoft.com/download):
@@ -298,6 +317,7 @@ cd shh
 |---|---|
 | [PLAN.md](PLAN.md) | what the app does, in detail |
 | [DESIGNGUIDE.md](DESIGNGUIDE.md) | how it looks: the design system |
+| [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) | the licences of the parts others made; also in About |
 | [SCREENS.md](SCREENS.md) | the app's screens |
 | [ACCEPTANCE.md](ACCEPTANCE.md) | every behaviour and the test that proves it |
 | [TOOLING.md](TOOLING.md) | building, testing, CI and releases; how it works inside |

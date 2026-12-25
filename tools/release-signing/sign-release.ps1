@@ -1,10 +1,14 @@
 #!/usr/bin/env pwsh
 # sign-release.ps1 - signs a published release's exe with the key made by
 # new-update-key.ps1 and uploads Ssh.App-<tag>.exe.sig (PLAN.md Updates).
+# -Sha256 is the hash of the exe that was built, from the release run's log
+# ("sha256 of the exe: ...") or your own build: only that file is signed,
+# not whatever stands on the release's page. -File signs a file you have instead.
 # With -NoUpload it writes <exe>.sig beside the file and touches no network.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Tag,
+    [string]$Sha256,
     [string]$Folder,
     [System.Security.SecureString]$Passphrase,
     [string]$File,
@@ -78,6 +82,11 @@ function Read-Token {
 }
 
 if (-not $File) {
+    if ($Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        Write-Error "which file? -Sha256 <the hash of the exe that was built, from the release run's log>"
+        exit 1
+    }
+
     $release = Get-Release ''
     $assetName = "Ssh.App-$Tag.exe"
     $exeAsset = Find-Asset $release $assetName
@@ -106,7 +115,15 @@ if (-not (Test-Path -LiteralPath $File)) {
     exit 1
 }
 
+# .NET has a current folder of its own: the file hashed must be the one signed.
+$File = (Resolve-Path -LiteralPath $File).ProviderPath
+
 $hash = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($Sha256 -and $hash -ne $Sha256) {
+    Write-Error "$(Split-Path -Leaf $File) is $hash, not the $($Sha256.ToLowerInvariant()) that was built; signing nothing"
+    exit 1
+}
+
 $version = ''
 try {
     $version = (Get-Item -LiteralPath $File).VersionInfo.ProductVersion

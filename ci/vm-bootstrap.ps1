@@ -3,13 +3,13 @@
 # Interactive scheduled task shh-gate in the unlocked console session.
 #
 # It reads %USERPROFILE%\gate-request.json, written by the CI runner:
-#   { "id": "<run id>", "ref": "<branch, tag or commit>", "version": "<YYMMDD.N or empty>", "mode": "full|build-only|nightly" }
-# checks the ref out, and runs that ref's own ci\vm-gate.ps1. Every line of
+#   { "id": "<run id>", "ref": "<branch, tag or commit>", "sha": "<the ref's id on the server, or empty>", "version": "<YYMMDD.N or empty>", "mode": "full|build-only|nightly" }
+# checks the ref out as it was at that id, and runs that ref's own ci\vm-gate.ps1. Every line of
 # artifacts\gate.status starts with the id, so a runner never reads an older
 # run's verdict; the last line is "<id> gate done <time> green|failed: <why>".
 #
 # This copy in the repo is the source: after changing it, copy it to
-# %USERPROFILE%\gate.ps1 on the VM (TOOLING.md "CI").
+# %USERPROFILE%\gate.ps1 on the VM, and ci\infra.ps1 beside it (TOOLING.md "CI").
 $ErrorActionPreference = 'Stop'
 # Keep the screen on and the PC awake for this run, and wake a screen that
 # turned off while idle: Windows ends the request when this process exits, so
@@ -30,7 +30,8 @@ catch {
     # Waking is a help, not a requirement: a run on a screen that stayed on goes on.
 }
 $repo = (Join-Path $env:USERPROFILE 'repos\shh')
-. (Join-Path $repo 'ci\infra.ps1')
+# Installed beside this script: the checkout is still the last run's, whatever that was.
+. (Join-Path $PSScriptRoot 'infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $requestPath = (Join-Path $env:USERPROFILE 'gate-request.json')
@@ -48,6 +49,12 @@ try {
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
     $id = [string]$request.id
     if ($id -notmatch '^[\w.-]+$') { $id = '-'; throw 'bad request id' }
+    # What the last run left goes before this one says that it started, or a run
+    # that ends before its checkout would show those results as its own.
+    foreach ($left in 'gate.log', 'gate-summary.txt', 'test-timings.csv', 'faster-suite', 'key-traces', 'shots') {
+        Remove-Item (Join-Path $repo "artifacts\$left") -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     "$id gate started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
 
     # A run started by the CI runner asks for a heartbeat: the runner writes
@@ -100,11 +107,19 @@ try {
     Set-Location $repo
     git fetch -q --tags --force origin 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
-    # A branch is checked out as origin's tip; a tag or commit as itself.
+    # The runner names the exact id it works for. Without one (a request written
+    # by hand) a version is a tag, a branch is origin's tip, a commit itself.
     $ref = [string]$request.ref
-    $target = (git rev-parse -q --verify "origin/$ref^{commit}" 2>$null)
-    if (-not $target) { $target = (git rev-parse -q --verify "$ref^{commit}" 2>$null) }
-    if (-not $target) { throw "no such ref '$ref'" }
+    $sha = [string]$request.sha
+    if ($request.version -and $sha -and (git rev-parse -q --verify "refs/tags/$ref" 2>$null) -ne $sha) {
+        throw "tag $ref moved since this run started"
+    }
+    $names = if ($sha) { @($sha) } elseif ($request.version) { @("refs/tags/$ref") } else { @("origin/$ref", $ref) }
+    $target = $null
+    foreach ($name in $names) {
+        if (-not $target) { $target = (git rev-parse -q --verify "$name^{commit}" 2>$null) }
+    }
+    if (-not $target) { throw $(if ($sha) { "'$ref' is no longer at $sha" } else { "no such ref '$ref'" }) }
     # The run before built exactly this commit (build.ps1 leaves its name in
     # artifacts\built.txt): keep that build. Never for a release.
     $builtMarker = Join-Path $repo 'artifacts\built.txt'
@@ -125,6 +140,7 @@ try {
         git clean -q -xfd -e .fixture-host -e artifacts/gate.status -e external/sshnet/packages 2>&1 | Out-Null
     }
     Write-Status "commit $(git log --oneline -1)"
+    if ($sha) { Write-Status "at $sha" }
 
     $gate = Join-Path $repo 'ci\vm-gate.ps1'
     if (-not (Test-Path $gate)) { throw "ref '$ref' has no ci\vm-gate.ps1" }
