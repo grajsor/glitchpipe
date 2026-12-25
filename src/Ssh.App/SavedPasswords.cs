@@ -354,13 +354,17 @@ public static class SavedPasswords
             // One refusal does not keep the others back.
             try
             {
-                if (!Exists(to))
+                bool write = !Exists(to);
+                if (write)
                 {
                     Write(to, kept);
-                    moved.Add(to);
                 }
 
                 ForgetUnused(from, after);
+                if (write)
+                {
+                    moved.Add(to);
+                }
             }
             catch (Win32Exception)
             {
@@ -368,7 +372,8 @@ public static class SavedPasswords
             }
         }
 
-        return (moved, failed);
+        // Two sessions can have one computer.
+        return (moved, [.. failed.Distinct(StringComparer.OrdinalIgnoreCase)]);
     }
 
     /// <summary>

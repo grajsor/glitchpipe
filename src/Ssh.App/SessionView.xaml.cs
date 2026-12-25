@@ -4033,8 +4033,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void SaveFormPassword(SavedSession? original, SavedSession session, IReadOnlyList<SavedSession> before, List<SavedSession> sessions)
     {
-        // The others first: this session may be their jump host.
-        SavedPasswords.FollowJumpHosts(before, sessions, except: session.Name);
+        // The others first: this session may be their jump host. One of them refused does not keep this one's back.
+        Win32Exception? refused = null;
+        try
+        {
+            SavedPasswords.FollowJumpHosts(before, sessions, except: session.Name);
+        }
+        catch (Win32Exception ex)
+        {
+            refused = ex;
+        }
 
         // A typed proxy password is kept with the session's proxy; one no
         // saved session uses any more is forgotten.
@@ -4072,7 +4080,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 }
             }
             else if (originalTarget.Length > 0 && !string.Equals(originalTarget, target, StringComparison.Ordinal) &&
-                     (Same(originalTarget, target) || !SavedPasswords.Exists(target)) && // capitals alone: the same one, by its new name
+                     // Capitals alone: the same one, by its new name, unless another session logs in by the old one.
+                     (Same(originalTarget, target)
+                         ? !sessions.Any(other => string.Equals(SavedPasswords.CredentialTargetOf(other, sessions), originalTarget, StringComparison.Ordinal))
+                         : !SavedPasswords.Exists(target)) &&
                      SavedPasswords.Read(originalTarget) is { } kept)
             {
                 SavedPasswords.Write(target, kept);
@@ -4094,6 +4105,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         else if (originalTarget.Length > 0 && session.Auth != SavedSessionAuth.Password)
         {
             SavedPasswords.ForgetUnused(originalTarget, sessions);
+        }
+
+        if (refused is not null)
+        {
+            throw refused;
         }
 
         static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
