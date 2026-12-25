@@ -881,6 +881,18 @@ public partial class ImportSheet : UserControl
                 Live.Announce(ImportMessage);
                 return;
             }
+
+            // Said, with the address: the jump host came back by its name, and may be another computer.
+            (List<string> moved, List<string> notMoved) = SavedPasswords.FollowReturnedJumpHosts(sessions);
+            if (moved.Count > 0)
+            {
+                pieces.Add($"your saved password is now used for {string.Join(", ", moved)}");
+            }
+
+            if (notMoved.Count > 0)
+            {
+                failures.Add($"but the password for {string.Join(", ", notMoved)} could not be saved");
+            }
         }
 
         if (passwords is not null)

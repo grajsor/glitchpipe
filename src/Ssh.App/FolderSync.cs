@@ -22,6 +22,7 @@ internal sealed class FolderSync
     private const string OtherKind = "not the same kind on both sides";
 
     private const string Half = "a copy over it was cut: check it and copy it again";
+    private const string HalfInside = "a cut copy left a file in it half: check it and copy it again";
 
     private readonly SyncSide _left;
     private readonly SyncSide _right;
@@ -143,9 +144,9 @@ internal sealed class FolderSync
             {
                 channel?.Dispose();
             }
-            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
             {
-                // The connection is already gone.
+                // The connection is already gone: the list that was read is as good.
             }
         }
     }
@@ -281,6 +282,7 @@ internal sealed class FolderSync
                 {
                     case FileKind.File:
                         folder.Files[entry.Name] = entry;
+                        folder.Half |= IsHalf(new SyncPart(part.Side, path, Shown(part.Side, part.Shown, entry), entry));
                         break;
                     case FileKind.Folder:
                         var child = new SeenFolder(folder);
@@ -439,8 +441,8 @@ internal sealed class FolderSync
         string? held = taken ? OnlyCase : IsHalf(part) ? Half : Reserved(entry) ?? (part.Side.Local ? problem : null);
         string? noCopy = nothing.Side.Local ? problem ?? (twice ? OnlyCase : null) : null;
         SyncLine Line(SeenFolder? inside) => onLeft
-            ? new SyncLine(part, nothing, PaneSign.OnlyHere, inside, held, noCopy)
-            : new SyncLine(nothing, part, PaneSign.OnlyHere, inside, held, noCopy);
+            ? new SyncLine(part, nothing, PaneSign.OnlyHere, inside, held ?? (inside?.Half == true ? HalfInside : null), noCopy)
+            : new SyncLine(nothing, part, PaneSign.OnlyHere, inside, held ?? (inside?.Half == true ? HalfInside : null), noCopy);
         if (entry.Kind == FileKind.File || held is not null)
         {
             _lines.Add(Line(null));
@@ -472,7 +474,7 @@ internal sealed class FolderSync
 
     /// <summary>The copy writes and removes these names itself: such a file is not a file of the user's yet.</summary>
     private static string? Reserved(FileEntry entry) =>
-        entry.Kind == FileKind.File && entry.Name.EndsWith(".shh-part", StringComparison.OrdinalIgnoreCase) ? "a part of a copy that is not whole" : null;
+        entry.Kind == FileKind.File && CopyQueue.IsPartName(entry.Name) ? CopyQueue.PartOfCopy : null;
 
     /// <summary>A file on the server that a copy began to write in place and did not finish: newer than the whole one, and not whole.</summary>
     private bool IsHalf(SyncPart part)

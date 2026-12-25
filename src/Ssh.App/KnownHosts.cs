@@ -385,8 +385,10 @@ public sealed class KnownHosts
         int removed = 0;
         for (int start = 0; start < text.Length;)
         {
-            int newline = text.IndexOf('\n', start);
-            int end = newline < 0 ? text.Length : newline + 1;
+            // A line ends where the check ends it (File.ReadAllLines): a lone CR does too.
+            int newline = text.IndexOfAny(['\n', '\r'], start);
+            int end = newline < 0 ? text.Length
+                : text[newline] == '\r' && newline + 1 < text.Length && text[newline + 1] == '\n' ? newline + 2 : newline + 1;
             string line = text[start..end];
             string ending = EndingOf(line);
             string content = line[..^ending.Length];
@@ -439,13 +441,14 @@ public sealed class KnownHosts
         return removed;
     }
 
-    /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, or nothing for a last line.</summary>
     /// <summary>The UTF-8 BOM's bytes, as Latin-1 reads and writes them.</summary>
     private const string Utf8BomAsLatin1 = "\u00EF\u00BB\u00BF";
 
+    /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, <c>\r</c>, or nothing for a last line.</summary>
     private static string EndingOf(string line) =>
         line.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n"
         : line.EndsWith('\n') ? "\n"
+        : line.EndsWith('\r') ? "\r"
         : string.Empty;
 
     /// <summary>

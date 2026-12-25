@@ -530,9 +530,10 @@ public sealed partial class LiveTests
                             [
                                 new CopyItem(CopyDirection.OnThisPc, from, LocalFiles.Entry(Path.Combine(from, "ok.txt"))!, target, Work: work),
                                 new CopyItem(CopyDirection.OnThisPc, from, LocalFiles.Entry(Path.Combine(from, "x.shh-part"))!, target, "x", Work: work),
+                                new CopyItem(CopyDirection.OnThisPc, from, LocalFiles.Entry(Path.Combine(from, "x.shh-part"))!, target, Work: work),
                             ],
                             TimeSpan.FromSeconds(20));
-                        Assert.AreEqual(2, here.Skipped.Count, $"{work}: {here.Summary}");
+                        Assert.AreEqual(3, here.Skipped.Count, $"{work}: {here.Summary}");
                         Assert.AreEqual("mine", File.ReadAllText(Path.Combine(target, "ok.txt")), $"{work}: the file there stays");
                         Assert.AreEqual("other", File.ReadAllText(Path.Combine(from, "ok.txt")), $"{work}: and so does the original");
                         Assert.AreEqual("part", File.ReadAllText(Path.Combine(from, "x.shh-part")), $"{work}: and the one named as a part");
@@ -2339,7 +2340,7 @@ public sealed partial class LiveTests
     {
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
-        RemoteRun($"mkdir -p '{remote}' && printf root > '{remote}/shh-root-1.txt'");
+        RemoteRun($"mkdir -p '{remote}/~' '{remote}/~$plan' && printf root > '{remote}/shh-root-1.txt'");
         try
         {
             (Session session, _) = await OpenShellAsync(ModernPort, KeyAuth("client_ed25519"));
@@ -2354,6 +2355,9 @@ public sealed partial class LiveTests
                     await commands.RunAsync("rm /shh-root-*", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "/shh-root-*: nothing matches");
                     Assert.AreEqual("root", RemoteRun($"cat '{remote}/shh-root-1.txt'").Trim(), "the file in the folder is still there");
+
+                    // A folder really named ~: with the / after it, home would be meant.
+                    Assert.AreEqual("./~", (await commands.CompleteAsync("rm -r ~", 7))?.Text);
 
                     desk.Reset();
                     await commands.RunAsync("ls /et*", 80, CancellationToken.None);

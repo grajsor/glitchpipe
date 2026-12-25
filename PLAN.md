@@ -324,7 +324,7 @@ patch is written to be offered upstream; what upstream takes leaves it.
   only after the host key, wherever an SSH tab would ask for it in its terminal:
   also after a refused key, after the user was asked, and for a target typed in
   the drawer or on the command line. Unless it is the session's own, the user's
-  case must match, and a user with a `:` has none. A jump host's own login
+  case must match, a jump host's too, and a user with a `:` has none. A jump host's own login
   asks instead, after a refused key (3.9). A refused one prints
   `the server refused the saved password` and the terminal asks, and the tab asks
   from then on, so that nothing sends it again by itself: until a login with a
@@ -1201,7 +1201,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   `rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
   the same target. Behind a jump host the target ends in ` via jump:port`, as the
   certificate's line does: the same private address behind two jump hosts is two
-  computers. It goes along when the jump host's own address is changed. One saved
+  computers. It goes along when the jump host's own address is changed, and when a jump host
+  that was deleted comes back, by an import or `Use Backup` too: by its name, whatever address it has now, so the import's
+  result says `your saved password is now used for <target>`. One saved
   under the shorter name before 2026-12-24 gets the longer one at the first start
   that can read the sessions (`JumpHostsNamed` in `window.json`), when every saved
   session with that user, host and port goes the same way; when they go several
@@ -3105,7 +3107,13 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   put in it. The crash notice, the startup tabs (or the drawer or the
   connection dialog) and the jump list's refresh begin after its first
   drawing; what a second start hands over in that moment waits for the startup
-  tabs.
+  tabs. A crash notice holds all of it until it is answered: the answer may say
+  which tabs open, and a tab that ends the app must not open at every start
+  before the user can reach Settings. Any other notice holds only the drawer,
+  the connection dialog and a session named on the command line, which come after
+  it; the startup tabs, the last tabs and a second start's open beside it, and the open tabs are recorded for the next
+  start meanwhile. They are recorded too when the window of an unanswered crash
+  notice is closed and another one stays, once that one has a tab.
 
 ### 7.1 The file tab
 
@@ -3418,7 +3426,8 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
   each file, in every direction. A copy keeps the changed time, so the same two folders synchronised again have nothing to do.
 - A file on the server that a copy from this tab left half written (`incomplete on the server`, below) is newer than the whole one here. It is shown and always left alone,
-  `a copy over it was cut: check it and copy it again`, until a copy has written it whole or both sides are the same. In a folder that only the server has it goes with the folder: there is no whole one here to lose.
+  `a copy over it was cut: check it and copy it again`, until a copy has written it whole or both sides are the same. A folder that only the server has is left alone too when one is in it,
+  `a cut copy left a file in it half: check it and copy it again`: copied, it would be here as a whole one, and it may be the only one there is.
 - A question about an earlier list goes when the window is opened again or another list is started: `Delete` always does the list it was asked for last.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
@@ -3463,7 +3472,11 @@ move in the same folder under a new name works; under the same name, also in
 another case, it is skipped `the same folder`. A file `x.shh-part` copied or
 moved to `x`, on one side or between the two, is skipped `the copy itself uses that name`
 (ignoring case) before anything is touched, whatever the folders: that is the part name the copy writes, and one folder can
-have two names (F2 renames such a file). On this PC a path such as `D:sub` or
+have two names (F2 renames such a file). Any other file whose name on the target side would end in
+`.shh-part` is skipped, marked by itself or inside a folder that is copied file by file: `a part of a copy that is not
+whole`, or, when only the new name ends so, `a name that ends in .shh-part is the copy's own`. The copy of its neighbour
+`x` writes and removes that name itself. Synchronise leaves such a file out (one inside a folder is counted as left out),
+and F4 opens none: a cut copy would go on behind the edited bytes. On this PC a path such as `D:sub` or
 `\sub` is refused with `type the whole path`, and `D:` is the drive's root.
 
 Filters are lists separated by `;` with `*` and `?`, ignoring case on this PC
@@ -3944,21 +3957,23 @@ depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
 on the side the command uses for that word, quoting the whole path and keeping a folder's
 quote open, keeping the typed folder and matching the server's case; several names give their common beginning or a list. A word runs to
 the next blank, as in a shell (`"my dir"/*` is one name), and any quoted part
-makes it literal: no wildcard, and a quoted `~` alone is a name, never home.
+makes it literal: no wildcard, and a quoted `~` alone is a name, never home, before a `/` too (`"~"/x`). A file or folder that is
+really named `~` is written `./~`, by Tab and by Ctrl+Enter, since `"~/` is home.
 A line that would do something else than it says is refused before any of it is
 done. A backslash is a letter, not the shell's way to write a blank: a name for
 the server that ends in one right before a blank, unquoted, says
 `quote a name with a blank: "old logs"` (a folder here, `C:\my\ `, may end so; but `put` and `mput` without `-r` take no
 folder, so there a bare `my\ ` is refused too).
-A line is one command: unquoted, `;`, `&&` or `||` anywhere, a word that begins with `&`, `|`, `<` or `>`, and `#` as
+A line is one command: unquoted, `;`, `&&` or `||` anywhere, a word that begins or ends with `&`, `|`, `<` or `>` (`rm old.log> new.log`), and `#` as
 a word of its own say `one command a line · quote a name with <what it was>` (`a&b` and `a>b` are names). A quote that opens
-inside a word and is never closed (`rm key's`) says `quote a name with a ': "key's"`. More names than the command takes
+inside a word and is never closed (`rm key's`) says `quote a name with a ': "key's"`; blanks at the end
+of a name whose quote is still open are not part of it. More names than the command takes
 are refused, `get: one name and where to put it · mget copies several` (`put` and
 `mput` alike), `cd: one folder · quote a name with a blank` (`lcd` too), `rename: two names ·
 quote a name with a blank`, `ln: -s <target> <name> · quote a name with a blank`;
 and an empty name is `"": nothing matches`, never the root or home folder (nor is one of blanks only, on this PC).
 Completion quotes a name holding `*`, `?` or a blank, starting with `-`, ending
-in `\`, that is `~`, or that would be refused as above. A command keeps the folders it started in, however the panes move
+in `\`, or that would be refused as above. A command keeps the folders it started in, however the panes move
 while it runs. Ctrl+Up goes
 to the pane last used (the keyboard goes back to the part that had it), Ctrl+Down to the command line; the F-keys work from
 either; Ctrl+C stops a running command at once, else drops the line, else stops
@@ -4017,7 +4032,8 @@ writes its place then.
 **Closing a window and the app.** Closing a window that still has tabs closes
 them, with the app's usual close question (`CloseQuestions.ForWindow`)
 when any is connected or has unsent edits; the question counts that window's
-tabs only. Closing the last window quits the app. `Exit` in the tab
+tabs only, and Cancel leaves an open Settings and a half filled connection form as they were.
+Closing the last window quits the app. `Exit` in the tab
 menu `≡` (`TabMenuExit`, after a separator below `About`, on `≡` only, no key)
 quits the app: with one window it is that window's close; with more it asks
 once over every window's connected tabs, copies and edits, then saves every

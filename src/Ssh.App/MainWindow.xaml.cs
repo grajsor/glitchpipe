@@ -80,6 +80,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _sendToAll;
     private LastWindowsFile? _reopenAfterCrash;
     private static bool s_tabsRecordable;
+    private static bool s_startGone;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -206,7 +207,7 @@ public partial class MainWindow : Window, ITabDragSink
         };
     }
 
-    /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
+    /// <summary>Done once the startup tabs are built, or wait for a notice; a handoff before that waits for it.</summary>
     private readonly TaskCompletionSource _startupBegun = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
@@ -247,14 +248,14 @@ public partial class MainWindow : Window, ITabDragSink
 
         StartUpdateTimer();
         ShowCrashNotice();
+        Question? crash = _questions.Current;
         ShowUnsentEditsNotice();
         ShowSettingsNotice();
         ShowImportOffer();
         StartupTrace.Mark("crash-notice-done");
-        await WaitForQuestionsAsync();
+        await WaitForAsync(() => crash is not null && (ReferenceEquals(_questions.Current, crash) || _questions.Waiting.Contains(crash)));
         StartupTrace.Mark("questions-waited");
         Task tabs = OpenStartupTabsAsync();
-        _startupBegun.TrySetResult();
         _ = Dispatcher.BeginInvoke(
             DispatcherPriority.ApplicationIdle,
             () =>
@@ -943,6 +944,7 @@ public partial class MainWindow : Window, ITabDragSink
             // Every way out (and an exception) turns recording on, so a window
             // with no startup tabs still writes tabs.json.
             s_tabsRecordable = true;
+            _startupBegun.TrySetResult();
             RecordTabs();
         }
     }
@@ -951,6 +953,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         if (_commandTargets.Count > 0)
         {
+            await WaitForNoticesAsync();
             await OpenCommandTargetsAsync();
             if (_reopenAfterCrash is { } crashTabs)
             {
@@ -962,6 +965,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (StartupCommand is { NewConnection: true })
         {
+            await WaitForNoticesAsync();
             OpenNewConnection(null);
             if (_reopenAfterCrash is { } crashTabs)
             {
@@ -973,6 +977,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (StartupCommand is { OpenDrawer: true })
         {
+            await WaitForNoticesAsync();
             OpenLauncherOrDialog();
             if (_reopenAfterCrash is { } crashTabs)
             {
@@ -988,7 +993,12 @@ public partial class MainWindow : Window, ITabDragSink
             (AppSettings.Current.ReopenTabs ? LastTabs.ReadAll() : LastWindowsFile.Empty);
         if (startup.Count == 0 && !AnyOpenable(recorded, loadedSessions.Sessions))
         {
-            OpenLauncherOrDialog();
+            await WaitForNoticesAsync();
+            if (Tabs.Count == 0)
+            {
+                OpenLauncherOrDialog();
+            }
+
             return;
         }
 
@@ -1158,7 +1168,9 @@ public partial class MainWindow : Window, ITabDragSink
 
             // Every restored tab exists now: recording starts here, not after
             // every connect and its questions, which may wait for good (review F026).
+            // A second start's tab in the middle would keep a terminal from loading.
             s_tabsRecordable = true;
+            _startupBegun.TrySetResult();
         }
 
         await Task.WhenAll(openings);
@@ -1890,6 +1902,8 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
+        // The start's own targets are built: a second start's may come. Their logins may wait for the user.
+        _startupBegun.TrySetResult();
         var starts = new List<Task>();
         foreach ((SessionView view, SavedSession session) in pending.Connects)
         {
@@ -2141,12 +2155,15 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
+
+        // The start went with its unanswered crash notice: a tab replaces what was recorded, an empty window does not.
+        s_tabsRecordable |= s_startGone && included.Any(window => window.Tabs.Count > 0);
         if (!s_tabsRecordable)
         {
             return;
         }
 
-        List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
         if (included.Count == 0)
         {
             return;
@@ -3974,7 +3991,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private bool Enqueue(Question question)
     {
-        if (_questions.Current is null)
+        if (_questions.Current is null || !QuestionPopup.IsOpen)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
         }
@@ -4128,6 +4145,15 @@ public partial class MainWindow : Window, ITabDragSink
                     BringQuestionCardToTop();
                     TakeQuestionFocus(current, "question");
                 }
+
+                // A field's tooltip that goes now takes its window, and the main one, above the card.
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+                {
+                    if (QuestionPopup.IsOpen)
+                    {
+                        BringQuestionCardToTop();
+                    }
+                });
 
                 AutomationPeer? peer = UIElementAutomationPeer.FromElement(ConfirmText) ?? UIElementAutomationPeer.CreatePeerForElement(ConfirmText);
                 peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -5155,10 +5181,31 @@ public partial class MainWindow : Window, ITabDragSink
             () => ExplorerOpener.SelectFile(File.Exists(AppSettings.BadFilePath) ? AppSettings.BadFilePath : AppSettings.FilePath));
     }
 
-    /// <summary>The crash notice owns the question line first; the connection dialog opens after it is answered.</summary>
-    private Task WaitForQuestionsAsync()
+    /// <summary>
+    /// The start has no recorded or startup tabs to open: the drawer, the form or a named session comes after the
+    /// notices, which have the keyboard. What the user or a second start opens meanwhile is recorded: a notice may
+    /// stand for hours. Not after Reopen or an update, whose tabs come next.
+    /// </summary>
+    private Task WaitForNoticesAsync()
     {
-        if (_questions.Current is null)
+        // After an update there is always a record, and it may be empty.
+        if (_reopenAfterCrash is { } tabs && AnyOpenable(tabs, SavedSessionStore.Shared.Read().Sessions))
+        {
+            return Task.CompletedTask;
+        }
+
+        s_tabsRecordable = true;
+        if (_questions.Current is not null)
+        {
+            _startupBegun.TrySetResult();
+        }
+
+        return WaitForAsync(() => _questions.Current is not null);
+    }
+
+    private Task WaitForAsync(Func<bool> asks)
+    {
+        if (!asks())
         {
             return Task.CompletedTask;
         }
@@ -5166,7 +5213,7 @@ public partial class MainWindow : Window, ITabDragSink
         var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Handler()
         {
-            if (_questions.Current is null)
+            if (!asks())
             {
                 _questions.Changed -= Handler;
                 answered.TrySetResult();
@@ -7106,20 +7153,9 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    /// <summary>Once a close is certain, never before its question: Cancel leaves Settings and a half filled form as they were.</summary>
+    private void CloseOpenDialogs()
     {
-        if (_updating)
-        {
-            // This window stays: a quit that reached it did not happen, so Exit and × work again.
-            e.Cancel = true;
-            AppWindows.Quitting = false;
-            _closeConfirmed = false;
-            return;
-        }
-
-        bool quitting = AppWindows.Quitting;
-        bool last = AppWindows.All.Count == 1;
-
         CloseDrawer();
         if (_settingsDialog is { } settings)
         {
@@ -7139,6 +7175,22 @@ public partial class MainWindow : Window, ITabDragSink
         _forwardsCard?.Close();
         _updateCard?.Close();
         _pendingView?.HideForm();
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_updating)
+        {
+            // This window stays: a quit that reached it did not happen, so Exit and × work again.
+            e.Cancel = true;
+            AppWindows.Quitting = false;
+            _closeConfirmed = false;
+            return;
+        }
+
+        bool quitting = AppWindows.Quitting;
+        bool last = AppWindows.All.Count == 1;
+
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
@@ -7146,7 +7198,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;
-            Ask(new Question
+            bool asked = Ask(new Question
             {
                 Text = question.Text,
                 Action = question.Action,
@@ -7156,6 +7208,8 @@ public partial class MainWindow : Window, ITabDragSink
                 {
                     if (OpenFileViews().Any(view => view.UnsentEditCount > 0))
                     {
+                        // A save may ask, and its question does not show under a dialog.
+                        CloseOpenDialogs();
                         _ = ConfirmWindowCloseAsync();
                     }
                     else
@@ -7164,12 +7218,22 @@ public partial class MainWindow : Window, ITabDragSink
                     }
                 },
                 Source = QuestionSource.User,
+                AllowOverModal = true, // the taskbar's Close and Alt+F4 reach a window under its dialog
                 More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
                     ? [new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving)]
                     : [],
             });
+            if (!asked && QuestionPopup.IsOpen && _questions.Current is { } standing)
+            {
+                // Asked already: a dialog may have come above the card since.
+                BringQuestionCardToTop();
+                TakeQuestionFocus(standing, "asked again");
+            }
+
             return;
         }
+
+        CloseOpenDialogs();
 
         // The close really happens: the hidden Settings window must not outlive
         // its owner, or the app would never exit.
@@ -7210,6 +7274,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (!quitting && !last)
         {
+            // Its own start may still wait for the crash notice, which goes with it: nobody else turns the recording on.
+            s_startGone |= !_secondary && !_startupBegun.Task.IsCompleted;
             RecordAll(closing: this);
         }
 

@@ -22,6 +22,9 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
     /// <summary>It could not be read, so nobody knows what is in it.</summary>
     public bool Unread { get; set; }
 
+    /// <summary>A copy to the server that was cut left a file in it half written; at every depth once, as below.</summary>
+    public bool Half { get; set; }
+
     /// <summary>The files at every depth, once <see cref="AddToParent"/> was called for everything inside.</summary>
     public int FileCount { get; private set; }
 
@@ -39,6 +42,7 @@ internal sealed class SeenFolder(SeenFolder? parent = null)
         {
             parent.FileCount += FileCount;
             parent.Whole &= Whole;
+            parent.Half |= Half;
         }
     }
 

@@ -53,6 +53,7 @@ public sealed class FileWordsTests
     [DataRow("a\u0001b", null)]
     [DataRow("old\\", "\"old\\\"")]
     [DataRow("a;", "\"a;\"")]
+    [DataRow("~", "./~")]
     public void Names_are_quoted(string name, string? expected)
     {
         string? quoted = FileWords.Quote(name);
@@ -72,6 +73,7 @@ public sealed class FileWordsTests
     [DataRow("rm a.txt &&put b.txt", true)]
     [DataRow("rm a.txt # b.txt", true)]
     [DataRow("rm key's", true)]
+    [DataRow("rm old.log> new.log", true)]
     [DataRow("rename my file.txt new.txt", true)]
     [DataRow("rm \"a;b\" '&&' \"#\"", false)]
     [DataRow("rm a b c d", false)]

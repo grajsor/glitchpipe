@@ -22,14 +22,17 @@ public static class FileWords
 
     /// <summary>
     /// The sign in the word that a shell reads as its own, or null: what follows it is
-    /// another command or a file there, and would be a name here. <c>a&amp;b</c> is a name.
+    /// another command or a file there, and would be a name here. <c>a&amp;b</c> is a name;
+    /// <c>a&gt; b</c> is a shell's too.
     /// </summary>
     public static string? ShellSign(FileWord word)
     {
         ArgumentNullException.ThrowIfNull(word);
         string bare = word.Bare;
         return Array.Find(["&&", "||", ";"], sign => bare.Contains(sign, StringComparison.Ordinal))
-            ?? Array.Find([">>", ">", "<", "&", "|"], sign => bare.StartsWith(sign, StringComparison.Ordinal))
+            ?? Array.Find(
+                [">>", ">", "<", "&", "|"],
+                sign => bare.StartsWith(sign, StringComparison.Ordinal) || bare.EndsWith(sign, StringComparison.Ordinal))
             ?? (bare == "#" ? bare : null);
     }
 
@@ -59,7 +62,7 @@ public static class FileWords
             bool open = false;
 
             // A quoted ~ alone is a name, not home: "~" is ./~ (review F021).
-            // "~/my dir", as Tab writes a home path with a blank, stays home.
+            // "~/my dir" (and "~\my dir" of this PC), as Tab writes a home path with a blank, stays home; "~"/x does not.
             bool tildeQuoted = line[i] is '"' or '\'' && i + 1 < line.Length && line[i + 1] == '~';
             while (i < line.Length && line[i] != ' ' && line[i] != '\t')
             {
@@ -78,6 +81,14 @@ public static class FileWords
                     {
                         i++;
                     }
+                    else
+                    {
+                        // Blanks after a name whose quote is still open are nobody's: a name that ends in one is closed.
+                        while (text.Length > 0 && text[^1] is ' ' or '\t')
+                        {
+                            text.Length--;
+                        }
+                    }
 
                     continue;
                 }
@@ -86,7 +97,7 @@ public static class FileWords
                 text.Append(line[i++]);
             }
 
-            bool literalTilde = tildeQuoted && (text.Length == 1 || text[1] != '/');
+            bool literalTilde = tildeQuoted && (text.Length == 1 || text[1] is not ('/' or '\\') || line[start + 2] == line[start]);
             words.Add(new FileWord(literalTilde ? "./" + text : text.ToString(), quoted, start, i, bare.ToString(), open));
         }
 
@@ -143,6 +154,12 @@ public static class FileWords
             }
         }
 
+        // Not "~": with a / after it, as Tab leaves a folder, that is home (review FT-1).
+        if (name == "~")
+        {
+            return "./~";
+        }
+
         bool doubleQuote = name.Contains('"');
         bool singleQuote = name.Contains('\'');
         if (doubleQuote && singleQuote)
@@ -165,9 +182,9 @@ public static class FileWords
             return "\"\"";
         }
 
-        // Quoted, too, when bare it would be a wildcard, an option or home (review F021, F022),
+        // Quoted, too, when bare it would be a wildcard or an option (review F022),
         // or a line with it would be refused.
-        bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' || name == "~" ||
+        bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' ||
             FileCommands.Refusal($"rm {name} ", Split($"rm {name} ")) is not null;
         return needs ? "\"" + name + "\"" : name;
     }

@@ -919,7 +919,7 @@ marker, and whether the key reached the app.
   (the window's first `ContentRendered`; the start's own work begins only here,
   so the window is drawn before its first tab is built), `crash-notice-done`
   (right after `ShowCrashNotice()` in that `ContentRendered`),
-  `questions-waited` (after `await WaitForQuestionsAsync()`), `restore-built`
+  `questions-waited` (once a crash notice is answered), `restore-built`
   (a restore's windows are all built), `restore-connects` (its first saved
   session's connect starts), `startup-tabs-done` (after `await
   OpenStartupTabsAsync()`), `first-terminal` (the first terminal control's own

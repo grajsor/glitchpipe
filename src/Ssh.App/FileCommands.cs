@@ -398,7 +398,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             channel?.Dispose();
         }
-        catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // A dead channel is already gone.
         }
@@ -506,9 +506,14 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         string common = Common(matches, ignoreCase: !server);
-        if (common.Length > part.Length)
+        if (common.Length > part.Length || folderPart + common == "~")
         {
             string begun = folderPart + common;
+            if (begun == "~")
+            {
+                begun = "./~"; // as Quote writes it: what is typed next may be a /
+            }
+
             string text = quotedWord ? quote + begun
                 : FileWords.Quote(begun) is { } whole && whole != begun ? whole[..^1]
                 : begun;
