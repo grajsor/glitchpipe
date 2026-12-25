@@ -3716,9 +3716,9 @@ part. Both folders' final paths (links, junctions and subst drives resolved by
 `the same folder` only when the new name equals the old one ignoring case. A target equal to or under
 the item's own path at a path boundary is `into itself`. Two items of one name in one copy never write one file: the first to
 start has the name, the other is skipped `already there`, in every direction (on a server that tells `README` from `readme`, exactly
-that name). Two tabs of the app that write to one place on one server (one address with one host key), by an upload or a copy on the
-server, do not either: the second fails with `another copy is writing it`, until the first's tab or connection is closed. A
-file that a typed `mput` or `mget` names twice is copied once. Work between two PC folders needs no connection: its batches do not
+that name). Two tabs of the app that write to one place on one server (one address with one host key, and one folder also when a link leads there), by an upload or a copy on the
+server, do not either: the second fails with `another copy is writing it`, until the first has ended (on a server that does not answer, up to a
+minute after its tab was closed). A file that a typed `mput` or `mget` names twice is copied once. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
 and pace begin at the first batch that uses the server, once per run, and always
 ask the current connection. When the connection goes only waiting batches that

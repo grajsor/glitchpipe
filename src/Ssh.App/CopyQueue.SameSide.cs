@@ -1053,7 +1053,7 @@ public sealed partial class CopyQueue
             }
         }
 
-        using IDisposable? alone = ClaimPlace(PlaceName(destination));
+        using IDisposable? alone = await ClaimPlaceAsync(destination, batch).ConfigureAwait(false);
         if (alone is null)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, WrittenElsewhere));
@@ -1511,11 +1511,6 @@ public sealed partial class CopyQueue
 
     private async Task TryDeleteServerFileAsync(string path)
     {
-        if (IsTakenOver(path))
-        {
-            return;
-        }
-
         try
         {
             await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);

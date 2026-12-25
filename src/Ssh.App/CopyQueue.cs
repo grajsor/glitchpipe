@@ -559,7 +559,6 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
-        _closed = true;
         try
         {
             await Task.Run(DropChannel).WaitAsync(Session.CloseWait).ConfigureAwait(false);
@@ -2176,7 +2175,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 bool kept = work == FileWork.Move && after is null
                     ? complete
                     : complete && after?.Size > before?.Size && !(work == FileWork.Move && File.Exists(destination));
-                if (!kept || (listed && after is not null))
+                if (listed || !kept)
                 {
                     DeleteLocal(part);
                     if (listed) continue;
@@ -2261,6 +2260,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             await Channel().DeleteFileAsync(remotePath, CancellationToken.None).ConfigureAwait(false);
             await MarkWholeAsync(remotePath, batch).ConfigureAwait(false);
+            return true;
+        }
+        catch (SftpPathNotFoundException)
+        {
             return true;
         }
         catch (Exception ex)
@@ -2443,7 +2446,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 keepOriginal = same == LocalSameFile.Unknown;
             }
 
-            using IDisposable? alone = ClaimPlace(named);
+            using IDisposable? alone = await ClaimPlaceAsync(destination, batch).ConfigureAwait(false);
             if (alone is null)
             {
                 batch.Failed.Add(new CopyProblem(entry.Name, WrittenElsewhere));
@@ -2478,7 +2481,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             return;
         }
 
-        using IDisposable? only = ClaimPlace(named);
+        using IDisposable? only = await ClaimPlaceAsync(destination, batch).ConfigureAwait(false);
         if (only is null)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, WrittenElsewhere));
@@ -2595,37 +2598,23 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private const string WrittenElsewhere = "another copy is writing it";
 
     /// <summary>The server files that some tab of the app is writing now.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PlaceClaim> s_sending = new(StringComparer.Ordinal);
-
-    /// <summary>The tab is closed: a write that the server holds up still ends by itself, up to a minute later.</summary>
-    private volatile bool _closed;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> s_sending = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The part file has a fixed name, so that a cut copy can go on. Two tabs that write to one place would remove each
-    /// other's, and put a half one in place. Null while another one has the place; one whose tab or connection is gone
-    /// has it no more.
+    /// other's, and put a half one in place. Null while another one has the place. A closed tab keeps it until its copy has
+    /// ended, up to a minute on a server that does not answer: what it sent can still arrive there.
     /// </summary>
-    private PlaceClaim? ClaimPlace(string named)
+    private async Task<PlaceClaim?> ClaimPlaceAsync(string destination, Batch batch)
     {
-        RemoteFiles server = _server;
-        var claim = new PlaceClaim($"{server.Machine} {named}", () => _closed || !server.HasConnection);
-        return ReferenceEquals(s_sending.AddOrUpdate(claim.Place, claim, (_, held) => held.IsOver() ? claim : held), claim) ? claim : null;
+        string place = $"{_server.Machine} {PlaceName(await RealPathAsync(destination, batch).ConfigureAwait(false))}";
+        return s_sending.TryAdd(place, 0) ? new PlaceClaim(place) : null;
     }
 
-    private sealed class PlaceClaim(string place, Func<bool> isOver) : IDisposable
+    private sealed class PlaceClaim(string place) : IDisposable
     {
-        public string Place => place;
-
-        public Func<bool> IsOver => isOver;
-
-        /// <summary>Only its own: another copy may have taken the place over.</summary>
-        public void Dispose() => _ = s_sending.TryRemove(new KeyValuePair<string, PlaceClaim>(place, this));
+        public void Dispose() => _ = s_sending.TryRemove(place, out _);
     }
-
-    /// <summary>Another tab writes a part of this name now, since this one is closed: the late clean-up leaves it alone.</summary>
-    private bool IsTakenOver(string part) =>
-        _closed && part.EndsWith(".shh-part", StringComparison.Ordinal) &&
-        s_sending.TryGetValue($"{_server.Machine} {PlaceName(part[..^".shh-part".Length])}", out PlaceClaim? held) && !held.IsOver();
 
     /// <summary>A server's name as it tells names apart: a Windows server does not by their case.</summary>
     private static string PlaceName(string destination) =>
@@ -3407,7 +3396,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return null;
             }
         }
-        catch (Exception ex) when (!IsGone(ex))
+        catch (Exception ex) when (ex is SshException or IOException { InnerException: SftpException } && !IsGone(ex))
         {
             // An account that may only upload cannot read it back: then nobody can tell, and it starts over.
             return null;
@@ -3665,11 +3654,6 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>Removes a part as the path it is: a planted link goes, its target stays.</summary>
     private async Task DeleteRemoteFileAsync(string path)
     {
-        if (IsTakenOver(path))
-        {
-            return;
-        }
-
         try
         {
             await Channel().DeleteFileAsync(path, CancellationToken.None).ConfigureAwait(false);
@@ -3760,7 +3744,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             here = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
         {
             // It has the access rules of the file it is to replace, which may not let the user read it.
             return false;
