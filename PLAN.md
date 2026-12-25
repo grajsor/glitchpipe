@@ -794,7 +794,8 @@ refusal should decide (7.1).
   its `wakeWait`, when it wakes the server first), so
   time the PC sleeps does not count. The time and the delays start again only once a
   connection has lasted a minute: one that is lost right after each login goes on
-  with them (`reconnecting in 15 s`) and is given up too. `r` or Reconnect
+  with them (`reconnecting in 15 s`) and is given up too, with
+  `[connection lost: reason · given up after 10 minutes · press r to retry]`. `r` or Reconnect
   tries at once and starts the schedule and the give-up time again; Escape
   gives up to the same ended tab: `[reconnect stopped · press r to retry]`, the
   status line `disconnected · reconnect stopped · press r to reconnect`, and `r`
@@ -827,7 +828,10 @@ refusal should decide (7.1).
   `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` seconds replace every
   delay and the give-up time.
 - **Only what can work later is retried:** an unreachable server, a timeout,
-  a cut connection, also between the login and the shell. A refusal (auth, host key, algorithms) stops at once and
+  a cut connection, also between the login and the shell, a server that says goodbye because it has too many
+  connections or is going down. A login that failed is not repeated by itself: neither when the server says
+  why, nor when the line is only cut once it has refused a key (a saved password sent after the key has a rule
+  of its own, 2.4). A refusal (auth, host key, algorithms) stops at once and
   ends the tab with the reason on the status line and `Reconnect`/`Edit
   Session…` (no dialog); a changed host key is never retried into. So does an
   attempt that never reached the server because a question was declined or a
@@ -871,7 +875,8 @@ moves bytes, and `known_hosts` gets the target's name.
   does not reconnect on its own (3.7).
 - **Messages name the proxy:** `proxy: connection refused by [host]:1080`
   (retried, like an unreachable server), `proxy http host:3128: HTTP: Status
-  code 407, …`. Not retried: a proxy that refuses its user (407) or does not allow the
+  code 407, …`. Not retried: a proxy that refuses its user (401, 407, SOCKS5's login
+  refused or hung up on) or does not allow the
   target (403, `Connection not allowed by ruleset`). Every other answer is retried. One
   that has not got through when the time is up gives the same `timed out connecting to
   <target>` as a server. Its user and password are sent as UTF-8.
@@ -1493,7 +1498,9 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
 - **Every address of the name is tried:** when a name has several, the next one is
   started 250 ms after the one before, or at once when that one fails, and the first
   that answers is used; the 10 s are for all of them together. The host key and
-  `known_hosts` go by the name, as always. A proxy resolves the name itself.
+  `known_hosts` go by the name, as always. A proxy resolves the name itself, except a
+  SOCKS4 one, which takes only an IPv4 address: this PC looks the name up for it, and
+  says `cannot resolve <host>` behind the proxy's name.
 - **What went wrong is said in words,** never as a code of Windows' or .NET's:
   `cannot resolve <host>`, `cannot resolve <host>: the name server did not answer`,
   `connection refused by <host>`, `timed out connecting to <host>`,
@@ -1504,7 +1511,9 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   the port right?`; if it stays and says something else, `<host> did not say it is an SSH
   server · is the port right?`. Both add the first line it sent, cleaned, at most 120
   characters (`· it said: Exceeded MaxStartups`), or nothing when that is no text.
-  Algorithms that are too old end in ` · too old for this app`.
+  A server that says goodbye with a reason: `the server closed the connection: <its
+  words>`, at most 120 characters. When the server's list of algorithms has old ones
+  (SHA-1, MD5, CBC, `ssh-rsa` and the like), the message ends in ` · too old for this app`.
 - **An account without a shell** (one that may only transfer files): when the login
   went through and the server refuses the terminal or the shell, or closes their channel
   in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
@@ -1515,7 +1524,8 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   `Install Public Key…`, whose command needs a shell. A Duplicate of it shares its
   connection as any does (3.6) and has no shell either. It ends with its connection, and
   Reconnect and the automatic reconnect make it anew. A server that opens no channel
-  at all still ends the connect with its reason.
+  at all, or that ends the connection as it refuses, still ends the connect with its
+  reason.
 - **A shell that the server gives and ends at once** is no shell either (the user,
   2026-12-24): OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
   It counts when the shell ends by itself within 5 s of its start, with an exit status

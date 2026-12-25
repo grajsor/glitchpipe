@@ -1829,7 +1829,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or SshException or IOException or SocketException)
         {
-            _lastError ??= OneLine(ex.Message);
+            _lastError ??= ServerClosed(ex) ?? OneLine(ex.Message);
         }
 
         string reason = _lastError is { Length: > 0 } error ? error : "connection closed";
@@ -1897,7 +1897,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
             _ = SpinWait.SpinUntil(() => _lastError is not null, TimeSpan.FromMilliseconds(200));
-            _lastError ??= $"cannot send to the server: {OneLine(ex.Message)}";
+            _lastError ??= ServerClosed(ex) ?? $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
     }
@@ -3601,13 +3601,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _shellStartedAt = Stopwatch.GetTimestamp();
             return started ? shell : NoShell();
         }
-        catch when (!shell.CanWrite && client.IsConnected)
+        catch when (!shell.CanWrite && client.EndedWith is null && IsLive(client))
         {
             return NoShell(); // the server closed the channel between two requests: no shell either
         }
         catch
         {
             shell.Dispose();
+            if (client.EndedWith is { } end)
+            {
+                throw end; // what failed here failed with the connection
+            }
+
             throw;
         }
 
@@ -3615,6 +3620,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ShellStream? NoShell()
         {
             shell.Dispose();
+            if (SpinWait.SpinUntil(() => client.EndedWith is not null, TimeSpan.FromMilliseconds(200)))
+            {
+                throw client.EndedWith!; // it refused more than the shell
+            }
+
             WithoutShell();
             return null;
         }

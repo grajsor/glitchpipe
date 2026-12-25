@@ -81,7 +81,7 @@ index 7a526de..87a53f8 100644
          /// Reads a byte from the specified <see cref="Socket"/>.
          /// </summary>
 diff --git a/src/Renci.SshNet/BaseClient.cs b/src/Renci.SshNet/BaseClient.cs
-index 243d83d..8dd26f4 100644
+index 243d83d..1c58fcf 100644
 --- a/src/Renci.SshNet/BaseClient.cs
 +++ b/src/Renci.SshNet/BaseClient.cs
 @@ -1,4 +1,4 @@
@@ -104,7 +104,7 @@ index 243d83d..8dd26f4 100644
          private readonly ILogger _logger;
          private readonly IServiceFactory _serviceFactory;
          private readonly object _keepAliveLock = new object();
-@@ -37,6 +44,66 @@ public abstract class BaseClient : IBaseClient
+@@ -37,6 +44,78 @@ public abstract class BaseClient : IBaseClient
          /// </value>
          internal ISession? Session { get; private set; }
  
@@ -148,6 +148,18 @@ index 243d83d..8dd26f4 100644
 +        }
 +
 +        /// <summary>
++        /// Gets why the connection ended, <see langword="null"/> while it is there: known before anything that runs on
++        /// it is told, so what fails without a reason here failed by itself (fkshh.31).
++        /// </summary>
++        public Exception? EndedWith
++        {
++            get
++            {
++                return (Session as Session)?.EndedWith;
++            }
++        }
++
++        /// <summary>
 +        /// Ends the connection as one that was lost, for everyone who uses it (fkshh.31).
 +        /// </summary>
 +        /// <param name="reason">Why, as <see cref="ErrorOccurred"/> says it.</param>
@@ -171,7 +183,7 @@ index 243d83d..8dd26f4 100644
          /// <summary>
          /// Gets the factory for creating new services.
          /// </summary>
-@@ -196,6 +263,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
+@@ -196,6 +275,26 @@ private protected BaseClient(ConnectionInfo connectionInfo, bool ownsConnectionI
              _keepAliveInterval = Timeout.InfiniteTimeSpan;
          }
  
@@ -198,7 +210,7 @@ index 243d83d..8dd26f4 100644
          /// <summary>
          /// Connects client to the server.
          /// </summary>
-@@ -236,6 +323,11 @@ public void Connect()
+@@ -236,6 +335,11 @@ public void Connect()
              var session = Session;
              if (session is null || !session.IsConnected)
              {
@@ -210,7 +222,7 @@ index 243d83d..8dd26f4 100644
                  if (session is not null)
                  {
                      DisposeSession(session);
-@@ -253,8 +345,12 @@ public void Connect()
+@@ -253,8 +357,12 @@ public void Connect()
              catch
              {
                  // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
@@ -225,7 +237,7 @@ index 243d83d..8dd26f4 100644
                  throw;
              }
  
-@@ -305,6 +401,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -305,6 +413,11 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
              var session = Session;
              if (session is null || !session.IsConnected)
              {
@@ -237,7 +249,7 @@ index 243d83d..8dd26f4 100644
                  if (session is not null)
                  {
                      DisposeSession(session);
-@@ -315,7 +416,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -315,7 +428,7 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
  
                  try
                  {
@@ -246,7 +258,7 @@ index 243d83d..8dd26f4 100644
                  }
                  catch (OperationCanceledException ex) when (timeoutCancellationTokenSource.IsCancellationRequested)
                  {
-@@ -332,8 +433,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
+@@ -332,8 +445,12 @@ public async Task ConnectAsync(CancellationToken cancellationToken)
              catch
              {
                  // Only dispose the session as Disconnect() would have side-effects (such as remove forwarded
@@ -261,7 +273,7 @@ index 243d83d..8dd26f4 100644
                  throw;
              }
  
-@@ -398,7 +503,10 @@ protected virtual void OnConnected()
+@@ -398,7 +515,10 @@ protected virtual void OnConnected()
          /// </summary>
          protected virtual void OnDisconnecting()
          {
@@ -273,7 +285,7 @@ index 243d83d..8dd26f4 100644
          }
  
          /// <summary>
-@@ -572,7 +680,7 @@ private ISession CreateAndConnectSession()
+@@ -572,7 +692,7 @@ private ISession CreateAndConnectSession()
              }
          }
  
@@ -282,7 +294,7 @@ index 243d83d..8dd26f4 100644
          {
              var session = _serviceFactory.CreateSession(ConnectionInfo, _serviceFactory.CreateSocketFactory());
              session.ServerIdentificationReceived += Session_ServerIdentificationReceived;
-@@ -581,6 +689,9 @@ private async Task<ISession> CreateAndConnectSessionAsync(CancellationToken canc
+@@ -581,6 +701,9 @@ private async Task<ISession> CreateAndConnectSessionAsync(CancellationToken canc
  
              try
              {
@@ -292,7 +304,7 @@ index 243d83d..8dd26f4 100644
                  await session.ConnectAsync(cancellationToken).ConfigureAwait(false);
                  return session;
              }
-@@ -608,7 +719,10 @@ private void DisposeSession()
+@@ -608,7 +731,10 @@ private void DisposeSession()
              if (session != null)
              {
                  Session = null;
@@ -1837,7 +1849,7 @@ index 44aa89e..4d08e6f 100644
  
          protected static byte SocketReadByte(Socket socket, TimeSpan readTimeout)
 diff --git a/src/Renci.SshNet/Connection/HttpConnector.cs b/src/Renci.SshNet/Connection/HttpConnector.cs
-index 07e713d..3d9bdfd 100644
+index 07e713d..6db75ad 100644
 --- a/src/Renci.SshNet/Connection/HttpConnector.cs
 +++ b/src/Renci.SshNet/Connection/HttpConnector.cs
 @@ -3,6 +3,7 @@
@@ -1848,16 +1860,20 @@ index 07e713d..3d9bdfd 100644
  using System.Text.RegularExpressions;
  
  using Microsoft.Extensions.Logging;
-@@ -34,7 +35,7 @@ namespace Renci.SshNet.Connection
+@@ -34,7 +35,11 @@ namespace Renci.SshNet.Connection
  #pragma warning disable MA0204 // Remove unnecessary partial modifier; not true for all targets
      internal sealed partial class HttpConnector : ProxyConnector
      {
 -        private const string HttpResponsePattern = @"HTTP/(?<version>\d[.]\d) (?<statusCode>\d{3}) (?<reasonPhrase>.+)$";
++        // fkshh.31: what a proxy may send before the connection is through; no real one comes near.
++        private const int MaximumLineLength = 8192;
++        private const int MaximumBodyLength = 64 * 1024;
++
 +        private const string HttpResponsePattern = @"HTTP/(?<version>\d[.]\d) (?<statusCode>\d{3})( (?<reasonPhrase>.*))?$";
          private const string HttpHeaderPattern = @"(?<fieldName>[^\[\]()<>@,;:\""/?={} \t]+):(?<fieldValue>.+)?";
  
  #if NET
-@@ -58,9 +59,10 @@ public HttpConnector(ISocketFactory socketFactory, ILoggerFactory loggerFactory)
+@@ -58,9 +63,10 @@ public HttpConnector(ISocketFactory socketFactory, ILoggerFactory loggerFactory)
  
          protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socket socket)
          {
@@ -1869,7 +1885,7 @@ index 07e713d..3d9bdfd 100644
                                                                                  connectionInfo.Port)));
  
              // Send proxy authorization if specified
-@@ -68,7 +70,7 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+@@ -68,7 +74,7 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
              {
                  var authorization = string.Format(CultureInfo.InvariantCulture,
                                                    "Proxy-Authorization: Basic {0}\r\n",
@@ -1878,6 +1894,34 @@ index 07e713d..3d9bdfd 100644
                  SocketAbstraction.Send(socket, SshData.Ascii.GetBytes(authorization));
              }
  
+@@ -109,7 +115,12 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+                     var fieldName = headerMatch.Result("${fieldName}");
+                     if (fieldName.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                     {
+-                        contentLength = int.Parse(headerMatch.Result("${fieldValue}"), CultureInfo.InvariantCulture);
++                        // No length holds in the answer to a CONNECT (RFC 9110, 9.3.6), but some old proxies send a short page.
++                        if (!int.TryParse(headerMatch.Result("${fieldValue}"), NumberStyles.Integer, CultureInfo.InvariantCulture, out contentLength) ||
++                            contentLength > MaximumBodyLength)
++                        {
++                            contentLength = 0;
++                        }
+                     }
+ 
+                     continue;
+@@ -171,7 +182,12 @@ private static string SocketReadLine(Socket socket, TimeSpan readTimeout)
+                     return encoding.GetString(buffer.ToArray(), 0, buffer.Count - 2);
+                 }
+             }
+-            while (true);
++            while (buffer.Count < MaximumLineLength);
++
++            if (buffer.Count == MaximumLineLength)
++            {
++                throw new ProxyException("HTTP: The answer has a line that is too long.");
++            }
+ 
+             if (buffer.Count == 0)
+             {
 diff --git a/src/Renci.SshNet/Connection/ProtocolVersionExchange.cs b/src/Renci.SshNet/Connection/ProtocolVersionExchange.cs
 index c0ff064..f1a7112 100644
 --- a/src/Renci.SshNet/Connection/ProtocolVersionExchange.cs
@@ -1986,10 +2030,28 @@ index 6d911e6..fc4cadf 100644
              }
          }
 diff --git a/src/Renci.SshNet/Connection/Socks4Connector.cs b/src/Renci.SshNet/Connection/Socks4Connector.cs
-index b5ce5e1..60ccbc8 100644
+index b5ce5e1..fb5c53c 100644
 --- a/src/Renci.SshNet/Connection/Socks4Connector.cs
 +++ b/src/Renci.SshNet/Connection/Socks4Connector.cs
-@@ -133,7 +133,7 @@ private static byte[] GetProxyUserBytes(string proxyUser)
+@@ -112,7 +112,16 @@ private static byte[] CreateSocks4ConnectionRequest(string hostname, ushort port
+ 
+         private static byte[] GetSocks4DestinationAddress(string hostname)
+         {
+-            var addresses = Dns.GetHostAddresses(hostname);
++            IPAddress[] addresses;
++            try
++            {
++                addresses = Dns.GetHostAddresses(hostname);
++            }
++            catch (SocketException ex)
++            {
++                // fkshh.31: the target's name, which SOCKS4 leaves to this side; the proxy's own was found.
++                throw new ProxyException($"cannot resolve {hostname}", ex);
++            }
+ 
+             for (var i = 0; i < addresses.Length; i++)
+             {
+@@ -133,7 +142,7 @@ private static byte[] GetProxyUserBytes(string proxyUser)
                  return Array.Empty<byte>();
              }
  
@@ -1999,10 +2061,46 @@ index b5ce5e1..60ccbc8 100644
      }
  }
 diff --git a/src/Renci.SshNet/Connection/Socks5Connector.cs b/src/Renci.SshNet/Connection/Socks5Connector.cs
-index 66a1779..0bd3b59 100644
+index 66a1779..a4246ed 100644
 --- a/src/Renci.SshNet/Connection/Socks5Connector.cs
 +++ b/src/Renci.SshNet/Connection/Socks5Connector.cs
-@@ -153,8 +153,12 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+@@ -68,14 +68,7 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+                     SocketAbstraction.Send(socket, authenticationRequest);
+ 
+                     // Read authentication result
+-                    var authenticationResult = SocketAbstraction.Read(socket, 2, connectionInfo.Timeout);
+-
+-                    if (authenticationResult[0] != 0x01)
+-                    {
+-                        throw new ProxyException("SOCKS5: Server authentication version is not valid.");
+-                    }
+-
+-                    if (authenticationResult[1] != 0x00)
++                    if (!ReadIsAccepted(socket, connectionInfo.Timeout))
+                     {
+                         throw new ProxyException("SOCKS5: Username/Password authentication failed.");
+                     }
+@@ -150,11 +143,32 @@ protected override void HandleProxyConnect(IConnectionInfo connectionInfo, Socke
+             _ = SocketRead(socket, port, 0, 2, connectionInfo.Timeout);
+         }
+ 
++        /// <summary>
++        /// Whether the proxy takes the login (fkshh.31): only its second byte says so, as some proxies begin with the
++        /// version of SOCKS, and one that hangs up in place of an answer refuses it.
++        /// </summary>
++        private static bool ReadIsAccepted(Socket socket, TimeSpan timeout)
++        {
++            var answer = new byte[2];
++            try
++            {
++                return SocketAbstraction.Read(socket, answer, 0, answer.Length, timeout) == answer.Length && answer[1] == 0x00;
++            }
++            catch (SocketException ex) when (ex.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted)
++            {
++                return false;
++            }
++        }
++
          /// <summary>
          /// https://tools.ietf.org/html/rfc1929.
          /// </summary>
@@ -2016,7 +2114,7 @@ index 66a1779..0bd3b59 100644
              if (username.Length > byte.MaxValue)
              {
                  throw new ProxyException("Proxy username is too long.");
-@@ -189,14 +193,14 @@ private static byte[] CreateSocks5UserNameAndPasswordAuthenticationRequest(strin
+@@ -189,14 +203,14 @@ private static byte[] CreateSocks5UserNameAndPasswordAuthenticationRequest(strin
              authenticationRequest[index++] = (byte)username.Length;
  
              // Username
@@ -3511,6 +3609,47 @@ index 0000000..79568ba
 +        }
 +    }
 +}
+diff --git a/src/Renci.SshNet/PrivateKeyAuthenticationMethod.cs b/src/Renci.SshNet/PrivateKeyAuthenticationMethod.cs
+index cd55829..240e2c8 100644
+--- a/src/Renci.SshNet/PrivateKeyAuthenticationMethod.cs
++++ b/src/Renci.SshNet/PrivateKeyAuthenticationMethod.cs
+@@ -87,7 +87,7 @@ public override AuthenticationResult Authenticate(Session session)
+                     // Send public key authentication request
+                     session.SendMessage(message);
+ 
+-                    session.WaitOnHandle(_authenticationCompleted);
++                    WaitForVerdict(session);
+ 
+                     if (_isSignatureRequired)
+                     {
+@@ -106,7 +106,7 @@ public override AuthenticationResult Authenticate(Session session)
+                         session.SendMessage(signatureMessage);
+                     }
+ 
+-                    session.WaitOnHandle(_authenticationCompleted);
++                    WaitForVerdict(session);
+ 
+                     if (_authenticationResult is AuthenticationResult.Success or AuthenticationResult.PartialSuccess)
+                     {
+@@ -125,6 +125,18 @@ public override AuthenticationResult Authenticate(Session session)
+             }
+         }
+ 
++        private void WaitForVerdict(Session session)
++        {
++            try
++            {
++                session.WaitOnHandle(_authenticationCompleted);
++            }
++            catch (Exception) when (_authenticationResult == AuthenticationResult.Success)
++            {
++                // fkshh.31: the key was taken, and the connection ended in the same moment: whoever uses it next hears of that.
++            }
++        }
++
+         private void Session_UserAuthenticationSuccessReceived(object sender, MessageEventArgs<SuccessMessage> e)
+         {
+             _authenticationResult = AuthenticationResult.Success;
 diff --git a/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs b/src/Renci.SshNet/PromptedPasswordAuthenticationMethod.cs
 new file mode 100644
 index 0000000..8ab5a3a
@@ -3739,7 +3878,7 @@ index 3b0eada..2d26c38 100644
          // Blowfish parameters
          private const int BLOWFISH_NUM_ROUNDS = 16;
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..fd8e27f 100644
+index ac548b2..c36fa75 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -3772,7 +3911,7 @@ index ac548b2..fd8e27f 100644
  
                  // If sessionId is not set then its not connected
                  if (SessionId is null)
-@@ -1009,6 +1014,155 @@ internal void WaitOnHandle(WaitHandle waitHandle, TimeSpan timeout)
+@@ -1009,10 +1014,175 @@ internal void WaitOnHandle(WaitHandle waitHandle, TimeSpan timeout)
          /// <exception cref="SshOperationTimeoutException">The operation timed out.</exception>
          /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
          internal void SendMessage(Message message)
@@ -3837,6 +3976,11 @@ index ac548b2..fd8e27f 100644
 +                    _keyExchangeCompletedWaitHandle is { IsSet: true };
 +                return due ? Interlocked.Read(ref _bytesReceived) : null;
 +            }
++        }
++
++        internal Exception EndedWith
++        {
++            get { return _exception; }
 +        }
 +
 +        internal void GiveUp(string reason)
@@ -3924,12 +4068,32 @@ index ac548b2..fd8e27f 100644
 +            }
 +        }
 +
++        /// <summary>
++        /// Why nothing can be sent any more (fkshh.31): what the server or the receive thread has said about the end,
++        /// with its reason, or only that there is no connection.
++        /// </summary>
++        private SshConnectionException NotConnected(Exception cause = null)
++        {
++            return _exception is SshConnectionException ended
++                ? new SshConnectionException(ended.Message, ended.DisconnectReason, ended.InnerException)
++                : new SshConnectionException("Client not connected.", cause is null ? DisconnectReason.None : DisconnectReason.ConnectionLost, cause);
++        }
++
 +        private void SendPacket(Message message)
          {
              if (!_socket.IsConnected())
              {
-@@ -1154,7 +1308,15 @@ private void SendPacket(byte[] packet, int offset, int length)
-                     throw new SshConnectionException("Client not connected.");
+-                throw new SshConnectionException("Client not connected.");
++                throw NotConnected();
+             }
+ 
+             while (true)
+@@ -1151,10 +1321,18 @@ private void SendPacket(byte[] packet, int offset, int length)
+             {
+                 if (!_socket.IsConnected())
+                 {
+-                    throw new SshConnectionException("Client not connected.");
++                    throw NotConnected();
                  }
  
 -                SocketAbstraction.Send(_socket, packet, offset, length);
@@ -3940,12 +4104,12 @@ index ac548b2..fd8e27f 100644
 +                catch (Exception ex) when (ex is ObjectDisposedException || (ex is SocketException && _exception is not null))
 +                {
 +                    // fkshh.27: the connection ended under this send, which says why when that is known.
-+                    throw new SshConnectionException(_exception?.Message ?? "Client not connected.", DisconnectReason.ConnectionLost, ex);
++                    throw NotConnected(ex);
 +                }
              }
          }
  
-@@ -1168,7 +1330,7 @@ private void SendPacket(byte[] packet, int offset, int length)
+@@ -1168,7 +1346,7 @@ private void SendPacket(byte[] packet, int offset, int length)
          /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
          /// <remarks>
          /// This methods returns <see langword="false"/> when the attempt to send the message results in a
@@ -3954,7 +4118,7 @@ index ac548b2..fd8e27f 100644
          /// </remarks>
          private bool TrySendMessage(Message message)
          {
-@@ -1187,6 +1349,12 @@ private bool TrySendMessage(Message message)
+@@ -1187,6 +1365,12 @@ private bool TrySendMessage(Message message)
                  _logger.LogInformation(ex, "Failure sending message {MessageName}({MessageNumber}) to server: '{Message}'", message.MessageName, message.MessageNumber, message.ToString());
                  return false;
              }
@@ -3967,7 +4131,7 @@ index ac548b2..fd8e27f 100644
          }
  
          /// <summary>
-@@ -1432,13 +1600,51 @@ private void TrySendDisconnect(DisconnectReason reasonCode, string message)
+@@ -1432,13 +1616,51 @@ private void TrySendDisconnect(DisconnectReason reasonCode, string message)
          {
              var disconnectMessage = new DisconnectMessage(reasonCode, message);
  
@@ -4021,7 +4185,7 @@ index ac548b2..fd8e27f 100644
          /// <summary>
          /// Called when <see cref="DisconnectMessage"/> received.
          /// </summary>
-@@ -1455,6 +1661,8 @@ internal void OnDisconnectReceived(DisconnectMessage message)
+@@ -1455,6 +1677,8 @@ internal void OnDisconnectReceived(DisconnectMessage message)
              _exception = new SshConnectionException(string.Format(CultureInfo.InvariantCulture, "The connection was closed by the server: {0} ({1}).", message.Description, message.ReasonCode), message.ReasonCode);
              _ = _exceptionWaitHandle.Set();
  
@@ -4030,7 +4194,7 @@ index ac548b2..fd8e27f 100644
              DisconnectReceived?.Invoke(this, new MessageEventArgs<DisconnectMessage>(message));
  
              Disconnected?.Invoke(this, EventArgs.Empty);
-@@ -1665,6 +1873,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
+@@ -1665,6 +1889,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
              UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
          }
  
@@ -4042,7 +4206,7 @@ index ac548b2..fd8e27f 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -1683,6 +1896,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
+@@ -1683,6 +1912,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
          /// <param name="message"><see cref="RequestSuccessMessage"/> message.</param>
          internal void OnRequestSuccessReceived(RequestSuccessMessage message)
          {
@@ -4054,7 +4218,7 @@ index ac548b2..fd8e27f 100644
              RequestSuccessReceived?.Invoke(this, new MessageEventArgs<RequestSuccessMessage>(message));
          }
  
-@@ -1692,6 +1910,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
+@@ -1692,6 +1926,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
          /// <param name="message"><see cref="RequestFailureMessage"/> message.</param>
          internal void OnRequestFailureReceived(RequestFailureMessage message)
          {
@@ -4066,7 +4230,7 @@ index ac548b2..fd8e27f 100644
              RequestFailureReceived?.Invoke(this, new MessageEventArgs<RequestFailureMessage>(message));
          }
  
-@@ -1702,6 +1925,52 @@ internal void OnRequestFailureReceived(RequestFailureMessage message)
+@@ -1702,6 +1941,52 @@ internal void OnRequestFailureReceived(RequestFailureMessage message)
          internal void OnChannelOpenReceived(ChannelOpenMessage message)
          {
              ChannelOpenReceived?.Invoke(this, new MessageEventArgs<ChannelOpenMessage>(message));
@@ -4119,7 +4283,7 @@ index ac548b2..fd8e27f 100644
          }
  
          /// <summary>
-@@ -1796,7 +2065,83 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+@@ -1796,7 +2081,83 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
  
          private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
          {
@@ -4204,7 +4368,7 @@ index ac548b2..fd8e27f 100644
          }
  
          /// <summary>
-@@ -1854,7 +2199,7 @@ private Message LoadMessage(byte[] data, int offset, int count)
+@@ -1854,7 +2215,7 @@ private Message LoadMessage(byte[] data, int offset, int count)
          /// The number of bytes read.
          /// </returns>
          /// <exception cref="SocketException">The read failed.</exception>
@@ -4213,7 +4377,7 @@ index ac548b2..fd8e27f 100644
          {
              Debug.Assert(offset >= 0);
              Debug.Assert((uint)length <= buffer.Length - offset);
-@@ -1876,6 +2221,7 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+@@ -1876,6 +2237,7 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
                  }
  
                  totalRead += read;
@@ -4221,7 +4385,7 @@ index ac548b2..fd8e27f 100644
              }
  
              return totalRead;
-@@ -1884,9 +2230,16 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+@@ -1884,9 +2246,16 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
          /// <summary>
          /// Shuts down and disposes the socket.
          /// </summary>
@@ -4240,7 +4404,7 @@ index ac548b2..fd8e27f 100644
              {
                  if (_socket is null)
                  {
-@@ -1907,7 +2260,7 @@ private void SocketDisconnectAndDispose()
+@@ -1907,7 +2276,7 @@ private void SocketDisconnectAndDispose()
                          // was already shut down.
                          _socket.Shutdown(SocketShutdown.Both);
                      }
@@ -4249,7 +4413,7 @@ index ac548b2..fd8e27f 100644
                      {
                          _logger.LogInformation(ex, "Failure shutting down socket");
                      }
-@@ -1918,6 +2271,10 @@ private void SocketDisconnectAndDispose()
+@@ -1918,6 +2287,10 @@ private void SocketDisconnectAndDispose()
                  _logger.LogDebug("[{SessionId}] Disposed socket.", SessionIdHex);
                  _socket = null;
              }
@@ -4260,7 +4424,7 @@ index ac548b2..fd8e27f 100644
          }
  
          /// <summary>
-@@ -1955,7 +2312,9 @@ private void MessageListener()
+@@ -1955,7 +2328,9 @@ private void MessageListener()
              }
              catch (Exception exp)
              {
@@ -4271,7 +4435,7 @@ index ac548b2..fd8e27f 100644
              }
              finally
              {
-@@ -1982,6 +2341,8 @@ private void RaiseError(Exception exp)
+@@ -1982,6 +2357,8 @@ private void RaiseError(Exception exp)
              _exception = exp;
              _ = _exceptionWaitHandle.Set();
  
@@ -4280,7 +4444,7 @@ index ac548b2..fd8e27f 100644
              ErrorOccured?.Invoke(this, new ExceptionEventArgs(exp));
  
              if (exp is SshConnectionException connectionException)
-@@ -2184,6 +2545,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -2184,6 +2561,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -4310,7 +4474,7 @@ index ac548b2..fd8e27f 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
-@@ -2228,7 +2612,7 @@ void ISession.SendMessage(Message message)
+@@ -2228,7 +2628,7 @@ void ISession.SendMessage(Message message)
          /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
          /// <remarks>
          /// This methods returns <see langword="false"/> when the attempt to send the message results in a
