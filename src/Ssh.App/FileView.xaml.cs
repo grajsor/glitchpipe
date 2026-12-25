@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -847,6 +848,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public void SettingsChanged(AppSettings before, AppSettings after)
     {
         Console.SettingsChanged(before, after);
+        if (before.TerminalFont != after.TerminalFont || before.TerminalFontSize != after.TerminalFontSize)
+        {
+            _viewerScrollShown = 0; // another font shows another share of the file
+            Viewer.FontChanged();
+        }
+
         if (!before.Keys.Equals(after.Keys))
         {
             ShowKeys();
@@ -886,6 +893,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _viewerOpen = false;
             Viewer.StatusChanged -= OnViewerStatus;
             Viewer.Failed -= OnViewerFailed;
+            Viewer.Said -= ShowStatus;
             Viewer.Close();
         }
 
@@ -2407,7 +2415,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             {
                 target = await FollowLinkAsync(side, folder, entry).ConfigureAwait(true);
             }
-            catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
                 return;
@@ -2516,6 +2524,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         UpdateLayout(); // the viewer reads as many rows as it has room for
         Viewer.StatusChanged += OnViewerStatus;
         Viewer.Failed += OnViewerFailed;
+        Viewer.Said += ShowStatus;
 
         // The keyboard first: from the command line it is in the terminal's own
         // window, which would go on typing, and running, behind the file.
@@ -2533,6 +2542,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         OnViewerStatus();
+        if (source is HeldViewSource { IsWhole: false })
+        {
+            ShowStatus($"{source.Name}: only its first {FileText.Size(source.Length)} are shown", "Warn");
+        }
+
         if (!FindBar.FieldHasKeyboard)
         {
             // Not from a find bar opened while the file was coming.
@@ -2544,9 +2558,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         if (_viewerOpen)
         {
-            ShowStatus(Viewer.StatusText, "Dim");
-            ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
-            ViewerEncoding.Content = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
+            if (!Viewer.HasFailed)
+            {
+                ShowStatus(Viewer.StatusText, "Dim");
+            }
+
+            string wrap = Viewer.Wrap ? "W Unwrap" : "W Wrap";
+            ViewerWrap.Content = wrap;
+            AutomationProperties.SetName(ViewerWrap, wrap);
+            string encoding = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
+            ViewerEncoding.Content = encoding;
+            AutomationProperties.SetName(ViewerEncoding, encoding);
 
             // The bar is in bytes: where the screen starts, and how much of
             // the file it shows. A file that fits has nothing to scroll.
@@ -2611,6 +2633,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _viewerOpen = false;
         Viewer.StatusChanged -= OnViewerStatus;
         Viewer.Failed -= OnViewerFailed;
+        Viewer.Said -= ShowStatus;
         FindBar.Close();
         Viewer.Close();
         Console.Visibility = Visibility.Visible;

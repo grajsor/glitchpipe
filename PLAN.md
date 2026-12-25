@@ -3903,7 +3903,7 @@ and never opened through Windows. A program that did not start says
 are deleted at start. The viewer reads 64 KiB pieces around what is shown, a
 server file over the tab's own connection, never the whole file; there is no
 size limit; a file whose size is given as 0 (those under `/proc`) is read to its end when it is opened, 16 MB and 10 s at
-most, and shown as it was then; a line longer than 4,096 characters is broken there, and a line with
+most, and shown as it was then, with `<name>: only its first <size> are shown` in `Warn` when there was more; a line longer than 4,096 characters is broken there, and a line with
 no end in the 64 KiB before a position is taken to start there (End in a file
 without line breaks reads only its last piece). A lost connection keeps what was
 read and says `<name>: <reason>` in `Bad`, and so does a file that opens but cannot be read; the reason stays until a read succeeds. Nothing is run, written, uploaded or

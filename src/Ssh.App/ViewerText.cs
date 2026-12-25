@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -13,9 +14,12 @@ public enum ViewerEncoding
     Utf16Be,
 }
 
+/// <param name="Text">What the row shows, one place a cell: the second cell of a wide character is <see cref="ViewerText.SecondCell"/>.</param>
 /// <param name="EndsLine">The row ends with the file's line end; false for a row that only wrapped or was cut.</param>
 /// <param name="Lead">The spaces the row starts with that are the rest of a tab the row before it holds.</param>
-public readonly record struct ViewerLine(long Offset, int Bytes, string Text, bool EndsLine = false, int Lead = 0);
+/// <param name="Marks">The accents that stand on a character, by the cell it starts in; null: none in this row.</param>
+public readonly record struct ViewerLine(
+    long Offset, int Bytes, string Text, bool EndsLine = false, int Lead = 0, IReadOnlyList<(int Cell, string Text)>? Marks = null);
 
 /// <summary>How a file is read as text in the viewer (PLAN.md 7.1).</summary>
 public static class ViewerText
@@ -23,6 +27,30 @@ public static class ViewerText
     public const int MaxLine = 4096;
     public const int TabWidth = 8;
     public const int LookBack = 64 * 1024;
+
+    /// <summary>No decoded text has a pair's second half without its first.</summary>
+    internal const char SecondCell = '\uDC00';
+
+    /// <summary>More on one character are made up to draw over the rows around it: they get cells of their own.</summary>
+    private const int MostMarks = 8;
+
+    /// <summary>
+    /// The characters of 16 bits that take two cells: wide and fullwidth in Unicode's EastAsianWidth.txt. A gap between two of
+    /// these with nothing assigned in it is left out. A surrogate pair is taken for wide always, as emoji and rare ideographs are.
+    /// </summary>
+    private static readonly (char First, char Last)[] Wide =
+    [
+        ('\u1100', '\u115F'), ('\u231A', '\u231B'), ('\u2329', '\u232A'), ('\u23E9', '\u23EC'), ('\u23F0', '\u23F0'),
+        ('\u23F3', '\u23F3'), ('\u25FD', '\u25FE'), ('\u2614', '\u2615'), ('\u2648', '\u2653'), ('\u267F', '\u267F'),
+        ('\u2693', '\u2693'), ('\u26A1', '\u26A1'), ('\u26AA', '\u26AB'), ('\u26BD', '\u26BE'), ('\u26C4', '\u26C5'),
+        ('\u26CE', '\u26CE'), ('\u26D4', '\u26D4'), ('\u26EA', '\u26EA'), ('\u26F2', '\u26F3'), ('\u26F5', '\u26F5'),
+        ('\u26FA', '\u26FA'), ('\u26FD', '\u26FD'), ('\u2705', '\u2705'), ('\u270A', '\u270B'), ('\u2728', '\u2728'),
+        ('\u274C', '\u274C'), ('\u274E', '\u274E'), ('\u2753', '\u2755'), ('\u2757', '\u2757'), ('\u2795', '\u2797'),
+        ('\u27B0', '\u27B0'), ('\u27BF', '\u27BF'), ('\u2B1B', '\u2B1C'), ('\u2B50', '\u2B50'), ('\u2B55', '\u2B55'),
+        ('\u2E80', '\u303E'), ('\u3041', '\u3247'), ('\u3250', '\u4DBF'), ('\u4E00', '\uA4C6'), ('\uA960', '\uA97C'),
+        ('\uAC00', '\uD7A3'), ('\uF900', '\uFAD9'), ('\uFE10', '\uFE19'), ('\uFE30', '\uFE6B'), ('\uFF01', '\uFF60'),
+        ('\uFFE0', '\uFFE6'),
+    ];
 
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -201,9 +229,12 @@ public static class ViewerText
 
         List<ViewerLine> lines = [];
         var lineText = new StringBuilder();
+        List<(int Cell, string Text)>? marks = null;
         int lineStart = 0;
-        int columns = 0;
         int lead = 0;
+
+        bool Fits(int cells) =>
+            lineText.Length + cells <= MaxLine && (wrapColumns <= 0 || lineText.Length + cells <= wrapColumns);
 
         void Emit(int endChar, int terminator, int nextLead = 0)
         {
@@ -214,12 +245,13 @@ public static class ViewerText
                     byteAt[endChar] - byteAt[lineStart],
                     lineText.ToString(),
                     terminator > 0,
-                    lead));
+                    lead,
+                    marks));
             }
 
             lineStart = endChar;
             lineText.Clear();
-            columns = 0;
+            marks = null;
             lead = nextLead;
         }
 
@@ -235,37 +267,46 @@ public static class ViewerText
                 continue;
             }
 
-            int added;
-            bool tab = character == '\t';
-            if (tab)
+            if (character == '\t')
             {
-                added = TabWidth - (columns % TabWidth);
-            }
-            else
-            {
-                added = 1;
-            }
-
-            // A surrogate pair is one character: a row never ends between its units.
-            int units = char.IsHighSurrogate(character) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
-            i += units;
-            for (int at = 0; at < added; at++)
-            {
-                if (tab)
+                if (!Fits(1))
                 {
+                    Emit(i, 0);
+                }
+
+                i++;
+                for (int left = TabWidth - (lineText.Length % TabWidth); left > 0; left--)
+                {
+                    if (!Fits(1))
+                    {
+                        Emit(i, 0, left);
+                    }
+
                     lineText.Append(' ');
                 }
-                else
-                {
-                    lineText.Append(text, i - units, units);
-                }
 
-                columns++;
-                if ((wrapColumns > 0 && columns >= wrapColumns) || lineText.Length >= MaxLine)
-                {
-                    Emit(i, 0, added - at - 1);
-                }
+                continue;
             }
+
+            // A row never ends inside a character.
+            (int own, int all, int cells) = CharacterAt(text, i);
+            if (!Fits(cells) && lineText.Length > 0)
+            {
+                Emit(i, 0);
+            }
+
+            if (all > own)
+            {
+                (marks ??= []).Add((lineText.Length, text.Substring(i + own, all - own)));
+            }
+
+            lineText.Append(text, i, own);
+            if (cells > own)
+            {
+                lineText.Append(SecondCell);
+            }
+
+            i += all;
         }
 
         if (atEnd && lineStart < text.Length)
@@ -274,6 +315,82 @@ public static class ViewerText
         }
 
         return lines;
+    }
+
+    /// <summary>What one character on the screen is made of: its own units, those with the accents that stand on it, and its cells.</summary>
+    private static (int Own, int All, int Cells) CharacterAt(string text, int at)
+    {
+        int own = char.IsHighSurrogate(text[at]) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1]) ? 2 : 1;
+        int all = own;
+        while (all < own + MostMarks && at + all < text.Length && StandsOnTheOneBefore(text[at + all]))
+        {
+            all++;
+        }
+
+        return (own, all, own == 2 || IsWide(text[at]) ? 2 : 1);
+    }
+
+    /// <summary>An accent, or a Hangul vowel or end that is written after its first letter. Not U+FE0F: the emoji it makes needs the cell.</summary>
+    private static bool StandsOnTheOneBefore(char character) =>
+        character >= '\u0300' && character != '\uFE0F' &&
+        (CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark ||
+            character is (>= '\u1160' and <= '\u11FF') or (>= '\uD7B0' and <= '\uD7FB'));
+
+    private static bool IsWide(char character)
+    {
+        (int low, int high) = (0, character < Wide[0].First ? 0 : Wide.Length);
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (character > Wide[middle].Last)
+            {
+                low = middle + 1;
+            }
+            else if (character < Wide[middle].First)
+            {
+                high = middle;
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A part of a row as text, from one cell on and so many wide.</summary>
+    internal static string Shown(ViewerLine row, int from, int cells)
+    {
+        int end = (int)Math.Min(row.Text.Length, (long)from + cells);
+
+        // A character that an edge cuts is left out at the left and whole at the right.
+        int first = from < end && char.IsLowSurrogate(row.Text[from]) ? from + 1 : from;
+        end += end > first && end < row.Text.Length && char.IsLowSurrogate(row.Text[end]) ? 1 : 0;
+        var text = new StringBuilder();
+        for (int at = first; at < end; at++)
+        {
+            char character = row.Text[at];
+            if (character != SecondCell || (at > 0 && char.IsHighSurrogate(row.Text[at - 1])))
+            {
+                text.Append(character);
+            }
+
+            // Behind both halves of a pair.
+            int start = char.IsLowSurrogate(character) && at > 0 && char.IsHighSurrogate(row.Text[at - 1]) ? at - 1 : at;
+            if (row.Marks is { } marks && !char.IsHighSurrogate(character))
+            {
+                foreach ((int cell, string mark) in marks)
+                {
+                    if (cell == start)
+                    {
+                        text.Append(mark);
+                    }
+                }
+            }
+        }
+
+        return text.ToString();
     }
 
     /// <summary>
@@ -308,32 +425,40 @@ public static class ViewerText
     }
 
     /// <summary>
-    /// Where the bytes of a row are in its text: for each character of
-    /// <paramref name="bytes"/> (the row's own) the byte it starts at and its
-    /// place in <paramref name="row"/>'s text, the end last. A tab takes up to
-    /// eight places, counted as <see cref="Lines"/> counts them.
+    /// Where the characters of a row are: for each in <paramref name="bytes"/> (the row's own) the byte and the cell it
+    /// starts at, the end last. An accent belongs to its letter, and a line end is one character; counted as
+    /// <see cref="Lines"/> counts.
     /// </summary>
-    internal static (int[] ByteAt, int[] ColumnAt) Columns(ReadOnlySpan<byte> bytes, ViewerLine row, ViewerEncoding encoding)
+    internal static (List<int> ByteAt, List<int> CellAt) Columns(ReadOnlySpan<byte> bytes, ViewerLine row, ViewerEncoding encoding)
     {
         (string text, int[] byteAt) = WithOffsets(bytes, 0, encoding);
-        int[] columnAt = new int[text.Length + 1];
-        int at = row.Lead;
-        int columns = row.Lead;
-        for (int i = 0; i < text.Length; i++)
+        List<int> starts = [];
+        List<int> cellAt = [];
+        int cell = row.Lead;
+        for (int i = 0; i < text.Length;)
         {
-            columnAt[i] = Math.Min(at, row.Text.Length);
-            int added = text[i] == '\t' ? TabWidth - (columns % TabWidth) : 1;
-            at += added;
-
-            // A surrogate pair is two places in the text and one column for the tabs.
-            if (!(char.IsLowSurrogate(text[i]) && i > 0 && char.IsHighSurrogate(text[i - 1])))
+            starts.Add(byteAt[i]);
+            cellAt.Add(Math.Min(cell, row.Text.Length));
+            if (text[i] is '\r' or '\n')
             {
-                columns += added;
+                break;
             }
+
+            if (text[i] == '\t')
+            {
+                cell += TabWidth - (cell % TabWidth);
+                i++;
+                continue;
+            }
+
+            (_, int all, int cells) = CharacterAt(text, i);
+            cell += cells;
+            i += all;
         }
 
-        columnAt[^1] = Math.Min(at, row.Text.Length);
-        return (byteAt[..columnAt.Length], columnAt);
+        starts.Add(bytes.Length);
+        cellAt.Add(Math.Min(cell, row.Text.Length));
+        return (starts, cellAt);
     }
 
     /// <summary>UTF-8 as the viewer shows it, a broken byte as one U+FFFD, and the byte each character starts at; the array may be longer than the text.</summary>
@@ -376,42 +501,13 @@ public static class ViewerText
         return (new string(characters, 0, count), starts);
     }
 
-    /// <summary>
-    /// The text between two places in <paramref name="rows"/>, each a row (by
-    /// its offset) and a column in it: lines are joined with CR LF, and rows
-    /// that only wrapped are joined with nothing.
-    /// </summary>
-    public static string Selected(IReadOnlyList<ViewerLine> rows, (long Row, int Column) from, (long Row, int Column) to)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        if (from.Row > to.Row || (from.Row == to.Row && from.Column > to.Column))
-        {
-            (from, to) = (to, from);
-        }
-
-        var text = new StringBuilder();
-        foreach (ViewerLine row in rows)
-        {
-            if (row.Offset < from.Row || row.Offset > to.Row)
-            {
-                continue;
-            }
-
-            int start = row.Offset == from.Row ? Math.Clamp(from.Column, 0, row.Text.Length) : 0;
-            int end = row.Offset == to.Row ? Math.Clamp(to.Column, 0, row.Text.Length) : row.Text.Length;
-            if (end > start)
-            {
-                text.Append(row.Text, start, end - start);
-            }
-
-            if (row.Offset != to.Row && row.EndsLine)
-            {
-                text.Append("\r\n");
-            }
-        }
-
-        return text.ToString();
-    }
+    /// <summary>A part of the file as text to copy: as the file has it, but every line end is CR LF, and a NUL, where the clipboard's text would end, is a space.</summary>
+    public static string Selected(ReadOnlySpan<byte> bytes, ViewerEncoding encoding) =>
+        DecodeUnits(bytes, encoding)
+            .Replace('\0', ' ')
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Replace("\n", "\r\n", StringComparison.Ordinal);
 
     public static long LineStart(ReadOnlySpan<byte> before, long offset, ViewerEncoding encoding)
     {

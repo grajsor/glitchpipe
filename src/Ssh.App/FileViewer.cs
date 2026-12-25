@@ -37,21 +37,40 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private string _status = string.Empty;
     private CancellationTokenSource? _stop;
     private bool _loading;
-    private int _pendingRows;
 
-    // Home/End pressed while loading wait here as their own state: adding them
-    // to _pendingRows wrapped int.MinValue + -1 into int.MaxValue (vetting
-    // G-11).
-    private bool _pendingHome;
-    private bool _pendingEnd;
+    /// <summary>What was asked for while a part of the file is read; it is done after that.</summary>
+    private Wish? _wish;
+
+    private enum Where
+    {
+        /// <summary>Where the text is.</summary>
+        Here,
+        Home,
+        End,
+        Place,
+
+        /// <summary>The current find, when it is not on screen.</summary>
+        Find,
+    }
+
+    /// <summary>First there, then so many rows on.</summary>
+    private readonly record struct Wish(Where To, long Offset = 0, int Rows = 0);
 
     // Each open has a generation: a continuation of an older one does nothing
     // once its file, its read or the tab has moved on (vetting G-2).
     private int _generation;
-    private (long Row, int Column)? _anchor;
-    private (long Row, int Column)? _caret;
+
+    /// <summary>The selection's two ends, in bytes of the file: it is the same one after a scroll and with another wrap.</summary>
+    private long? _anchor;
+    private long? _caret;
     private bool _selecting;
-    private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "Copy" };
+    private readonly System.Windows.Threading.DispatcherTimer _dragTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "Copy", InputGestureText = "Ctrl+C" };
+    private readonly System.Windows.Controls.MenuItem _selectAllItem = new() { Header = "Select All", InputGestureText = "Ctrl+A" };
+
+    /// <summary>More than this is not copied: it is read whole and handed to the clipboard whole.</summary>
+    private const long CopyMost = 10L * 1024 * 1024;
+    private bool _copying;
 
     /// <summary>The window, first row, encoding, wrap width and end the current lines were made for (vetting G-5).</summary>
     private (long Start, int Count, long First, ViewerEncoding Encoding, int Wrap, bool AtEnd)? _linesFor;
@@ -66,10 +85,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         Cursor = Cursors.IBeam;
         RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
         _copyItem.Click += (_, _) => Copy();
+        _selectAllItem.Click += (_, _) => SelectAll();
         var menu = new System.Windows.Controls.ContextMenu();
         _ = menu.Items.Add(_copyItem);
-        menu.Opened += (_, _) => _copyItem.IsEnabled = HasSelection;
+        _ = menu.Items.Add(_selectAllItem);
+        menu.Opened += (_, _) =>
+        {
+            _copyItem.IsEnabled = HasSelection;
+            _selectAllItem.IsEnabled = _length > 0;
+        };
         ContextMenu = menu;
+        _dragTimer.Tick += (_, _) => DragOn(Mouse.GetPosition(this));
         _findTimer.Tick += (_, _) => ShowSearching();
         // Weak: a viewer is closed with Close(), never disposed, so a plain
         // subscription to the app-wide palette would keep every viewer alive.
@@ -83,7 +109,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <summary>Kept free at the right edge for the scroll bar that lies over the viewer.</summary>
     public double RightInset { get; set; }
 
-    /// <summary>The file's size in bytes, as it was at open.</summary>
+    /// <summary>The file's size in bytes, as it was at open or when its end was last asked for.</summary>
     public long Length => _length;
 
     /// <summary>The byte offset of the first row shown.</summary>
@@ -92,181 +118,210 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <summary>How many bytes the rows on screen cover.</summary>
     public long ShownBytes => Math.Max(0, ShownEnd() - _top);
 
-    public bool HasSelection => _anchor is { } a && _caret is { } c && a != c;
+    public bool HasSelection => Selection is not null;
 
-    /// <summary>The selected text: lines joined with CR LF, a wrapped line as one line.</summary>
-    public string SelectedText() =>
-        _anchor is { } a && _caret is { } c ? ViewerText.Selected(_lines, a, c) : string.Empty;
+    private (long From, long To)? Selection =>
+        _anchor is { } a && _caret is { } c && a != c ? (Math.Min(a, c), Math.Max(a, c)) : null;
+
+    /// <summary>The whole file, also what of it is not read yet.</summary>
+    public void SelectAll()
+    {
+        _anchor = 0;
+        _caret = _length;
+        InvalidateVisual();
+    }
 
     /// <summary>Copies the selection; nothing selected copies nothing.</summary>
-    public void Copy()
+    public void Copy() => _ = CopyAsync();
+
+    private async Task CopyAsync()
     {
-        string text = SelectedText();
-        if (text.Length == 0)
+        if (_source is not { } source || _stop is not { } stop || _copying || Selection is not var (from, to))
         {
             return;
+        }
+
+        int generation = _generation;
+        if (from >= _start && to <= _start + _count)
+        {
+            _ = PutOnClipboard(_buffer.AsSpan((int)(from - _start), (int)(to - from)), from);
+            return;
+        }
+
+        if (to - from > CopyMost)
+        {
+            Said?.Invoke($"too big to copy · {CopyMost / (1024 * 1024)} MB at most", "Warn");
+            return;
+        }
+
+        Said?.Invoke($"copying {FileText.Size(to - from)} …", "Dim");
+        _copying = true;
+        byte[] bytes = new byte[to - from];
+        int read;
+        try
+        {
+            CancellationToken token = stop.Token;
+            read = await ReadForFindAsync(source, async stream =>
+            {
+                stream.Position = from;
+                return await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // Closed, or whatever a dying connection throws.
+            if (generation == _generation)
+            {
+                _copying = false;
+                Failed?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)}");
+            }
+
+            return;
+        }
+
+        if (generation == _generation)
+        {
+            _copying = false;
+            if (PutOnClipboard(bytes.AsSpan(0, read), from))
+            {
+                Said?.Invoke($"copied {FileText.Size(read)}", "Dim");
+            }
+        }
+    }
+
+    private bool PutOnClipboard(ReadOnlySpan<byte> bytes, long offset)
+    {
+        string text = ViewerText.Selected(bytes[(offset == 0 ? ViewerText.MarkLength(bytes, _encoding) : 0)..], _encoding);
+        if (text.Length == 0)
+        {
+            return false;
         }
 
         try
         {
             Clipboard.SetText(text);
+            return true;
         }
         catch (System.Runtime.InteropServices.COMException)
         {
-            // Another program holds the clipboard; the selection stays for another try.
+            // The selection stays for another try.
+            Said?.Invoke("another program holds the clipboard · nothing was copied", "Warn");
+            return false;
         }
     }
 
     /// <summary>Shows the file from the row that holds <paramref name="offset"/> (the scroll bar).</summary>
-    public void GoTo(long offset)
-    {
-        if (_source is null)
-        {
-            return;
-        }
-
-        offset = Math.Clamp(offset, 0, Math.Max(0, _length - 1));
-        if (_loading)
-        {
-            _pendingGoTo = offset; // a drag outruns the reads: only the latest place counts
-            _pendingFind = false;
-            return;
-        }
-
-        _ = GoToAsync(offset);
-    }
-
-    private long? _pendingGoTo;
-
-    /// <summary>The loaded part ends before the file's length at open: the file was cut short, and this is its end.</summary>
-    private bool _cutShort;
+    public void GoTo(long offset) => Go(new Wish(Where.Place, Math.Clamp(offset, 0, Math.Max(0, _length - 1))));
 
     /// <param name="offset">The place to show, in the top row.</param>
     /// <param name="find">It is the current find's: a third of the rows go above it, and it is in sight sideways too.</param>
-    private async Task GoToAsync(long offset, bool find = false)
+    private async Task ShowPlaceAsync(long offset, bool find, int generation)
     {
-        int generation = _generation;
-        _loading = true;
-        try
+        // Inside the loaded part, with room below, nothing is read: a
+        // drag within it follows the pointer at once.
+        int above = find ? Rows() / 3 : 0;
+        bool loaded = _count > 0 && offset >= _start &&
+            (offset < _start + _count - (16 * 1024) || _start + _count >= _length) &&
+            (offset - _start >= 16 * 1024 || _start == 0);
+        if (loaded && _start > 0 && offset - _start < ViewerText.LookBack && IndexAt(offset) < above)
         {
-            while (true)
+            loaded = false; // long rows: too few of them before the find
+        }
+
+        if (!loaded)
+        {
+            await LoadWindowAsync(offset, generation).ConfigureAwait(true);
+            if (generation != _generation)
             {
-                // Inside the loaded part, with room below, nothing is read: a
-                // drag within it follows the pointer at once.
-                int above = find ? Rows() / 3 : 0;
-                bool loaded = _count > 0 && offset >= _start &&
-                    (offset < _start + _count - (16 * 1024) || _start + _count >= _length) &&
-                    (offset - _start >= 16 * 1024 || _start == 0);
-                if (loaded && _start > 0 && offset - _start < ViewerText.LookBack && IndexAt(offset) < above)
-                {
-                    loaded = false; // long rows: too few of them before the find
-                }
-
-                if (!loaded)
-                {
-                    await LoadWindowAsync(offset, generation).ConfigureAwait(true);
-                }
-
-                if (generation != _generation)
-                {
-                    return;
-                }
-
-                // A find whose part of the file could not be read: the text stays.
-                bool there = !find || (offset >= _start && offset < _start + _count);
-
-                // Shown after every step, not only when the drag rests.
-                if (there)
-                {
-                    _top = offset;
-                    Rebuild();
-                }
-
-                if (there && _lines.Count > 0)
-                {
-                    int index = Math.Max(0, IndexAtTop() - above);
-                    if (_start + _count >= _length)
-                    {
-                        // Never past the place End goes to: the last line at the bottom.
-                        index = Math.Min(index, Math.Max(0, _lines.Count - Rows()));
-                    }
-
-                    _top = _lines[index].Offset;
-                    if (find)
-                    {
-                        FindInSight();
-                    }
-
-                    InvalidateVisual();
-                    RaiseStatus();
-                }
-
-                if (_pendingGoTo is { } next)
-                {
-                    _pendingGoTo = null;
-                    offset = next;
-                    find = false;
-                    continue;
-                }
-
-                break;
+                return;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException)
+
+        if (find && (offset < _start || offset >= _start + _count))
         {
-            Failed?.Invoke($"{_source?.Name}: {FileWords.Reason(ex.Message)}");
+            return; // a find whose part of the file could not be read: the text stays
         }
-        finally
+
+        _top = offset;
+        Rebuild();
+        if (_lines.Count == 0)
         {
-            if (generation == _generation)
-            {
-                _loading = false;
-                _pendingGoTo = null;
-                await DrainPendingMovesAsync().ConfigureAwait(true);
-            }
+            return;
         }
+
+        int index = Math.Max(0, IndexAtTop() - above);
+        if (_start + _count >= _length)
+        {
+            // Never past the place End goes to: the last line at the bottom.
+            index = Math.Min(index, Math.Max(0, _lines.Count - Rows()));
+        }
+
+        _top = _lines[index].Offset;
+        if (find)
+        {
+            FindInSight();
+        }
+
+        InvalidateVisual();
+        RaiseStatus();
     }
 
     private void ClearSelection()
     {
         _anchor = null;
         _caret = null;
-        _selecting = false;
+        EndDrag();
     }
 
-    private (long Row, int Column)? Hit(Point point)
+    private void EndDrag()
+    {
+        _selecting = false;
+        _dragTimer.Stop();
+    }
+
+    /// <summary>The place in the file nearest to this point: the edge of a character.</summary>
+    private long? Hit(Point point)
     {
         (double cellWidth, double cellHeight, _, _, _) = Metrics();
-        if (_lines.Count == 0 || cellWidth <= 0 || cellHeight <= 0)
+        if (_lines.Count == 0 || cellWidth <= 0 || cellHeight <= 0 || !RowsAreLoaded(out _))
         {
             return null;
         }
 
-        int index = Math.Clamp(IndexAtTop() + (int)Math.Floor(point.Y / cellHeight), 0, _lines.Count - 1);
-        int column = Math.Max(0, (int)Math.Round(point.X / cellWidth) + (_wrap ? 0 : _left));
-        return (_lines[index].Offset, Math.Min(column, _lines[index].Text.Length));
+        int row = (int)Math.Clamp(Math.Floor(point.Y / cellHeight), 0, Rows() - 1);
+        ViewerLine line = _lines[Math.Min(IndexAtTop() + row, _lines.Count - 1)];
+        double cell = (point.X / cellWidth) + (_wrap ? 0 : _left);
+        (List<int> byteAt, List<int> cellAt) = ViewerText.Columns(BytesOf(line), line, _encoding);
+        int near = 0;
+        for (int at = 1; at < cellAt.Count; at++)
+        {
+            // The first of two at one cell: the end of a line is before its line end.
+            if (Math.Abs(cellAt[at] - cell) < Math.Abs(cellAt[near] - cell))
+            {
+                near = at;
+            }
+        }
+
+        return line.Offset + byteAt[near];
     }
+
+    private ReadOnlySpan<byte> BytesOf(ViewerLine line) => _buffer.AsSpan((int)(line.Offset - _start), line.Bytes);
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         _ = Focus();
-        (long Row, int Column)? at = Hit(e.GetPosition(this));
-        if (at is null)
+        if (Hit(e.GetPosition(this)) is not { } at)
         {
             return;
         }
 
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _anchor is not null)
-        {
-            _caret = at;
-        }
-        else
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0 || _anchor is null)
         {
             _anchor = at;
-            _caret = at;
         }
 
+        _caret = at;
         _selecting = CaptureMouse();
         InvalidateVisual();
         e.Handled = true;
@@ -275,21 +330,67 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_selecting && Hit(e.GetPosition(this)) is { } at && at != _caret)
+        if (_selecting)
+        {
+            Point point = e.GetPosition(this);
+            SelectTo(point);
+            _dragTimer.IsEnabled = point.X < 0 || point.X > ActualWidth - RightInset || point.Y < 0 || point.Y > ActualHeight;
+        }
+    }
+
+    private void SelectTo(Point point)
+    {
+        if (Hit(point) is { } at && at != _caret)
         {
             _caret = at;
             InvalidateVisual();
         }
     }
 
+    /// <summary>The pointer is held past an edge: the text goes on under it, faster the farther out it is.</summary>
+    private void DragOn(Point point)
+    {
+        if (!_selecting)
+        {
+            _dragTimer.Stop();
+            return;
+        }
+
+        double cellHeight = Metrics().CellHeight;
+        double past = point.Y < 0 ? point.Y : Math.Max(0, point.Y - ActualHeight);
+        if (past != 0 && !_loading && (past < 0 || ShownEnd() < _length))
+        {
+            Queue(Math.Sign(past) * Math.Clamp((int)(Math.Abs(past) / cellHeight) + 1, 1, 10));
+        }
+
+        int aside = _wrap ? 0 : point.X < 0 ? -2 : point.X > ActualWidth - RightInset ? 2 : 0;
+        if (aside < 0 || (aside > 0 && _left + Columns() < LongestShown()))
+        {
+            _left = Math.Max(0, _left + aside);
+            InvalidateVisual();
+        }
+
+        SelectTo(point);
+    }
+
+    private int LongestShown() =>
+        _lines.Skip(IndexAtTop()).Take(Rows()).Select(line => line.Text.Length).DefaultIfEmpty(0).Max();
+
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
         if (_selecting)
         {
-            _selecting = false;
+            EndDrag();
             ReleaseMouseCapture();
         }
+    }
+
+    /// <summary>Another program or window took the mouse: the button's release is not seen here.</summary>
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        EndDrag();
     }
 
     public bool Wrap
@@ -305,7 +406,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             bool seen = FindIsSeen();
             _wrap = value;
             _left = 0;
-            ClearSelection();
             Rebuild();
             if (seen)
             {
@@ -337,7 +437,16 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     public event Action? StatusChanged;
 
+    /// <summary>The last read failed, and <see cref="Failed"/> said why: that stays until one succeeds.</summary>
+    public bool HasFailed => _failed;
+
     public event Action<string>? Failed;
+
+    /// <summary>What came of a copy: the words and their colour's name.</summary>
+    public event Action<string, string>? Said;
+
+    /// <summary>The terminal's font or its size is another one now.</summary>
+    public void FontChanged() => Rebuild();
 
     public async Task OpenAsync(IViewSource source)
     {
@@ -355,32 +464,15 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _loading = true;
         try
         {
-            int head = (int)Math.Min(ViewerText.LookBack, _length);
-            int headRead = 0;
-            if (head > 0)
-            {
-                (headRead, bool headFailed) = await ReadAsync(0, head).ConfigureAwait(true);
-                if (headFailed)
-                {
-                    headRead = 0;
-                }
-            }
+            await LoadWindowAsync(0, generation).ConfigureAwait(true);
 
-            // A newer file may be open by now: its count is not this read's (F6-8).
+            // A newer file may be open by now: its bytes are not this one's (F6-8).
             if (generation != _generation)
             {
                 return;
             }
-
-            (_buffer, _spare) = (_spare, _buffer);
-            _count = headRead;
 
             _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), source.Name);
-            await LoadWindowAsync(0, generation).ConfigureAwait(true);
-            if (generation != _generation)
-            {
-                return;
-            }
         }
         finally
         {
@@ -396,7 +488,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         Rebuild();
-        await DrainPendingMovesAsync().ConfigureAwait(true);
+        if (_wish is { } wish)
+        {
+            await GoAsync(wish).ConfigureAwait(true);
+        }
+
         if (generation == _generation)
         {
             FindAgain(); // typed while the file opened, after the keys before it: its encoding was not known yet
@@ -436,6 +532,11 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             });
         }
 
+        if (_loading)
+        {
+            _spare = new byte[Piece]; // a read that is still on its way writes into the old one
+        }
+
         _length = 0;
         _count = 0;
         _failed = false;
@@ -445,11 +546,8 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _lines = [];
         _linesFor = null;
         _status = string.Empty;
-        _pendingGoTo = null;
-        _pendingHome = false;
-        _pendingEnd = false;
-        _pendingRows = 0;
-        _pendingFind = false;
+        _wish = null;
+        _copying = false;
         ClearSelection();
         InvalidateVisual();
     }
@@ -466,6 +564,12 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             AppSettings.Current.KeyMap.Matches(KeyCommand.Copy, e))
         {
             Copy();
+            return true;
+        }
+
+        if (modifiers == ModifierKeys.Control && e.Key == Key.A)
+        {
+            SelectAll();
             return true;
         }
 
@@ -575,26 +679,22 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 : (line.Text.Length > _left ? line.Text[_left..] : string.Empty);
             if (!_wrap && text.Length > columns)
             {
-                text = text[..columns];
+                // Not through a pair: its first half alone is a box.
+                text = text[..(columns + (char.IsLowSurrogate(text[columns]) ? 1 : 0))];
             }
 
             List<Rect>? marked = null;
-            if (_anchor is { } anchor && _caret is { } caret && anchor != caret)
+            if (Selection is var (from, to) && from < line.Offset + line.Bytes && to > line.Offset && RowsAreLoaded(out _))
             {
-                ((long Row, int Column) from, (long Row, int Column) to) =
-                    anchor.Row < caret.Row || (anchor.Row == caret.Row && anchor.Column <= caret.Column) ? (anchor, caret) : (caret, anchor);
-                if (line.Offset >= from.Row && line.Offset <= to.Row)
+                (int first, int last) = SelectedCells(line, from, to);
+                int shift = _wrap ? 0 : _left;
+                first = Math.Max(0, first - shift);
+                last -= shift;
+                if (last > first)
                 {
-                    int shift = _wrap ? 0 : _left;
-                    int first = (line.Offset == from.Row ? from.Column : 0) - shift;
-                    int last = (line.Offset == to.Row ? to.Column : Math.Max(line.Text.Length, 1)) - shift;
-                    first = Math.Max(0, first);
-                    if (last > first)
-                    {
-                        Rect rect = new(first * cellWidth, y, (last - first) * cellWidth, cellHeight);
-                        drawingContext.DrawRectangle(selection, null, rect);
-                        (marked ??= []).Add(rect);
-                    }
+                    Rect rect = new(first * cellWidth, y, (last - first) * cellWidth, cellHeight);
+                    drawingContext.DrawRectangle(selection, null, rect);
+                    (marked ??= []).Add(rect);
                 }
             }
 
@@ -604,7 +704,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 (marked ??= []).Add(rect);
             }
 
-            DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
+            DrawRow(text, line, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
             if (redrawSelection && marked is not null)
             {
                 // High contrast: the selected glyphs are drawn again in SelFg over the Highlight fill.
@@ -615,7 +715,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 }
 
                 drawingContext.PushClip(clip);
-                DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, selectedText, drawingContext);
+                DrawRow(text, line, row, y, cellWidth, cellHeight, typeface, size, dpi, selectedText, drawingContext);
                 drawingContext.Pop();
             }
 
@@ -627,14 +727,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                     drawingContext.DrawRectangle(foreground, null, rect);
                     drawingContext.DrawRectangle(currentText, null, new Rect(rect.X + (1 / dpi), rect.Y + (1 / dpi), Math.Max(0, rect.Width - (2 / dpi)), Math.Max(0, rect.Height - (2 / dpi))));
                     drawingContext.PushClip(new RectangleGeometry(rect));
-                    DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
+                    DrawRow(text, line, row, y, cellWidth, cellHeight, typeface, size, dpi, foreground, drawingContext);
                     drawingContext.Pop();
                     continue;
                 }
 
                 drawingContext.DrawRectangle(current, null, rect);
                 drawingContext.PushClip(new RectangleGeometry(rect));
-                DrawRow(text, row, y, cellWidth, cellHeight, typeface, size, dpi, currentText, drawingContext);
+                DrawRow(text, line, row, y, cellWidth, cellHeight, typeface, size, dpi, currentText, drawingContext);
                 drawingContext.Pop();
             }
 
@@ -642,6 +742,15 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         DrawTicks(drawingContext, dpi);
+    }
+
+    /// <summary>The cells of a row that are selected; an empty line that is shows one.</summary>
+    private (int First, int Last) SelectedCells(ViewerLine line, long from, long to)
+    {
+        (List<int> byteAt, List<int> cellAt) = ViewerText.Columns(BytesOf(line), line, _encoding);
+        int first = from < line.Offset ? 0 : cellAt[Math.Max(0, byteAt.FindLastIndex(at => line.Offset + at <= from))];
+        int last = to >= line.Offset + line.Bytes ? Math.Max(line.Text.Length, 1) : cellAt[byteAt.FindIndex(at => line.Offset + at >= to)];
+        return (first, last);
     }
 
     /// <summary>Where the finds of one row are on the screen, cut to what it shows.</summary>
@@ -701,7 +810,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// E3). Block shapes, characters the font lacks (drawn with a fallback
     /// font) and surrogate pairs keep their own cell.
     /// </summary>
-    private void DrawRow(string text, int row, double y, double cellWidth, double cellHeight, Typeface typeface, double size, double dpi, Brush foreground, DrawingContext drawingContext)
+    private void DrawRow(string text, ViewerLine line, int row, double y, double cellWidth, double cellHeight, Typeface typeface, double size, double dpi, Brush foreground, DrawingContext drawingContext)
     {
         GlyphTypeface? glyphs = GlyphsOf(typeface);
         ushort[]? indices = null;
@@ -729,13 +838,14 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 continue;
             }
 
-            if (BlockGlyphs.Draws(character))
+            string? marks = line.Marks?.FirstOrDefault(mark => mark.Cell == at + (_wrap ? 0 : _left)).Text;
+            if (marks is null && BlockGlyphs.Draws(character))
             {
                 DrawCell(character, at, row, cellWidth, cellHeight, dpi, foreground, drawingContext);
                 continue;
             }
 
-            if (indices is not null && !char.IsHighSurrogate(character) &&
+            if (indices is not null && marks is null && !char.IsHighSurrogate(character) &&
                 glyphs!.CharacterToGlyphMap.TryGetValue(character, out ushort glyph))
             {
                 indices[at] = glyph;
@@ -746,17 +856,31 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             string single = char.IsHighSurrogate(character) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
                 ? text.Substring(at, 2)
                 : character.ToString();
-            drawingContext.DrawText(Glyph(single, typeface, size, foreground, dpi), new Point(at * cellWidth, y));
+            double cells = (at + 1 < text.Length && char.IsLowSurrogate(text[at + 1]) ? 2 : 1) * cellWidth;
+            if (marks is null && single.Length == 1 && OtherGlyph(character, typeface, size, dpi) is var (font, em, other))
+            {
+                // In the middle of its cells: another font's character is seldom just as wide.
+                double wide = font.AdvanceWidths[other] * em;
+                var middle = new Point((at * cellWidth) + Math.Max(0, (cells - wide) / 2), Baseline(y));
+                drawingContext.DrawGlyphRun(foreground, new GlyphRun(font, 0, false, em, (float)dpi, [other], middle, [wide], null, null, null, null, null, null));
+                continue;
+            }
+
+            drawingContext.DrawText(Glyph(single + marks, typeface, size, foreground, dpi), new Point(at * cellWidth, y));
         }
+
+        // On the baseline a FormattedText of the same font puts its text on,
+        // so the row sits where the one-run-per-character drawing put it, and
+        // on a whole device pixel, as text drawn per character was: a
+        // baseline between pixels blurred the row.
+        double Baseline(double top) =>
+            Math.Round((top + Glyph("M", typeface, size, foreground, dpi).Baseline) * dpi) / dpi;
 
         if (last < 0 || glyphs is null || indices is null || advances is null)
         {
             return;
         }
 
-        // On the baseline a FormattedText of the same font puts its text on,
-        // so the row sits where the one-run-per-character drawing put it.
-        double baseline = Glyph("M", typeface, size, foreground, dpi).Baseline;
         var run = new GlyphRun(
             glyphs,
             0,
@@ -764,9 +888,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             size,
             (float)dpi,
             indices[..(last + 1)],
-            // On a whole device pixel, as text drawn per character was: a
-            // baseline between pixels blurred the row.
-            new Point(0, Math.Round((y + baseline) * dpi) / dpi),
+            new Point(0, Baseline(y)),
             advances[..(last + 1)],
             null,
             null,
@@ -816,183 +938,210 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
     }
 
-    private readonly Dictionary<string, FormattedText> _glyphs = [];
-    private (string Font, double Size, double Dpi, Brush Brush) _glyphsFor;
+    private readonly Dictionary<(string Text, Brush Brush), FormattedText> _glyphs = [];
+    private readonly Dictionary<int, (GlyphTypeface Font, double Em)?> _otherFonts = [];
+    private (string Font, double Size, double Dpi) _glyphsFor;
 
-    /// <summary>One character as text, kept while the font, size, scale and colour stay.</summary>
+    /// <summary>One character as text, kept while the font, size and scale stay.</summary>
     private FormattedText Glyph(string text, Typeface typeface, double size, Brush foreground, double dpi)
     {
-        var key = (AppSettings.Current.TerminalFont, size, dpi, foreground);
-        if (key != _glyphsFor || _glyphs.Count > 4096)
-        {
-            _glyphs.Clear();
-            _glyphsFor = key;
-        }
-
-        if (!_glyphs.TryGetValue(text, out FormattedText? glyph))
+        KeepGlyphsFor(size, dpi);
+        if (!_glyphs.TryGetValue((text, foreground), out FormattedText? glyph))
         {
             glyph = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, foreground, dpi);
-            _glyphs[text] = glyph;
+            _glyphs[(text, foreground)] = glyph;
         }
 
         return glyph;
     }
 
-    private void Queue(int rows)
+    private void KeepGlyphsFor(double size, double dpi)
     {
-        if (_loading)
+        var key = (AppSettings.Current.TerminalFont, size, dpi);
+        if (key != _glyphsFor || _glyphs.Count > 4096)
         {
-            _pendingFind = false; // the key came after the find: it wins
-            if (rows == int.MinValue)
+            _glyphs.Clear();
+            _otherFonts.Clear();
+            _glyphsFor = key;
+        }
+    }
+
+    /// <summary>
+    /// A character the font lacks, in the font Windows takes it from. That is asked for once for 256 characters that go
+    /// together: a text of its own for each made a page of Chinese take half a second. Null: only a text can draw it.
+    /// </summary>
+    private (GlyphTypeface Font, double Em, ushort Glyph)? OtherGlyph(char character, Typeface typeface, double size, double dpi)
+    {
+        KeepGlyphsFor(size, dpi);
+        if (!_otherFonts.TryGetValue(character >> 8, out (GlyphTypeface Font, double Em)? other))
+        {
+            var drawing = new DrawingGroup();
+            using (DrawingContext context = drawing.Open())
             {
-                _pendingHome = true;
-                _pendingEnd = false;
-            }
-            else if (rows == int.MaxValue)
-            {
-                _pendingEnd = true;
-                _pendingHome = false;
-            }
-            else if (!_pendingHome && !_pendingEnd)
-            {
-                _pendingRows += rows;
+                context.DrawText(Glyph(character.ToString(), typeface, size, Brushes.Black, dpi), default);
             }
 
+            Drawing? inner = drawing;
+            while (inner is DrawingGroup group)
+            {
+                inner = group.Children.FirstOrDefault();
+            }
+
+            other = inner is GlyphRunDrawing { GlyphRun: { } run } ? (run.GlyphTypeface, run.FontRenderingEmSize) : null;
+            _otherFonts[character >> 8] = other;
+        }
+
+        return other is var (font, em) && font.CharacterToGlyphMap.TryGetValue(character, out ushort glyph) ? (font, em, glyph) : null;
+    }
+
+    /// <summary>So many rows on; int.MinValue is the file's start, int.MaxValue its end.</summary>
+    private void Queue(int rows) => Go(rows switch
+    {
+        int.MinValue => new Wish(Where.Home),
+        int.MaxValue => new Wish(Where.End),
+        _ => new Wish(Where.Here, Rows: rows),
+    });
+
+    /// <summary>At once, or after the read that is on its way: rows add up then, and a place takes over from what waited.</summary>
+    private void Go(Wish wish)
+    {
+        if (_source is null)
+        {
             return;
         }
 
-        _ = MoveAsync(rows);
+        if (_loading)
+        {
+            _wish = wish.To == Where.Here && _wish is { } waiting ? waiting with { Rows = waiting.Rows + wish.Rows } : wish;
+            return;
+        }
+
+        _ = GoAsync(wish);
     }
 
-    private async Task MoveAsync(int rows)
+    /// <summary>
+    /// After every await a newer file may be open: what was asked for the one before must not read
+    /// its source, nor touch the buffer or the top (G-2, F6-8).
+    /// </summary>
+    private async Task GoAsync(Wish wish)
     {
         int generation = _generation;
         _loading = true;
         try
         {
-            // After every await a newer file may be open: a stale move must not
-            // read its source, nor touch the buffer or the top (G-2, F6-8).
-            if (rows == int.MinValue)
+            for (Wish? next = wish; next is { } now && generation == _generation; next = _wish)
             {
-                _top = 0;
-                await EnsureWindowAsync(0, generation).ConfigureAwait(true);
-                if (generation != _generation)
+                _wish = null;
+                await GoThereAsync(now, generation).ConfigureAwait(true);
+                if (generation == _generation && now.Rows != 0)
                 {
-                    return;
+                    await MoveRowsAsync(now.Rows, generation).ConfigureAwait(true);
                 }
             }
-            else if (rows == int.MaxValue)
-            {
-                await LoadWindowAsync(_length, generation).ConfigureAwait(true);
-                if (generation != _generation)
-                {
-                    return;
-                }
-
-                Rebuild();
-                int rowCount = Rows();
-                _top = _lines.Count > rowCount ? _lines[_lines.Count - rowCount].Offset : (_lines.Count > 0 ? _lines[0].Offset : 0);
-            }
-            else
-            {
-                await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
-                if (generation != _generation)
-                {
-                    return;
-                }
-
-                int index = IndexAtTop() + rows;
-
-                // Above the loaded piece (moves queued while a piece loaded add
-                // up, as a held PgUp does): go to its first line, load the piece
-                // before it and go on with what is left. Without this the move
-                // stopped at the piece's first line (2026-12-14: 40 PgUp from
-                // past 64 KiB never reached the top).
-                while (index < 0 && _start > 0 && _lines.Count > 0)
-                {
-                    int left = index;
-                    long before = _start;
-                    _top = _lines[0].Offset;
-                    await LoadWindowAsync(_top, generation).ConfigureAwait(true);
-                    if (generation != _generation)
-                    {
-                        return;
-                    }
-
-                    Rebuild();
-                    index = IndexAtTop() + left;
-                    if (_start >= before)
-                    {
-                        break; // no earlier piece came: stop at the first line
-                    }
-                }
-
-                if (index >= _lines.Count && _start + _count < _length)
-                {
-                    await LoadWindowAsync(_start + _count, generation).ConfigureAwait(true);
-                    if (generation != _generation)
-                    {
-                        return;
-                    }
-
-                    index = IndexAtTop() + rows;
-                }
-
-                if (_lines.Count > 0)
-                {
-                    index = Math.Clamp(index, 0, _lines.Count - 1);
-                    _top = _lines[index].Offset;
-                    await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
-                    if (generation != _generation)
-                    {
-                        return;
-                    }
-                }
-            }
-
-            if (generation != _generation)
-            {
-                return;
-            }
-
-            Rebuild();
         }
         finally
         {
             if (generation == _generation)
             {
                 _loading = false;
-                await DrainPendingMovesAsync().ConfigureAwait(true);
             }
         }
     }
 
-    /// <summary>Runs what was asked for while a read was in flight, once its owner is current: keys, the scroll bar's place, a find to show.</summary>
-    private async Task DrainPendingMovesAsync()
+    private async Task GoThereAsync(Wish wish, int generation)
     {
-        if (_pendingHome || _pendingEnd)
+        switch (wish.To)
         {
-            bool home = _pendingHome;
-            _pendingHome = false;
-            _pendingEnd = false;
-            _pendingRows = 0;
-            await MoveAsync(home ? int.MinValue : int.MaxValue).ConfigureAwait(true);
+            case Where.Home:
+                if (_start > 0 || _count == 0)
+                {
+                    await LoadWindowAsync(0, generation).ConfigureAwait(true);
+                }
+
+                if (generation == _generation && _start == 0)
+                {
+                    _top = 0;
+                    Rebuild();
+                }
+
+                break;
+            case Where.End:
+                // It cannot be told, on a lost connection say: the end that is loaded is still there to see.
+                if (await LengthNowAsync(generation).ConfigureAwait(true) is { } length)
+                {
+                    SetLength(length);
+                    await LoadWindowAsync(_length, generation).ConfigureAwait(true);
+                }
+
+                if (generation == _generation && _start + _count >= _length)
+                {
+                    Rebuild();
+                    _top = _lines.Count == 0 ? 0 : _lines[Math.Max(0, _lines.Count - Rows())].Offset;
+                    Rebuild();
+                }
+
+                break;
+            case Where.Place:
+                await ShowPlaceAsync(wish.Offset, find: false, generation).ConfigureAwait(true);
+                break;
+            case Where.Find when FindIsSeen():
+                FindInSight();
+                InvalidateVisual();
+                break;
+            case Where.Find when _find is { } find:
+                await ShowPlaceAsync(find.Offset, find: true, generation).ConfigureAwait(true);
+                break;
         }
-        else if (_pendingRows != 0)
+    }
+
+    /// <summary>
+    /// Past the loaded part it goes to that part's last row, loads the next one and goes on with what is left: rows that
+    /// add up while a part loads, as a held PgDn's do, can be more than one part has.
+    /// </summary>
+    private async Task MoveRowsAsync(int rows, int generation)
+    {
+        await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+        if (generation != _generation)
         {
-            int more = _pendingRows;
-            _pendingRows = 0;
-            await MoveAsync(more).ConfigureAwait(true);
+            return;
         }
-        else if (_pendingGoTo is { } place)
+
+        Rebuild();
+        long from = _top;
+        int index = IndexAtTop() + rows;
+
+        // Home, End or the scroll bar, asked for meanwhile, takes over from a long way.
+        while (_wish is null or { To: Where.Here } &&
+            _lines.Count > 0 && ((index < 0 && _start > 0) || (index >= _lines.Count && _start + _count < _length)))
         {
-            _pendingGoTo = null;
-            await GoToAsync(place).ConfigureAwait(true);
+            int edge = index < 0 ? 0 : _lines.Count - 1;
+            int left = index - edge;
+            (long start, int count) = (_start, _count);
+            _top = _lines[edge].Offset;
+            await LoadWindowAsync(_top, generation).ConfigureAwait(true);
+            if (generation != _generation)
+            {
+                return;
+            }
+
+            Rebuild();
+            index = IndexAtTop() + left;
+            if (left < 0 ? _start >= start : _start + _count <= start + count)
+            {
+                // Nothing more came: a screenful of what is there stays.
+                index = left < 0 ? 0 : Math.Max(IndexAt(from), _lines.Count - Rows());
+                break;
+            }
         }
-        else if (_pendingFind)
+
+        if (_lines.Count > 0)
         {
-            _pendingFind = false;
-            ShowFind();
+            _top = _lines[Math.Clamp(index, 0, _lines.Count - 1)].Offset;
+            await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
+            if (generation == _generation)
+            {
+                Rebuild();
+            }
         }
     }
 
@@ -1016,7 +1165,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         long first = _start + skip;
 
         int wrap = _wrap ? Columns() : 0;
-        bool atEnd = _cutShort || _start + _count >= _length;
+        bool atEnd = _start + _count >= _length;
         if (_linesFor is { } built &&
             built.Start == _start && built.Count == _count && built.First == first && built.Encoding == _encoding &&
             built.Wrap == wrap && built.AtEnd == atEnd)
@@ -1035,13 +1184,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             wrap,
             atEnd);
         _linesFor = (_start, _count, first, _encoding, wrap, atEnd);
-        if (_anchor is { } anchor && _caret is { } caret &&
-            (!_lines.Any(row => row.Offset == anchor.Row) || !_lines.Any(row => row.Offset == caret.Row)))
-        {
-            // The selection's text is no longer in the loaded part of the file.
-            ClearSelection();
-        }
-
         FindInWindow();
         InvalidateVisual();
         RaiseStatus();
@@ -1052,10 +1194,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         _status = _source is null
             ? string.Empty
             : ViewerText.Status(_source.Name, _length, ShownEnd(), _encoding, _wrap);
-        if (!_failed)
-        {
-            StatusChanged?.Invoke();
-        }
+        StatusChanged?.Invoke();
     }
 
     private long ShownEnd()
@@ -1116,28 +1255,90 @@ public sealed class FileViewer : FrameworkElement, IDisposable
 
     private async Task LoadWindowAsync(long top, int generation)
     {
-        if (_source is null || _stop is null)
+        // A second and a third try only where the file is much shorter than it was.
+        for (int tries = 0; tries < 3 && _source is not null; tries++)
+        {
+            (long start, int wanted) = ViewerText.Window(Math.Clamp(top, 0, _length), _length);
+            (int read, bool failed) = await ReadAsync(start, wanted).ConfigureAwait(true);
+            if (generation != _generation || failed)
+            {
+                // A newer file is loading: this read belongs to the one that was
+                // closed and must not overwrite its window (G-2/T67-9). A failed
+                // read keeps what was read, and the line keeps its reason (PLAN.md 7.1).
+                return;
+            }
+
+            if (read < wanted)
+            {
+                // Cut short since it was opened, or it never had what its size says (some of /sys).
+                if (await LengthNowAsync(generation).ConfigureAwait(true) is not { } length)
+                {
+                    return;
+                }
+
+                SetLength(read > 0 || start == 0 ? start + read : Math.Min(start, length));
+                if (read == 0 && start > 0)
+                {
+                    continue;
+                }
+            }
+
+            (_buffer, _spare) = (_spare, _buffer);
+            _failed = false;
+            _start = start;
+            _count = read;
+            _linesFor = null; // the same place can hold something else by now
+            return;
+        }
+    }
+
+    /// <summary>How long the file is now; null when it cannot be told, which has been said then, or when another file is open.</summary>
+    private async Task<long?> LengthNowAsync(int generation)
+    {
+        if (_source is not { } source || _stop is not { } stop)
+        {
+            return null;
+        }
+
+        try
+        {
+            long length = await source.LengthNowAsync(stop.Token).ConfigureAwait(true);
+            return generation == _generation ? length : null;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException)
+        {
+            if (generation == _generation)
+            {
+                _failed = true;
+                Failed?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)}");
+            }
+
+            return null;
+        }
+    }
+
+    private void SetLength(long length)
+    {
+        if (length == _length)
         {
             return;
         }
 
-        (long start, int count) = ViewerText.Window(Math.Max(0, top), _length);
-        long windowStart = Math.Clamp(start, 0, Math.Max(0, _length));
-        int wanted = Math.Min(count, (int)Math.Min(Piece, Math.Max(0, _length - windowStart)));
-        (int read, bool failed) = await ReadAsync(windowStart, wanted).ConfigureAwait(true);
-        if (generation != _generation || failed)
-        {
-            // A newer file is loading: this read belongs to the one that was
-            // closed and must not overwrite its window (G-2/T67-9). A failed
-            // read keeps what was read, and the line keeps its reason (PLAN.md 7.1).
-            return;
-        }
+        _length = length;
+        _top = Math.Min(_top, length);
+        _anchor = _anchor is { } anchor ? Math.Min(anchor, length) : null;
+        _caret = _caret is { } caret ? Math.Min(caret, length) : null;
 
-        (_buffer, _spare) = (_spare, _buffer);
-        _failed = false;
-        _cutShort = read < wanted;
-        _start = windowStart;
-        _count = read;
+        // The finds were counted in the file as it was.
+        EndCount();
+        if (_find is not null)
+        {
+            CountFinds();
+        }
     }
 
     /// <summary>Reads into <see cref="_spare"/>; the caller swaps it in when the read was whole and still wanted.</summary>
@@ -1202,9 +1403,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private readonly List<(int Row, int From, int To)> _finds = [];
     private readonly List<(int Row, int From, int To)> _currentFind = [];
 
-    /// <summary>The current find is to be brought on screen once the read in flight has ended.</summary>
-    private bool _pendingFind;
-
     /// <summary>The search for the next find: stopping it, its direction and the bytes it has read. Null: none runs.</summary>
     private Search? _search;
 
@@ -1255,7 +1453,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         EndSearch();
         EndCount();
         _find = null;
-        _pendingFind = false;
         _findText = _source is null ? string.Empty : text;
         _findCase = matchCase;
         FindInWindow();
@@ -1472,13 +1669,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         PlaceCurrentFind();
         InvalidateVisual();
         ShowFindResult();
+        CountFinds();
+        ShowFind();
+    }
+
+    private void CountFinds()
+    {
         if (!_countStarted && _length <= ViewerFind.CountLimit)
         {
             _countStarted = true;
             _ = CountAsync();
         }
-
-        ShowFind();
     }
 
     private async Task CountAsync()
@@ -1607,17 +1808,19 @@ public sealed class FileViewer : FrameworkElement, IDisposable
                 continue;
             }
 
-            (int[] byteAt, int[] columnAt) = ViewerText.Columns(_buffer.AsSpan((int)(line.Offset - _start), line.Bytes), line, _encoding);
-            int Column(long offset)
+            (List<int> byteAt, List<int> cellAt) = ViewerText.Columns(BytesOf(line), line, _encoding);
+
+            // A find that ends or starts inside a character, before its accent say, is on all of it.
+            int Cell(long offset, bool last)
             {
-                int at = Array.BinarySearch(byteAt, (int)(Math.Clamp(offset, line.Offset, end) - line.Offset));
-                return columnAt[at < 0 ? ~at : at];
+                int at = byteAt.BinarySearch((int)(Math.Clamp(offset, line.Offset, end) - line.Offset));
+                return cellAt[at >= 0 ? at : last ? ~at : ~at - 1];
             }
 
             (int from, int to) = (0, 0);
             for (int at = first; at < finds.Count && finds[at].Offset < end; at++)
             {
-                (int left, int right) = (Column(finds[at].Offset), Column(finds[at].Offset + finds[at].Bytes));
+                (int left, int right) = (Cell(finds[at].Offset, last: false), Cell(finds[at].Offset + finds[at].Bytes, last: true));
                 if (left > to && to > from)
                 {
                     into.Add((row, from, to));
@@ -1650,25 +1853,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <summary>Moves the text to the current find, only when it is not on screen.</summary>
     private void ShowFind()
     {
-        if (_find is not { } find || _source is null)
+        if (_find is not null)
         {
-            return;
-        }
-
-        if (_loading)
-        {
-            _pendingFind = true; // where the text will be is not known yet
-            return;
-        }
-
-        if (FindIsSeen())
-        {
-            FindInSight();
-            InvalidateVisual();
-        }
-        else
-        {
-            _ = GoToAsync(find.Offset, find: true);
+            Go(new Wish(Where.Find));
         }
     }
 
@@ -1751,20 +1938,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         List<string> text = [];
         for (int row = 0; row < Rows() && index + row < _lines.Count; row++)
         {
-            string line = _lines[index + row].Text;
-            if (_wrap)
-            {
-                text.Add(line.TrimEnd());
-                continue;
-            }
-
-            string cut = line.Length > _left ? line[_left..] : string.Empty;
-            if (cut.Length > columns)
-            {
-                cut = cut[..columns];
-            }
-
-            text.Add(cut.TrimEnd());
+            text.Add(ViewerText.Shown(_lines[index + row], _wrap ? 0 : _left, _wrap ? int.MaxValue : columns).TrimEnd());
         }
 
         return text;
