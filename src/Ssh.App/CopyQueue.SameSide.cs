@@ -158,7 +158,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            batch.AddFolder(made, moved: moveByCopy && RemoveLocalFolder(sourcePath, entry, batch));
+            batch.AddFolder(made && !moveByCopy, moved: moveByCopy && await RemoveMovedFolderAsync(sourcePath, made ? null : target, entry, batch).ConfigureAwait(false));
             return;
         }
 
@@ -345,7 +345,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                batch.AddFolder(made: false, moved: RemoveLocalFolder(sourcePath, entry, batch));
+                batch.AddFolder(copied: false, moved: await RemoveMovedFolderAsync(sourcePath, destination, entry, batch).ConfigureAwait(false));
                 return;
             }
 
@@ -372,7 +372,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                batch.AddFolder(made: true, moved: RemoveLocalFolder(sourcePath, entry, batch));
+                batch.AddFolder(copied: false, moved: RemoveLocalFolder(sourcePath, entry, batch));
                 return;
             }
 
@@ -464,6 +464,12 @@ public sealed partial class CopyQueue
             FailsOfSource();
             throw;
         }
+        catch (IOException) when (!LocalCopy.MayGo(sourcePath))
+        {
+            // "Access denied" is said of the original too.
+            FailsOfSource();
+            throw;
+        }
 
         FailsAs(null);
         bool keepOriginal = false;
@@ -486,6 +492,18 @@ public sealed partial class CopyQueue
             overwriteDecision: overwriteThis,
             keepOriginal: keepOriginal).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Takes away the original of a folder moved on this PC, when nothing is left in it. One moved into a folder that
+    /// was there goes only when the two are known to be two: a share of this PC is another way to the same folder.
+    /// </summary>
+    private static async Task<bool> RemoveMovedFolderAsync(string original, string? wasThere, FileEntry entry, Batch batch) =>
+        Directory.Exists(original) && !Directory.EnumerateFileSystemEntries(original).Any() &&
+        (wasThere is null || MayRemoveMovedFolder(
+            await IsOneFolderAsync(wasThere, name => Task.FromResult(File.Exists(Path.Combine(original, name)))).ConfigureAwait(false),
+            entry,
+            batch)) &&
+        RemoveLocalFolder(original, entry, batch);
 
     private enum LocalSameFile
     {
@@ -667,7 +685,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                batch.AddFolder(made: false, moved: await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false));
+                batch.AddFolder(copied: false, moved: await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false));
                 return;
             }
 
@@ -686,7 +704,7 @@ public sealed partial class CopyQueue
                 }
 
                 await FinishServerFolderAsync(destination, source, batch).ConfigureAwait(false);
-                batch.AddFolder(made: true, moved: await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false));
+                batch.AddFolder(copied: false, moved: await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false));
                 return;
             }
 
@@ -766,7 +784,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            FailsAs(decision.Name);
+            // A refusal is not of the file there: a rename asks for the right to the two folders.
             try
             {
                 Channel().RenameFile(sourcePath, destination, isPosix: true);
@@ -963,7 +981,7 @@ public sealed partial class CopyQueue
             await FinishServerFolderAsync(destination, source, batch).ConfigureAwait(false);
         }
 
-        batch.AddFolder(created, moved: moveByCopy && await RemoveRemoteFolderAsync(sourcePath, entry, batch).ConfigureAwait(false));
+        batch.AddFolder(created && !moveByCopy, moved: moveByCopy && await RemoveRemoteFolderAsync(sourcePath, entry, batch).ConfigureAwait(false));
     }
 
     private async Task CreateServerFolderAsync(string destination, SftpFileAttributes source)

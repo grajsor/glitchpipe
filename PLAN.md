@@ -3526,8 +3526,8 @@ every depth. A folder with no matching file is still made; a move leaves the
 left-out files where they are and so the folders that hold them. What a filter
 leaves out is not a problem and is not listed one by one: the report says
 ` · 5 left out` after the skipped part and before the failed part, with
-nothing else to say `nothing copied · 5 left out`; folders that were made or moved with no file in them count as folders (`2 folders
-copied`, `1 folder moved`), and only a copy that did nothing says `nothing copied`; a folder left out counts as
+nothing else to say `nothing copied · 5 left out`; folders that were copied or moved with no file in them count as folders (`2 folders
+copied`, `1 folder moved`; copied ones only when nothing was skipped and nothing failed), and only a copy that did nothing says `nothing copied`; a folder left out counts as
 one (not its contents), and the progress count and total count only what
 matches. `if it exists` holds for the whole batch: `overwrite` replaces the
 files there with no question, `skip` leaves them with no question, and
@@ -3646,7 +3646,7 @@ original and says `copied, but the original is kept: it could be the same
 file`, and before a write in place the two are read and compared as far as they
 are alike: with the same content it is skipped `the same file`. A folder
 moved into one that was there is removed only when the two are known to be two.
-An existing file asks first, by the name it has there (F5, F6 and drags; typed copies
+An existing file asks first, by the name it has there, on a server by the name it is asked by (F5, F6 and drags; typed copies
 overwrite), with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
 `Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
 copy: a file there is replaced only when the one being copied is more than 2 s

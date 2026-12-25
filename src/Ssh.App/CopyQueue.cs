@@ -219,7 +219,10 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     public int FoldersRenamed { get; init; }
 
     /// <summary>Nothing was copied, moved or deleted, no folder either.</summary>
-    public bool DidNothing => Copied + Moved + Deleted + FoldersCopied + FoldersMoved == 0;
+    public bool DidNothing => Copied + Moved + Deleted + (SaysFoldersCopied ? FoldersCopied : 0) + FoldersMoved == 0;
+
+    /// <summary>Not beside a file that did not arrive: the folder that was made for it is no copy then.</summary>
+    private bool SaysFoldersCopied => Failed.Count == 0 && Skipped.Count == 0;
 
     /// <summary>The server's file as an edit's download found it at its start: that is what the copy holds.</summary>
     internal (long Size, DateTime Changed)? Fetched { get; init; }
@@ -245,7 +248,7 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
             if (Copied == 0 && Moved == FoldersRenamed)
             {
                 // No file: then the folders are what was done.
-                if (FoldersCopied > 0)
+                if (FoldersCopied > 0 && SaysFoldersCopied)
                 {
                     parts.Add($"{Folders(FoldersCopied)} copied");
                 }
@@ -1920,9 +1923,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// Whether a folder that is empty after its move may go: only when it and the one its files went to are known to be
     /// two. One folder was moved onto itself, and would be gone. It says why when the folder stays.
     /// </summary>
-    private async Task<bool> MayRemoveMovedFolderAsync(string folderHere, string folderThere, FileEntry entry, Batch batch)
+    private async Task<bool> MayRemoveMovedFolderAsync(string folderHere, string folderThere, FileEntry entry, Batch batch) =>
+        MayRemoveMovedFolder(await AskOneFolderAsync(folderHere, folderThere, batch).ConfigureAwait(false), entry, batch);
+
+    private static bool MayRemoveMovedFolder(bool? isOneFolder, FileEntry entry, Batch batch)
     {
-        switch (await AskOneFolderAsync(folderHere, folderThere, batch).ConfigureAwait(false))
+        switch (isOneFolder)
         {
             case false:
                 return true;
@@ -1994,7 +2000,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             bool gone = work == FileWork.Move &&
                 await RemoveRemoteFolderAsync(remotePath, entry, batch, wasThere ? target : null).ConfigureAwait(false);
-            batch.AddFolder(made: !wasThere, moved: gone);
+            batch.AddFolder(copied: !wasThere && work != FileWork.Move, moved: gone);
             return;
         }
 
@@ -2424,7 +2430,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             bool gone = work == FileWork.Move && Directory.Exists(localPath) && !Directory.EnumerateFileSystemEntries(localPath).Any() &&
                 (existing is null || await MayRemoveMovedFolderAsync(localPath, target, entry, batch).ConfigureAwait(false)) &&
                 RemoveLocalFolder(localPath, entry, batch);
-            batch.AddFolder(made: existing is null, moved: gone);
+            batch.AddFolder(copied: existing is null && work != FileWork.Move, moved: gone);
             return;
         }
 
@@ -4044,7 +4050,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private static string OneLine(string message)
     {
-        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string line = FileWords.Reason(message);
         return line.Length == 0 ? "the copy failed" : line;
     }
 
@@ -4301,14 +4307,17 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         private int _foldersMoved;
         private int _foldersRenamed;
 
-        /// <summary>A folder is done with. One that was there already, and whose original stays, is nothing that was done.</summary>
-        public void AddFolder(bool made, bool moved)
+        /// <summary>
+        /// A folder is done with. One that was there already, and whose original stays, is nothing that was done; nor is
+        /// one made for a move that left something in the original.
+        /// </summary>
+        public void AddFolder(bool copied, bool moved)
         {
             if (moved)
             {
                 Interlocked.Increment(ref _foldersMoved);
             }
-            else if (made)
+            else if (copied)
             {
                 Interlocked.Increment(ref _foldersCopied);
             }
