@@ -31,7 +31,7 @@ that never starts (a locked desktop does not pass posted mouse input) is
 Inconclusive, with the reason; once it starts, it is checked in full. The drags
 are on the "By hand" list either way.
 
-The whole suite is 1,209 tests (998 unit and live, 194 acceptance, 17 Windows
+The whole suite is 1,211 tests (1,000 unit and live, 194 acceptance, 17 Windows
 RDP); `-Full` runs the 194 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
