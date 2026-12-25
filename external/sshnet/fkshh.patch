@@ -5558,7 +5558,7 @@ index 0000000..b13d510
 +    }
 +}
 diff --git a/src/Renci.SshNet/SftpClient.cs b/src/Renci.SshNet/SftpClient.cs
-index 947139f..1fcb9f9 100644
+index 947139f..607c3d1 100644
 --- a/src/Renci.SshNet/SftpClient.cs
 +++ b/src/Renci.SshNet/SftpClient.cs
 @@ -1,4 +1,4 @@
@@ -5939,16 +5939,45 @@ index 947139f..1fcb9f9 100644
  
              _sftpSession.RequestSymLink(fullPath, linkFullPath);
          }
-@@ -643,7 +890,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+@@ -636,16 +883,18 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+             CheckDisposed();
+             ArgumentNullException.ThrowIfNull(path);
+ 
+-            if (_sftpSession is null)
++            // fkshh.32: the client may be closed while the list comes.
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
+             {
+                 throw new SshConnectionException("Client not connected.");
+             }
  
              cancellationToken.ThrowIfCancellationRequested();
  
 -            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
 +            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
  
-             var handle = await _sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
+-            var handle = await _sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
++            var handle = await sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
              try
-@@ -668,7 +915,22 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+             {
+                 var basePath = (fullPath[fullPath.Length - 1] == '/') ?
+@@ -654,7 +903,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+ 
+                 while (true)
+                 {
+-                    var files = await _sftpSession.RequestReadDirAsync(handle, cancellationToken).ConfigureAwait(false);
++                    var files = await sftpSession.RequestReadDirAsync(handle, cancellationToken).ConfigureAwait(false);
+                     if (files is null)
+                     {
+                         break;
+@@ -662,13 +911,28 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+ 
+                     foreach (var file in files)
+                     {
+-                        yield return new SftpFile(_sftpSession, basePath + file.Key, file.Value);
++                        yield return new SftpFile(sftpSession, basePath + file.Key, file.Value);
+                     }
+                 }
              }
              finally
              {
@@ -5958,7 +5987,7 @@ index 947139f..1fcb9f9 100644
 +                    // fkshh.27: a list that is given up still closes its folder, without waiting for the answer.
 +                    try
 +                    {
-+                        _sftpSession.SendClose(handle);
++                        sftpSession.SendClose(handle);
 +                    }
 +                    catch (Exception)
 +                    {
@@ -5967,12 +5996,12 @@ index 947139f..1fcb9f9 100644
 +                }
 +                else
 +                {
-+                    await _sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
++                    await sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
 +                }
              }
          }
  
-@@ -746,7 +1008,7 @@ public ISftpFile Get(string path)
+@@ -746,7 +1010,7 @@ public ISftpFile Get(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -5981,7 +6010,7 @@ index 947139f..1fcb9f9 100644
  
              var attributes = _sftpSession.RequestLStat(fullPath);
  
-@@ -778,7 +1040,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
+@@ -778,7 +1042,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -5990,7 +6019,7 @@ index 947139f..1fcb9f9 100644
  
              var attributes = await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
  
-@@ -807,7 +1069,7 @@ public bool Exists(string path)
+@@ -807,7 +1071,7 @@ public bool Exists(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -5999,7 +6028,7 @@ index 947139f..1fcb9f9 100644
  
              /*
               * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
-@@ -865,7 +1127,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
+@@ -865,7 +1129,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -6008,7 +6037,7 @@ index 947139f..1fcb9f9 100644
  
              /*
               * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
-@@ -1149,6 +1411,52 @@ public Task UploadFileAsync(Stream input, string path, bool canOverride, IProgre
+@@ -1149,6 +1413,52 @@ public Task UploadFileAsync(Stream input, string path, bool canOverride, IProgre
                  cancellationToken);
          }
  
@@ -6061,7 +6090,7 @@ index 947139f..1fcb9f9 100644
          /// <summary>
          /// Begins an asynchronous uploading the stream into remote file.
          /// </summary>
-@@ -1355,7 +1663,7 @@ public SftpFileSystemInformation GetStatus(string path)
+@@ -1355,7 +1665,7 @@ public SftpFileSystemInformation GetStatus(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6070,7 +6099,7 @@ index 947139f..1fcb9f9 100644
  
              return _sftpSession.RequestStatVfs(fullPath);
          }
-@@ -1384,7 +1692,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
+@@ -1384,7 +1694,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -6079,7 +6108,7 @@ index 947139f..1fcb9f9 100644
              return await _sftpSession.RequestStatVfsAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
  
-@@ -2043,7 +2351,7 @@ public SftpFileAttributes GetAttributes(string path)
+@@ -2043,7 +2353,7 @@ public SftpFileAttributes GetAttributes(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6088,7 +6117,7 @@ index 947139f..1fcb9f9 100644
  
              return _sftpSession.RequestLStat(fullPath);
          }
-@@ -2070,7 +2378,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
+@@ -2070,7 +2380,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6097,7 +6126,7 @@ index 947139f..1fcb9f9 100644
  
              return await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
-@@ -2092,7 +2400,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
+@@ -2092,7 +2402,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6106,7 +6135,7 @@ index 947139f..1fcb9f9 100644
  
              _sftpSession.RequestSetStat(fullPath, fileAttributes);
          }
-@@ -2292,7 +2600,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
+@@ -2292,7 +2602,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6115,7 +6144,7 @@ index 947139f..1fcb9f9 100644
  
              var handle = _sftpSession.RequestOpenDir(fullPath);
  
-@@ -2359,7 +2667,7 @@ private async Task InternalDownloadFile(
+@@ -2359,7 +2669,7 @@ private async Task InternalDownloadFile(
  
              if (isAsync)
              {
@@ -6124,7 +6153,7 @@ index 947139f..1fcb9f9 100644
  
                  sftpStream = await SftpFileStream.OpenAsync(
                      _sftpSession,
-@@ -2372,7 +2680,7 @@ private async Task InternalDownloadFile(
+@@ -2372,7 +2682,7 @@ private async Task InternalDownloadFile(
              }
              else
              {
@@ -6133,7 +6162,7 @@ index 947139f..1fcb9f9 100644
  
                  sftpStream = SftpFileStream.Open(
                      _sftpSession,
-@@ -2460,7 +2768,8 @@ private async Task InternalUploadFile(
+@@ -2460,7 +2770,8 @@ private async Task InternalUploadFile(
          {
              Debug.Assert(isAsync || cancellationToken == default);
  
@@ -6143,7 +6172,7 @@ index 947139f..1fcb9f9 100644
              {
                  throw new SshConnectionException("Client not connected.");
              }
-@@ -2470,19 +2779,57 @@ private async Task InternalUploadFile(
+@@ -2470,19 +2781,57 @@ private async Task InternalUploadFile(
  
              if (isAsync)
              {
@@ -6207,7 +6236,7 @@ index 947139f..1fcb9f9 100644
  
              using var buffer = new SftpWriteRequestBuffer(handle, dataCapacity, usePool: true);
  
-@@ -2490,7 +2837,9 @@ private async Task InternalUploadFile(
+@@ -2490,7 +2839,9 @@ private async Task InternalUploadFile(
  
              Debug.Assert(dataBuffer.Count >= dataCapacity);
  
@@ -6218,7 +6247,7 @@ index 947139f..1fcb9f9 100644
  
              // We will send out all the write requests without waiting for each response.
              // Afterwards, we may wait on this handle until all responses are received
-@@ -2527,9 +2876,8 @@ private async Task InternalUploadFile(
+@@ -2527,9 +2878,8 @@ private async Task InternalUploadFile(
                  var writtenBytes = offset + (ulong)bytesRead;
  
                  _ = Interlocked.Increment(ref expectedResponses);
@@ -6229,7 +6258,7 @@ index 947139f..1fcb9f9 100644
                  {
                      var setHandle = false;
  
-@@ -2571,28 +2919,19 @@ private async Task InternalUploadFile(
+@@ -2571,28 +2921,19 @@ private async Task InternalUploadFile(
              // the read of expectedResponses so that we do not miss an
              // exception.
  

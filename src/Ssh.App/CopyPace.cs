@@ -24,14 +24,14 @@ public sealed class CopyPace
     private long _came;
     private double _before;
 
-    /// <summary>What the line brought a second in the last seconds; 0 before the first byte.</summary>
+    /// <summary>What the line brought a second in the last seconds; 0 before the first byte of this copy.</summary>
     public double PerSecond
     {
         get
         {
             lock (_gate)
             {
-                return Math.Max(_before, Speed());
+                return Environment.TickCount64 - _since > Window ? Speed() : Math.Max(_before, Speed());
             }
         }
     }
@@ -87,7 +87,18 @@ public sealed class CopyPace
     }
 
     /// <summary>Pings every 100 ms until the token stops: one loop per copy or drag.</summary>
-    public void Start(Func<Task<TimeSpan>> ping, CancellationToken stop) => _ = LoopAsync(ping, stop);
+    public void Start(Func<Task<TimeSpan>> ping, CancellationToken stop)
+    {
+        lock (_gate)
+        {
+            // How fast the line was at the last copy says nothing about now.
+            _since = Environment.TickCount64;
+            _came = 0;
+            _before = 0;
+        }
+
+        _ = LoopAsync(ping, stop);
+    }
 
     private async Task LoopAsync(Func<Task<TimeSpan>> ping, CancellationToken stop)
     {

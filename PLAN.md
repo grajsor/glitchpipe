@@ -3748,7 +3748,7 @@ the item's own path at a path boundary is `into itself`. Two items of one name i
 start has the name, the other is skipped `already there`, in every direction (on a server that tells `README` from `readme`, exactly
 that name). Two tabs of the app that write to one place on one server (one user on one address with one host key, and one folder also when a link leads there), by an upload or a copy on the
 server, do not either: the second fails with `another copy is writing it`, until the first has ended (on a server that does not answer, up to a
-minute after its tab was closed). A file that a typed `mput` or `mget` names twice is copied once. Work between two PC folders needs no connection: its batches do not
+minute after it was stopped or its tab was closed). A file that a typed `mput` or `mget` names twice is copied once. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
 and pace begin at the first batch that uses the server, once per run, and always
 ask the current connection. When the connection goes only waiting batches that
@@ -3999,7 +3999,9 @@ name counts one more for each 64 letters): the pane says `<folder>: only the fir
 2,000,000 names are shown`, and a copy, a compare or a synchronise refuses it with
 `too many names in one folder`; for a search, the size of a folder and a change of permissions it is a folder that could not be read. Another folder, `Stop` and the tab's close end a
 list that is on its way. A stopped copy that the server holds up ends once nothing has moved for 5 s (at once, when that is so already), after 10 s at the latest:
-its channel is closed, and what still waited there hears so at once. A server that answers nothing at all, not on a new channel either, can hold a stopped upload up for some 10 s more:
+its channel is closed, and what still waited there hears so at once (while a server copies a block of a file itself, silent until that is done, only the 10 s count).
+A server that only paused does what it was asked later: for the rest of the minute that an answer has, the next work of that tab that writes on the server waits, and its row says
+`waiting for the server · 12 s`; a download starts at once. A server that answers nothing at all, not on a new channel either, can hold a stopped upload up for some 10 s more:
 it is still asked to delete the half files.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
