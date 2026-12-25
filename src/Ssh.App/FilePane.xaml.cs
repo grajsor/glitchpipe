@@ -903,7 +903,7 @@ public partial class FilePane : UserControl
     private HashSet<string> SelectedNames() =>
         new(List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp).Select(row => row.Entry.Name), StringComparer.Ordinal);
 
-    private static ScrollViewer? FindScroller(DependencyObject parent)
+    internal static ScrollViewer? FindScroller(DependencyObject parent)
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {

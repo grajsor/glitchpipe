@@ -32,6 +32,9 @@ internal sealed class FolderSync
     private readonly CancellationToken _stop;
     private readonly ContinuedUploads? _copies;
 
+    /// <summary>Names that are left out on both sides, before they are read.</summary>
+    private readonly FileFilter _skip;
+
     /// <summary>The two folders with every link in their paths followed, as a half file is remembered; links inside them are left out.</summary>
     private readonly (string Left, string Right) _real;
     private readonly bool _ignoreCase;
@@ -52,12 +55,14 @@ internal sealed class FolderSync
     private int _same;
     private int _links;
     private int _others;
+    private int _skipped;
     private int _unread;
     private int _read;
     private long _shown = Environment.TickCount64;
 
-    private FolderSync(SyncSide left, SyncSide right, bool inside, SyncLister list, IProgress<int> progress, ContinuedUploads? copies, (string Left, string Right) real, CancellationToken stop)
+    private FolderSync(SyncSide left, SyncSide right, bool inside, SyncLister list, IProgress<int> progress, ContinuedUploads? copies, FileFilter? skip, (string Left, string Right) real, CancellationToken stop)
     {
+        _skip = skip ?? FileFilter.None;
         (_left, _right, _inside, _list, _progress, _copies, _real, _stop) = (left, right, inside, list, progress, copies, real, stop);
         _ignoreCase = left.Local || right.Local;
         _names = _ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -84,11 +89,12 @@ internal sealed class FolderSync
     /// <summary>
     /// Reads both sides, the server's over a channel of its own. It throws when one of the two
     /// folders cannot be read, the connection is lost or it is stopped: half a list is none.
-    /// <paramref name="copies"/> knows the server's files that a copy left half written.
+    /// <paramref name="copies"/> knows the server's files that a copy left half written;
+    /// <paramref name="skip"/> has the names to leave out.
     /// </summary>
     public static async Task<SyncList> ReadAsync(
         SyncSide left, SyncSide right, bool inside, RemoteFiles server, IProgress<int> progress, CancellationToken stop,
-        ContinuedUploads? copies = null)
+        ContinuedUploads? copies = null, FileFilter? skip = null)
     {
         SftpClient? channel = null;
         (string Left, string Right) real = (left.Folder, right.Folder);
@@ -136,7 +142,7 @@ internal sealed class FolderSync
                 }
             }
 
-            return await new FolderSync(left, right, inside, ListAsync, progress, copies, real, stop).RunAsync().ConfigureAwait(false);
+            return await new FolderSync(left, right, inside, ListAsync, progress, copies, skip, real, stop).RunAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -153,8 +159,8 @@ internal sealed class FolderSync
 
     public static Task<SyncList> ReadAsync(
         SyncSide left, SyncSide right, bool inside, SyncLister list, IProgress<int> progress, CancellationToken stop,
-        ContinuedUploads? copies = null) =>
-        new FolderSync(left, right, inside, list, progress, copies, (left.Folder, right.Folder), stop).RunAsync();
+        ContinuedUploads? copies = null, FileFilter? skip = null) =>
+        new FolderSync(left, right, inside, list, progress, copies, skip, (left.Folder, right.Folder), stop).RunAsync();
 
     private async Task<SyncList> RunAsync()
     {
@@ -185,7 +191,7 @@ internal sealed class FolderSync
         _lines.Sort((one, other) => string.Compare(Place(one), Place(other), StringComparison.OrdinalIgnoreCase) is var order and not 0
             ? order
             : string.CompareOrdinal(Place(one), Place(other)));
-        return new SyncList(_left, _right, _lines, _same, _links, _others, _unread);
+        return new SyncList(_left, _right, _lines, _same, _links, _others, _skipped, _unread, _skip);
 
         static string Place(SyncLine line) => (line.Left.Entry is null ? line.Right : line.Left).Shown.Replace('\\', '/');
     }
@@ -278,6 +284,13 @@ internal sealed class FolderSync
 
             foreach (FileEntry entry in entries)
             {
+                if (IsSkipped(entry))
+                {
+                    folder.LeaveOut(entry.Name);
+                    CountLeftOut(entry);
+                    continue;
+                }
+
                 switch (entry.Kind)
                 {
                     case FileKind.File:
@@ -315,7 +328,8 @@ internal sealed class FolderSync
         List<(int Left, int Right)> pairs = FolderCompare.Pairs(left, right, _ignoreCase);
 
         // Before the lock: thousands of files are asked one by one, and the other folders go on meanwhile.
-        (left, right) = FolderCompare.Asked(pairs, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, LocalFiles.Asked, _stop);
+        List<(int Left, int Right)> asked = _skip.IsEmpty ? pairs : pairs.FindAll(pair => !IsSkipped(left[pair.Left]));
+        (left, right) = FolderCompare.Asked(asked, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, LocalFiles.Asked, _stop);
         var leftDone = new bool[left.Count];
         var rightDone = new bool[right.Count];
         lock (_lock)
@@ -323,6 +337,12 @@ internal sealed class FolderSync
             foreach ((int l, int r) in pairs)
             {
                 leftDone[l] = rightDone[r] = true;
+                if (IsSkipped(left[l]) || IsSkipped(right[r]))
+                {
+                    CountLeftOut(IsSkipped(left[l]) ? left[l] : right[r]);
+                    continue;
+                }
+
                 (SyncPart one, SyncPart other) = (Part(true, left[l]), Part(false, right[r]));
                 if (left[l].Kind != FileKind.Folder)
                 {
@@ -406,15 +426,26 @@ internal sealed class FolderSync
         }
     }
 
-    /// <summary>A file here and a folder of its name there, or a link in the place of one of them.</summary>
+    /// <summary>
+    /// A file here and a folder of its name there, or a link in the place of the file. What of the two could
+    /// go is held: the name is taken there, also by what is left out.
+    /// </summary>
     private void AddOtherKind(SyncPart left, SyncPart right, FileEntry one, FileEntry other)
     {
-        foreach (FileEntry entry in new[] { one, other }.Where(entry => entry.Kind is FileKind.Link or FileKind.Other))
+        bool goes = false;
+        foreach (FileEntry entry in new[] { one, other })
         {
-            CountLeftOut(entry);
+            if (IsSkipped(entry) || entry.Kind is FileKind.Link or FileKind.Other)
+            {
+                CountLeftOut(entry);
+            }
+            else
+            {
+                goes |= entry.Kind == FileKind.File || _inside;
+            }
         }
 
-        if (_inside || one.Kind == FileKind.File || other.Kind == FileKind.File)
+        if (goes)
         {
             Hold(left, right, OtherKind);
         }
@@ -426,7 +457,7 @@ internal sealed class FolderSync
     /// </summary>
     private void AddAlone(bool onLeft, SyncPart part, SyncPart nothing, FileEntry entry, bool taken, bool twice)
     {
-        if (entry.Kind is FileKind.Link or FileKind.Other)
+        if (IsSkipped(entry) || entry.Kind is FileKind.Link or FileKind.Other)
         {
             CountLeftOut(entry);
             return;
@@ -449,7 +480,7 @@ internal sealed class FolderSync
             return;
         }
 
-        var folder = new SeenFolder();
+        var folder = new SeenFolder(skip: _skip);
         _alone.Add((folder, () => Line(folder)));
         ReadLater(onLeft, part, nothing, folder);
     }
@@ -460,9 +491,17 @@ internal sealed class FolderSync
     private void Hold(SyncPart left, SyncPart right, string why) =>
         _lines.Add(new SyncLine(left, right, PaneSign.None, held: why));
 
+    /// <summary>What <c>skip</c> names takes no part, on neither side.</summary>
+    private bool IsSkipped(FileEntry entry) => !_skip.Takes(entry.Name, entry.Kind == FileKind.Folder);
+
     private void CountLeftOut(FileEntry entry)
     {
-        if (entry.Kind == FileKind.Link)
+        if (IsSkipped(entry))
+        {
+            // Without the folders inside none of them takes part anyway.
+            _skipped += entry.Kind != FileKind.Folder || _inside ? 1 : 0;
+        }
+        else if (entry.Kind == FileKind.Link)
         {
             _links++;
         }
