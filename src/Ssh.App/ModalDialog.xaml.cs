@@ -317,10 +317,9 @@ public partial class ModalDialog : Window
         bool hadKeyboard = IsActive;
         ReleaseOwner();
         Close();
-        if (!_blocksOwner && hadKeyboard)
+        if (hadKeyboard && _owner.IsEnabled)
         {
-            // A box that left the owner enabled gives it the keyboard back
-            // the way ReleaseOwner does for a modal one.
+            // Closed while it is in front, Windows would choose the next window: another of the app's, say.
             _owner.Activate();
         }
     }

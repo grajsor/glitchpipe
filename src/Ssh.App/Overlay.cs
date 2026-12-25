@@ -83,6 +83,7 @@ public sealed class Overlay
             _sheetWindow.SourceInitialized += (_, _) =>
                 HwndSource.FromHwnd(new WindowInteropHelper(_sheetWindow).Handle)?.AddHook(StayClosedAtRestore);
             _sheetWindow.Closed += (_, _) => _sheetGone = true;
+            _sheetWindow.PreviewGotKeyboardFocus += (_, e) => _ = AppWindows.HoldFocus(_sheetWindow, e);
             _sheetWindow.Closing += (_, e) =>
             {
                 // Alt+F4 is its Cancel, as in a dialog. The one window is shown again and again: closed, the

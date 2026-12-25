@@ -561,7 +561,7 @@ public partial class ImportSheet : UserControl
             // The passphrase's row is gone, and the keyboard with it.
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
-                if (generation == _generation && !IsKeyboardFocusWithin && !(OwnerWindow() is { } owner && AppWindows.AnotherInFront(owner)))
+                if (generation == _generation && !IsKeyboardFocusWithin)
                 {
                     _ = ImportEverythingCheck.Focus();
                 }

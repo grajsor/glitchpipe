@@ -3056,9 +3056,11 @@ the defaults; a bad one, as above.
   pill stays visible and a fast double click on the × hits no button: for the
   system double-click time after the card appears, it ignores mouse presses.
   A question the app asks by itself (a copy that meets a file, a signature, a
-  changed key) ignores Enter and Space for the first second it has the keyboard,
-  so that what is being typed does not answer it; one the user caused takes them
-  at once. The window's own questions hang at the right,
+  changed key) is not answered by what is being typed: for the first second it has
+  the keyboard, and on until half a second passes without a key (three seconds at
+  the most), it ignores every plain key but Escape. One that follows an answer (the next file of a copy) takes
+  Tab and the arrows at once, and then Enter and Space. One the user caused takes
+  them all at once. The window's own questions hang at the right,
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
   except a connected tab's close question: a press anywhere else in the app (another
@@ -4069,7 +4071,9 @@ modal dialog cannot start a drag (the disabled window gives it no press).
 **The keyboard stays in the window that is typed in.** Nothing in another window of
 the app takes it by itself: a question's card there opens without it, an RDP tab's
 login or host-key page waits, and an ended tab's `Reconnect`, a form that comes back
-and a tab that connects wait too. They get it when their window is in front again.
+and a tab that connects wait too. They get it when their window is in front again, a card also when the user left it
+for another window or program. A question the user caused there (`Exit` in another
+window) brings its window forward.
 Whatever waits there for an answer (a card with a Cancel, a tab that `asks`) makes
 the taskbar button of its window flash until the window comes forward, also when
 another program is in front, whatever the bell setting. A second start that names

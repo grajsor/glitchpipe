@@ -2456,7 +2456,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowStatusLinks(false);
         if (_dialog is { } already)
         {
-            already.Activate();
+            already.ComeForward();
             return;
         }
 
@@ -2598,7 +2598,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             RdpEndedTitle.Text = TabTitle;
             ShowRdpEndedText(_rdpEndReason.Length > 0 ? ReasonText.ForCard(_rdpEndReason) : StatusText.Text);
-            if (IsActive && Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false })
+            if (IsActive && (!MayAsk || Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false }))
             {
                 RdpEndedReconnect.Focus();
             }
@@ -7080,6 +7080,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpHostKeyRequest = request;
         if (!MayAsk)
         {
+            StepOwnFormAsideFor(OwnerWindow ?? Window.GetWindow(this)!); // it holds the window, which could not come forward to ask
             SetBadge("asks", WarnBrush);
             return;
         }
@@ -7258,6 +7259,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpJumpLoginRequest = request;
         if (!MayAsk)
         {
+            StepOwnFormAsideFor(OwnerWindow ?? Window.GetWindow(this)!); // it holds the window, which could not come forward to ask
             SetBadge("asks", WarnBrush);
             return;
         }

@@ -109,6 +109,11 @@ public partial class FileConsole : UserControl
 
     public void FocusConsole()
     {
+        if (Window.GetWindow(this) is { } own && AppWindows.AnotherInFront(own))
+        {
+            return; // Windows' own focus would bring this window forward (PLAN.md 7.2)
+        }
+
         if (_terminal is not null)
         {
             _ = _terminal.Focus();
