@@ -191,6 +191,13 @@ internal sealed class FolderWatcher : IDisposable
 
     private sealed class Release(List<string> folders) : IDisposable
     {
-        public void Dispose() => WatchAgain(folders);
+        public void Dispose()
+        {
+            // Most often it was a file, and nobody has let go.
+            if (folders.Count > 0)
+            {
+                WatchAgain(folders);
+            }
+        }
     }
 }

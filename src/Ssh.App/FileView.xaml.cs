@@ -2626,6 +2626,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
 
     /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
+    /// <summary>The server's files on their way to the viewer program.</summary>
+    private readonly HashSet<string> _fetching = [];
+
     private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer, Action<string, string> say, Func<bool> wanted)
     {
         string program = Path.GetFileName(viewer);
@@ -2648,13 +2651,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(viewFolder);
-        string target = Path.Combine(viewFolder, entry.Name);
         RemoteFiles remote = side as RemoteFiles ?? _files;
         string remotePath = remote.Join(folder, entry.Name);
+        if (!_fetching.Add(remotePath))
+        {
+            // Asked for once more while it is on its way.
+            return;
+        }
+
+        say($"fetching {entry.Name} …", "Dim");
+        string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
+        string target = Path.Combine(viewFolder, entry.Name);
         try
         {
+            Directory.CreateDirectory(viewFolder);
             await Task.Run(() =>
             {
                 using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
@@ -2666,6 +2676,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
             return;
+        }
+        finally
+        {
+            _ = _fetching.Remove(remotePath);
         }
 
         if (!wanted())
@@ -2927,11 +2941,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     internal static bool OncePerPress(KeyCommand command) => command is not (KeyCommand.FileBack or KeyCommand.FileForward);
 
     /// <summary>
-    /// The key was down before. WPF knows that only of a key pressed in one of its own windows: the command line and a
-    /// terminal are none, and a key pressed there can still be down when the keyboard comes here.
+    /// The key was down before, by Windows' own word. WPF knows only of its own windows: a key pressed on the command line can
+    /// still be down when the keyboard comes here, and one let go in another program, an editor F4 opened say, is up again.
     /// </summary>
-    internal static bool IsHeld(KeyEventArgs e) =>
-        e.IsRepeat || ((long)ComponentDispatcher.CurrentKeyboardMessage.lParam & (1L << 30)) != 0;
+    internal static bool IsHeld(KeyEventArgs e)
+    {
+        const int KeyDownMessage = 0x0100;
+        const int SysKeyDownMessage = 0x0104;
+        MSG pressed = ComponentDispatcher.CurrentKeyboardMessage;
+        return pressed.message is KeyDownMessage or SysKeyDownMessage ? ((long)pressed.lParam & (1L << 30)) != 0 : e.IsRepeat;
+    }
 
     /// <summary>The commands for the selected rows or a new one: not from the filter's field, where they are being looked for.</summary>
     private static bool ActsOnRows(KeyCommand command) =>
@@ -3053,6 +3072,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             if (mode == NameMode.Rename)
             {
                 await side.RenameAsync(folder, entry!.Name, newName).ConfigureAwait(true);
+                FollowRename(side, side.Join(folder, entry.Name), side.Join(folder, newName));
             }
             else
             {
@@ -3068,6 +3088,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             string reason = OneLine(ex.Message);
             string about = mode == NameMode.Rename && reason != "already there" ? $"{entry!.Name} to {newName}" : newName;
             ShowStatus($"{about}: {reason}", "Bad");
+        }
+    }
+
+    /// <summary>A pane that shows the renamed folder, or one inside it, goes along to its new path, unless it is on its way elsewhere.</summary>
+    private void FollowRename(IFileSide side, string was, string now)
+    {
+        bool local = side is LocalFiles;
+        foreach (FilePane pane in new[] { LeftPane, RightPane }.Where(pane => !pane.IsOpening && IsSide(pane.Side, local) && IsInFolder(local, pane.Folder, was)))
+        {
+            _ = pane.GoAsync(now + pane.Folder[was.Length..]);
         }
     }
 

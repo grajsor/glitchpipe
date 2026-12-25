@@ -87,8 +87,8 @@ public partial class FilePane : UserControl
         InitFilter();
         InitColumns();
 
-        // A row made anew under a drag is lit by the drag's next look.
-        RowsBuilt += _ => LightDrop(null);
+        // Rows made anew under a drag: its next look says where a drop goes, and before that it goes nowhere.
+        RowsBuilt += _ => ForgetDrop();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
@@ -1304,6 +1304,11 @@ public partial class FilePane : UserControl
     {
         OleDrag.ShowsMove = false;
         LightDrop(null);
+        if (!new Rect(List.RenderSize).Contains(e.GetPosition(List)))
+        {
+            // Not from one cell to the next: a new drag asks anew where a link leads.
+            ForgetDrop();
+        }
     }
 
     /// <summary>
@@ -1314,16 +1319,26 @@ public partial class FilePane : UserControl
         e.Handled = true;
         (e.Effects, _, FileRow? row) = DropPlace(e);
         LightDrop(row);
+        _dropSeen = true;
     }
 
     private void List_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        (e.Effects, string folder, _) = DropPlace(e);
+        (e.Effects, string folder, FileRow? row) = DropPlace(e);
         OleDrag.ShowsMove = false;
-        LightDrop(null);
+        bool asSeen = _dropSeen && ReferenceEquals(row, _dropRow);
+        ForgetDrop();
         if (e.Effects == DragDropEffects.None)
         {
+            return;
+        }
+
+        if (!asSeen)
+        {
+            // The rows moved under the pointer since the last look: this is not the folder that was lit.
+            e.Effects = DragDropEffects.None;
+            Warned?.Invoke("the list changed under the pointer · drop it again");
             return;
         }
 

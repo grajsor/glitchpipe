@@ -17,6 +17,9 @@ public partial class FilePane
 
     private FileRow? _dropRow;
 
+    /// <summary>The drag has looked at the rows as they are now: a drop goes where that look said.</summary>
+    private bool _dropSeen;
+
     /// <summary>The link a drag was over last, and whether it leads to a folder; null while that is not known.</summary>
     private FileRow? _dropLink;
     private bool? _dropLinkIsFolder;
@@ -57,6 +60,13 @@ public partial class FilePane
         }
 
         return (effect, into, row);
+    }
+
+    private void ForgetDrop()
+    {
+        LightDrop(null);
+        _dropSeen = false;
+        _dropLink = null;
     }
 
     /// <summary>Lights this row, and no other; null: none.</summary>

@@ -3891,7 +3891,7 @@ are drawn by the app so they reach their cell's edges and NFO art joins. With
 first copied to `<root>\<8 hex>\<name>` under `SSH_VIEW_DIR`, else
 `%LOCALAPPDATA%\ssh\view` (64 MB or more says
 `<name>: 64 MB or more · too big to view in a program` in `Bad`), then handed
-over, and the line says `viewing <name> in <program's file name>`; nothing is
+over, and the line says `fetching <name> …` and then `viewing <name> in <program's file name>` (asked for again on the way, it is fetched once); nothing is
 watched and nothing goes back. The file is always an argument to that program
 and never opened through Windows. A program that did not start says
 `the viewer did not start: <reason>` in `Bad`. View copies older than a week
@@ -3910,7 +3910,7 @@ wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels (not to the field's own menu, another program or a question of the app's: the name stays, and the keyboard comes back to it), and the pane reloads with the keyboard on the new name, which is selected;
 with files marked the marks stay instead, so that F7 can make the folder they go to (a marked file that is renamed stays marked).
-A refused name says `<name>: <reason>` in `Bad`. With more than one marked, F2 opens the window of Rename many (above).
+A refused name says `<name>: <reason>` in `Bad`, and a rename that failed for another reason `<old> to <new>: <reason>`. The other pane goes along when it shows the renamed folder or one inside it. With more than one marked, F2 opens the window of Rename many (above).
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
