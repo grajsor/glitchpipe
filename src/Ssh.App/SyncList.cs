@@ -16,6 +16,9 @@ internal readonly record struct SyncCounts(int ToRight, int ToLeft, int DeleteLe
     public int Older => OlderToRight + OlderToLeft;
 
     public int Deletes => DeleteLeft + DeleteRight;
+
+    /// <summary>A file is deleted, or a newer one goes for an older: Start asks first.</summary>
+    public bool LosesFiles => Deletes + Older > 0;
 }
 
 /// <summary>What differs between two folders, and what is to be done about it (PLAN.md 7.1, synchronise).</summary>

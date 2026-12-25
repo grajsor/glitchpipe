@@ -407,7 +407,7 @@ public partial class SynchronisePage : UserControl
         }
 
         SyncCounts counts = list.Count();
-        if (counts.Deletes + counts.Older > 0)
+        if (counts.LosesFiles)
         {
             Ask(list, counts);
         }

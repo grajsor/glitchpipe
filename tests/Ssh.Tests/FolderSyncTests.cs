@@ -76,6 +76,30 @@ public sealed class FolderSyncTests
         Assert.AreEqual("locked.txt", string.Join(", ", report.Failed.Select(problem => problem.Name)));
         Assert.IsTrue(report.NothingDeleted, "it says that nothing was deleted");
 
+        // What skip names is neither copied nor replaced, and no folder with some of it is deleted. A newer file that is to go
+        // for an older one is asked about, though nothing is deleted.
+        Put(@"skip\left\only\in.txt", "mine");
+        Put(@"skip\left\only\in.log", "mine");
+        Put(@"skip\left\only\.git\config", "mine");
+        Put(@"skip\left\both.log", "mine", hour: 2);
+        Put(@"skip\left\newer.txt", "mine");
+        Put(@"skip\right\both.log", "theirs");
+        Put(@"skip\right\newer.txt", "theirs", hour: 1);
+        Put(@"skip\right\.git\config", "theirs");
+        Put(@"skip\right\old\deep\old.log", "theirs");
+        Put(@"skip\right\old\old.txt", "theirs");
+        Assert.IsTrue(FileFilter.TryParse(string.Empty, ".git/; *.log", out FileFilter skip, out _));
+        list = await ReadAsync("skip", skip);
+        Assert.AreEqual(new SyncCounts(2, 0, 0, 0, 0) { OlderToRight = 1 }, list.Count(), "only the two .txt go");
+        Assert.IsTrue(list.Count().LosesFiles, "it asks first");
+        list.Follow(SyncWay.ToRight);
+        Assert.IsFalse(list.Count().LosesFiles, "the newer one stays, so there is nothing to ask");
+        report = await RunAsync(list);
+        Assert.AreEqual("only/in.txt=mine only/in.log=gone only/.git/config=gone", Files(@"skip\right", @"only\in.txt", @"only\in.log", @"only\.git\config"));
+        Assert.AreEqual(
+            "both.log=theirs newer.txt=theirs .git/config=theirs old/deep/old.log=theirs old/old.txt=theirs",
+            Files(@"skip\right", "both.log", "newer.txt", @".git\config", @"old\deep\old.log", @"old\old.txt"));
+
         // What it picks: never the older of two files, and never a folder it could not see all of, or with a link in it.
         list = await FolderSync.ReadAsync(
             new SyncSide(Local: true, "left", "the left side"),
@@ -143,11 +167,11 @@ public sealed class FolderSyncTests
         return string.Join(' ', list.Items().Where(item => item.Work == work).Select(item => item.Entry.Name));
     }
 
-    private async Task<SyncList> ReadAsync(string pair)
+    private async Task<SyncList> ReadAsync(string pair, FileFilter? skip = null)
     {
         var left = new SyncSide(Local: true, Path.Combine(_directory, pair, "left"), "the left side");
         var right = new SyncSide(Local: true, Path.Combine(_directory, pair, "right"), "the right side");
-        SyncList list = await FolderSync.ReadAsync(left, right, inside: true, server: null!, new Progress<int>(), CancellationToken.None);
+        SyncList list = await FolderSync.ReadAsync(left, right, inside: true, server: null!, new Progress<int>(), CancellationToken.None, skip: skip);
         list.Follow(SyncWay.RightLikeLeft);
         return list;
     }
