@@ -225,6 +225,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 claimed = false;
             }
 
+            // A row of another file of this name says its whole path from now on.
+            FailedSavesChanged?.Invoke(false);
             if (disposed)
             {
                 // The tab closed while the copy came: the watcher and folder go (F-8).
@@ -360,9 +362,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             {
                 bool there = File.Exists(edit.Copy);
                 bool sent = there && Stamp(edit.Copy) == edit.Sent;
-                if (edit.Listed && (sent || !there))
+                if (sent || (edit.Listed && !there))
                 {
-                    // Saved, or deleted by the user: the next start has nothing to tell of it.
+                    // Saved, or deleted by the user: the next start has nothing to tell of it, whoever listed it.
                     UnsentEditStore.Remove(edit.Copy);
                 }
 
@@ -540,6 +542,17 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 await Task.Delay(TimeSpan.FromMilliseconds((long)Quiet.TotalMilliseconds - since)).ConfigureAwait(false);
             }
 
+            try
+            {
+                // One write often wakes twice. What came before this moment goes up now: left over, it would send a save
+                // again that the user stops.
+                _ = edit.Wake.Wait(0);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
             edit.Dirty = false;
 
             // A failed save must not end the watch: the copy stays, and the
@@ -678,21 +691,34 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 return false;
             }
 
-            // The answer is for the file as it is now: a question can stand for long, and a log is written every second.
-            edit.Answered = true;
-            there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
+            // The tab can have connected anew while the question stood.
+            (files, queue) = await CurrentAsync().ConfigureAwait(false);
+            if (there is not null)
+            {
+                // Replace is for the file as it is now: a question can stand for long, and a log is written every second.
+                // Put is only for the name being free: a file that has come there meanwhile is asked about.
+                edit.Answered = true;
+                there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
+                edit.Known = there ?? edit.Known;
+                edit.CutThere = false;
+            }
         }
 
-        SayIfHeldUp(queue, $"{name} is saved");
         (long Length, DateTime LastWriteUtc) sending = Stamp(edit.Copy);
         edit.LastTry = sending;
         CopyReport report;
+        int waits = 0;
         try
         {
-            report = await queue.Add(
-                [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
-                    Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
-                CopyOptions.Edit).ConfigureAwait(true);
+            do
+            {
+                SayIfHeldUp(queue, $"{name} is saved");
+                report = await queue.Add(
+                    [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
+                        Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
+                    CopyOptions.Edit).ConfigureAwait(true);
+            }
+            while (report.NeverBegan && ++waits < MostAttempts && !edit.Stopped && !Volatile.Read(ref _disposed)); // the copy before it was stopped, not this
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
@@ -712,11 +738,6 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
             if (!last && !edit.Stopped && !Volatile.Read(ref _disposed))
             {
-                if (report.NeverBegan)
-                {
-                    return null; // the copy before it was stopped, not this
-                }
-
                 // Asked about, as when it was seen before the save; once, or a file that changes all the time asks without end.
                 if (why is CopyQueue.ChangedWhileSaving or CopyQueue.ChangedOnServer && !edit.Answered)
                 {

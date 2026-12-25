@@ -124,7 +124,13 @@ public static class UnsentEditStore
     }
 
     /// <summary>This copy's bytes are on the server now.</summary>
-    public static void Remove(string copy) => Change(list => list.RemoveAll(listed => IsCopy(listed, copy)));
+    public static void Remove(string copy)
+    {
+        if (File.Exists(FilePath))
+        {
+            Change(list => list.RemoveAll(listed => IsCopy(listed, copy)));
+        }
+    }
 
     private static bool IsCopy(UnsentEdit listed, string copy) => string.Equals(listed.Copy, copy, StringComparison.OrdinalIgnoreCase);
 

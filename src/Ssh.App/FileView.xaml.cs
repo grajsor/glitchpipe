@@ -1047,21 +1047,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>On this PC Windows opens another file for this name: said, and not opened.</summary>
-    private static bool OpensNeighbour(IFileSide side, FileEntry entry, Action<string, string> say)
+    private static bool OpensNeighbour(IFileSide side, string folder, FileEntry entry, Action<string, string> say)
     {
-        if (side is not LocalFiles || FileNames.LeadsToNeighbour(entry.Name) is not { } reason)
+        // A link's target can also stand in such a folder.
+        if (side is not LocalFiles ||
+            folder.Split('\\').Append(entry.Name).FirstOrDefault(part => FileNames.LeadsToNeighbour(part) is not null) is not { } name)
         {
             return false;
         }
 
-        say($"{FileWords.Visible(entry.Name)}: {reason}", "Bad");
+        say($"{FileWords.Visible(name)}: {FileNames.LeadsToNeighbour(name)}", "Bad");
         return true;
     }
 
     /// <summary>F4's work on one entry, which a new file goes through too.</summary>
     private async Task EditAsync(IFileSide side, string folder, FileEntry entry, bool madeNow = false)
     {
-        if (OpensNeighbour(side, entry, ShowStatus))
+        if (OpensNeighbour(side, folder, entry, ShowStatus))
         {
             return;
         }
@@ -1092,7 +1094,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             (folder, entry) = followed;
-            if (OpensNeighbour(side, entry, ShowStatus))
+            if (OpensNeighbour(side, folder, entry, ShowStatus))
             {
                 return;
             }
@@ -2255,7 +2257,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     private async Task ViewAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
     {
-        if (OpensNeighbour(side, entry, say))
+        if (OpensNeighbour(side, folder, entry, say))
         {
             return;
         }
@@ -2293,7 +2295,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
 
             (folder, entry) = followed;
-            if (OpensNeighbour(side, entry, say))
+            if (OpensNeighbour(side, folder, entry, say))
             {
                 return;
             }

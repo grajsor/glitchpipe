@@ -87,7 +87,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
 
     /// <summary>The machine itself, whoever logged in: one address can be two of them, in two networks.</summary>
-    internal string Machine => $"{_session.Host.ToUpperInvariant()}:{_session.Port} {_session.HostKeyFingerprint}";
+    internal string Machine => $"{_session.Host}:{_session.Port}".ToUpperInvariant() + " " + _session.HostKeyFingerprint;
 
     /// <summary>Whether a session, connected anew, is on the server these files are of.</summary>
     internal bool IsServerOf(Session? session) => session is not null && _session.IsOnServerOf(session);
