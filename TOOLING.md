@@ -1149,14 +1149,15 @@ method and explanation are in
 [documentation/BENCHMARKS.md](documentation/BENCHMARKS.md).
 
 **The README's pictures.** The hero (`hero.png`) is taken straight on the build
-machine, no test: `tools/readme-shot/` has the made-up IRC client (`irc-demo.py`,
-every name invented), its tmux look, five coloured sessions whose login
-commands start a log loop, a bell and the client, and `shot.ps1`, which trusts
-the test server's host key, starts the exe and saves its window (in pixels, at
-any display scale). Copy `irc-demo.py` and `tmux-demo.conf` byte for byte (a
-PowerShell `Set-Content -NoNewline` joins their lines) to `sshtest`'s home on
-the fixture, the folder to `%USERPROFILE%\shot` on the build machine, and run
-`shot.ps1` there as an Interactive scheduled task (the desktop session).
+machine, no test, while no run is going: real programs in three arranged tabs
+(`vim`, `btop`, this project's history), with made-up names and no address.
+`tools/readme-shot/scene.sh` sets the scene on the fixture, as root (it unpacks
+`btop` into `sshtest`'s home and clones this repository there); then copy
+`shot.ps1` to a new folder on the build machine and run it there as an
+Interactive scheduled task (the desktop session). It makes the app's files in
+that folder, passes the tabs on to the fixture, starts the checkout's exe and
+saves its window as `hero.png` after half a minute, then `done.txt`. Afterwards
+run `scene.sh --remove`, and delete the folder and the task.
 The others: `Screenshots.Readme_screenshots` (`TestCategory=Screenshots`)
 starts the exe with made-up saved sessions, three of them connecting to the
 fixture at startup, and takes `send-to-all.png`, `drawer.png`, `settings.png`

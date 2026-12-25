@@ -36,7 +36,7 @@
   ChaCha20, SHA-2 signatures. Nothing older is ever offered.
 
 <p align="center">
-  <img src="documentation/images/hero.png" width="720" alt="Five connected tabs in their sessions' colours, one with new output and one that rang its bell; the active one runs an IRC client in tmux">
+  <img src="documentation/images/hero.png" width="720" alt="Three connected tabs side by side in one window: code in vim, btop with its graphs, and a git history as a coloured graph">
 </p>
 
 ## Features
