@@ -3716,7 +3716,7 @@ part. Both folders' final paths (links, junctions and subst drives resolved by
 `the same folder` only when the new name equals the old one ignoring case. A target equal to or under
 the item's own path at a path boundary is `into itself`. Two items of one name in one copy never write one file: the first to
 start has the name, the other is skipped `already there`, in every direction (on a server that tells `README` from `readme`, exactly
-that name). Two tabs of the app that write to one place on one server (one address with one host key, and one folder also when a link leads there), by an upload or a copy on the
+that name). Two tabs of the app that write to one place on one server (one user on one address with one host key, and one folder also when a link leads there), by an upload or a copy on the
 server, do not either: the second fails with `another copy is writing it`, until the first has ended (on a server that does not answer, up to a
 minute after its tab was closed). A file that a typed `mput` or `mget` names twice is copied once. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
@@ -3756,7 +3756,7 @@ through the tab's copy queue, with the safe replace above, half a second after t
 copy goes quiet; one upload at a time, and a save during one starts one more, so
 the last bytes win. The copy is read, in one go and while the program may have it open, as Excel leaves a workbook, and a program can save
 again in any way while a save goes up: that save starts anew with the new bytes, up to five times, before it is a failure. While another copy of the tab
-runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`; stopping the copy does not stop them. Before uploading, a server file that changed since it was
+runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`; stopping the copy does not stop them, and stopping the save itself takes a Replace back. Before uploading, a server file that changed since it was
 opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
 asks `<name> is no longer on <host> · put your copy there?`. It is looked at once more right before it is

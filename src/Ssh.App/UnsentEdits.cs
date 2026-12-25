@@ -123,12 +123,12 @@ public static class UnsentEditStore
         });
     }
 
-    /// <summary>This copy's bytes are on the server now.</summary>
-    public static void Remove(string copy)
+    /// <summary>These copies' bytes are on the server now.</summary>
+    public static void Remove(params IReadOnlyCollection<string> copies)
     {
-        if (File.Exists(FilePath))
+        if (copies.Count > 0 && File.Exists(FilePath))
         {
-            Change(list => list.RemoveAll(listed => IsCopy(listed, copy)));
+            Change(list => list.RemoveAll(listed => copies.Any(copy => IsCopy(listed, copy))));
         }
     }
 

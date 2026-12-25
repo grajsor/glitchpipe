@@ -343,6 +343,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             _edits.Clear();
         }
 
+        var settled = new List<string>();
         foreach (Edit edit in edits)
         {
             edit.Stopped = true;
@@ -365,7 +366,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 if (sent || (edit.Listed && !there))
                 {
                     // Saved, or deleted by the user: the next start has nothing to tell of it, whoever listed it.
-                    UnsentEditStore.Remove(edit.Copy);
+                    settled.Add(edit.Copy);
                 }
 
                 if (sent)
@@ -378,6 +379,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 // The copy stays for CleanOld.
             }
         }
+
+        UnsentEditStore.Remove(settled);
     }
 
     /// <summary>Whether any edit holds work the server has not been sent yet (vetting F-7).</summary>
@@ -681,6 +684,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 : edit.CutThere
                     ? $"the last save of {name} to {host} stopped half way · replace it with your copy?"
                     : $"{name} changed on {host} since it was opened here · replace it with your copy?";
+        FileEntry known = edit.Known;
         if (question is not null)
         {
             (long Length, DateTime LastWriteUtc) asked = Stamp(edit.Copy);
@@ -704,21 +708,28 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
         }
 
-        (long Length, DateTime LastWriteUtc) sending = Stamp(edit.Copy);
-        edit.LastTry = sending;
+        (long Length, DateTime LastWriteUtc) sending;
         CopyReport report;
         int waits = 0;
         try
         {
-            do
+            while (true)
             {
+                sending = Stamp(edit.Copy);
+                edit.LastTry = sending;
                 SayIfHeldUp(queue, $"{name} is saved");
                 report = await queue.Add(
                     [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
                         Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
                     CopyOptions.Edit).ConfigureAwait(true);
+                if (!report.NeverBegan || ++waits == MostAttempts || edit.Stopped || Volatile.Read(ref _disposed))
+                {
+                    break;
+                }
+
+                // The copy before it was stopped, not this; the tab can have connected anew, too.
+                (files, queue) = await CurrentAsync().ConfigureAwait(true);
             }
-            while (report.NeverBegan && ++waits < MostAttempts && !edit.Stopped && !Volatile.Read(ref _disposed)); // the copy before it was stopped, not this
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
@@ -734,6 +745,10 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             if (why.StartsWith(CopyQueue.Incomplete, StringComparison.Ordinal))
             {
                 await NoteCutAsync(files, edit).ConfigureAwait(false);
+            }
+            else if (report.Stopped)
+            {
+                edit.Known = known; // the stop takes a Replace back: the next save asks again
             }
 
             if (!last && !edit.Stopped && !Volatile.Read(ref _disposed))
