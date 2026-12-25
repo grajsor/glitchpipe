@@ -23,6 +23,9 @@ public sealed class PacedStream(
     /// <summary>The upload asked for bytes.</summary>
     public bool WasRead { get; private set; }
 
+    /// <summary>The source itself could not be read: what ended the upload is no refusal of its server.</summary>
+    public bool ReadFailed { get; private set; }
+
     public override bool CanRead => true;
 
     public override bool CanSeek => false;
@@ -76,7 +79,17 @@ public sealed class PacedStream(
             return 0;
         }
 
-        int read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        int read;
+        try
+        {
+            read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            ReadFailed = true;
+            throw;
+        }
+
         _read += read;
         return read;
     }
