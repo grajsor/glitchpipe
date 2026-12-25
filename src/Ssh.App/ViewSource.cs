@@ -175,6 +175,7 @@ public sealed class RemoteViewSource : IViewSource
     /// file may have grown since then, or may be read now.
     /// </summary>
     private bool _askAnew;
+    private int _readsOn;
 
     private RemoteViewSource(RemoteFiles files, string path)
     {
@@ -186,9 +187,6 @@ public sealed class RemoteViewSource : IViewSource
         {
             Length = (long)_channel.GetAttributes(path).Size;
             _stream = _channel.OpenRead(path);
-            // The viewer needs the window around the top row, not the hundred
-            // reads SSH.NET fetches past it on every seek (vetting G-12).
-            _stream.MaxReadAhead = 4;
         }
         catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
         {
@@ -235,8 +233,12 @@ public sealed class RemoteViewSource : IViewSource
             if (_stream.Position != offset)
             {
                 _ = _stream.Seek(offset, SeekOrigin.Begin);
+                _readsOn = 0;
             }
 
+            // The viewer needs the window around the top row, not the hundred
+            // reads SSH.NET fetches past it on every seek (vetting G-12); a copy reads on and on.
+            _stream.MaxReadAhead = ++_readsOn > 8 ? 16 : 4;
             return await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)

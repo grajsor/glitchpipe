@@ -238,11 +238,13 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <param name="find">It is the current find's: a third of the rows go above it, and it is in sight sideways too.</param>
     private async Task ShowPlaceAsync(long offset, bool find, int generation)
     {
-        // Inside the loaded part, with room below, nothing is read: a
-        // drag within it follows the pointer at once.
+        // Inside the loaded part, with a screen of rows below, nothing is read: a
+        // drag within it follows the pointer at once. In a line of megabytes a part
+        // may not hold a screen: there it is read anew every 16 KB.
         int above = find ? Rows() / 3 : 0;
-        bool loaded = _count > 0 && offset >= _start &&
-            (offset < _start + _count - (16 * 1024) || _start + _count >= _length) &&
+        long end = _start + _count;
+        bool loaded = _count > 0 && offset >= _start && offset < end &&
+            (end >= _length || offset < end - (48 * 1024) || _lines.Count - IndexAt(offset) >= Rows()) &&
             (offset - _start >= 16 * 1024 || _start == 0);
         if (loaded && _start > 0 && offset - _start < ViewerText.LookBack && IndexAt(offset) < above)
         {
@@ -278,12 +280,6 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         _top = _lines[index].Offset;
-        await EnsureWindowAsync(_top, generation).ConfigureAwait(true);
-        if (generation != _generation)
-        {
-            return;
-        }
-
         Rebuild();
         if (find)
         {
@@ -1196,7 +1192,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         // shown from there, never skipped to its end (review F051).
         int before = (int)Math.Clamp(_top - _start, 0, _count);
         int skip = ViewerText.PartialLineLength(_buffer.AsSpan(0, before), _start, _encoding);
-        if (skip == before)
+        if (skip == before && before >= ViewerText.LookBack)
         {
             // All of it before the wanted row is a line that began earlier: shown too, or there is no way up into it.
             skip = ViewerText.PartialLineLength([], _start, _encoding);
@@ -1328,7 +1324,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             _start = start;
             _count = read;
             _linesFor = null; // the same place can hold something else by now
-            if (!_encodingKnown && start == 0)
+            if (!_encodingKnown && start == 0 && read > 0)
             {
                 _encodingKnown = true;
                 _encoding = ViewerText.Detect(_buffer.AsSpan(0, Math.Min(_count, ViewerText.LookBack)), _source.Name);
@@ -1424,20 +1420,22 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
 
         int total = 0;
+        Memory<byte> into = _spare.AsMemory(0, wanted);
         try
         {
-            while (total < wanted)
-            {
-                long at = offset + total;
-                Memory<byte> rest = _spare.AsMemory(total, wanted - total);
-                int read = await InTurnAsync(() => source.ReadAsync(at, rest, stop.Token), stop.Token).ConfigureAwait(true);
-                if (read <= 0)
+            // In one turn: between its pieces a copy's would each throw away what the server has sent ahead.
+            _ = await InTurnAsync(
+                async () =>
                 {
-                    break;
-                }
+                    int read = 1;
+                    for (; read > 0 && total < into.Length; total += read)
+                    {
+                        read = await source.ReadAsync(offset + total, into[total..], stop.Token).ConfigureAwait(false);
+                    }
 
-                total += read;
-            }
+                    return total;
+                },
+                stop.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
