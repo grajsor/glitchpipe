@@ -3109,11 +3109,11 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   drawing; what a second start hands over in that moment waits for the startup
   tabs. A crash notice holds all of it until it is answered: the answer may say
   which tabs open, and a tab that ends the app must not open at every start
-  before the user can reach Settings. Any other notice holds only the drawer and
-  the connection dialog, which come after it; the startup tabs, the last tabs and
-  a second start's open beside it, and the open tabs are recorded for the next
+  before the user can reach Settings. Any other notice holds only the drawer,
+  the connection dialog and a session named on the command line, which come after
+  it; the startup tabs, the last tabs and a second start's open beside it, and the open tabs are recorded for the next
   start meanwhile. They are recorded too when the window of an unanswered crash
-  notice is closed and another one stays.
+  notice is closed and another one stays, once that one has a tab.
 
 ### 7.1 The file tab
 

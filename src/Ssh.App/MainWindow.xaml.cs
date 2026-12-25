@@ -80,6 +80,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _sendToAll;
     private LastWindowsFile? _reopenAfterCrash;
     private static bool s_tabsRecordable;
+    private static bool s_startGone;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -206,7 +207,7 @@ public partial class MainWindow : Window, ITabDragSink
         };
     }
 
-    /// <summary>Done once the startup tabs have begun; a handoff before that waits for it.</summary>
+    /// <summary>Done once the startup tabs are built, or wait for a notice; a handoff before that waits for it.</summary>
     private readonly TaskCompletionSource _startupBegun = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
@@ -255,7 +256,6 @@ public partial class MainWindow : Window, ITabDragSink
         await WaitForAsync(() => crash is not null && (ReferenceEquals(_questions.Current, crash) || _questions.Waiting.Contains(crash)));
         StartupTrace.Mark("questions-waited");
         Task tabs = OpenStartupTabsAsync();
-        _startupBegun.TrySetResult();
         _ = Dispatcher.BeginInvoke(
             DispatcherPriority.ApplicationIdle,
             () =>
@@ -944,6 +944,7 @@ public partial class MainWindow : Window, ITabDragSink
             // Every way out (and an exception) turns recording on, so a window
             // with no startup tabs still writes tabs.json.
             s_tabsRecordable = true;
+            _startupBegun.TrySetResult();
             RecordTabs();
         }
     }
@@ -952,6 +953,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         if (_commandTargets.Count > 0)
         {
+            await WaitForNoticesAsync();
             await OpenCommandTargetsAsync();
             if (_reopenAfterCrash is { } crashTabs)
             {
@@ -1166,7 +1168,9 @@ public partial class MainWindow : Window, ITabDragSink
 
             // Every restored tab exists now: recording starts here, not after
             // every connect and its questions, which may wait for good (review F026).
+            // A second start's tab in the middle would keep a terminal from loading.
             s_tabsRecordable = true;
+            _startupBegun.TrySetResult();
         }
 
         await Task.WhenAll(openings);
@@ -2149,12 +2153,15 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
+
+        // The start went with its unanswered crash notice: a tab replaces what was recorded, an empty window does not.
+        s_tabsRecordable |= s_startGone && included.Any(window => window.Tabs.Count > 0);
         if (!s_tabsRecordable)
         {
             return;
         }
 
-        List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
         if (included.Count == 0)
         {
             return;
@@ -3982,7 +3989,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private bool Enqueue(Question question)
     {
-        if (_questions.Current is null)
+        if (_questions.Current is null || !QuestionPopup.IsOpen)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
         }
@@ -5173,11 +5180,18 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>
-    /// The start has no tabs of its own to open, only the drawer or the form: those come after the notices, which
-    /// have the keyboard. The user's own tabs are recorded meanwhile: a notice may stand for hours.
+    /// The start has no recorded or startup tabs to open: the drawer, the form or a named session comes after the
+    /// notices, which have the keyboard. What the user or a second start opens meanwhile is recorded: a notice may
+    /// stand for hours. Not after Reopen, whose tabs come next.
     /// </summary>
     private Task WaitForNoticesAsync()
     {
+        _startupBegun.TrySetResult();
+        if (_reopenAfterCrash is not null)
+        {
+            return Task.CompletedTask;
+        }
+
         s_tabsRecordable = true;
         return WaitForAsync(() => _questions.Current is not null);
     }
@@ -7254,7 +7268,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (!quitting && !last)
         {
             // Its own start may still wait for the crash notice, which goes with it: nobody else turns the recording on.
-            s_tabsRecordable |= !_secondary && !_startupBegun.Task.IsCompleted;
+            s_startGone |= !_secondary && !_startupBegun.Task.IsCompleted;
             RecordAll(closing: this);
         }
 
