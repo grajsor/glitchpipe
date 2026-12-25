@@ -17,6 +17,8 @@ if (-not $Folder) {
     $Folder = Split-Path -Parent (Get-InfraFile)
 }
 
+# .NET has a current folder of its own: "." is the one the prompt shows.
+$Folder = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Folder)
 $keyPath = Join-Path $Folder 'glitchpipe-update.key'
 $pubPath = Join-Path $Folder 'glitchpipe-update.pub'
 if ((Test-Path -LiteralPath $keyPath) -or (Test-Path -LiteralPath $pubPath)) {
@@ -78,6 +80,7 @@ finally {
 }
 
 Write-Host ''
+Write-Host "the private key is $keyPath"
 if ($Passphrase.Length -eq 0) {
     Write-Host "no passphrase: $keyPath is not encrypted; anyone who can read it can sign a release"
 }

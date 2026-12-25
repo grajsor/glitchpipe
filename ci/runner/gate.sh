@@ -274,6 +274,8 @@ publish() {
         # An untested release went out first: this run (the tag push's release
         # gate) is its check, not its publish. Never overwrite.
         echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
+        curl -fsS -H "$auth" "$api/releases/tags/$VERSION" | jq -e --arg s "Ssh.App-$VERSION.exe.sig" 'any(.assets[]; .name == $s)' >/dev/null \
+            || echo "::warning::$VERSION is out but not signed: the log of the run that made it has its exe's sha256 (TOOLING.md \"Signing a release\")"
         return 0
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
@@ -281,6 +283,10 @@ publish() {
     # After the text was fetched, so that a moved tag gives neither its text nor its exe.
     now=$(server_id "refs/tags/$VERSION")
     [ "$now" = "$SHA" ] || die "tag $VERSION moved since this run started (it was $SHA, now ${now:-gone}): nothing is published"
+    # Before the release is there, so that no cut from here on leaves one the
+    # signer has not heard of: its hourly check then signs it.
+    echo "sha256 of the exe: $hash"
+    ssh signer "$VERSION $hash" || echo "the signer does not answer; it is asked again at the end"
     body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     body=$(printf '%s\n\n%s' "$text" "$body")
@@ -301,8 +307,8 @@ publish() {
     printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
         || die "the checksum upload answer did not parse: $attached"
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
-    # The signing Pi signs only the exe whose SHA-256 it hears here, never
-    # just what stands on the release's page.
+    # Now it can sign: only the exe whose SHA-256 it was told, never just what
+    # stands on the release's page.
     tries=1
     until answer=$(ssh signer "$VERSION $hash" 2>&1); do
         if [ $tries -ge 6 ]; then

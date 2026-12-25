@@ -12,14 +12,23 @@ public static class UpdateSwap
     /// <summary>How long a step is tried while another program, such as a virus scanner, holds one of the files.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
-    /// <summary>The first start unpacks about 180 MB; a new copy that has said nothing by then is ended.</summary>
-    private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(3);
+    /// <summary>The first start unpacks about 180 MB, on a slow disk too; a new copy that has said nothing by then is ended.</summary>
+    private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long the old copy, its windows closed, waits for the new one's window.</summary>
+    private static readonly TimeSpan ShownLimit = TimeSpan.FromMinutes(1);
+
+    /// <summary>Says to the old exe, started again, why the update did not take.</summary>
+    private const string FailedVariable = "SSH_UPDATE_FAILED";
 
     /// <summary>The exe whose old copy could not be put back; the next install begins with it.</summary>
     private static string? _notPutBack;
 
-    /// <summary>Held until this copy ends: the old one may look for it only after it was set.</summary>
-    private static EventWaitHandle? _running;
+    /// <summary>Held until this copy ends: the old one may look for them only after they were set.</summary>
+    private static readonly List<EventWaitHandle> Said = [];
+
+    /// <summary>The new copy that <see cref="Apply"/> started, for <see cref="SeeItUp"/>.</summary>
+    private static (Process Process, string Tag, string Exe)? _new;
 
     /// <summary>
     /// Installs <paramref name="newExe"/> with <see cref="Install"/>, starts
@@ -32,19 +41,10 @@ public static class UpdateSwap
         Install(currentExe, newExe, signatureBase64, publicKeys);
         try
         {
-            var start = new ProcessStartInfo(currentExe)
-            {
-                UseShellExecute = false,
-                WorkingDirectory = Path.GetDirectoryName(currentExe) ?? Environment.CurrentDirectory,
-            };
-            start.ArgumentList.Add("--after-update");
-            using Process? started = Process.Start(start);
-            if (started is null)
-            {
-                throw new InvalidOperationException("the new instance did not start");
-            }
-
+            Process started = Start(currentExe, failed: null)
+                ?? throw new InvalidOperationException("the new instance did not start");
             WaitUntilRunning(started, tag);
+            _new = (started, tag, currentExe);
         }
         catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
@@ -56,13 +56,35 @@ public static class UpdateSwap
         }
     }
 
-    /// <summary>The new copy, as it waits for the old one to go: it runs, so the old one may close.</summary>
-    public static void SayRunning()
+    private static Process? Start(string exe, string? failed)
+    {
+        var start = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory,
+        };
+        start.ArgumentList.Add("--after-update");
+        if (failed is not null)
+        {
+            start.Environment[FailedVariable] = failed;
+        }
+
+        return Process.Start(start);
+    }
+
+    /// <summary>The new copy, as it waits for the old one to go: it runs, so the old one may close its windows.</summary>
+    public static void SayRunning() => Say(RunningName(Environment.ProcessId));
+
+    /// <summary>The new copy, its first window drawn: the old one may end.</summary>
+    public static void SayShown() => Say(ShownName(Environment.ProcessId));
+
+    private static void Say(string name)
     {
         try
         {
-            _running = new EventWaitHandle(false, EventResetMode.ManualReset, RunningName(Environment.ProcessId));
-            _ = _running.Set();
+            var said = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+            Said.Add(said);
+            _ = said.Set();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
         {
@@ -70,7 +92,59 @@ public static class UpdateSwap
         }
     }
 
+    /// <summary>Why the last update did not take, when this copy is the old one started again; asked once, so that no program a tab starts inherits it.</summary>
+    public static string? TakeFailure()
+    {
+        string? failed = Environment.GetEnvironmentVariable(FailedVariable);
+        Environment.SetEnvironmentVariable(FailedVariable, null);
+        return string.IsNullOrWhiteSpace(failed) ? null : failed;
+    }
+
+    /// <summary>
+    /// The old copy's last step, its windows closed and its lock released: it
+    /// ends once the new copy's window is up. When that one ends first, the old
+    /// exe is put back and started again.
+    /// </summary>
+    public static void SeeItUp()
+    {
+        if (_new is not { } started)
+        {
+            return;
+        }
+
+        try
+        {
+            using var shown = new EventWaitHandle(false, EventResetMode.ManualReset, ShownName(started.Process.Id));
+            var clock = Stopwatch.StartNew();
+            while (!shown.WaitOne(50) && clock.Elapsed < ShownLimit)
+            {
+                if (started.Process.HasExited && !shown.WaitOne(0))
+                {
+                    string failed = $"{started.Tag} ended before its window was up (code {CodeOf(started.Process)}) · this is the version you had";
+                    if (PutBack(started.Exe + ".old", started.Exe))
+                    {
+                        Start(started.Exe, failed)?.Dispose();
+                    }
+
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or Win32Exception
+            or WaitHandleCannotBeOpenedException)
+        {
+            // This copy is going either way, and has no window left to say it in.
+        }
+    }
+
     private static string RunningName(int processId) => $@"Local\shh-updated-{processId}";
+
+    private static string ShownName(int processId) => $@"Local\shh-shown-{processId}";
+
+    private static string CodeOf(Process ended) => ended.ExitCode is < 0 and int code ? $"0x{code:X8}" : $"{ended.ExitCode}";
 
     private static void WaitUntilRunning(Process started, string tag)
     {
@@ -85,8 +159,7 @@ public static class UpdateSwap
                     return;
                 }
 
-                int code = started.ExitCode;
-                throw new InvalidOperationException($"{tag} ended as it started (code {(code < 0 ? $"0x{code:X8}" : code)})");
+                throw new InvalidOperationException($"{tag} ended as it started (code {CodeOf(started)})");
             }
 
             if (clock.Elapsed > StartLimit)

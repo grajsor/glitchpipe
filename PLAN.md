@@ -4212,7 +4212,7 @@ and the repaint work, and it has the keyboard in its new window.
 ## Updates
 
 A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with a public
-key built in (`UpdateKey.PublicKey`, base64 SubjectPublicKeyInfo; one or more of them, any of which may have signed a
+key built in (`UpdateKey.PublicKeys`, base64 SubjectPublicKeyInfo; one or more of them, any of which may have signed a
 release, so that a lost or stolen key can be replaced by a spare that every installed copy knows already) checks
 Forgejo's releases 30 s after the window is shown (the setting
 `checkForUpdates`, default on), and while it runs every hour, every 12 hours,
@@ -4251,7 +4251,8 @@ signed file is another version`): an old signed release served under a new tag
 is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skipped).
 
 The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
-or for the built-in address itself, `SSH_UPDATE_VERSION` only with such a server, and `SSH_UPDATE_KEY` only with one on this PC. While a switch is set that says
+or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
+any proxy, which would send even that request to another machine. While a switch is set that says
 whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`),
 About names it in a row of its own, `switches`, in `Warn`: `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`.
 
@@ -4278,9 +4279,12 @@ every window without the close question. Until the renames, `<exe>` is never tou
 failed step puts the old exe back (trying for 5 s while another program, such as a virus scanner, holds one of the files), and the card shows the error in `Bad`. When it
 cannot be put back the card says so, `the app is now <exe>.old: rename it back`, and the next `Restart Now` begins with putting it back.
 The windows close only once the new copy says that it runs: it says so (an event named after its process) as soon as it waits for the old
-one to go. Until then the card says `starting <tag> · this copy closes once that one runs`. A new copy that ends before that is taken away again, the old exe is put back, and the
-card, opened again if it was closed, says `<tag> ended as it started (code <n>) · the app is as it was`. One that has said nothing for 3 minutes and has no
-window is ended, with `<tag> did not come up in 3 minutes`.
+one to go. Until then the pill says `starting <tag>`, the card `starting <tag> · this copy closes once that one runs`. A new copy that ends before that is taken away again, the old exe is put back, and the
+card, opened again if it was closed (without the keyboard, which may be in a terminal), says `<tag> ended as it started (code <n>) · the app is as it was`. One that has said nothing for 10 minutes and has no
+window is ended, with `<tag> did not come up in 10 minutes`. The reason stays in every window's card until the next `Restart Now`.
+Its windows closed and its lock released, the old copy waits, unseen, until the new one has drawn its first window (a second event), for at most a minute. When the new
+one ends before that, however it ends, the old exe is put back and started again, with the tabs; its card says `<tag> ended before its window was up (code <n>) · this
+is the version you had`. A new version that fails later than that is not taken back.
 The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
 reopen does, with the layout kept, whatever `reopenTabs` says. It never

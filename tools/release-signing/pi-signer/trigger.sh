@@ -20,4 +20,4 @@ case $2 in
 esac
 [ ${#2} -eq 64 ] || bad
 touch "/var/lib/glitchpipe-trigger/requests/$1_$2" || exit 1
-echo "the signer knows $1 as $2"
+echo "the signer was told: $1 $2"

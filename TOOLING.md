@@ -74,7 +74,8 @@ removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
   folder `OLD_BUILD_VM_HOME`, else `C:\Users\test`). The nightly and tag
   pushes have no inputs, so they always use the laptop. The VM's `gate.ps1`
   and `focus.ps1` are its own installed copies, with `infra.ps1` beside them: `.\ci\focus.ps1 -Install` puts all
-  three there again after a change to `ci\vm-bootstrap.ps1`, `ci\vm-focus.ps1` or `ci\infra.ps1`.
+  three there again after a change to `ci\vm-bootstrap.ps1`, `ci\vm-focus.ps1` or `ci\infra.ps1` (on the laptop, `BUILD_VM_HOST`; the old
+  VM's, and `probe.ps1`, are copied by hand, `infra.ps1` with them).
 - **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise,
   local user `test`, logged on automatically to an unlocked console) ran CI's
   gates until the laptop took over, and runs one now only when a run's
@@ -385,7 +386,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   P-256 over its SHA-256) and uploads `Ssh.App-<tag>.exe.sig` to the release
   (with `-NoUpload` it writes `<exe>.sig` beside the file instead; a release
   that already has a `.sig` is refused). The hash is what the build said, never what the release's page says: the
-  end of the release run's log has it (`the signer knows <tag> as <hash>`), and `ci\publish-release.ps1`
+  end of the release run's log has it (`sha256 of the exe: <hash>`), and `ci\publish-release.ps1`
   prints the whole command. The passphrase is asked and never
   stored, and the token is never printed. A release without a `.sig` is never
   offered by the app (PLAN.md Updates).
@@ -396,7 +397,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   failed. CI's publish step (`ci/runner/gate.sh`) runs
   `ssh signer '<tag> <sha256>'` with the runner's own `pi_trigger` key, which the Pi locks
   to `trigger.sh` (user `gltrigger`): it only drops an empty request file named after
-  a `YYMMDD.N` tag and the exe's SHA-256 on the build machine, and `glitchpipe-signer.path` starts the signer on it. The Pi's
+  a `YYMMDD.N` tag and the exe's SHA-256 on the build machine, and `glitchpipe-signer.path` starts the signer on it. CI does so before it
+  makes the release, so that the hourly check can sign one whose run was cut, and again when the files are up. The Pi's
   host key is pinned in the runner's `known_hosts` (from `SIGNER_HOSTKEY`
   in `infra.env`). It signs each `YYMMDD.N` release not older than
   `/var/lib/glitchpipe-signer/min-tag` that has the exe and its `.sha256` but
@@ -408,15 +410,20 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   no passphrase) and a Forgejo token (`token`) are in
   `/var/lib/glitchpipe-signer/` (0700, `glsigner` only), put there by the
   user. `journalctl -u glitchpipe-signer` shows what it signed; `--dry-run`
-  says what it would sign.
+  says what it would sign. A damaged `releases.json` stops it: repair it, then `systemctl reset-failed glitchpipe-signer.service` and
+  `systemctl restart glitchpipe-signer.path`.
 - **The spare key.** An installed app takes an update only from a key it already knows, so a key that
   is lost or stolen can be replaced only by one that was in `UpdateKey.cs` before. The user makes the spare with
   `new-update-key.ps1 -Folder <a USB stick's folder>` and a passphrase, and keeps it off every computer; only its public half is ever handed on.
-  - *The signing key is lost:* sign the next release by hand with the spare (`sign-release.ps1 -Folder <the stick's folder>`); it brings a new
-    key in `UpdateKey.cs` for the Pi, and the lost one's line goes.
-  - *It is stolen:* stop the Pi (`systemctl disable --now glitchpipe-signer.timer glitchpipe-signer.path`), then the same. A copy that has not taken that release
+  An app only ever looks at the latest release, so a copy that was not started for weeks skips the ones between. Whatever key it is offered must be one it
+  has had since: that is the spare.
+  - *The signing key is lost:* the next release brings two new keys in `UpdateKey.cs`, one for the Pi and a new spare, beside the old spare; the lost one's line
+    goes. Sign it, **and every release after it until few old copies can be left**, by hand with the old spare (`sign-release.ps1 -Folder <the stick's folder>`). Only then the Pi gets its
+    new key and signs again. The key in README's check is the old spare's until then, the Pi's new one after it.
+  - *It is stolen:* first revoke the Pi's Forgejo token (it lies in the same folder, and writes releases) and stop the Pi (`systemctl disable --now
+    glitchpipe-signer.timer glitchpipe-signer.path`). Then the same. A copy that has not taken a release since
     still trusts the stolen key, so say so on the releases page too.
-  - *The spare is used up:* the same release brings a new spare.
+  - A copy from before the first release that carries the spare knows only the Pi's key. Neither case has a cure for it but a download by hand.
 
 ### Updates
 
@@ -1025,7 +1032,7 @@ code can already read or replace those files.
 | `SSH_TERMINAL_LOAD_DEADLINE_MS=<ms>` | how long a tab waits for its terminal to load (15 s otherwise) |
 | `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for Forgejo's own address |
 | `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in ones, only with a server on this PC; the signed exe's own version is then not compared with the tag |
-| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, only with `SSH_UPDATE_URL`; alone it only hides a dev build's age |
+| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, with an `SSH_UPDATE_URL` on this PC, or on Forgejo in a development build; alone it only hides a dev build's age |
 | `SSH_UPDATE_DELAY_MS=<ms>` | the wait before the first update check (30 s otherwise); only with `SSH_UPDATE_URL` |
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
@@ -1482,6 +1489,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   copy, so a branch's workflow file can't change what the gateway does.
 - `ci/vm-bootstrap.ps1` → `<home>\gate.ps1` on the VM, `ci/infra.ps1` → `<home>\infra.ps1` (it reads that one, not the checkout's, which is still
   the last run's): `.\ci\focus.ps1 -Install`. `gate.sh` and `gate.ps1` go together: `publish` stops when the VM does not name the id it built.
+- **When several of them change, in this order:** the VM (`.\ci\focus.ps1 -Install`), the CI box, then the signing Pi. A new Pi with an old `gate.sh` is
+  the one mix that fails quietly: the run is green and the release stays unsigned.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
 - The workflow file a run uses is its ref's (a dispatch) or `master`'s (the

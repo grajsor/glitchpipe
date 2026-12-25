@@ -65,6 +65,11 @@ public static class UpdateCheck
     private const string ForgejoBase = "https://scm.safehex.se/api/v1/repos/bmr/shh";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
+    /// <summary>For a server on this PC: a proxy set in the environment would send even that to another machine.</summary>
+    private static readonly HttpClient Direct = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromMinutes(10) };
+
+    private static HttpClient For(string url) => IsOnThisPc(url) ? Direct : Http;
+
     /// <summary>A release exe is about 80 MB; a larger answer is refused as it streams.</summary>
     private const long MaxDownload = 512L * 1024 * 1024;
 
@@ -219,7 +224,7 @@ public static class UpdateCheck
         string updatesDir = UpdatesFolder();
         try
         {
-            using HttpResponseMessage latest = await Http
+            using HttpResponseMessage latest = await For(baseUrl)
                 .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             latest.EnsureSuccessStatusCode();
@@ -238,7 +243,7 @@ public static class UpdateCheck
 
             string tag = offer.Tag;
             string signature;
-            using (HttpResponseMessage sigResponse = await Http
+            using (HttpResponseMessage sigResponse = await For(offer.SigUrl)
                 .GetAsync(offer.SigUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false))
             {
@@ -262,7 +267,7 @@ public static class UpdateCheck
 
             try
             {
-                using (HttpResponseMessage exeResponse = await Http
+                using (HttpResponseMessage exeResponse = await For(offer.ExeUrl)
                     .GetAsync(offer.ExeUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                     .ConfigureAwait(false))
                 {
@@ -383,8 +388,12 @@ public static class UpdateCheck
             ? url
             : null;
 
-    /// <summary><c>SSH_UPDATE_VERSION</c>, the version taken as the running one; only with a <see cref="ServerSwitch"/>.</summary>
-    internal static string? VersionSwitch() => ServerSwitch() is null ? null : Switch("SSH_UPDATE_VERSION");
+    /// <summary>
+    /// <c>SSH_UPDATE_VERSION</c>, the version taken as the running one; only with a
+    /// server on this PC, or in a development build with the built-in one.
+    /// </summary>
+    internal static string? VersionSwitch() =>
+        ServerSwitch() is { } url && (IsOnThisPc(url) || ReleaseTag().Length == 0) ? Switch("SSH_UPDATE_VERSION") : null;
 
     /// <summary><c>SSH_UPDATE_KEY</c>, the key a test signs with; only with a server on this PC.</summary>
     private static string? KeySwitch() => ServerSwitch() is { } url && IsOnThisPc(url) ? Switch("SSH_UPDATE_KEY") : null;

@@ -5,8 +5,8 @@ public static class UpdateKey
 {
     /// <summary>
     /// SubjectPublicKeyInfo, base64, made with new-update-key.ps1. Any of them may have
-    /// signed a release: the one the signing Pi holds, and a spare kept away from every
-    /// computer (TOOLING.md, "Signing a release").
+    /// signed a release: the one the signing Pi holds, and a spare, once there is one, kept
+    /// away from every computer (TOOLING.md, "Signing a release").
     /// </summary>
     public static IReadOnlyList<string> PublicKeys { get; } =
     [

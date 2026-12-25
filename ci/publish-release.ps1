@@ -5,7 +5,8 @@
 #   .\ci\publish-release.ps1 -Tag 261129.1 -Exe .\Ssh.App.exe
 #
 # The tag must already be pushed. An existing release is never overwritten:
-# delete it in Forgejo first if a tag really has to be published again.
+# delete it in Forgejo first if a tag really has to be published again, and only
+# while it is not signed yet. A signed release that must change gets a new number.
 # The release's text is the tag's, which must sum up every change since the last
 # release (ci/runner/release-notes.sh).
 # build.ps1 -Release calls this after a green run; the CI runner does the same

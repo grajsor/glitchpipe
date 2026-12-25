@@ -419,6 +419,7 @@ public partial class App : Application, IDisposable
         SessionView.FinishForwardWrites();
         Dispose();
         base.OnExit(e);
+        UpdateSwap.SeeItUp(); // after an update, and the lock is free for the new copy
     }
 
     public void Dispose()

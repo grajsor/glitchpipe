@@ -51,7 +51,7 @@ REQUESTS = "/var/lib/glitchpipe-trigger/requests"
 PUBLIC_KEYS = (
     # made 2026-12-14
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr8lBjL3H3r6yrklmxkyaoz/vTK8E/tlUXm9THE8x"
-    "YmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q=="
+    "YmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q==",
 )
 
 TAG = re.compile(r"^(\d{6})\.(\d+)$", re.ASCII)
@@ -136,7 +136,10 @@ def remembered():
         known = json.loads(read(RELEASES)) if os.path.exists(RELEASES) else {}
         return {"told": dict(known.get("told", {})), "signed": dict(known.get("signed", {}))}
     except (ValueError, TypeError, AttributeError) as error:
-        raise RuntimeError(f"{RELEASES} is damaged ({error}); signing nothing") from error
+        raise RuntimeError(
+            f"{RELEASES} is damaged ({error}); signing nothing. Repair it, then: "
+            "systemctl reset-failed glitchpipe-signer.service && systemctl restart glitchpipe-signer.path"
+        ) from error
 
 
 def remember(known):
@@ -176,7 +179,7 @@ def take_requests(known):
 
 def run(dry_run):
     known = remembered()
-    # First, whatever happens after it: a request that stays starts this again.
+    # Before anything else can fail: a request that stays starts this again at once.
     failures = 0 if dry_run else take_requests(known)
     if public_key_of(KEY) not in PUBLIC_KEYS:
         raise RuntimeError(f"{KEY} is not the key built into the app (UpdateKey.cs); signing nothing")

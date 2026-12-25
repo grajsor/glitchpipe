@@ -78,6 +78,9 @@ public partial class MainWindow : Window, ITabDragSink
 
     /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
     private static bool _updating;
+
+    /// <summary>Why the last Restart Now failed, in every window's card until the next one.</summary>
+    private static string? _updateFailed = UpdateSwap.TakeFailure();
     private bool _sendToAll;
     private LastWindowsFile? _reopenAfterCrash;
     private static bool s_tabsRecordable;
@@ -260,6 +263,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowUpdatePill();
         if (StartupCommand is { AfterUpdate: true })
         {
+            UpdateSwap.SayShown();
             if (Environment.ProcessPath is { } updatedExe)
             {
                 _ = Task.Run(() => UpdateSwap.DeleteOld(updatedExe));
@@ -5782,10 +5786,10 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Shows or hides this window's update pill from the app-wide update state (PLAN.md Updates).</summary>
     private void ShowUpdatePill()
     {
-        if (_updateReady is { } ready && !_updateDismissed)
+        if (_updateReady is { } ready && (_updating || !_updateDismissed))
         {
-            UpdatePill.Content = $"update {ready.Tag}";
-            AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} is ready: open the update card");
+            UpdatePill.Content = _updating ? $"starting {ready.Tag}" : $"update {ready.Tag}";
+            AutomationProperties.SetName(UpdatePill, $"GlitchPipe {ready.Tag} {(_updating ? "is starting" : "is ready")}: open the update card");
             UpdatePill.Visibility = Visibility.Visible;
         }
         else
@@ -5897,7 +5901,10 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void UpdatePill_Click(object sender, RoutedEventArgs e) => OpenUpdateCard();
 
-    private void OpenUpdateCard()
+    private void OpenUpdateCard() => OpenUpdateCard(focus: true);
+
+    /// <summary>With no click behind it the card opens without the keyboard, which may be in a terminal: an Enter meant for that would press Restart Now.</summary>
+    private void OpenUpdateCard(bool focus)
     {
         if (_updateReady is not { } ready)
         {
@@ -5905,8 +5912,12 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         FillUpdateCard(ready);
-        UpdateCardBad.Visibility = Visibility.Collapsed;
         _updateCard?.Open();
+        if (!focus)
+        {
+            return;
+        }
+
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (UpdateRestartButton.IsVisible)
@@ -5925,6 +5936,8 @@ public partial class MainWindow : Window, ITabDragSink
     {
         UpdateCardTitle.Text = $"GlitchPipe {ready.Tag} is ready";
         UpdateRestartButton.IsEnabled = !_updating;
+        UpdateCardBad.Text = _updateFailed ?? string.Empty;
+        UpdateCardBad.Visibility = _updateFailed is null ? Visibility.Collapsed : Visibility.Visible;
         if (_updating)
         {
             UpdateCardDetail.Text = $"starting {ready.Tag} · this copy closes once that one runs";
@@ -5979,12 +5992,12 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (Environment.ProcessPath is not { } currentExe)
         {
-            UpdateCardBad.Text = "the running exe's path is unknown";
-            UpdateCardBad.Visibility = Visibility.Visible;
+            _updateFailed = "the running exe's path is unknown";
+            FillUpdateCard(ready);
             return;
         }
 
-        UpdateCardBad.Visibility = Visibility.Collapsed;
+        _updateFailed = null;
         SetUpdating(true, ready);
         try
         {
@@ -5999,14 +6012,9 @@ public partial class MainWindow : Window, ITabDragSink
             or System.ComponentModel.Win32Exception
             or NotSupportedException)
         {
+            _updateFailed = ex.Message;
             SetUpdating(false, ready);
-            if (_updateCard?.IsOpen != true)
-            {
-                OpenUpdateCard();
-            }
-
-            UpdateCardBad.Text = ex.Message;
-            UpdateCardBad.Visibility = Visibility.Visible;
+            OpenUpdateCard(focus: _updateCard?.HasKeyboard == true);
             return;
         }
         finally
@@ -6030,6 +6038,7 @@ public partial class MainWindow : Window, ITabDragSink
         foreach (MainWindow window in AppWindows.All)
         {
             window.FillUpdateCard(ready);
+            window.ShowUpdatePill();
         }
     }
 
@@ -7383,6 +7392,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (sessionEnd)
         {
+            _updating = false; // Windows does not wait for an update: the tabs close as at any logoff
             foreach (MainWindow window in AppWindows.All)
             {
                 window.SaveUnsentEdits();
@@ -7471,7 +7481,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             // This window stays: a quit that reached it did not happen, so Exit and × work again. The card says why.
             e.Cancel = true;
-            _ = Dispatcher.BeginInvoke(OpenUpdateCard);
+            _ = Dispatcher.BeginInvoke(() => OpenUpdateCard(focus: false));
             AppWindows.Quitting = false;
             _closeConfirmed = false;
             return;
