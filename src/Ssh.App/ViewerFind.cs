@@ -1,6 +1,9 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace Ssh.App;
 
@@ -189,23 +192,107 @@ public static class ViewerFind
             return true;
         }
 
-        var reader = new Reader(stream, length, null, text, matchCase: false, null, stop);
-        List<ViewerMatch> finds = [];
-        for (long at = 0; at < length; at += reader.Step)
+        if (length <= 0)
         {
-            bool more = await reader.FindsAsync(at, Math.Min(length, at + reader.Step), finds).ConfigureAwait(false);
-            if (finds.Count > 0)
-            {
-                return true;
-            }
-
-            if (!more)
-            {
-                break;
-            }
+            return false;
         }
 
-        return false;
+        // Both are kept for the next file: a search goes through thousands of them.
+        byte[] bytes = ArrayPool<byte>.Shared.Rent((int)Math.Min(length, Piece));
+        char[] characters = ArrayPool<char>.Shared.Rent(Math.Max(16 * 1024, 4 * text.Length));
+        try
+        {
+            ViewerEncoding? encoding = null;
+            int held = 0; // bytes that wait for the next ones: a character that is cut
+            int kept = 0; // characters looked through already, but a find may begin in them
+            bool isEnd = false;
+            for (long left = length; !isEnd;)
+            {
+                // Looked through as it comes: on a server that is less than was asked for, and a find ends the reading.
+                int read = await stream.ReadAsync(bytes.AsMemory(held, (int)Math.Min(left, bytes.Length - held)), stop).ConfigureAwait(false);
+                left -= read;
+                held += read;
+                isEnd = read == 0 || left == 0; // cut short since it was opened, or all of it
+                int at = 0;
+                if (encoding is null)
+                {
+                    if (held < 3 && !isEnd)
+                    {
+                        continue; // its mark may not be whole
+                    }
+
+                    encoding = EncodingOf(bytes.AsSpan(0, held));
+                    at = ViewerText.MarkLength(bytes.AsSpan(0, held), encoding.Value);
+                }
+
+                while (Decode(bytes.AsSpan(at, held - at), characters.AsSpan(kept), encoding.Value, isEnd) is (var used, > 0 and var made))
+                {
+                    at += used;
+                    Span<char> now = characters.AsSpan(0, kept + made);
+                    if (now.Contains(text, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    kept = Math.Min(now.Length, text.Length);
+                    now[^kept..].CopyTo(characters);
+                }
+
+                bytes.AsSpan(at, held - at).CopyTo(bytes);
+                held -= at;
+            }
+
+            return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(bytes);
+            ArrayPool<char>.Shared.Return(characters);
+        }
+    }
+
+    private static ViewerEncoding EncodingOf(ReadOnlySpan<byte> head) =>
+        ViewerText.MarkLength(head, ViewerEncoding.Utf16Le) > 0 ? ViewerEncoding.Utf16Le
+        : ViewerText.MarkLength(head, ViewerEncoding.Utf16Be) > 0 ? ViewerEncoding.Utf16Be
+        : ViewerEncoding.Utf8;
+
+    /// <summary>
+    /// Decodes as much as there is room for, as <see cref="ViewerText"/> does it, a broken byte of UTF-8 as one
+    /// U+FFFD, but without saying where each character stands. One that is cut at the end is left, unless that is the file's.
+    /// </summary>
+    private static (int Used, int Made) Decode(ReadOnlySpan<byte> bytes, Span<char> into, ViewerEncoding encoding, bool isEnd)
+    {
+        if (encoding != ViewerEncoding.Utf8)
+        {
+            int units = Math.Min(bytes.Length / 2, into.Length);
+            if (units > 0 && char.IsHighSurrogate((char)(encoding == ViewerEncoding.Utf16Le
+                ? BinaryPrimitives.ReadUInt16LittleEndian(bytes[(2 * (units - 1))..])
+                : BinaryPrimitives.ReadUInt16BigEndian(bytes[(2 * (units - 1))..]))))
+            {
+                units--;
+            }
+
+            // At the file's end half a pair, a stray byte or both are left: two characters at most.
+            bool all = isEnd && bytes.Length - (2 * units) < 4 && units + 2 <= into.Length;
+            ReadOnlySpan<byte> whole = all ? bytes : bytes[..(2 * units)];
+            return (whole.Length, (encoding == ViewerEncoding.Utf16Le ? Encoding.Unicode : Encoding.BigEndianUnicode).GetChars(whole, into));
+        }
+
+        int used = 0;
+        int made = 0;
+        while (true)
+        {
+            OperationStatus status = Utf8.ToUtf16(bytes[used..], into[made..], out int read, out int written, replaceInvalidSequences: false, isEnd);
+            used += read;
+            made += written;
+            if (status != OperationStatus.InvalidData || made == into.Length)
+            {
+                return (used, made);
+            }
+
+            into[made++] = '\uFFFD';
+            used++;
+        }
     }
 
     /// <summary>
@@ -217,9 +304,7 @@ public static class ViewerFind
     {
         private readonly Stream _stream;
         private readonly long _length;
-
-        /// <summary>Null until the file's first bytes are read: its mark says it.</summary>
-        private ViewerEncoding? _encoding;
+        private readonly ViewerEncoding _encoding;
         private readonly string _text;
         private readonly bool _matchCase;
         private readonly Action<long>? _read;
@@ -232,7 +317,7 @@ public static class ViewerFind
         private int _count;
         private long _total;
 
-        public Reader(Stream stream, long length, ViewerEncoding? encoding, string text, bool matchCase, Action<long>? read, CancellationToken stop)
+        public Reader(Stream stream, long length, ViewerEncoding encoding, string text, bool matchCase, Action<long>? read, CancellationToken stop)
         {
             _stream = stream;
             _length = length;
@@ -294,10 +379,7 @@ public static class ViewerFind
             }
 
             Span<byte> bytes = _buffer.AsSpan(0, Math.Min(_count, wanted));
-            _encoding ??= ViewerText.MarkLength(bytes, ViewerEncoding.Utf16Le) > 0 ? ViewerEncoding.Utf16Le
-                : ViewerText.MarkLength(bytes, ViewerEncoding.Utf16Be) > 0 ? ViewerEncoding.Utf16Be
-                : ViewerEncoding.Utf8;
-            In(bytes, start, _encoding.Value, _text, _matchCase, into);
+            In(bytes, start, _encoding, _text, _matchCase, into);
             _ = into.RemoveAll(find => find.Offset < from || find.Offset >= to);
             return more;
         }
