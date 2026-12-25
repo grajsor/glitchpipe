@@ -309,6 +309,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         public JumpHost? Hop { get; } = hop;
 
+        /// <summary>The lines above a question for this login's password (<see cref="LoginPrompt.Ask"/>).</summary>
+        public string Lines { get; init; } = string.Empty;
+
         /// <summary>The saved password was the last one sent: nobody was asked for one since.</summary>
         public volatile bool Sent;
 
@@ -390,12 +393,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         public string? Key { get; init; }
 
-        /// <summary>The server's own words, for a keyboard-interactive question; null when a password or a passphrase is asked.</summary>
+        /// <summary>The server's own words, for a keyboard-interactive question; null when the password method or a key asks.</summary>
         public string? Question { get; init; }
         public bool Echoed { get; init; }
 
-        /// <summary>The refused password was the saved one.</summary>
-        public bool SavedRefused { get; init; }
+        /// <summary>What the server refused before it asks this, in words; null when nothing was.</summary>
+        public string? Refused { get; init; }
         public string? Answer { get; set; }
     }
     private LoginReuse? _loginReuse;
@@ -1375,14 +1378,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? AskTimed(string text, bool hidden, CancellationToken connectToken)
     {
-        string question = (text.EndsWith(' ') ? text : text + " ").Replace("\n", "\r\n", StringComparison.Ordinal);
         SuspendDialogForPrompt();
         FocusTerminalOnUi();
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(connectToken);
         timer.CancelAfter(TimeSpan.FromSeconds(LoginPrompt.TimeoutSeconds));
         try
         {
-            string? answer = AskLogin(question, hidden, timer.Token);
+            string? answer = AskLogin(TerminalQuestion(text), hidden, timer.Token, serversWords: true);
             if (answer is null && timer.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
                 throw new TimeoutException();
@@ -4980,7 +4982,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
         auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
 
-        auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
+        auth.ShowLoginText = ShowServerText;
+        auth.LoggedIn = _login.End;
 
         ShowTerminalSurface();
         SetConnecting(true);
@@ -5021,26 +5024,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string hostForLogin = TargetField.Text.Trim();
         string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
-        bool loginHeaderShown = false;
-        bool usernameShown = false;
         bool passwordAsked = false;
         bool jumpTypedPassword = false;
         bool jumpTypedPassphrase = false;
-        SavedLogin own = new(target);
+        SavedLogin own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
         List<SavedLogin> logins = [own]; // in the order they are made, the tab's own last
         FocusTerminal();
-
-        // The login's lines, each shown once, and what comes after them.
-        string LoginLines(string last)
-        {
-            string lines = string.Concat(
-                loginHeaderShown ? string.Empty : $"Please enter login information for {hostForLogin}.\r\n",
-                usernameShown ? string.Empty : $"Username: {loginUser}\r\n",
-                last);
-            loginHeaderShown = true;
-            usernameShown = true;
-            return lines;
-        }
 
         // What is saved for this login: its session's own, else one for exactly its user, host and port.
         string? savedTarget = SavedPasswordTarget();
@@ -5136,7 +5125,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             if (!_connectFromForm &&
-                (auth.Kind == AuthKind.Password || passwordAsked || jump is not null) &&
+                (auth.Kind == AuthKind.Password || passwordAsked || ex.Hop is not null) &&
                 ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
                 !ex.Message.Contains("no answer within", StringComparison.Ordinal) &&
                 !ex.Message.EndsWith("was cancelled", StringComparison.Ordinal) &&
@@ -5144,10 +5133,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 // Three refused passwords (or the server's own limit) end the
                 // tab, including a refused key's password fallback and a jump
-                // host's refused login. A question that timed out or was
-                // cancelled, and a step after an accepted one, keep their own
-                // message on the status line.
-                ShowEnded("login failed", "failed", BadBrush);
+                // host's refused login, which is named. A question that timed
+                // out or was cancelled, and a step after an accepted one, keep
+                // their own message on the status line.
+                ShowEnded(ex.Hop is null ? "login failed" : ex.Message, "failed", BadBrush);
                 return false;
             }
 
@@ -5254,8 +5243,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (!_connectFromForm && loginUser.Length == 0)
         {
-            _bridge.Show($"Please enter login information for {hostForLogin}.\r\n");
-            loginHeaderShown = true;
+            _bridge.Show(LoginLines(hostForLogin, string.Empty));
             do
             {
                 string? asked = await Task.Run(() => AskLogin("Username: ", hidden: false, cancellationToken));
@@ -5268,11 +5256,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
             while (loginUser.Length == 0);
 
-            usernameShown = true;
             UserField.Text = loginUser;
             _formFilled = _formFilled with { User = loginUser };
             target = loginUser + target[target.IndexOf('@')..];
-            logins[0] = own = new(target);
+            logins[0] = own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
+            _login.Named(own.Lines);
         }
 
         bool reusedPassword = false;
@@ -5310,7 +5298,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!_connectFromForm && auth.Kind == AuthKind.Password &&
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
         {
-            _bridge.Show(LoginLines("Password: \r\n"));
+            _login.Say("Password: \r\n", own.Lines);
         }
 
         if (!_connectFromForm)
@@ -5326,11 +5314,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // From the dialog too, for a server that wants a password after it accepted the key: it steps aside.
         if (!_connectFromForm || auth.Kind != AuthKind.Password)
         {
-            auth.AskPassword = attempt =>
+            // The password saved for this user, host and port answers first (PLAN.md 2.4).
+            auth.AskPassword = _ => AskThePassword("Password: ");
+            auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            auth.SavedPassword = SavedPassword;
+            KeepSavedPasswordRules(own, auth, () =>
             {
-                // A reused password goes in silently: its refusal still
-                // says which host and user are asking.
-                string refused = RefusedPassword(own, attempt);
+                _usedSavedPassword = true;
+                _login.Say("Password: \r\n", own.Lines);
+            });
+
+            string? AskThePassword(string question, bool serversWords = false)
+            {
                 passwordAsked = true;
                 SuspendDialogForPrompt();
                 if (_dialogSuspendedForPrompt)
@@ -5340,21 +5335,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
                 try
                 {
-                    return AskLogin(refused + LoginLines("Password: "), hidden: true, cancellationToken);
+                    return AskLogin(question, hidden: true, cancellationToken, own.Lines, serversWords);
                 }
                 finally
                 {
                     ResumeDialogAfterPrompt();
                 }
-            };
-
-            // The password saved for this user, host and port answers first (PLAN.md 2.4).
-            auth.SavedPassword = SavedPassword;
-            KeepSavedPasswordRules(own, auth, () =>
-            {
-                _usedSavedPassword = true;
-                _bridge.Show(LoginLines("Password: \r\n"));
-            });
+            }
         }
 
         // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9, D16).
@@ -5370,24 +5357,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // It has no form of its own, so this is set for a form connect as
             // well; a saved password is used without asking.
             (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
-            var login = new SavedLogin(hop.Target, hop);
+            var login = new SavedLogin(hop.Target, hop) { Lines = LoginLines(jumpLoginHost, jumpLoginUser) };
             logins.Insert(0, login);
-            bool jumpHeaderShown = false;
-            bool jumpUserShown = false;
-            void ShowJumpHeader()
-            {
-                if (!jumpHeaderShown)
-                {
-                    _bridge.Show($"Please enter login information for {jumpLoginHost}.\r\n");
-                    jumpHeaderShown = true;
-                }
-
-                if (!jumpUserShown && jumpLoginUser.Length > 0)
-                {
-                    _bridge.Show($"Username: {jumpLoginUser}\r\n");
-                    jumpUserShown = true;
-                }
-            }
 
             hop.Auth.AskPassphrase = (name, attempt) =>
             {
@@ -5408,25 +5379,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     ResumeDialogAfterPrompt();
                 }
             };
-            hop.Auth.AskPassword = attempt =>
+            hop.Auth.AskPassword = _ => AskThePassword("Password: ");
+            hop.Auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+            hop.Auth.ShowLoginText = ShowServerText;
+            hop.Auth.LoggedIn = _login.End;
+            KeepSavedPasswordRules(login, hop.Auth);
+
+            string? AskThePassword(string question, bool serversWords = false)
             {
                 jumpTypedPassword = true;
-                ShowJumpHeader();
                 SuspendDialogForPrompt();
                 FocusTerminalOnUi();
                 try
                 {
-                    return AskLogin(RefusedPassword(login, attempt) + "Password: ", hidden: true, cancellationToken);
+                    return AskLogin(question, hidden: true, cancellationToken, login.Lines, serversWords);
                 }
                 finally
                 {
                     ResumeDialogAfterPrompt();
                 }
-            };
-            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
-            hop.Auth.ShowLoginText = text => _bridge.Show(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
-            KeepSavedPasswordRules(login, hop.Auth);
+            }
         }
 
         auth.ProxyPassword = proxyPassword;
@@ -5455,6 +5429,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 terminal: _terminalType,
                 options: options,
                 cancellationToken: cancellationToken);
+            _login.End(); // one that was only just being printed as the login went through
 
             if (_disposed || cancellationToken.IsCancellationRequested)
             {
@@ -5624,7 +5599,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// A login's saved password as its server gets it (PLAN.md 2.4): once, and not when this tab asks for it since
-    /// one was refused. <paramref name="taken"/> runs when it is sent. The request's questions must be set already.
+    /// one was refused. <paramref name="taken"/> runs when it is sent. The request's questions must be set already. The
+    /// terminal says a refusal, unless the request has another place for it.
     /// </summary>
     private void KeepSavedPasswordRules(SavedLogin login, AuthRequest auth, Action? taken = null)
     {
@@ -5646,17 +5622,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         auth.AskKeyboardPrompt = Noted(auth.AskKeyboardPrompt);
         auth.AskEchoedPrompt = Noted(auth.AskEchoedPrompt);
+        auth.TryRefused ??= _ => _login.Say(SavedPasswordRefused(login) ? "the server refused the saved password\r\n" : "Access denied\r\n", login.Lines);
+
+        auth.AskPassword = Typed(auth.AskPassword);
+        auth.AskPasswordPrompt = Typed(auth.AskPasswordPrompt);
 
         Func<string, string?>? Noted(Func<string, string?>? ask) => ask is null ? null : text =>
         {
             login.StepAsked = true;
             return ask(text);
         };
+
+        Func<T, string?>? Typed<T>(Func<T, string?>? ask) => ask is null ? null : asked =>
+        {
+            login.Sent = false;
+            return ask(asked);
+        };
     }
 
     /// <summary>
-    /// The server asks for a password: one it had before was refused, and a saved one this tab sends no more by
-    /// itself. True when that is what was refused; with a code beside it either may have been the wrong one.
+    /// The server refused what it had and asks once more: a saved password this tab sends no more by itself.
+    /// True when that is what was refused; with a code beside it either may have been the wrong one.
     /// </summary>
     private bool SavedPasswordRefused(SavedLogin login)
     {
@@ -5670,10 +5656,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return !login.StepAsked;
     }
 
-    /// <summary>What a terminal says above the question for a password, when the one before it was refused.</summary>
-    private string RefusedPassword(SavedLogin login, int attempt) =>
-        SavedPasswordRefused(login) ? "the server refused the saved password\r\n"
-        : attempt == 0 ? string.Empty : "Access denied\r\n";
+    /// <summary>The lines above a question for a password: whose login asks.</summary>
+    private static string LoginLines(string host, string user) =>
+        $"Please enter login information for {host}.\r\n" + (user.Length > 0 ? $"Username: {user}\r\n" : string.Empty);
+
+    /// <summary>A question in the server's words, as the terminal prints it.</summary>
+    private static string TerminalQuestion(string text) =>
+        (text.EndsWith(' ') ? text : text + " ").Replace("\n", "\r\n", StringComparison.Ordinal);
+
+    private void ShowServerText(string text) =>
+        _login.ShowServerText(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
 
     /// <summary>
     /// A connect is over; <paramref name="logins"/> are in the order they were made. The login that
@@ -5732,17 +5724,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// A question in the terminal: the tab's pill says <c>asks</c> while the
     /// connect thread waits, then it is connecting again.
     /// </summary>
-    private string? AskLogin(string question, bool hidden, CancellationToken cancel)
+    private string? AskLogin(string question, bool hidden, CancellationToken cancel, string? login = null, bool serversWords = false)
     {
         _attemptAsked = true;
         SetBadgeOnUi("asks", WarnBrush);
         try
         {
-            return _login.Ask(question, hidden, cancel);
+            return _login.Ask(question, hidden, cancel, login, serversWords);
         }
         finally
         {
-            SetBadgeOnUi("connecting", AccBrush);
+            if (!_login.IsAsking) // one that the next question ended leaves the badge to it
+            {
+                SetBadgeOnUi("connecting", AccBrush);
+            }
         }
     }
 
@@ -6198,14 +6193,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 JumpHost hop = next;
                 var login = new SavedLogin(hop.Target, hop);
                 logins.Insert(0, login);
-                hop.Auth.AskPassword = attempt => AskRdpJumpInRdpDialog(done => new(hop, attempt, done)
-                {
-                    SavedRefused = SavedPasswordRefused(login),
-                });
+                string? refused = null;
+                hop.Auth.AskPassword = _ => AskServersQuestion(null);
+                hop.Auth.AskPasswordPrompt = text => AskServersQuestion(text);
                 hop.Auth.AskPassphrase = (name, attempt) => AskRdpJumpInRdpDialog(done => new(hop, attempt, done) { Key = name });
-                hop.Auth.AskKeyboardPrompt = text => AskRdpJumpInRdpDialog(done => new(hop, 0, done) { Question = text });
-                hop.Auth.AskEchoedPrompt = text => AskRdpJumpInRdpDialog(done => new(hop, 0, done) { Question = text, Echoed = true });
+                hop.Auth.AskKeyboardPrompt = text => AskServersQuestion(text);
+                hop.Auth.AskEchoedPrompt = text => AskServersQuestion(text, echoed: true);
+                hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, EndObsoleteRdpJumpLogin);
+                hop.Auth.TryRefused = what => refused = SavedPasswordRefused(login) ? "the server refused the saved password" : $"the server refused {what}";
                 KeepSavedPasswordRules(login, hop.Auth);
+
+                // The first page after a refusal says it.
+                string? AskServersQuestion(string? question, bool echoed = false)
+                {
+                    string? said = refused;
+                    refused = null;
+                    return AskRdpJumpInRdpDialog(done => new(hop, 0, done) { Refused = said, Question = question, Echoed = echoed });
+                }
             }
         }
 
@@ -7185,6 +7189,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _attemptAsked = true;
+        EndObsoleteRdpJumpLogin();
         _rdpJumpLoginRequest = request;
         if (!IsActive)
         {
@@ -7231,8 +7236,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
         string? message = request.Key is { } key
             ? (request.Attempt == 0 ? $"the key {key} is encrypted" : $"wrong passphrase for the key {key}")
-            : request.SavedRefused ? "the server refused the saved password"
-            : request.Attempt == 0 ? "jump host" : "the server refused the password";
+            : request.Refused ?? "jump host";
         var page = new RdpLoginPage(
             $"jump host {request.Jump.Name} · {request.Jump.Target}",
             jumpUser,
@@ -7256,6 +7260,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             AnswerRdpJumpLogin(request, password);
         };
         dialog.ShowOver();
+    }
+
+    /// <summary>The login went on without the answer to the page that is open, which ends as a terminal's question does.</summary>
+    private void EndObsoleteRdpJumpLogin()
+    {
+        if (_rdpJumpLoginRequest is { } obsolete)
+        {
+            AnswerRdpJumpLogin(obsolete, null);
+            _rdpJumpMayAsk = true;
+            SetBadgeOnUi("connecting", AccBrush);
+        }
     }
 
     private void AnswerRdpJumpLogin(RdpJumpLoginRequest request, string? answer)

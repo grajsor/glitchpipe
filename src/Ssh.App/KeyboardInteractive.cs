@@ -7,8 +7,9 @@ namespace Ssh.App;
 
 /// <summary>
 /// The answers to one keyboard-interactive request: <c>password</c> once, to the
-/// first hidden prompt that does not name a code (<see cref="NamesCode"/>); every
-/// other hidden prompt is asked through <c>ask</c> (null refuses). An echoed
+/// first hidden prompt that asks for it (<see cref="AsksPassword"/>); every
+/// other hidden prompt is asked through <c>ask</c> (null refuses). Both are given
+/// the prompt as <see cref="PromptText"/>. An echoed
 /// prompt goes to <c>askEchoed</c> when it is set, else it is answered empty.
 /// </summary>
 public sealed partial class KeyboardInteractivePolicy
@@ -20,13 +21,13 @@ public sealed partial class KeyboardInteractivePolicy
     /// <summary>The most lines of a server's banner, and of a question of several lines.</summary>
     public const int MaxBannerLines = 40;
 
-    private readonly Func<string?>? _password;
+    private readonly Func<string, string?>? _password;
     private readonly Func<string, string?>? _ask;
     private readonly Func<string, string?>? _askEchoed;
     private bool _passwordUsed;
 
     public KeyboardInteractivePolicy(
-        Func<string?>? password,
+        Func<string, string?>? password,
         Func<string, string?>? ask,
         Func<string, string?>? askEchoed = null)
     {
@@ -51,38 +52,47 @@ public sealed partial class KeyboardInteractivePolicy
             return _askEchoed is { } ask ? ask(PromptText(request)) : string.Empty;
         }
 
-        if (!_passwordUsed && _password is not null && !NamesCode(request))
+        if (!_passwordUsed && _password is not null && AsksPassword(request))
         {
             _passwordUsed = true;
-            return _password();
+            return _password(PromptText(request));
         }
 
         return _ask?.Invoke(PromptText(request));
     }
 
     /// <summary>
-    /// Whether a prompt asks for a code, a token, a PIN or another factor and not
-    /// for the password (PLAN.md 2.3). Only these words decide: any other prompt
-    /// gets the password. A prompt wrongly taken for a code is still asked, in the
-    /// server's own words. An account in it (<c>Password for me@codehost:</c>) is
-    /// a name and says nothing.
+    /// Whether a hidden prompt gets the password (PLAN.md 2.3): one with words in it, none of which names a code. A
+    /// prompt wrongly left out is still asked, in the server's own words; one wrongly let in gets the password.
+    /// </summary>
+    public static bool AsksPassword(string request) => AccountWord().Replace(request, " ").Any(char.IsLetter) && !NamesCode(request);
+
+    /// <summary>
+    /// Whether a prompt asks for a code, a token, a PIN or another factor. An account in it (<c>Password for
+    /// me@codehost:</c>) is a name and says nothing.
     /// </summary>
     public static bool NamesCode(string request) => CodeWords().IsMatch(AccountWord().Replace(request, " "));
 
-    [GeneratedRegex(@"[^\s@]*@\S*")]
+    // The account alone, not what stands right beside it: OTP[me@host], and the languages that put no spaces.
+    [GeneratedRegex(@"[A-Za-z0-9._+$\\]*@[A-Za-z0-9.-]+")]
     private static partial Regex AccountWord();
 
-    // The words are parts of words, since German, Dutch and the Nordic languages write them together with others
-    // (Bestätigungscode, engångslösenord). pin, otp, 2fa, mfa and sms are whole ones: they are inside other words too.
+    // Most are parts of words, since German, Dutch and the Nordic languages write them together with others
+    // (Bestätigungscode, engångslösenord). Short ones that other words have in them stand alone: between anything but
+    // Latin letters and digits, since Chinese and Korean put no space there.
     [GeneratedRegex(
-        // code: passcode, código, codice, cod (Romanian), kod, kode, kodu, kód, koodi, код; but adgangskode is Danish for password
-        @"c[oó]d(?:e|ig|ic|\b)|(?<!adgangs)k[oó]d|kood|код|コード|番号|코드|[证證验驗][码碼]" +
-        // what makes the code, and what a server says to one
-        @"|token|jeton|令牌|\bpin\b|\b[ht]?otp\b|\b[2m]fa\b|\bsms\b|authenticator|yubikey|s/key|challenge|response" +
+        // code: passcode, código, codice, codi, cod (Romanian), kod, kode, kodu, kód, koodi, код; not the Danish
+        // adgangskode and kodeord, nor 密码 and 비밀번호, which are the password
+        @"c[oó]d(?:e|i|\b)|(?<!adgangs)k[oó]d(?!eord)|kood|код|コード|番号|코드|인증|보안카드|(?<!密)[码碼]|επαλήθευσ|קוד|رمز|कोड|รหัส(?!ผ่าน)|mã xác" +
+        // what makes the code or stands for it, and what a server says to one
+        @"|token|jeton|令牌|短信|(?<![a-z0-9])pin(?![a-z0-9])|\bпин\b|otp(?![a-z0-9])|(?<![a-z0-9])(?:[2m]fa|sms|duo|u2f|(?:sms|push|photo|m)?tan)(?![a-z0-9])" +
+        @"|authenticator|authy|google|yubikey|secur ?id|passkey|s/key|grid|phone|mobile|number|digit|push|approve|\bstep\b" +
+        @"|challenge|response|r[eé]ponse|respuesta|antwort|question" +
         // a password for one use is a code
-        @"|one[- ]?time|eng[aå]ng|einmal|eenmalig|usage unique|solo uso|uso [uú]nico|monouso|kertak|jednor[aá]z|egyszer|одноразов|tek kullan|ワンタイム|一次性|动态|動態|일회용" +
-        // the second factor; SSSD's "First Factor" is the password
-        @"|v[eé]rif|(?<!\b(?:first|erster|premier|första|primer) )fa(?:[ck]t(?:o|eu)r|tor|ttore)\b",
+        @"|one[- ]?time|temporary|dynamic|eng[aå]ng|einmal|eenmalig|usage unique|solo uso|uso [uú]nico|monouso|kertak|jednor[aá]z|egyszer|одноразов|tek kullan|μίας χρήσης|ワンタイム|一次性|动态|動態|일회용" +
+        // the second factor or password; SSSD's "First Factor" is the password, and so is what a Cisco switch asks
+        // below "User Access Verification"
+        @"|(?<!user access )v[eé]rif|second|(?<![a-z0-9])2nd|zweite|(?<!\b(?:first|erster|premier|första|første|primer|primo|primeiro|primul|eerste|první) )fa(?:[ck]t(?:o|eu)r|tor|ttore)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CodeWords();
 

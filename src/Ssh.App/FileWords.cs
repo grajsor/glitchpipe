@@ -177,7 +177,7 @@ public static class FileWords
     /// the line and paragraph separators that reorder what is read next (V10).
     /// </summary>
     public static bool IsDirectionMark(char c) =>
-        c is '\u2028' or '\u2029' or '\u200E' or '\u200F' ||
+        c is '\u2028' or '\u2029' or '\u200E' or '\u200F' or '\u061C' ||
         (c >= '\u202A' && c <= '\u202E') ||
         (c >= '\u2066' && c <= '\u2069');
 

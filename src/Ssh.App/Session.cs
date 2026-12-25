@@ -49,6 +49,21 @@ public sealed class AuthRequest
     public Func<int, string?>? AskPassword { get; set; }
 
     /// <summary>
+    /// Asks for the password as a keyboard-interactive prompt words it, given as to <see cref="AskKeyboardPrompt"/>:
+    /// what the app takes for the password may be something else. <see cref="AskPassword"/> asks when it is not set.
+    /// </summary>
+    public Func<string, string?>? AskPasswordPrompt { get; set; }
+
+    /// <summary>
+    /// The server refused what it was given, <c>the password</c>, say, and asks once more: called before the next
+    /// question. Not called for a password that it took and asks one more step after.
+    /// </summary>
+    public Action<string>? TryRefused { get; set; }
+
+    /// <summary>The server let the login in. A question that is still open then has no use: a push was approved, say.</summary>
+    public Action? LoggedIn { get; set; }
+
+    /// <summary>
     /// The password saved for this login, null when there is none: the first
     /// answer when <see cref="Password"/> is empty. Called when the server asks,
     /// so after the host key is accepted, and never on the UI thread.
@@ -74,9 +89,9 @@ public sealed class AuthRequest
     public Func<string, string?>? AskEchoedPrompt { get; set; }
 
     /// <summary>
-    /// What is printed above the login's questions, never empty: the server's banner and its keyboard-interactive
-    /// instruction, once per request, sanitized by <see cref="KeyboardInteractivePolicy.LoginText"/>, and the
-    /// app's own lines about the login.
+    /// What a server says during its login, never empty: its banner and its keyboard-interactive
+    /// instruction, once per request, sanitized by <see cref="KeyboardInteractivePolicy.LoginText"/>. Before it,
+    /// why no default key is offered.
     /// </summary>
     public Action<string>? ShowLoginText { get; set; }
 
@@ -107,6 +122,9 @@ public sealed class AuthRequest
     {
         AskPassphrase = null;
         AskPassword = null;
+        AskPasswordPrompt = null;
+        TryRefused = null;
+        LoggedIn = null;
         SavedPassword = null;
         AskKeyboardPrompt = null;
         AskEchoedPrompt = null;
@@ -2498,8 +2516,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         IGssapiContext? kerberos = null;
         bool loginCancelled = false;
         bool passwordTried = false; // one was sent or asked for
-        bool stepAsked = false; // a question of the server's own was asked, not only the password
+        bool passwordTyped = false; // the last one sent, by the user
+        bool passwordInKeyboard = false; // it was the answer to a keyboard-interactive prompt
+        string? stepAsked = null; // what the server asked besides the password
         bool askedAgain = false; // a keyboard-interactive request was refused, and another one sent
+        AuthenticationMethod? lastTried = null;
         string? noKey = null; // why no default key is offered; the login goes on to the password
         string? passphraseUsed = null;
         string? lastPassword = null;
@@ -2654,6 +2675,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            auth.LoggedIn?.Invoke();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2688,11 +2710,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             // A login that failed is not repeated by itself: with a key refused, the line may well have been cut for
             // that. A password sent after it has a rule of its own (twice in a row, SessionView).
             bool keyRefused = keyMethod is { AllowedAuthentications: not null, KeyAccepted: false } && !passwordTried;
+
+            // SSH_MSG_USERAUTH_PASSWD_CHANGEREQ, the only one of that number a password can be answered with.
+            bool expired = passwordSent && !passwordInKeyboard && ex is SshException &&
+                ex.Message.StartsWith("Message type 60 is not valid", StringComparison.Ordinal);
             string message = cancelled
                 ? "login cancelled"
-                : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
-                    ? DescribeRefusedLogin(taken, passwordSent)
-                    : DescribeConnectError(ex, auth, host, port, proxy);
+                : expired
+                    ? "the password has expired · the server wants a new one · change it there first"
+                    : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
+                        ? DescribeRefusedLogin(taken, passwordSent)
+                        : DescribeConnectError(ex, auth, host, port, proxy);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
             bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException && !FirstStepAccepted() &&
@@ -2705,7 +2733,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
                 LoginFailed = true,
-                PasswordNotRefused = passwordMethod?.Accepted == true || (ex is SshConnectException && !askedAgain),
+                PasswordNotRefused = PasswordTaken() || expired || (ex is SshConnectException && !askedAgain),
                 Retryable = IsRetryable(ex) && !keyRefused,
                 ChangedHostKey = _changedHostKey,
             };
@@ -2746,58 +2774,71 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return shown.Count(c => c == '\n') + 1;
         }
 
+        // The server took the last password sent as one step of the login, and wants another.
+        bool PasswordTaken() => passwordInKeyboard ? keyboardMethod?.Accepted == true : passwordMethod?.Accepted == true;
+
+        string Refused(bool passwordSent) => (passwordSent, stepAsked) switch
+        {
+            (true, null) => "the password",
+            (true, _) => $"the password or {stepAsked}",
+            (false, null) => "keyboard-interactive",
+            _ => stepAsked,
+        };
+
+        // Who asks, as ssh(1) says it: the server's words could pass for the app's or another host's.
+        string AsServer(string text) => text.Insert(text.LastIndexOf('\n') + 1, $"({user}@{host}) ");
+
         RepeatedKeyboardInteractiveAuthenticationMethod MakeKeyboardInteractive()
         {
             KeyboardInteractivePolicy? policy = null;
             bool answered = false;
+            bool sayRefused = false;
             var keyboard = new RepeatedKeyboardInteractiveAuthenticationMethod(user, attempt =>
             {
                 bool second = FirstStepAccepted();
 
-                // One request for a second step, and none once the password method has had its tries. A server that
-                // takes the password only here answers once a request: as many of them as the password method has.
-                if (attempt == 0 ? !second && passwordTried : second || !answered || attempt >= PasswordTries())
+                // One request for a second step, unless the server took the password and wants something else, and none
+                // once the password method has had its tries. A server that takes the password only here answers once a
+                // request: as many of them as the password method has.
+                if (attempt == 0
+                    ? second ? passwordMethod is { Accepted: true, AllowedAuthentications: var next } && next?.Contains("keyboard-interactive") != true : passwordTried
+                    : second || !answered || attempt >= PasswordTries())
                 {
                     return false;
                 }
 
+                lastTried = keyboardMethod;
                 answered = false;
-                askedAgain = attempt > 0;
-                bool refusalShown = !askedAgain;
+                askedAgain = sayRefused = attempt > 0;
 
                 // After an accepted step every prompt is the terminal's, never a stored secret, and none of it is kept
                 // for reuse. The questions are read through the request, which DisposeAsync can clear, instead of
                 // holding the tab's own delegates (F12-2).
                 policy = new KeyboardInteractivePolicy(
-                    second ? null : AskThePassword,
+                    second ? null : text => AnswerPassword(attempt, AsServer(text)),
                     auth.AskKeyboardPrompt is null ? null : text => AskStep(auth.AskKeyboardPrompt, text),
                     auth.AskEchoedPrompt is null ? null : text => AskStep(auth.AskEchoedPrompt, text));
                 return true;
 
-                string? AskThePassword()
-                {
-                    // Its question says the refusal, unless the server's own did already.
-                    int refusals = refusalShown ? 0 : attempt;
-                    refusalShown = true;
-                    return AnswerPassword(refusals);
-                }
-
                 string? AskStep(Func<string, string?>? ask, string text)
                 {
-                    if (!refusalShown)
+                    if (stepAsked != "the code")
                     {
-                        refusalShown = true;
-                        auth.ShowLoginText?.Invoke("Access denied");
+                        stepAsked = KeyboardInteractivePolicy.NamesCode(text) ? "the code" : "the answer";
                     }
 
-                    // Who asks, as ssh(1) says it: the server's words could pass for the app's or another host's.
-                    stepAsked = true;
-                    return ask?.Invoke(text.Insert(text.LastIndexOf('\n') + 1, $"({user}@{host}) "));
+                    return ask?.Invoke(AsServer(text));
                 }
             });
             keyboard.AuthenticationPrompt += (_, e) =>
             {
                 ForgetRefusedKey();
+                if (sayRefused)
+                {
+                    sayRefused = false;
+                    auth.TryRefused?.Invoke(Refused(lastPassword is not null));
+                }
+
                 _ = ShowServerText(e.Instruction, KeyboardInteractivePolicy.MaxLoginTextLines);
                 foreach (AuthenticationPrompt prompt in e.Prompts)
                 {
@@ -2831,29 +2872,49 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         PromptedPasswordAuthenticationMethod MakePasswordMethod() =>
-            passwordMethod = new PromptedPasswordAuthenticationMethod(user, AnswerPassword, PasswordTries());
+            passwordMethod = new PromptedPasswordAuthenticationMethod(
+                user,
+                attempt =>
+                {
+                    lastTried = passwordMethod;
+                    if (attempt > 0)
+                    {
+                        auth.TryRefused?.Invoke("the password");
+                    }
+
+                    return AnswerPassword(attempt, prompt: null);
+                },
+                PasswordTries());
 
         int PasswordTries() => auth.AskPassword is null ? 1 : 3;
 
-        string? AnswerPassword(int attempt)
+        // The prompt is keyboard-interactive's; the password method has none.
+        string? AnswerPassword(int attempt, string? prompt)
         {
             ForgetRefusedKey();
             passwordTried = true;
-            if (lastPassword is null &&
-                (string.IsNullOrEmpty(auth.Password) ? auth.SavedPassword?.Invoke() : auth.Password) is { Length: > 0 } known)
+
+            // One that nobody was asked for answers once, and once more when the server took it by
+            // keyboard-interactive and then wants it by the password method too.
+            string? known = lastPassword is null
+                ? string.IsNullOrEmpty(auth.Password) ? auth.SavedPassword?.Invoke() : auth.Password
+                : !passwordTyped && passwordInKeyboard && PasswordTaken() ? lastPassword : null;
+            string? answer = known;
+            if (string.IsNullOrEmpty(answer))
             {
-                lastPassword = known;
-                return known;
+                answer = prompt is not null && auth.AskPasswordPrompt is { } ask ? ask(prompt) : auth.AskPassword?.Invoke(attempt);
+                if (answer is null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    loginCancelled = true;
+                    return null;
+                }
+
+                passwordTyped = true;
+                loginCancelled = false; // set by a question that ended because the server had gone on to this one
             }
 
-            string? answer = auth.AskPassword?.Invoke(attempt);
-            if (answer is null)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                loginCancelled = true;
-                return null;
-            }
-
+            passwordInKeyboard = prompt is not null;
             lastPassword = answer;
             return answer;
         }
@@ -2861,40 +2922,34 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // What the server said no to, which is not always what the login began with.
         string DescribeRefusedLogin(string[]? taken, bool passwordSent)
         {
-            string takes = taken is { Length: > 0 } ? OneLine(string.Join(", ", taken)) : string.Empty;
-            string? accepted = keyMethod?.KeyAccepted == true ? "the key"
+            string? accepted = keyMethod?.KeyAccepted == true ? (passwordMethod?.Accepted == true ? "the key and the password" : "the key")
                 : passwordMethod?.Accepted == true ? "the password"
-                : keyboardMethod?.Accepted == true ? "the first step" : null;
+                : keyboardMethod?.Accepted == true ? (passwordInKeyboard ? "the password" : "the first step") : null;
             if (accepted is not null)
             {
-                return takes.Length > 0
-                    ? $"authentication failed: the server accepted {accepted} and also wants {takes}"
-                    : $"authentication failed: the server accepted {accepted} and refused the next step";
+                string[] next = (lastTried ?? keyMethod)?.AllowedAuthentications ?? [];
+                return next.Length == 0 || next.Any(name => methods.Any(method => method.Name == name))
+                    ? $"authentication failed: the server accepted {accepted} and refused the next step"
+                    : $"authentication failed: the server accepted {accepted} and also wants {OneLine(string.Join(", ", next))}";
             }
 
             if (taken is not null)
             {
                 string method = keyMethod is null ? "password" : "key";
-                return $"{(noKey is null ? string.Empty : noKey + " · ")}the server does not offer {method} authentication{(takes.Length > 0 ? $" · it takes {takes}" : string.Empty)}";
+                return $"{(noKey is null ? string.Empty : noKey + " · ")}the server does not offer {method} authentication" +
+                    (taken.Length > 0 ? $" · it takes {OneLine(string.Join(", ", taken))}" : string.Empty);
             }
 
-            if (keyMethod is null || (keyMethod.AllowedAuthentications is null && passwordSent))
+            string refused = Refused(passwordSent);
+            if (keyMethod is not null && (keyMethod.AllowedAuthentications is not null || !passwordSent))
             {
-                return "authentication failed: the server refused " + (passwordSent, stepAsked) switch
-                {
-                    (true, false) => "the password",
-                    (true, true) => "the password or the code",
-                    (false, true) => "the code",
-                    _ => "keyboard-interactive",
-                };
+                string key = auth.Kind == AuthKind.Agent
+                    ? "every key in the agent"
+                    : $"the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
+                refused = passwordSent ? $"{key} and {refused}" : key;
             }
 
-            if (auth.Kind == AuthKind.Agent)
-            {
-                return "authentication failed: the server refused every key in the agent";
-            }
-
-            return $"authentication failed: the server refused the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
+            return $"authentication failed: the server refused {refused}";
         }
     }
 

@@ -16483,7 +16483,7 @@ public sealed partial class AcceptanceTests
         }
 
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab");
-        StringAssert.Contains(app.Text("StatusLine"), "disconnected · login failed");
+        StringAssert.Contains(app.Text("StatusLine"), "disconnected · jump host hop: authentication failed: the server refused the password");
         Assert.AreEqual(0, app.SshConnects(2223), "the target is never contacted");
 
         // Part 3: A_jump_host_asks_its_password_in_the_terminal

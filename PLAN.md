@@ -181,17 +181,27 @@ The form's authentication `method` is one of:
   asked in the terminal before the login lines
   (`Password for proxy <user>@<proxy>: `, hidden), or stays in the form when
   Connect was pressed there.
+  - **Whose password it is** is said by the app, never only by a server. After anything
+    a server has said in the login (its banner, an instruction, a question of its own)
+    the lines `Please enter login information for <host>.` / `Username: <user>` are
+    printed again above the next question for a password, the tab's own or a jump
+    host's, in one piece with it. What a server says while a question is open is
+    printed when that question has ended. A passphrase goes to no server and needs no
+    such lines, and an RDP tab's page always names the jump host.
   - **The server's own questions (keyboard-interactive).** The first hidden prompt gets
-    the password, unless it names a code, a token, a PIN or another factor. Such a
-    prompt is asked as the server words it, and the password goes to the next hidden
-    prompt that names none. The words that count are those of the usual login modules
-    and of the languages they are translated to (`code`, `passcode`, `token`, `OTP`,
-    `PIN`, `one-time`, `verification`, `second factor`, `challenge`; `kod`, `Einmal…`,
-    `usage unique`, `код`, `验证码` and the like). An account in the prompt (`Password for
-    me@codehost:`) does not count, and neither do SSSD's `First Factor` and the Danish
-    `adgangskode`, which are the password. A server that takes the password only this
-    way gives the same three tries, each of them the whole login again, its code too.
-    Once the password method has used up its tries, keyboard-interactive is not started.
+    the password, unless it names a code, a token, a PIN or another factor, or has no
+    words at all (`> `). Such a prompt is asked as the server words it, and the password
+    goes to the next hidden prompt that names none. The words that count are those of
+    the usual login modules and of the languages they are translated to (`code`,
+    `passcode`, `token`, `OTP`, `PIN`, `one-time`, `verification`, `second factor`,
+    `phone`, `challenge`; `kod`, `Einmal…`, `usage unique`, `код`, `验证码`, `인증번호` and
+    the like). An account in the prompt (`Password for me@codehost:`) does not count,
+    and neither do SSSD's `First Factor`, a Cisco switch's `User Access Verification`
+    and the Danish `adgangskode`, which are the password. No list is complete, so where
+    the password is typed for such a prompt the question is the server's words, not the
+    app's `Password: `. A server that takes the password only this way gives the same
+    three tries, each of them the whole login again, its code too. Once the password
+    method has used up its tries, keyboard-interactive is not started.
   - **How they are asked:** in the terminal, echoed ones showing what is typed and
     hidden ones nothing, with who asks in front, as ssh(1) does: `(user@host)
     Verification code: `, a jump host with its own user and host. A question of several
@@ -209,18 +219,25 @@ The form's authentication `method` is one of:
     server did not answer the login within 120 s`. A server that asks more than 50
     questions in one login is given up. Cancel closes the connection at once, and a
     question goes with its connection, the password's too, in a tab and in an RDP tab's
-    dialog.
+    dialog. One that is still open when the server lets the login in (a push approved
+    meanwhile) or asks something else ends unanswered.
   - **A second step.** A server that wants one more step after it accepted the key or the
     password (AuthenticationMethods publickey,keyboard-interactive or
     password,keyboard-interactive) gets every prompt of that step asked in the
     terminal the same way, before any password fallback; the accepted password
-    is never sent again unasked. A password it wants after the key (or the agent's) is
+    is never sent again unasked, but for one case: a server that took a password nobody
+    typed by keyboard-interactive and then wants it by the password method too. A
+    password it wants after the key (or the agent's) is
     asked in the terminal, from the connection dialog too. A refused key brings no
-    second step.
+    second step, nor does a server that lists other methods after the password it took.
   - **What failed is said as it was:** `authentication failed: the server accepted the key
     and refused the next step`, or `… and also wants publickey`, in a tab as in the form.
     If a code was asked too, it is `… refused the password or the code`, since either may
-    be wrong. When the server does not take the method at all, the message says so and
+    be wrong; another question of the server's is `the answer`. A key and then the
+    password refused are both named. An RDP tab's dialog says the same at the next
+    question. `the password has expired · the server wants a new one · change it there
+    first` is not retried, and the password does not count as refused.
+    When the server does not take the method at all, the message says so and
     names what it takes: `the server does not offer password authentication · it takes
     publickey`.
   - **The server's banner** (a notice, or why an account is refused) is printed in the
@@ -307,7 +324,7 @@ patch is written to be offered upstream; what upstream takes leaves it.
   from then on, so that nothing sends it again by itself: until a login with a
   saved password works, a password is saved or the session is opened anew. A connection lost right
   after the saved password was sent, twice in a row, counts as refused; a wrong code
-  after an accepted password does not, nor does Cancel at a question after it. The saved password of a jump host's own session
+  after an accepted password does not, by whichever method it was accepted, nor does Cancel at a question after it. The saved password of a jump host's own session
   goes by the same rules, each jump host for itself.
 - Credential Manager's names ignore case: a password saved or removed under a name
   replaces or removes the one in other capitals too.
@@ -916,7 +933,8 @@ target, never the tunnel's `127.0.0.1` port.
   Kerberos or a saved password connects without asking. A typed password is
   asked as `Please enter login information for <jump host>.` / `Username:
   <jump user>` / `Password:`; a refused one says `Access denied` and asks
-  again, and three end the tab as `disconnected · login failed`. A passphrase
+  again, and three end the tab as `disconnected · jump host hop: authentication
+  failed: the server refused the password`. A passphrase
   is asked as `Enter passphrase for <comment>:`. Escape/Ctrl+C ends the tab as
   a cancelled login. The jump's password is never offered for saving (its
   session editor saves it). Unknown host keys ask one question per host, in

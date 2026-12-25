@@ -7,7 +7,8 @@ namespace Ssh.App;
 /// A question printed in the terminal and answered there. The connect thread
 /// calls <see cref="Ask"/> and waits; the UI thread hands over the keys typed
 /// while no session is attached with <see cref="Feed"/>. Echoed questions show
-/// the typed text, hidden ones never do.
+/// the typed text, hidden ones never do. What a server says during the login is
+/// printed here too, so that it never comes between a question and who asks it.
 /// </summary>
 public sealed class LoginPrompt
 {
@@ -17,8 +18,9 @@ public sealed class LoginPrompt
     private TaskCompletionSource<string?>? _completion;
     private bool _asking;
     private bool _hidden;
-    private bool _tokenCancelled;
     private string? _answer;
+    private string? _named; // the login whose lines were printed last; null since a server said something
+    private string _held = string.Empty; // what a server said while a question is open
     private static int _hiddenOpen;
 
     public LoginPrompt(Action<string> show)
@@ -58,10 +60,19 @@ public sealed class LoginPrompt
 
     /// <summary>
     /// Prints <paramref name="question"/> and blocks the calling thread until
-    /// it is answered, cancelled or <paramref name="cancel"/> is signalled.
+    /// it is answered, cancelled or <paramref name="cancel"/> is signalled. One
+    /// that is still open ends as cancelled: the login went on without its answer.
     /// </summary>
+    /// <param name="question">The question, printed as it is.</param>
+    /// <param name="hidden">Whether what is typed is not shown.</param>
+    /// <param name="cancel">Ends the question.</param>
+    /// <param name="login">
+    /// The lines that say whose login asks, one string for each login of a connect. They are printed right above the
+    /// question, unless they were printed last for this login and no server has said anything since.
+    /// </param>
+    /// <param name="serversWords">The question itself is what a server says, with who asks in front of it.</param>
     /// <returns>The answer, or <see langword="null"/> when cancelled.</returns>
-    public string? Ask(string question, bool hidden, CancellationToken cancel)
+    public string? Ask(string question, bool hidden, CancellationToken cancel, string? login = null, bool serversWords = false)
     {
         ArgumentNullException.ThrowIfNull(question);
 
@@ -69,14 +80,9 @@ public sealed class LoginPrompt
         CancellationTokenRegistration registration = default;
         lock (_gate)
         {
-            if (_asking)
-            {
-                throw new InvalidOperationException("a login question is already open");
-            }
-
+            EndOpen();
             _asking = true;
             _hidden = hidden;
-            _tokenCancelled = false;
             _answer = null;
             _line.Clear();
             _completion = completion;
@@ -85,30 +91,110 @@ public sealed class LoginPrompt
                 _ = Interlocked.Increment(ref _hiddenOpen);
             }
 
-            if (cancel.CanBeCanceled)
+            ShowFor(login, question);
+            if (serversWords)
             {
-                registration = cancel.Register(static state => ((LoginPrompt)state!).CancelFromToken(), this);
+                _named = null;
             }
 
-            _show(question);
+            if (cancel.CanBeCanceled)
+            {
+                registration = cancel.Register(() =>
+                {
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_completion, completion))
+                        {
+                            EndOpen();
+                        }
+                    }
+                });
+            }
         }
 
         try
         {
-            string? answer = completion.Task.GetAwaiter().GetResult();
-            lock (_gate)
-            {
-                if (_tokenCancelled)
-                {
-                    _show("\r\n");
-                }
-            }
-
-            return answer;
+            return completion.Task.GetAwaiter().GetResult();
         }
         finally
         {
             registration.Dispose();
+        }
+    }
+
+    /// <summary>A line of the app's own about the login, below the <paramref name="login"/>'s lines as a question is.</summary>
+    public void Say(string text, string? login = null)
+    {
+        lock (_gate)
+        {
+            EndOpen();
+            ShowFor(login, text);
+        }
+    }
+
+    /// <summary>The <paramref name="login"/>'s lines are there already: its user was typed in them.</summary>
+    public void Named(string login)
+    {
+        lock (_gate)
+        {
+            _named = login;
+        }
+    }
+
+    /// <summary>
+    /// What a server said, cleaned already. While a question is open it waits for the
+    /// answer: below the question it could pass for another one.
+    /// </summary>
+    public void ShowServerText(string text)
+    {
+        lock (_gate)
+        {
+            _held += text;
+            if (!_asking)
+            {
+                ShowHeld();
+            }
+        }
+    }
+
+    /// <summary>The login is over: a question that is still open ends as cancelled.</summary>
+    public void End()
+    {
+        lock (_gate)
+        {
+            EndOpen();
+        }
+    }
+
+    private void ShowFor(string? login, string text)
+    {
+        if (login is not null && !ReferenceEquals(login, _named))
+        {
+            _named = login;
+            text = login + text;
+        }
+
+        _show(text);
+    }
+
+    private void ShowHeld()
+    {
+        if (_held.Length > 0)
+        {
+            string held = _held;
+            _held = string.Empty;
+            _named = null;
+            _show(held);
+        }
+    }
+
+    private void EndOpen()
+    {
+        if (_asking)
+        {
+            _answer = null;
+            _show("\r\n");
+            Finish();
         }
     }
 
@@ -221,21 +307,6 @@ public sealed class LoginPrompt
         Finish();
     }
 
-    private void CancelFromToken()
-    {
-        lock (_gate)
-        {
-            if (!_asking)
-            {
-                return;
-            }
-
-            _tokenCancelled = true;
-            _answer = null;
-            Finish();
-        }
-    }
-
     private void Backspace()
     {
         if (_line.Length == 0)
@@ -274,6 +345,7 @@ public sealed class LoginPrompt
             _ = Interlocked.Decrement(ref _hiddenOpen);
         }
 
+        ShowHeld();
         _ = _completion!.TrySetResult(_answer);
     }
 }
