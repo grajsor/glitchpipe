@@ -3854,7 +3854,9 @@ since 2026-12-23: WPF cuts a popup at 75 % of the screen, and in a maximised
 window the viewer's keys were gone), and has the keyboard, also when it was opened from the
 command line: `Esc`, `q` or F3 closes it and the panes are as they were; the arrows, PgUp/PgDn, Home/End and the wheel scroll,
 left and right too when wrap is off; PgUp and PgDn move a screen less a row,
-End puts the last line at the bottom. `F Find` (`f`, Ctrl+F or the `find` key) opens the terminal's find bar in place
+End puts the last line at the bottom, of the file as long as it is now: a log that grew shows its newest lines, and one that
+was cut short ends where it ends now. What is asked for while a part is read is done after it, in the order it was asked:
+rows add up, and Home, End, the scroll bar or a find take the place of what was asked before them. `F Find` (`f`, Ctrl+F or the `find` key) opens the terminal's find bar in place
 of the viewer's keys: a field, `Aa` (match case, Alt+C), `↑`, `↓`, the result
 and `×`. Typing searches from the top row shown when the bar opened, Enter (the
 `find next` key) goes to the next one down the file, Shift+Enter (`find
@@ -3875,17 +3877,20 @@ found says `no match` in `Bad`, a read that failed `find failed`, a stopped one
 changing that searches again; capitals and small letters are the same, Å and å
 too, unless `Aa` is on. A scroll bar at its right edge shows where in
 the file the screen is and can be dragged or clicked. Dragging over the text
-selects it and Shift+click extends the selection; Ctrl+C, Ctrl+Insert, the
-`copy` key or `Copy` in the right-click menu copies it, lines joined with
-CR LF and a wrapped line as one line. A selection lasts while its text is in
-the part of the file that is loaded (about 64 KiB either side of the screen)
-and goes when wrap or the encoding changes; `w` turns wrap on and off (off at first
+selects it, and past an edge the text scrolls along; Shift+click extends the selection, and `Select All` in the
+right-click menu (Ctrl+A) takes the whole file; Ctrl+C, Ctrl+Insert, the
+`copy` key or `Copy` in the right-click menu copies it as the file has it, tabs too, lines joined with
+CR LF and a wrapped line as one line. A selection stays when the text scrolls or wraps
+and goes when the encoding changes. What of it is not in the loaded part of the file (about 64 KiB either side of the
+screen) is read for the copy: `copying <size> …`, then `copied <size>`; more than 10 MB is not copied and says
+`too big to copy · 10 MB at most` in `Warn`. `w` turns wrap on and off (off at first
 for `.nfo` and `.diz`, on otherwise); `e` goes round UTF-8, code page 437 and
 Windows-1252. The encoding at open comes from the first 64 KiB: a byte-order
 mark decides, else valid UTF-8 is UTF-8, else `.nfo` and `.diz` are 437 and
 everything else Windows-1252. The status line reads
 `<name> · <size> · 37 % · cp437 · wrap off`. Text is drawn in the terminal's
-font on a grid of whole device pixels; the block and box-drawing characters
+font, a new one at once, on a grid of whole device pixels; a wide character (Chinese, Japanese, Korean, emoji) takes two cells,
+also for the wrap, and an accent that is a character of its own stands on its letter; the block and box-drawing characters
 are drawn by the app so they reach their cell's edges and NFO art joins. With
 `viewer` set, a file on this PC is handed to it where it is; a server file is
 first copied to `<root>\<8 hex>\<name>` under `SSH_VIEW_DIR`, else
@@ -3897,10 +3902,11 @@ and never opened through Windows. A program that did not start says
 `the viewer did not start: <reason>` in `Bad`. View copies older than a week
 are deleted at start. The viewer reads 64 KiB pieces around what is shown, a
 server file over the tab's own connection, never the whole file; there is no
-size limit; a line longer than 4,096 characters is broken there, and a line with
+size limit; a file whose size is given as 0 (those under `/proc`) is read to its end when it is opened, 16 MB and 10 s at
+most, and shown as it was then; a line longer than 4,096 characters is broken there, and a line with
 no end in the 64 KiB before a position is taken to start there (End in a file
 without line breaks reads only its last piece). A lost connection keeps what was
-read and says `<name>: <reason>` in `Bad`. Nothing is run, written, uploaded or
+read and says `<name>: <reason>` in `Bad`, and so does a file that opens but cannot be read; the reason stays until a read succeeds. Nothing is run, written, uploaded or
 kept.
 
 **Renaming, moving and deleting:** the key row is `F2 Rename`, `F3 View`, `F4 Edit`,

@@ -1211,7 +1211,8 @@ tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
 24 px row of `Button.FileKey`s (`Esc Close`, `F Find`, `W Wrap`, `E Encoding`, 8 px
 apart, at the tab's left), which the find bar replaces while it is open: the terminal's
 (PLAN.md 5: a 220 px field, `Aa`, `↑`, `↓`, the result, `×`), its field shrinking to 80 px in a
-narrow tab. The current find is on `Acc` with its letters in `Bg`, the others on `TextSel`; a
+narrow tab. The buttons and their names for a screen reader say what they would do or have: `W Wrap` or `W Unwrap`, `E utf8`.
+The right-click menu has `Copy` and `Select All` with their keys. The current find is on `Acc` with its letters in `Bg`, the others on `TextSel`; a
 find's tick is 9 × 2 px in `Warn` under the scroll bar. The command line is hidden
 meanwhile, keeping its place: its terminal is a native window WPF cannot draw
 over (and a `Popup` over it is cut at 75 % of the screen's area). A 11 px
