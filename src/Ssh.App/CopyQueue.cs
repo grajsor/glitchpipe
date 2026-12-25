@@ -2734,6 +2734,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         try
         {
+            using IDisposable watchersLetGo = FolderWatcher.LetGo([localPath]);
             Directory.Delete(localPath);
         }
         catch (Exception ex)

@@ -78,6 +78,7 @@
                       PreviewMouseLeftButtonDown="List_PreviewMouseLeftButtonDown"
                       PreviewMouseMove="List_PreviewMouseMove"
                       MouseLeftButtonUp="List_MouseLeftButtonUp"
+                      DragEnter="List_DragOver"
                       DragOver="List_DragOver"
                       DragLeave="List_DragLeave"
                       Drop="List_Drop"
@@ -124,6 +125,7 @@
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
                         <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
                         <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding SignWords}" />
+                        <Setter Property="local:FilePane.TakesDrop" Value="{Binding TakesDrop}" />
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.View>

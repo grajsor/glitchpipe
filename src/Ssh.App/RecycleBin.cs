@@ -45,6 +45,8 @@ public static class RecycleBin
 
     private static string? Send(IReadOnlyList<string> paths, IntPtr owner)
     {
+        using IDisposable watchersLetGo = FolderWatcher.LetGo(paths);
+
         // SHFileOperation wants a double-null-terminated list; each path is
         // separated by a null and StringToHGlobalUni adds the final one.
         IntPtr list = Marshal.StringToHGlobalUni(string.Join('\0', paths) + "\0");

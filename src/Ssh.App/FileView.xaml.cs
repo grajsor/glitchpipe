@@ -161,6 +161,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.DraggedOut += OnDraggedOut;
         LeftPane.DragListing += OnDragListing;
         RightPane.DragListing += OnDragListing;
+        LeftPane.FileOpened += (pane, entry, noFolder) => _ = ViewOpenedAsync(pane, entry, noFolder);
+        RightPane.FileOpened += (pane, entry, noFolder) => _ = ViewOpenedAsync(pane, entry, noFolder);
         LeftPane.KeyRequested += RunKey;
         RightPane.KeyRequested += RunKey;
         LeftPane.MenuClosed += () => _closingKeyHeld = true;
@@ -2251,11 +2253,36 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         await ViewAsync(pane, pane.Side, pane.Folder, selected[0], ShowStatus, () => !_disposed).ConfigureAwait(true);
     }
 
+    /// <summary>Enter or a double-click on a row that opened as no folder, for a link with the reason: what F3 does (PLAN.md 7.1).</summary>
+    private async Task ViewOpenedAsync(FilePane pane, FileEntry entry, string? noFolder)
+    {
+        if (_viewerOpen || _viewerOpening)
+        {
+            return;
+        }
+
+        if (entry.Kind is not (FileKind.File or FileKind.Link))
+        {
+            ShowStatus("only a file can be viewed", "Warn");
+            return;
+        }
+
+        await ViewAsync(pane, pane.Side, pane.Folder, entry, ShowStatus, () => !_disposed, noFolder).ConfigureAwait(true);
+    }
+
     /// <summary>
     /// F3's work on one file or link. What it has to say goes to <paramref name="say"/>, a text and
     /// its colour; nothing opens when what asked for it is no longer <paramref name="wanted"/>.
+    /// A link that was opened first says <paramref name="noFolder"/>, why it did not, when it leads to no file either.
     /// </summary>
-    private async Task ViewAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
+    private async Task ViewAsync(
+        FilePane pane,
+        IFileSide side,
+        string folder,
+        FileEntry entry,
+        Action<string, string> say,
+        Func<bool> wanted,
+        string? noFolder = null)
     {
         if (OpensNeighbour(side, folder, entry, say))
         {
@@ -2290,7 +2317,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
             if (target is not { } followed)
             {
-                say("only a file can be viewed", "Warn");
+                if (noFolder is null)
+                {
+                    say("only a file can be viewed", "Warn");
+                }
+                else
+                {
+                    say($"{entry.Name}: {noFolder}", "Bad");
+                }
+
                 return;
             }
 
@@ -2471,7 +2506,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         FindBar.Close();
         Viewer.Close();
         Console.Visibility = Visibility.Visible;
-        _viewerPane?.FocusList();
+        _viewerPane?.FocusRowInSight();
         _viewerPane = null;
         ViewerArea.Visibility = Visibility.Collapsed;
         UpdateStatus();
@@ -2554,7 +2589,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         KeyMap keys = AppSettings.Current.KeyMap;
-        if (e.Key is Key.Escape or Key.Q || keys.Matches(KeyCommand.FileView, e))
+        bool viewKey = keys.Matches(KeyCommand.FileView, e);
+        if (viewKey && IsHeld(e))
+        {
+            // The F3 that opened it, still down.
+            return true;
+        }
+
+        if (e.Key is Key.Escape or Key.Q || viewKey)
         {
             CloseViewer();
             return true;
@@ -2747,6 +2789,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The tab's keys that have no button, wherever its keyboard is.</summary>
     private static readonly KeyCommand[] MoreCommands =
     [
+        KeyCommand.FileLeftSide,
+        KeyCommand.FileRightSide,
+        KeyCommand.FileReload,
         KeyCommand.FileSwapSides,
         KeyCommand.FileSameFolder,
         KeyCommand.FileBack,
@@ -2764,11 +2809,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     ];
 
     /// <summary>
-    /// Done once however long the key is held: repeated, a swap would end on either
-    /// side and a name would land on the command line several times.
+    /// Done once however long the key is held: repeated, a swap would end on either side, a name would
+    /// land on the command line several times and F4 would open editor after editor.
     /// </summary>
-    internal static bool OncePerPress(KeyCommand command) =>
-        MoreCommands.Contains(command) && command is not (KeyCommand.FileBack or KeyCommand.FileForward);
+    internal static bool OncePerPress(KeyCommand command) => command is not (KeyCommand.FileBack or KeyCommand.FileForward);
+
+    /// <summary>
+    /// The key was down before. WPF knows that only of a key pressed in one of its own windows: the command line and a
+    /// terminal are none, and a key pressed there can still be down when the keyboard comes here.
+    /// </summary>
+    internal static bool IsHeld(KeyEventArgs e) =>
+        e.IsRepeat || ((long)ComponentDispatcher.CurrentKeyboardMessage.lParam & (1L << 30)) != 0;
 
     /// <summary>The commands for the selected rows or a new one: not from the filter's field, where they are being looked for.</summary>
     private static bool ActsOnRows(KeyCommand command) =>
@@ -3004,20 +3055,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (keys.Matches(KeyCommand.FileLeftSide, e))
-        {
-            e.Handled = true;
-            _ = SwitchSideAsync(LeftPane);
-            return;
-        }
-
-        if (keys.Matches(KeyCommand.FileRightSide, e))
-        {
-            e.Handled = true;
-            _ = SwitchSideAsync(RightPane);
-            return;
-        }
-
         foreach (KeyCommand command in RowCommands.Concat(MoreCommands))
         {
             if (keys.Matches(command, e))
@@ -3029,7 +3066,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 }
 
                 e.Handled = true;
-                if (!(e.IsRepeat && OncePerPress(command)))
+                if (!(IsHeld(e) && OncePerPress(command)))
                 {
                     RunKey(command);
                 }
@@ -3065,13 +3102,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             e.Handled = true;
             ActivatePane(ReferenceEquals(_activePane, LeftPane) ? RightPane : LeftPane);
             _activePane.FocusList();
-            return;
-        }
-
-        if (keys.Matches(KeyCommand.FileReload, e))
-        {
-            e.Handled = true;
-            RunKey(KeyCommand.FileReload);
         }
     }
 }

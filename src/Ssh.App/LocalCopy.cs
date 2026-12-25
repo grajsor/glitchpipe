@@ -221,6 +221,7 @@ internal static class LocalCopy
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
+        using IDisposable watchersLetGo = FolderWatcher.LetGo([source]);
         if (MoveFileExW(Extended(source), Extended(destination), replace ? MoveFileReplaceExisting : 0))
         {
             return true;

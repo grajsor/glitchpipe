@@ -319,12 +319,17 @@ public partial class FileConsole : UserControl
         }
 
         int key = (int)(long)msg.wParam;
+        bool repeated = ((long)msg.lParam & (1L << 30)) != 0;
         if (AppSettings.Current.KeyMap.Matches(KeyCommand.FileView, key, Keyboard.Modifiers))
         {
             // The console keeps the OS focus while the tab is open, so View
             // must reach the tab from here too (PLAN.md 7.1).
             handled = true;
-            PaneKey?.Invoke(KeyCommand.FileView);
+            if (!repeated)
+            {
+                PaneKey?.Invoke(KeyCommand.FileView);
+            }
+
             return;
         }
 
@@ -335,7 +340,6 @@ public partial class FileConsole : UserControl
         }
 
         handled = true;
-        bool repeated = ((long)msg.lParam & (1L << 30)) != 0;
         switch (action)
         {
             case ConsoleAction.Complete:

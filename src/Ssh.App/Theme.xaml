@@ -1769,6 +1769,10 @@
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Fill" Property="Background" Value="{StaticResource RowSel}" />
                         </Trigger>
+                        <!-- A drop goes into this row's folder: seen on a selected row too (PLAN.md 7.1). -->
+                        <Trigger Property="local:FilePane.TakesDrop" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource RowHover}" />
+                        </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Cursor" Property="BorderBrush" Value="{StaticResource Acc}" />
                         </Trigger>
@@ -1801,6 +1805,14 @@
                     <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
                 </MultiDataTrigger.Conditions>
                 <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+            <!-- High contrast: lit for a drop it has the window's own colour behind it, also when it is selected. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding (local:FilePane.TakesDrop), RelativeSource={RelativeSource Self}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource Fg}" />
             </MultiDataTrigger>
         </Style.Triggers>
     </Style>
