@@ -1019,8 +1019,8 @@ form, Settings, an RDP tab's login or host-key page) the card hides and question
 until it closes; an app's question waits while an overlay is being typed in,
 and the card sits above the overlays, but never above another app in front of
 GlitchPipe. For the system double-click time after
-the card appears it ignores mouse presses (its buttons see nothing; the
-keyboard is never blocked). Never over the terminal: WPF cannot draw on the
+the card appears it ignores mouse presses (its buttons see nothing), and a question
+the app asks by itself is not answered by what is being typed (PLAN.md 7). Never over the terminal: WPF cannot draw on the
 native window, but the card is a `Popup`; the terminal never resizes for a
 question.
 
