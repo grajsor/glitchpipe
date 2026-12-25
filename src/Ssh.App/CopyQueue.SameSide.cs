@@ -138,7 +138,8 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (!Directory.Exists(target))
+            bool made = !Directory.Exists(target);
+            if (made)
             {
                 if (_stopped)
                 {
@@ -157,11 +158,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (moveByCopy)
-            {
-                RemoveLocalFolder(sourcePath, entry, batch);
-            }
-
+            batch.AddFolder(made, moved: moveByCopy && RemoveLocalFolder(sourcePath, entry, batch));
             return;
         }
 
@@ -192,16 +189,18 @@ public sealed partial class CopyQueue
 
         (long Size, DateTime Changed)? before = LocalSource(sourcePath);
         bool overwriteThis = overwriteDecision ?? item.Overwrite;
+        string there = fileName;
         if (overwriteDecision is null && File.Exists(destination))
         {
             ExistingDecision existing = await DecideExistingAsync(
-                entry.Name,
+                fileName,
                 item.ToFolder,
                 new FileInfo(destination).Length,
                 File.GetLastWriteTimeUtc(destination),
+                pathThere: null,
                 entry,
                 () => Task.FromResult(before),
-                [],
+                sourcePath: null,
                 overwriteThis,
                 item.Ask,
                 batch,
@@ -211,13 +210,14 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (existing.SkipReason is { } reason)
+            if (existing.Skip is { } skip)
             {
-                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
+                batch.Skipped.Add(skip);
                 return;
             }
 
             overwriteThis = existing.Overwrite;
+            there = existing.Name;
         }
 
         string part = destination + ".shh-part";
@@ -280,11 +280,13 @@ public sealed partial class CopyQueue
                 LocalCopy.FlushToDisk(part);
             }
 
+            FailsAs(overwriteThis ? there : null);
             File.Move(part, destination, overwriteThis);
+            FailsAs(null);
             batch.Written.Add(destination);
             if (!rulesKept)
             {
-                batch.Failed.Add(new CopyProblem(entry.Name, RulesNotKept));
+                batch.Failed.Add(new CopyProblem(there, RulesNotKept));
             }
         }
         catch
@@ -343,7 +345,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                RemoveLocalFolder(sourcePath, entry, batch);
+                batch.AddFolder(made: false, moved: RemoveLocalFolder(sourcePath, entry, batch));
                 return;
             }
 
@@ -370,14 +372,14 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                RemoveLocalFolder(sourcePath, entry, batch);
+                batch.AddFolder(made: true, moved: RemoveLocalFolder(sourcePath, entry, batch));
                 return;
             }
 
             if (LocalCopy.TryMove(sourcePath, destination, replace: false))
             {
                 batch.Written.Add(destination);
-                batch.AddMoved();
+                batch.AddRenamedFolder();
                 return;
             }
 
@@ -415,13 +417,14 @@ public sealed partial class CopyQueue
         if (destinationExists)
         {
             ExistingDecision decision = await DecideExistingAsync(
-                entry.Name,
+                fileName,
                 item.ToFolder,
                 new FileInfo(target).Length,
                 File.GetLastWriteTimeUtc(target),
+                pathThere: null,
                 entry,
                 () => Task.FromResult(LocalSource(sourcePath)),
-                [],
+                sourcePath: null,
                 overwriteThis,
                 item.Ask,
                 batch,
@@ -431,13 +434,14 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (decision.SkipReason is { } reason)
+            if (decision.Skip is { } skip)
             {
-                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
+                batch.Skipped.Add(skip);
                 return;
             }
 
             overwriteThis = decision.Overwrite;
+            FailsAs(decision.Name);
         }
 
         if (_stopped)
@@ -445,13 +449,23 @@ public sealed partial class CopyQueue
             return;
         }
 
-        if (LocalCopy.TryMove(sourcePath, target, overwriteThis))
+        try
         {
-            batch.Written.Add(target);
-            batch.AddMoved();
-            return;
+            if (LocalCopy.TryMove(sourcePath, target, overwriteThis))
+            {
+                batch.Written.Add(target);
+                batch.AddMoved();
+                return;
+            }
+        }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) == ErrorSharingViolation)
+        {
+            // The original is open in a program. For the file there Windows says "access denied".
+            FailsOfSource();
+            throw;
         }
 
+        FailsAs(null);
         bool keepOriginal = false;
         if (destinationExists)
         {
@@ -653,7 +667,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
-                await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false);
+                batch.AddFolder(made: false, moved: await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false));
                 return;
             }
 
@@ -672,7 +686,7 @@ public sealed partial class CopyQueue
                 }
 
                 await FinishServerFolderAsync(destination, source, batch).ConfigureAwait(false);
-                await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false);
+                batch.AddFolder(made: true, moved: await RemoveRemoteFolderAsync(sourcePath, item.Entry, batch).ConfigureAwait(false));
                 return;
             }
 
@@ -686,7 +700,7 @@ public sealed partial class CopyQueue
                 {
                     if (await RenameAfterPermissionDeniedAsync(sourcePath, destination, first).ConfigureAwait(false))
                     {
-                        await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
+                        await RenamedOnServerAsync(sourcePath, destination, batch, folder: true).ConfigureAwait(false);
                     }
                 }
                 catch (SftpException ex) when (ex.StatusCode == StatusCode.Failure)
@@ -702,7 +716,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
+            await RenamedOnServerAsync(sourcePath, destination, batch, folder: true).ConfigureAwait(false);
             return;
         }
 
@@ -729,13 +743,14 @@ public sealed partial class CopyQueue
             }
 
             ExistingDecision decision = await DecideExistingAsync(
-                item.Entry.Name,
+                name,
                 item.ToFolder,
                 (long)there.Size,
                 there.LastWriteTimeUtc,
+                written ?? destination,
                 item.Entry,
                 () => item.JustListed || kind == FileKind.Link ? NotAsked : RemoteSourceAsync(sourcePath),
-                [written ?? destination, sourcePath],
+                sourcePath,
                 item.Overwrite,
                 item.Ask,
                 batch,
@@ -745,12 +760,13 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (decision.SkipReason is { } reason)
+            if (decision.Skip is { } skip)
             {
-                batch.Skipped.Add(new CopyProblem(item.Entry.Name, reason));
+                batch.Skipped.Add(skip);
                 return;
             }
 
+            FailsAs(decision.Name);
             try
             {
                 Channel().RenameFile(sourcePath, destination, isPosix: true);
@@ -807,7 +823,7 @@ public sealed partial class CopyQueue
         await RenamedOnServerAsync(sourcePath, destination, batch).ConfigureAwait(false);
     }
 
-    private async Task RenamedOnServerAsync(string sourcePath, string destination, Batch batch)
+    private async Task RenamedOnServerAsync(string sourcePath, string destination, Batch batch, bool folder = false)
     {
         if (_continued.HasHalf)
         {
@@ -817,7 +833,14 @@ public sealed partial class CopyQueue
         }
 
         batch.ServerWritten.Add(destination);
-        batch.AddMoved();
+        if (folder)
+        {
+            batch.AddRenamedFolder();
+        }
+        else
+        {
+            batch.AddMoved();
+        }
     }
 
     private async Task<bool> MoveServerFolderChildrenAsync(CopyItem item, string sourcePath, string destination, Batch batch, CancellationToken askToken)
@@ -940,10 +963,7 @@ public sealed partial class CopyQueue
             await FinishServerFolderAsync(destination, source, batch).ConfigureAwait(false);
         }
 
-        if (moveByCopy)
-        {
-            await RemoveRemoteFolderAsync(sourcePath, entry, batch).ConfigureAwait(false);
-        }
+        batch.AddFolder(created, moved: moveByCopy && await RemoveRemoteFolderAsync(sourcePath, entry, batch).ConfigureAwait(false));
     }
 
     private async Task CreateServerFolderAsync(string destination, SftpFileAttributes source)
@@ -999,6 +1019,7 @@ public sealed partial class CopyQueue
         SftpFileAttributes source = await Channel().GetAttributesAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
         bool keepOriginalUnknown = false;
+        string name = entry.Name;
         string? written = destination;
         SftpFileAttributes? there = found;
         if (found is not null)
@@ -1025,13 +1046,14 @@ public sealed partial class CopyQueue
             }
 
             ExistingDecision decision = await DecideExistingAsync(
-                entry.Name,
+                item.ToName ?? entry.Name,
                 item.ToFolder,
                 (long)there.Size,
                 there.LastWriteTimeUtc,
+                written ?? destination,
                 entry,
                 () => Task.FromResult<(long Size, DateTime Changed)?>(((long)source.Size, source.LastWriteTimeUtc)),
-                [written ?? destination, sourcePath],
+                sourcePath,
                 item.Overwrite,
                 item.Ask,
                 batch,
@@ -1041,9 +1063,9 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (decision.SkipReason is { } reason)
+            if (decision.Skip is { } skip)
             {
-                batch.Skipped.Add(new CopyProblem(entry.Name, reason));
+                batch.Skipped.Add(skip);
                 return;
             }
 
@@ -1051,12 +1073,15 @@ public sealed partial class CopyQueue
             {
                 return;
             }
+
+            name = decision.Name;
+            FailsAs(name);
         }
 
         using IDisposable? alone = await ClaimPlaceAsync(destination, batch).ConfigureAwait(false);
         if (alone is null)
         {
-            batch.Failed.Add(new CopyProblem(entry.Name, WrittenElsewhere));
+            batch.Failed.Add(new CopyProblem(name, WrittenElsewhere));
             return;
         }
 
@@ -1372,6 +1397,12 @@ public sealed partial class CopyQueue
                     throw new ServerCopyChangedException();
                 }
 
+                if (ex is not SftpException)
+                {
+                    // It said yes and wrote less: OpenSSH does that when the disk is full.
+                    throw CouldNotWrite(ex);
+                }
+
                 throw;
             }
             catch (SftpException ex) when (!moved && ex.StatusCode == StatusCode.Failure)
@@ -1386,9 +1417,25 @@ public sealed partial class CopyQueue
                 catch (IOException)
                 {
                     begun?.Value = false;
+                    FailsOfSource();
                     throw;
                 }
 
+                if (IsBareFailure(ex))
+                {
+                    throw CouldNotWrite(ex);
+                }
+
+                throw;
+            }
+            catch (SftpException ex) when (IsBareFailure(ex))
+            {
+                throw CouldNotWrite(ex);
+            }
+            catch (SftpException ex) when (!moved && ex is SftpPermissionDeniedException or SftpPathNotFoundException)
+            {
+                // The file there is open to write by now: it is the source that may not be read, or is gone.
+                FailsOfSource();
                 throw;
             }
 
@@ -1400,7 +1447,18 @@ public sealed partial class CopyQueue
             return;
         }
 
-        await using SftpFileStream input = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
+        SftpFileStream opened;
+        try
+        {
+            opened = await OpenSourceAsync(sourcePath).ConfigureAwait(false);
+        }
+        catch
+        {
+            FailsOfSource();
+            throw;
+        }
+
+        await using SftpFileStream input = opened;
         PacedStream paced = Paced(input);
         try
         {

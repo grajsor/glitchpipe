@@ -21,6 +21,9 @@ public static class FileWords
     /// <summary>Why a server file that is there did not open, when the server only said "Failure".</summary>
     public const string CouldNotOpen = "the server could not open it, it may be in use";
 
+    /// <summary>Why an upload ended when the server only said "Failure" to a write or to the close: SFTP has no code for a full disk.</summary>
+    public const string CouldNotWrite = "the server could not write it, its disk may be full or your quota used up";
+
     /// <summary>
     /// The sign in the word that a shell reads as its own, or null: what follows it is
     /// another command or a file there, and would be a name here. <c>a&amp;b</c> is a name;
