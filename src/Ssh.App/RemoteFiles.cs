@@ -303,6 +303,16 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }, target);
     }
 
+    /// <summary>
+    /// Where a link leads, with every other link on the way followed. On a channel of its own: a target on a mount that
+    /// does not answer holds the server's program at the other end, and the panes' lists would wait behind it.
+    /// </summary>
+    internal Task<string> LinkTargetAsync(string path) => Task.Run(async () =>
+    {
+        using SftpClient channel = OpenCopyChannel();
+        return await channel.ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+    });
+
     /// <summary>One round trip on the browsing channel.</summary>
     public Task<TimeSpan> PingAsync() => PingAsync(CancellationToken.None);
 

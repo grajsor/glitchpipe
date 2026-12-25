@@ -229,7 +229,7 @@ internal sealed class FolderSizes
             return "connection lost";
         }
 
-        string line = ex.Message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string line = FileWords.Reason(ex.Message);
         return line.Length == 0 ? "could not be counted" : line;
     }
 

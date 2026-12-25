@@ -172,7 +172,7 @@ public partial class ProgressNotice : UserControl
     }
 
     /// <summary>The text's width as <paramref name="block"/> draws it, rounded up as its layout is.</summary>
-    private static double WidthOf(TextBlock block, string text) =>
+    internal static double WidthOf(TextBlock block, string text) =>
         Math.Ceiling(new FormattedText(
             text,
             CultureInfo.CurrentCulture,

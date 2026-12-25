@@ -4002,10 +4002,14 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Adds a fully built question; false when the same tab and text is already asked.</summary>
     public bool Ask(Question question) => Enqueue(question);
 
-    /// <summary>Removes a current or waiting question; the next one opens. Runs no callback.</summary>
-    public void RemoveQuestion(Question question)
+    /// <summary>
+    /// Removes a current or waiting question; the next one opens. Runs no callback. <paramref name="keepsKeyboard"/>: whoever
+    /// has gone on in the tab meanwhile stays there, and only a keyboard still in the card goes back.
+    /// </summary>
+    public void RemoveQuestion(Question question, bool keepsKeyboard = false)
     {
-        bool onScreen = QuestionPopup.IsOpen && ReferenceEquals(_shownQuestion, question);
+        bool onScreen = QuestionPopup.IsOpen && ReferenceEquals(_shownQuestion, question) &&
+            !(keepsKeyboard && QuestionPopup.Child is { IsKeyboardFocusWithin: false });
         _questions.Remove(question);
         if (onScreen)
         {

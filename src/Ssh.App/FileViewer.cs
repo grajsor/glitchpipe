@@ -214,7 +214,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
-            Failed?.Invoke($"{_source?.Name}: {ex.Message}");
+            Failed?.Invoke($"{_source?.Name}: {FileWords.Reason(ex.Message)}");
         }
         finally
         {
@@ -1178,7 +1178,7 @@ public sealed class FileViewer : FrameworkElement, IDisposable
             // A dropped connection ends a server read with SSH.NET's own
             // exception; what is on screen stays and the line says why.
             _failed = true;
-            Failed?.Invoke($"{source.Name}: {ex.Message}");
+            Failed?.Invoke($"{source.Name}: {FileWords.Reason(ex.Message)}");
             return (total, true);
         }
 
