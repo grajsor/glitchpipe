@@ -323,6 +323,17 @@ public static class SavedPasswords
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
+        (_, List<string> failed) = Follow(before, after, except);
+        if (failed.Count > 0)
+        {
+            throw new Win32Exception(0, $"the password for {string.Join(", ", failed)} could not be saved in Credential Manager");
+        }
+    }
+
+    private static (List<string> Moved, List<string> Failed) Follow(IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> after, string except)
+    {
+        List<string> moved = [];
+        List<string> failed = [];
         SavedSession[] changed = [.. before.Except(after), .. after.Except(before)];
         foreach (SavedSession session in after)
         {
@@ -340,21 +351,32 @@ public static class SavedPasswords
                 continue;
             }
 
-            if (!Exists(to))
+            // One refusal does not keep the others back.
+            try
             {
-                Write(to, kept);
-            }
+                if (!Exists(to))
+                {
+                    Write(to, kept);
+                    moved.Add(to);
+                }
 
-            ForgetUnused(from, after);
+                ForgetUnused(from, after);
+            }
+            catch (Win32Exception)
+            {
+                failed.Add(to);
+            }
         }
+
+        return (moved, failed);
     }
 
     /// <summary>
     /// The list came from an import or the backup: a remote desktop's password that waited under the name of a
-    /// jump host nobody had (<c>via ?name</c>) goes along with the one that is there again.
+    /// jump host nobody had (<c>via ?name</c>) goes along with the one that is there again. The names they have now.
     /// </summary>
-    public static void FollowReturnedJumpHosts(IReadOnlyList<SavedSession> sessions) =>
-        FollowJumpHosts([.. sessions.Where(session => session.Protocol == SessionProtocol.Rdp)], sessions);
+    public static (List<string> Moved, List<string> Failed) FollowReturnedJumpHosts(IReadOnlyList<SavedSession> sessions) =>
+        Follow([.. sessions.Where(session => session.Protocol == SessionProtocol.Rdp)], sessions, except: string.Empty);
 
     /// <summary>
     /// The password an export file has for <paramref name="target"/>. A file made before 2026-12-24 has a remote

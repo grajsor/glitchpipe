@@ -1202,7 +1202,8 @@ without reconnecting the jump); cancelling the target's login closes it.
   the same target. Behind a jump host the target ends in ` via jump:port`, as the
   certificate's line does: the same private address behind two jump hosts is two
   computers. It goes along when the jump host's own address is changed, and when a jump host
-  that was deleted comes back, by an import or `Use Backup` too. One saved
+  that was deleted comes back, by an import or `Use Backup` too: by its name, whatever address it has now, so the import's
+  result says `your saved password is now used for <target>`. One saved
   under the shorter name before 2026-12-24 gets the longer one at the first start
   that can read the sessions (`JumpHostsNamed` in `window.json`), when every saved
   session with that user, host and port goes the same way; when they go several

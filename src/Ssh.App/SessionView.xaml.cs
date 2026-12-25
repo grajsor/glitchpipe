@@ -4071,7 +4071,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     SavedPasswords.Delete(target);
                 }
             }
-            else if (originalTarget.Length > 0 && !Same(originalTarget, target) && !SavedPasswords.Exists(target) &&
+            else if (originalTarget.Length > 0 && !string.Equals(originalTarget, target, StringComparison.Ordinal) &&
+                     (Same(originalTarget, target) || !SavedPasswords.Exists(target)) && // capitals alone: the same one, by its new name
                      SavedPasswords.Read(originalTarget) is { } kept)
             {
                 SavedPasswords.Write(target, kept);

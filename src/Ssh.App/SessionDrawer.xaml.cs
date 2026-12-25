@@ -1674,12 +1674,11 @@ public partial class SessionDrawer : UserControl
         {
             _store.UseBackup();
             Reload();
-            SetMessage("backup in use · the unreadable file is kept as sessions.json.bad", "Dim");
-            SavedPasswords.FollowReturnedJumpHosts(_sessions);
-        }
-        catch (Win32Exception ex)
-        {
-            SetMessage(ex.Message, "Warn");
+            const string InUse = "backup in use · the unreadable file is kept as sessions.json.bad";
+            List<string> failed = SavedPasswords.FollowReturnedJumpHosts(_sessions).Failed;
+            SetMessage(
+                failed.Count == 0 ? InUse : $"{InUse} · the password for {string.Join(", ", failed)} could not be saved",
+                failed.Count == 0 ? "Dim" : "Warn");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {

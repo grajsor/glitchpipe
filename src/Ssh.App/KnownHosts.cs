@@ -429,7 +429,7 @@ public sealed class KnownHosts
 
         if (removed > 0)
         {
-            if (added.Length > 0 && kept.Length > 0 && kept[^1] is not ('\n' or '\r'))
+            if (added.Length > 0 && kept.Length > 0 && kept[^1] != '\n')
             {
                 kept.Append('\n');
             }
