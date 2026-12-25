@@ -7820,7 +7820,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (Window.GetWindow(this) is MainWindow own && AppWindows.AnotherInFront(own))
+        if (Window.GetWindow(this) is MainWindow own && (own.TabsCovered || AppWindows.AnotherInFront(own)))
         {
             // Another of the app's windows is in front (Windows' view: WPF's IsActive lags):
             // any focus here, WPF's too (it still thinks this window holds the keyboard),
@@ -8212,7 +8212,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PasteBoxText.Clear(); // clipboard text does not linger in the box
         if (IsConnected && IsActive)
         {
-            FocusTerminal();
+            FocusTerminalByItself(); // a question or another box may have closed it
         }
     }
 
@@ -9596,6 +9596,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         ShowStatusLinks(true);
+        FocusTerminalByItself(); // the save offer's button may have had the keyboard
         AppSettings settings = AppSettings.Current;
         ReadRetrySettings();
         if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)

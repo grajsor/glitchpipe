@@ -89,6 +89,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _cardGuarded; // what is typed on does not answer it (PLAN.md 7),
     private bool _cardFollows; // nor a second Enter after the question before it,
     private long _cardKeyboardAt; // for a second from here
+    private bool _cardMoved; // a Tab among it was held back
     private long _cardKeyAt; // and until half a second without a key, or three seconds are over
     private Question? _cardAnswered;
     private long _cardAnsweredAt;
@@ -541,6 +542,11 @@ public partial class MainWindow : Window, ITabDragSink
         if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
         {
             _active?.RefreshFocus();
+        }
+
+        if (_drawerContent.IsKeyboardFocusWithin)
+        {
+            _ = Focus(); // it slides out for a moment yet, and a tab that opens now may have the keyboard
         }
     }
 
@@ -3123,6 +3129,11 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             ShowEmptyState();
+            if (place.HadKeyboard)
+            {
+                _ = Focus(); // the terminal took it along, and without it the app's own keys are dead
+            }
+
             return;
         }
 
@@ -4188,7 +4199,10 @@ public partial class MainWindow : Window, ITabDragSink
                 if (ReferenceEquals(_shownQuestion, current) && QuestionPopup.IsOpen)
                 {
                     BringQuestionCardToTop();
-                    TakeQuestionFocus(current, "question");
+                    if (GetFocus() != PopupHandle() || QuestionPopup.Child is not { IsKeyboardFocusWithin: true })
+                    {
+                        TakeQuestionFocus(current, "question"); // else a Tab pressed meanwhile would be undone, and Enter answer another button
+                    }
                 }
 
                 // A field's tooltip that goes now takes its window, and the main one, above the card.
@@ -4245,11 +4259,14 @@ public partial class MainWindow : Window, ITabDragSink
     /// each is a window of its own), nor another of the app's windows.
     /// </summary>
     internal bool TabMayTakeKeyboard =>
-        IsEnabled && !QuestionCardOpen && OpenSheet is null &&
+        !TabsCovered && !QuestionCardOpen &&
         (Keyboard.FocusedElement is not DependencyObject focused ||
             PresentationSource.FromDependencyObject(focused) is not { } source ||
             ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
         (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
+
+    /// <summary>No tab here takes the keyboard, asked to or not: a dialog has the window, or a sheet lies over the tabs.</summary>
+    internal bool TabsCovered => !IsEnabled || OpenSheet is not null;
 
     /// <summary>The import or export sheet that covers the tabs.</summary>
     private Overlay? OpenSheet => _importSheet is { IsOpen: true } ? _importSheet : _exportSheet is { IsOpen: true } ? _exportSheet : null;
@@ -4317,6 +4334,7 @@ public partial class MainWindow : Window, ITabDragSink
         _cardGuarded = _questions.Current?.Source == QuestionSource.App;
         _cardKeyboardAt = Environment.TickCount64;
         _cardKeyAt = 0;
+        _cardMoved = false;
     }
 
     /// <summary>
@@ -4332,14 +4350,24 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         long now = Environment.TickCount64;
-        if ((_cardFollows && e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down) ||
+        bool moves = e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down;
+        if ((_cardFollows && moves) ||
             (now - _cardKeyboardAt >= TypedOnMs && now - _cardKeyAt >= TypingPauseMs) ||
             now - _cardKeyboardAt >= TypedOnMostMs)
         {
+            if (_cardMoved && e.Key is Key.Enter or Key.Space)
+            {
+                // Meant for the button that Tab would have gone to, not for the one that has the keyboard.
+                _cardMoved = false;
+                _cardKeyAt = now;
+                return true;
+            }
+
             _cardGuarded = false;
             return false;
         }
 
+        _cardMoved |= moves;
         _cardKeyAt = now;
         return true;
     }
@@ -6388,7 +6416,16 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     private void TabMenu_Closed(object sender, RoutedEventArgs e) =>
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, GiveTabKeyboard);
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (Keyboard.FocusedElement is Button pill && AutomationProperties.GetAutomationId(pill) == "TabPill")
+            {
+                KeyboardBackToTab(); // the menu key on a pill: Escape goes back to the tab, not to the pill
+                return;
+            }
+
+            GiveTabKeyboard();
+        });
 
     private void TabMenu_PreviewKeyDown(object sender, KeyEventArgs e)
     {

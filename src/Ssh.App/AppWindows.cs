@@ -258,6 +258,11 @@ internal static class AppWindows
         }
 
         e.Handled = true;
+        if (field is Window)
+        {
+            return true; // nobody's place to type
+        }
+
         IInputElement? before = Held.TryGetValue(window, out HeldField? was) ? was.Before : FocusManager.GetFocusedElement(window);
         Held.AddOrUpdate(window, new HeldField(field, before));
         window.Activated -= GiveHeld;

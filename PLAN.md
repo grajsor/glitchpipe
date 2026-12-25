@@ -3058,9 +3058,11 @@ the defaults; a bad one, as above.
   A question the app asks by itself (a copy that meets a file, a signature, a
   changed key) is not answered by what is being typed: for the first second it has
   the keyboard, and on until half a second passes without a key (three seconds at
-  the most), it ignores every plain key but Escape. One that follows an answer (the next file of a copy) takes
-  Tab and the arrows at once, and then Enter and Space. One the user caused takes
-  them all at once. The window's own questions hang at the right,
+  the most), it ignores every plain key but Escape. After a Tab or an arrow it
+  ignored, the first Enter or Space is ignored too: it was meant for another button.
+  One that follows an answer (the next file of a copy) takes Tab and the arrows at
+  once, and then Enter and Space. One the user caused takes them all at once.
+  The window's own questions hang at the right,
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
   except a connected tab's close question: a press anywhere else in the app (another
