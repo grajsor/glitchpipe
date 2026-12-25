@@ -960,9 +960,10 @@ Its other states share the row:
   value column when the session can keep one, and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
   the tab the same way. What a jump host's server asks besides a password (a code)
-  comes on the same page: its words are the label, wrapped in the 144 column, and of
-  several lines all but the last stand in `Fg` 12 px over the full width above it;
-  the box is a plain one when the server wants the answer shown.
+  comes on the same page: its instruction and its question stand in `Fg` 12 px over the
+  full width between `user` and the box, at most 154 high (11 lines); longer ones scroll
+  and open at the end, where the question is. The box's label is `answer`, and the box is
+  a plain one when the server wants the answer shown.
   Catalogue: `18-rdp-login.png`.
 - **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
   6, The message page): the information icon, a heading and one fact a line, buttons at the

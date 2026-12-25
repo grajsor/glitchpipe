@@ -80,6 +80,12 @@ public sealed class AuthRequest
     /// </summary>
     public Action<string>? ShowLoginText { get; set; }
 
+    /// <summary>
+    /// The instruction of the keyboard-interactive request that asks now, sanitized as above: a page that asks has no
+    /// terminal above its question. Empty when there is none, and while the password method asks.
+    /// </summary>
+    public string Instruction { get; set; } = string.Empty;
+
     /// <summary>Display names of the keys offered, for refusal messages.</summary>
     public IReadOnlyList<string> KeyPaths { get; set; } = [];
 
@@ -2769,6 +2775,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             keyboard.AuthenticationPrompt += (_, e) =>
             {
                 ForgetRefusedKey();
+                auth.Instruction = KeyboardInteractivePolicy.LoginText(e.Instruction);
                 _ = ShowServerText(e.Instruction, KeyboardInteractivePolicy.MaxLoginTextLines);
                 foreach (AuthenticationPrompt prompt in e.Prompts)
                 {
@@ -2802,7 +2809,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         PromptedPasswordAuthenticationMethod MakePasswordMethod() =>
-            passwordMethod = new PromptedPasswordAuthenticationMethod(user, AnswerPassword, PasswordTries());
+            passwordMethod = new PromptedPasswordAuthenticationMethod(
+                user,
+                attempt =>
+                {
+                    auth.Instruction = string.Empty;
+                    return AnswerPassword(attempt);
+                },
+                PasswordTries());
 
         int PasswordTries() => auth.AskPassword is null ? 1 : 3;
 

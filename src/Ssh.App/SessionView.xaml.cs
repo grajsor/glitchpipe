@@ -394,6 +394,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         public string? Question { get; init; }
         public bool Echoed { get; init; }
 
+        /// <summary>What the server says above its question.</summary>
+        public string Instruction { get; } = Jump.Auth.Instruction;
+
         /// <summary>The refused password was the saved one.</summary>
         public bool SavedRefused { get; init; }
         public string? Answer { get; set; }
@@ -7241,7 +7244,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             lockUser: true,
             passphrase: request.Key is not null,
             question: request.Question,
-            echoed: request.Echoed);
+            echoed: request.Echoed,
+            instruction: request.Instruction);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
         _rdpJumpLoginDialog = dialog;
         SetBadge("asks", WarnBrush);
