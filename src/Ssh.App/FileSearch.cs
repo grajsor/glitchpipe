@@ -131,12 +131,9 @@ internal sealed class FileSearch(
     {
         if (channel is not null)
         {
-            await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+            await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
             {
-                if (file.Name is not ("." or ".."))
-                {
-                    yield return RemoteFiles.Entry(file);
-                }
+                yield return RemoteFiles.Entry(file);
             }
 
             yield break;

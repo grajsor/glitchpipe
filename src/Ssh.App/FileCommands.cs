@@ -638,9 +638,9 @@ public sealed class FileCommands(IFileDesk desk)
     private async Task ListRemoteFolderAsync(SftpClient channel, string folder, bool longFormat, bool all, int columns, CancellationToken stop)
     {
         var items = new List<RemoteItem>();
-        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+        await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
         {
-            if (file.Name is "." or ".." || (!all && file.Name.StartsWith('.')))
+            if (!all && file.Name.StartsWith('.'))
             {
                 continue;
             }
@@ -1384,13 +1384,8 @@ public sealed class FileCommands(IFileDesk desk)
 
         try
         {
-            await foreach (ISftpFile file in channel.ListDirectoryAsync(wildcardFolder, stop).ConfigureAwait(false))
+            await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, wildcardFolder, stop).ConfigureAwait(false))
             {
-                if (file.Name is "." or "..")
-                {
-                    continue;
-                }
-
                 if (FileWords.Matches(pattern, file.Name, ignoreCase: false))
                 {
                     items.Add(new RemoteItem(JoinRemote(wildcardFolder, file.Name), file.Name, file.IsDirectory, file.IsSymbolicLink,
@@ -1492,12 +1487,9 @@ public sealed class FileCommands(IFileDesk desk)
     {
         SftpClient channel = Channel();
         var names = new List<string>();
-        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, CancellationToken.None).ConfigureAwait(false))
+        await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, folder, CancellationToken.None).ConfigureAwait(false))
         {
-            if (file.Name is not ("." or ".."))
-            {
-                names.Add(file.Name);
-            }
+            names.Add(file.Name);
         }
 
         return names;

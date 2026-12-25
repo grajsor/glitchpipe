@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -226,6 +227,30 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
         return entries;
     }, own, stop);
+
+    /// <summary>
+    /// What a folder on the server holds, as it comes, without its own two dots. It throws when there are
+    /// more than <see cref="MostNames"/>: a list that never ends must not fill the memory.
+    /// </summary>
+    internal static async IAsyncEnumerable<ISftpFile> NamesAsync(ISftpClient channel, string folder, [EnumeratorCancellation] CancellationToken stop)
+    {
+        int names = 0;
+        await foreach (ISftpFile file in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+        {
+            if (file.Name is "." or "..")
+            {
+                continue;
+            }
+
+            names += CountOf(file.Name);
+            if (names > MostNames)
+            {
+                throw new IOException(TooManyNames);
+            }
+
+            yield return file;
+        }
+    }
 
     /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
     internal static FileEntry Entry(ISftpFile file)

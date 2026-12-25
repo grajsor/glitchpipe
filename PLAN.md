@@ -3392,7 +3392,8 @@ then `as a number`, a field that follows the boxes and they it, and after it
   The status says `changing permissions · 120 done` and at the end `permissions of
   <name> changed` or `permissions of 340 names changed`, with ` · 2 failed: <name>:
   <reason>` in `Bad` for the first; the pane then reads its folder again. A second Alt+Enter meanwhile
-  says `permissions are still being changed`. Closing the tab stops it. `Cancel` and Escape change nothing.
+  says `permissions are still being changed`. Escape in a list stops it when no copy runs, which it would stop first, and the status says so meanwhile, `changing permissions · 120 done · Esc stops`, and
+  after it `stopped · permissions of 120 names changed`; what is changed stays so. Closing the tab stops it too. In the dialog `Cancel` and Escape change nothing.
 
 **Search** (2026-12-23; drawn and picked): Alt+F7, or `Search…` in the `≡` menu, opens the window `search`:
 `in`, the folder of that side; `name`; `with this text`; the box `also in the folders inside`, on; a list of what was found
@@ -3403,9 +3404,9 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   UTF-16 when the file starts with its mark, ignoring case, in files of any size; with a text no folder is found. Both empty say `type a name
   or a text`.
 - What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
-  channel of its own; the window stays usable and a copy goes on. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
-  text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, none in the server's `/proc` and none the list gives 0 bytes (some of
-  those never end); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
+  channel of its own, several folders at a time there, those nearest the top first; the window, the terminal and a copy go on. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
+  text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, on the server none in `/proc` and none the list gives 0 bytes (some of
+  those never end; on this PC the list can be behind for a file that a program has open, so they are); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
 - `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
   file. `F3 View` (F3) shows a file in the viewer or the program Settings names; when the app's viewer closes, the window is back as it was.
 - Closing the window (Escape, `Close`, `×`) stops a search and keeps what was found: opened again while that side is in the folder
@@ -3440,7 +3441,7 @@ with more than one marked opens a window `rename 4 files in <folder>` (`3 files 
 - A tab whose connection is lost meanwhile says `stopped: connection lost`, and what was renamed is listed so.
 
 **Synchronise** (2026-12-23; drawn and picked): `Synchronise…` in the `≡` menu, and in the row a compare shows, opens a window
-for the two folders shown: `synchronise <folder> and <folder>`, a server's with its host before it; `which way`; the box `also the folders inside`, on; one list of what differs, the left
+for the two folders shown: `synchronise <folder> and <folder>`, a server's with its host before it; `which way`; the box `also the folders inside`, on; `skip`; one list of what differs, the left
 pane's file, the arrow and the right pane's, each with size and time; a line that counts; `Start` and `Cancel`.
 - **Which way:** `both ways, the newest wins` (at first), `only to <right>`, `only to <left>`, `make <right> exactly like <left>` and
   `make <left> exactly like <right>`; the names are the sides', or `the left side` and `the right side` when they are the same. Both ways: the
@@ -3450,14 +3451,21 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   on both sides at every depth. A folder that only one side has is one line, `img\ · 12 files`, and goes with everything in it; it is read to the
   bottom all the same. A file here that has a partner is asked for its size and time itself: Windows' list of a folder is behind for a file a program
   still has open, or one changed through another hard link. Compare does the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
-  (`3 links left out`), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
+  (`3 links left out`; one that WSL made on a Windows drive is a link too), and a folder with a link in it is never deleted; a file on one side with the name of a folder on the other is shown and always left alone.
+- **`skip`** takes names to leave out as the copy dialog's does (`.git/; node_modules/; *.log`, a `/` at the end for folders). What it names is left out on both sides before it is read, at every depth,
+  and counted, `5 left out`, a folder as one; a folder with something left out in it is never deleted. A changed `skip` reads both sides again, when typing has stopped for a moment or at Enter, which
+  does not start then; a pattern that is none is said as in the copy dialog, and `Start` is off. The field keeps its text for the tab's next synchronise.
+- **Size and time** of both files stand in the line. Two short times that read the same are shown longer on both sides, `3 dec 14:05`, `2025-06-01`, and with the hour when that is the same too. A file that
+  an older one is to replace has ` · newer` in `Warn` behind its time.
 - **The arrow:** `→` in `Ok`, `←` in `Warn`, `?` in `Bad` (the same time and another size, so nothing says which is right), `–` in `Dim` for left alone, `×` in
   `Bad` on the side where it is deleted. A click on it, or Space on the line, goes to the next one that is possible there; Enter on a line does nothing. A line changed by hand stays so until
-  `which way` or the box changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none. Every number is of files, those in whole folders too; a folder with no file in it counts as one.
+  `which way`, the box or `skip` changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none; behind the files that go to a side stands in `Warn` how many go over a newer one, `, 1 older than what it replaces` (`2 older than what they replace`). Every number is of files, those in whole folders too; a folder with no file in it counts as one.
 - Both folders are read in the background, `reading · 120 folders`; `Start` is off until then and when there is nothing to do. What is still `?` is left alone. A
   folder that could not be read is said, and nothing in it is copied or deleted, on either side.
-- **Start** closes the window. With files to delete it asks first, in the header bar: `copy 3 and delete 2 on web-01? it cannot be undone` (on this PC: `… move 2 to the Recycle Bin?`),
-  Cancel the default. Then it is a copy like any other: its row, its stopping, its list of failures. Copies come first; the deletes only when every copy is done
+- **Start** closes the window. With files to delete, or a newer file to be replaced by an older one, it asks first, in the window (2026-12-25; drawn and picked): the list shows only those lines, their arrows
+  off like the fields above, and the line under it asks in `Warn` `copy 13, replace 1 newer file with an older one and delete 1 on web-01? it cannot be undone` (each part left out when there is none; on this PC
+  `… move 2 to the Recycle Bin?`, and `it cannot be undone` only when something is replaced so or deleted on a server), with `Copy and Delete`, `Copy` or `Delete`, whichever it does, and `Back`, which has the
+  keyboard. `Back` or Escape shows the whole list as it was, every arrow turned by hand too; `×` closes the window. Then it is a copy like any other: its row, its stopping, its list of failures. Copies come first; the deletes only when every copy is done
   and none has failed, was skipped or was stopped, and otherwise the status says `nothing deleted: not everything was copied`. A copy that only could not keep the old file's access rules (7.1) is done.
 - **Nothing is replaced or deleted that is not as the list showed it:** a file whose size or time has changed since, on the side that is written to, is left alone and counted as a failure, `<name>: changed
   meanwhile`; so is a file that has come where the list had none, and a folder to delete in which anything is new or changed. This is looked at right before
@@ -3465,7 +3473,6 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
 - A file on the server that a copy from this tab left half written (`incomplete on the server`, below) is newer than the whole one here. It is shown and always left alone,
   `a copy over it was cut: check it and copy it again`, until a copy has written it whole or both sides are the same. A folder that only the server has is left alone too when one is in it,
   `a cut copy left a file in it half: check it and copy it again`: copied, it would be here as a whole one, and it may be the only one there is.
-- A question about an earlier list goes when the window is opened again or another list is started: `Delete` always does the list it was asked for last.
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
 
@@ -3657,7 +3664,8 @@ the server, what is in a copied folder was listed just before, and is not asked 
 continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
-folder are skipped `a link`, and a device or pipe is `not a file`. The changed
+folder are skipped `a link`, and a device or pipe is `not a file`. A file the server does not answer for
+within a minute fails, and so may those that go beside it on the same channel; the next ones go on over a new channel. The changed
 time is kept; a download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
 VPN). On the server, a copy goes from one folder to another of the same server:
@@ -3970,7 +3978,8 @@ cannot be read) the tab opens a new one the same way, at most one every 15 s,
 and says why meanwhile: `connection lost · <refusal>`, or `… · the server closed
 the file transfer`. Copies, searches and commands have channels of their own and
 go on while the connection is there, and why a folder could not be read stays on
-the line. Nothing that is asked of a server holds up the window, not even one
+the line. A server that allows no further channel for one of them is said as
+`the server allows no more channels on this connection · close another file tab or wait for a copy`. Nothing that is asked of a server holds up the window, not even one
 that takes nothing more. If the terminal
 tab is closed or now reaches another server (another user, address or port; or, at the same address, another host key by
 another way in: two customers' networks can both have a 10.0.0.5), the file tab says `connection lost
@@ -4024,9 +4033,13 @@ an unknown word is `<word>: no such command · help lists them`. `rm` refuses
 `/`, `.`, `..` and the server pane's folder or any folder above it, however it
 is written: `<word>: you are in it`; a link is deleted, never followed, at any
 depth. `chmod`, `chown` and `chgrp` resolve a link and change its target;
-`rename` and `ln -s` act on the link itself. Tab completes a command or a name
+`rename` and `ln -s` act on the link itself. Three digits for `chmod` leave a folder's set-user and set-group bits as they are, as in
+a shell on Linux; four set them. An unquoted `~` or `~/` at the start of what `ln -s` points to is the home folder; the rest stays as typed.
+`get` and `mget` skip what is no file, folder or link, `not a file`, as the panes do. A name typed with its dot is listed (`ls .bashrc`);
+`ls -l` shows the time of this year's files and the date with the year of older ones. A command that needs a name and has none says so, `rm: a name is needed`. Tab completes a command or a name
 on the side the command uses for that word, quoting the whole path and keeping a folder's
-quote open, keeping the typed folder and matching the server's case; several names give their common beginning or a list. A word runs to
+quote open, keeping the typed folder and matching the server's case; several names give their common beginning or a list; at the first letter of a word it puts a name before it. The next key or Ctrl+C gives up a Tab that
+still waits for the server. A wide character (Chinese, Japanese, Korean, emoji) counts as the two cells it takes, so the caret is always in sight. A word runs to
 the next blank, as in a shell (`"my dir"/*` is one name), and any quoted part
 makes it literal: no wildcard, and a quoted `~` alone is a name, never home, before a `/` too (`"~"/x`). A file or folder that is
 really named `~` is written `./~`, by Tab and by Ctrl+Enter, since `"~/` is home.

@@ -159,9 +159,9 @@ internal sealed class FolderSizes
                 {
                     if (channel is not null)
                     {
-                        await foreach (ISftpFile child in channel.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+                        await foreach (ISftpFile child in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
                         {
-                            if (child.Name is "." or ".." || child.IsSymbolicLink)
+                            if (child.IsSymbolicLink)
                             {
                                 continue;
                             }
