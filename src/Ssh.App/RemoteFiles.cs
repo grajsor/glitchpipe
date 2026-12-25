@@ -401,7 +401,17 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
     public SftpClient OpenCopyChannel()
     {
-        SftpClient channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout);
+        SftpClient channel;
+        try
+        {
+            channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout);
+        }
+        catch (SshException ex) when (HasConnection && ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal))
+        {
+            // Of the same kind, by which every caller goes. SSH.NET has none of its own for this and says only how often it tried.
+            throw new SshException("the server allows no more channels on this connection · close another file tab or wait for a copy", ex);
+        }
+
         channel.LiteralPaths = true;
         channel.OperationTimeout = TimeSpan.FromSeconds(60);
         return channel;
