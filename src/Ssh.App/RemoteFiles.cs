@@ -398,6 +398,9 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return watch.Elapsed;
     }
 
+    /// <summary>How long a copy waits for one answer.</summary>
+    internal static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(60);
+
     /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
     public SftpClient OpenCopyChannel()
     {
@@ -413,7 +416,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
 
         channel.LiteralPaths = true;
-        channel.OperationTimeout = TimeSpan.FromSeconds(60);
+        channel.OperationTimeout = AnswerWait;
         return channel;
     }
 

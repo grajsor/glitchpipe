@@ -1588,16 +1588,24 @@ public sealed partial class CopyQueue
         return SameFolderProbe.Different;
     }
 
-    private async Task TryDeleteServerFileAsync(string path)
+    /// <summary>Removes a part this copy made, now or, when the server does not answer, at the batch's end.</summary>
+    private async Task TryDeleteServerFileAsync(string part)
     {
-        using CancellationTokenSource limit = CleanUpLimit();
-        try
+        if (CurrentItem.Value?.Silence is null)
         {
-            await Channel().DeleteFileAsync(path, limit.Token).ConfigureAwait(false);
+            try
+            {
+                await Channel().DeleteFileAsync(part, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                LeaveIfSilent(ex);
+            }
         }
-        catch (Exception ex) when (ex is SshException or IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+
+        if (CurrentItem.Value?.Silence is not null)
         {
-            LeaveIfSilent(limit.IsCancellationRequested ? new TimeoutException() : ex);
+            _partsLeft.Enqueue(part);
         }
     }
 
