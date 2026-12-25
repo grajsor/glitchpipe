@@ -28,10 +28,13 @@ public partial class FilePane
     private FileRow? _hiddenCursor;
 
     /// <summary>
-    /// The row the keyboard is on, <c>..</c> too; null when there is none. One that stands in for a row the filter hides
-    /// counts only when it is selected: else nothing on the screen says that it is the one.
+    /// The row the keyboard is on, <c>..</c> too. While it is elsewhere, on the command line say, no row has the frame: then
+    /// the one selected row, and null for several, as nothing on the screen says which.
     /// </summary>
-    internal FileEntry? KeyboardRow => _hiddenCursor is null || List.SelectedItems.Contains(_cursor) ? _cursor?.Entry : null;
+    internal FileEntry? KeyboardRow =>
+        _cursor is not null && List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocusWithin: true } ? _cursor.Entry
+        : List.SelectedItems.Count == 1 ? ((FileRow)List.SelectedItems[0]!).Entry
+        : null;
 
     private void InitFilter()
     {
@@ -129,7 +132,23 @@ public partial class FilePane
         FilterField.Clear();
     }
 
-    private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => LeaveFilter(e);
+
+    /// <summary>From a question or a menu the keyboard may go elsewhere in the tab, and not back to the field it came from.</summary>
+    internal void LeaveFields(KeyboardFocusChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.NewFocus, PathField) && !ComesBack(PathField, e))
+        {
+            ShowPath();
+        }
+
+        if (!ReferenceEquals(e.NewFocus, FilterField))
+        {
+            LeaveFilter(e);
+        }
+    }
+
+    private void LeaveFilter(KeyboardFocusChangedEventArgs e)
     {
         if (ComesBack(FilterField, e))
         {

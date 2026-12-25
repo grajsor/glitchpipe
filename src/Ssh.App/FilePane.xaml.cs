@@ -231,7 +231,7 @@ public partial class FilePane : UserControl
             _listing = false;
             _going = null;
             _reloadAfter = false;
-            SetComing(null);
+            EndOpening(opening);
             LastFailure = null;
             _watcher?.Dispose();
             _watcher = null;
@@ -266,7 +266,8 @@ public partial class FilePane : UserControl
             _opening = false;
             _listing = false;
             _going = null;
-            SetComing(null);
+            _selectAfter = null;
+            EndOpening(opening);
             LastFailure = reason;
             if (_reloadAfter)
             {
@@ -283,7 +284,8 @@ public partial class FilePane : UserControl
         }
     }
 
-    public async Task<string?> GoAsync(string folder, bool quiet = false)
+    /// <param name="row">Selected when the folder is there; of a folder that does not open, or is overtaken, nothing is left.</param>
+    public async Task<string?> GoAsync(string folder, bool quiet = false, string? row = null)
     {
         if (_stopped)
         {
@@ -298,6 +300,11 @@ public partial class FilePane : UserControl
 
         int generation = ++_generation;
         Opening? opening = BeginOpening(Side, folder, place: null);
+        if (opening is not null || row is not null)
+        {
+            _selectAfter = row;
+        }
+
         bool? shown = null;
         _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
         _listing = true;
@@ -313,7 +320,7 @@ public partial class FilePane : UserControl
             _opening = false;
             _listing = false;
             _reloadAfter = false;
-            SetComing(null);
+            EndOpening(opening);
             LastFailure = null;
             shown = true;
             bool same = string.Equals(Folder, folder, StringComparison.Ordinal) && SameSide(_builtSide, Side);
@@ -365,7 +372,7 @@ public partial class FilePane : UserControl
                 shown = false;
                 _opening = false;
                 _listing = false;
-                SetComing(null);
+                EndOpening(opening);
                 LastFailure = reason;
                 if (_reloadAfter)
                 {
@@ -586,19 +593,20 @@ public partial class FilePane : UserControl
             return;
         }
 
+        string? row;
         if (Side is LocalFiles)
         {
             // A drive's row is called D:\.
-            _selectAfter = parent.Length == 0 ? Path.GetPathRoot(Folder) : Path.GetFileName(Folder.TrimEnd('\\', '/'));
+            row = parent.Length == 0 ? Path.GetPathRoot(Folder) : Path.GetFileName(Folder.TrimEnd('\\', '/'));
         }
         else
         {
             // Here a \ is a letter like any other.
             string folder = Folder.TrimEnd('/');
-            _selectAfter = folder[(folder.LastIndexOf('/') + 1)..];
+            row = folder[(folder.LastIndexOf('/') + 1)..];
         }
 
-        await GoAsync(parent).ConfigureAwait(true);
+        await GoAsync(parent, row: row).ConfigureAwait(true);
     }
 
     /// <summary>True when a fresh listing of this folder holds exactly the rows there are.</summary>
@@ -1808,6 +1816,23 @@ public partial class FilePane : UserControl
         IFileSide side = Side;
         bool local = side is LocalFiles;
         string from = Folder;
+        Opening asked = Ask(side, typed);
+        try
+        {
+            await GoAskedAsync(asked, side, local, from, typed).ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_asked, asked))
+            {
+                SetAsked(null);
+            }
+        }
+    }
+
+    /// <summary>Whatever is asked of the pane after this path, and Escape, takes <paramref name="asked"/> away: then nothing more comes of it.</summary>
+    private async Task GoAskedAsync(Opening asked, IFileSide side, bool local, string from, string typed)
+    {
         string path = typed.Trim();
         if (path.Length > 2 && path[0] is '"' or '\'' && path[^1] == path[0])
         {
@@ -1826,15 +1851,20 @@ public partial class FilePane : UserControl
             path = typed;
         }
 
+        if (!ReferenceEquals(_asked, asked))
+        {
+            return;
+        }
+
         string folder = path;
         string? reason;
         int generation = _generation;
         try
         {
             folder = await side.ResolveAsync(path, from).ConfigureAwait(true);
-            if (!ReferenceEquals(side, Side))
+            if (!ReferenceEquals(_asked, asked) || !ReferenceEquals(side, Side))
             {
-                // The panes swapped meanwhile, and the path is not one of this side.
+                // Overtaken, or the panes swapped meanwhile and the path is not one of this side.
                 return;
             }
 
@@ -1859,10 +1889,21 @@ public partial class FilePane : UserControl
             return;
         }
 
-        (string Folder, string? Name)? found = await LocateAsync(side, path, from).ConfigureAwait(true);
-        if (!ReferenceEquals(side, Side) || (generation != _generation && !Shows(local, from)))
+        if (!ReferenceEquals(_asked, asked))
         {
-            // Overtaken; a folder that was only read again is no other one.
+            if (_asked is not null || _coming is not null || (generation != _generation && !Shows(local, from)))
+            {
+                // Overtaken; a folder that was only read again is no other one.
+                return;
+            }
+
+            // The list that failed has ended it: it goes on.
+            SetAsked(asked);
+        }
+
+        (string Folder, string? Name)? found = await LocateAsync(side, path, from).ConfigureAwait(true);
+        if (!ReferenceEquals(_asked, asked) || !ReferenceEquals(side, Side))
+        {
             return;
         }
 
@@ -1876,8 +1917,7 @@ public partial class FilePane : UserControl
         string holder = string.Equals(file.Folder, Folder, NameComparison) ? Folder : file.Folder;
         if (!Shows(local, holder) || Named(_every, name) is null)
         {
-            _selectAfter = name;
-            if (await GoAsync(holder).ConfigureAwait(true) is not null || !Shows(local, holder))
+            if (await GoAsync(holder, row: name).ConfigureAwait(true) is not null || !Shows(local, holder))
             {
                 return;
             }

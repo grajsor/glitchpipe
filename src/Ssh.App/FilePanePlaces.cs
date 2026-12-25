@@ -157,6 +157,7 @@ public partial class FilePane
         _listing = false;
         _reloadAfter = false;
         _going = null;
+        _asked = null;
         SetComing(null);
         _selectAfter = shown.SelectAfter;
         _dragStart = null;

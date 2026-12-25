@@ -831,7 +831,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         FileWord source = words[0];
         string? target = words.Length > 1 ? words[1].Text : null;
-        if (HereFolder.Length == 0 && !Path.IsPathRooted(desk.Here.Filled(source.Text, HereFolder)) && !source.Text.StartsWith('~'))
+        if (IsInNoFolder(source))
         {
             desk.Print("put: a full path is needed");
             return;
@@ -876,6 +876,9 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
+    /// <summary>A name without its folder, while the pane shows the drives.</summary>
+    private bool IsInNoFolder(FileWord word) => HereFolder.Length == 0 && !Path.IsPathRooted(desk.Here.Filled(word.Text, HereFolder));
+
     private async Task MultiCopyAsync(bool server, FileWord[] args, CancellationToken stop)
     {
         if (!TryFlags(server ? "mget" : "mput", args, "r", out string flags, out FileWord[] words))
@@ -893,6 +896,12 @@ public sealed class FileCommands(IFileDesk desk)
         if (server && HereFolder.Length == 0)
         {
             desk.Print("the drives cannot take a copy");
+            return;
+        }
+
+        if (!server && words.Any(IsInNoFolder))
+        {
+            desk.Print("mput: a full path is needed");
             return;
         }
 
@@ -1446,7 +1455,8 @@ public sealed class FileCommands(IFileDesk desk)
             return (HereFolder, null, null);
         }
 
-        bool slash = target.EndsWith('/') || target.EndsWith('\\');
+        string filled = desk.Here.Filled(target, HereFolder);
+        bool slash = filled.EndsWith('/') || filled.EndsWith('\\');
         string resolved = await HereAsync(target).ConfigureAwait(false);
         if (Directory.Exists(resolved))
         {

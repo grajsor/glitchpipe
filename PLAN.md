@@ -3191,14 +3191,14 @@ back and forward buttons over a pane go back and forward in it (below). A name, 
 column that is made wider or narrower keeps that width while the tab is open (a double-click on its edge fits it to what the rows need), and `name` takes what
 the others leave, at least 180 px, and has no edge of its own to drag; Ctrl+U takes the widths along. A path field's Enter goes
 there. It takes what people paste: a file's path (or a link's to one) shows its folder with the file selected and
-the keyboard on it; quotes around the whole path are left out; on this PC `%APPDATA%` and the like are filled in, `C:` is that drive's top, `\sub` is on the
+the keyboard on it; quotes around the whole path are left out; on this PC `%APPDATA%` and the like are filled in (not in a name that is there with its signs; the copy dialog fills in the folder and takes the name as it is typed), `C:` is that drive's top, `\sub` is on the
 pane's own drive, `D:sub` is refused with `type the whole path`, and a separator at the end makes no difference (the same rules on the
 command line, but for the quotes, which are its own). Escape puts the old path back; so does leaving the field without Enter (not for another
 program or its own menu), and so does a key that acts on the rows: what stands over them is always their folder. A folder that cannot be opened says
 `<folder>: <reason>` in `Bad` and the pane stays where it was; on this PC so does one whose name ends with a dot or a
 space, and `F3` and `F4` on such a file: Windows drops that end, and would open the neighbour without it; a slow listing
-overtaken by a newer one is given up. A folder that is not there after half a second says `opening <folder> …` until it is, and
-opening it again meanwhile does nothing; Escape gives it up, before it stops a copy, and the pane stays where it was. `changed` shows the time for today, day and month within about six months, also over a new year, and else
+overtaken by a newer one is given up. A folder that is not there after half a second, a typed path from its Enter on, says `opening <folder> …` until it is, and
+opening it again meanwhile does nothing; Escape gives it up, before it stops a copy (an open filter closes first), and the pane stays where it was; so does anything else asked of the pane. `changed` shows the time for today, day and month within about six months, also over a new year, and else
 the year; at midnight the rows shown are drawn anew.
 The status is `connected · <host>`; one selected file adds ` · <name>, <size>`, a folder its name alone until Space has counted it, a link
 ` · <name> → <where it points>` (a server is asked for that once the row has been selected for a moment; a local listing asks only on a reparse point);
@@ -3845,7 +3845,7 @@ connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
 **Viewing:** `F3 View` (or `View` in the row menu, or Enter or a double-click on it) shows a file, from either
-pane; `F3` and `F4` take the row the keyboard is on, whatever is marked, and the row menu's `View` and `Edit` the one row the menu is for (grey for
+pane; `F3` and `F4` take the row the keyboard is on, whatever is marked (while it is elsewhere, on the command line say, the one marked row, and with several `select a file to view`), and the row menu's `View` and `Edit` the one row the menu is for (grey for
 several); a link to a file shows the file it points to; a folder, a link to
 anything else or `..` says `only a file can be viewed` in `Warn`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,

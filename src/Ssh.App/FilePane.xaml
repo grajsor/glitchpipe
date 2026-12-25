@@ -144,14 +144,16 @@
                         <GridViewColumn x:Name="SizeColumn" Header="size" Width="68" HeaderContainerStyle="{StaticResource FileHeadingRight}">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource RowNote}" TextAlignment="Right" />
+                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource RowNote}" TextAlignment="Right" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding SizeText}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="PermissionsColumn" Header="permissions" Width="92">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Permissions}" Style="{StaticResource RowNote}" />
+                                    <TextBlock Text="{Binding Permissions}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Permissions}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

@@ -44,20 +44,36 @@ public sealed class LocalFiles : IFileSide
         Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path) && !IsDrive(path) && (path[0] is not ('\\' or '/') || current.Length == 0);
 
     /// <summary>
-    /// <c>%APPDATA%</c> and the like filled in, unless something is there under that very name: Copy
-    /// Path writes it so, and it could not be reached in any other way.
+    /// <c>~</c>, <c>%APPDATA%</c> and the like filled in; not a name of the path that is there with its signs: Copy Path
+    /// writes it so, and it could not be reached in any other way.
     /// </summary>
-    internal string Filled(string path, string current)
+    internal string Filled(string typed, string current)
     {
-        string filled = Environment.ExpandEnvironmentVariables(path);
-        if (filled == path)
+        string path = typed == "~" ? Home
+            : typed.StartsWith("~/", StringComparison.Ordinal) || typed.StartsWith("~\\", StringComparison.Ordinal) ? Path.Join(Home, typed[2..])
+            : typed;
+        if (Environment.ExpandEnvironmentVariables(path) == path)
         {
             return path;
         }
 
-        // What comes after the name with the signs may be new, or a pattern.
-        int end = path.IndexOfAny(['\\', '/'], path.LastIndexOf('%'));
-        return Path.Exists(Path.GetFullPath(end < 0 ? path : path[..end], current.Length == 0 ? Home : current)) ? path : filled;
+        var filled = new System.Text.StringBuilder(path.Length);
+        for (int start = 0; start < path.Length;)
+        {
+            int separator = path.IndexOfAny(['\\', '/'], start);
+            int end = separator < 0 ? path.Length : separator;
+            string name = path[start..end];
+            string value = Environment.ExpandEnvironmentVariables(name);
+            _ = filled.Append(value == name || Path.Exists(Path.GetFullPath(filled + name, current.Length == 0 ? Home : current)) ? name : value);
+            if (separator >= 0)
+            {
+                _ = filled.Append(path[separator]);
+            }
+
+            start = end + 1;
+        }
+
+        return filled.ToString();
     }
 
     // Off the caller's thread, which may be the window's: a name with % is looked for.
@@ -65,17 +81,7 @@ public sealed class LocalFiles : IFileSide
 
     private string Resolve(string typed, string current)
     {
-        string path = typed;
-        if (path.Length == 0 || path == "~")
-        {
-            path = Home;
-        }
-        else if (path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            path = Path.Combine(Home, path[2..]);
-        }
-
-        path = Filled(path, current);
+        string path = typed.Length == 0 ? Home : Filled(typed, current);
         if (IsDrive(path))
         {
             path += "\\";

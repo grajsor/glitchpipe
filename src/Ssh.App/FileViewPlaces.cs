@@ -60,11 +60,12 @@ public partial class FileView
 
     /// <summary>
     /// A folder is not there after half a second: said until it is, then the line is the usual one again, or the
-    /// reason that it did not open. An open viewer's line stays.
+    /// reason that it did not open. An open viewer's line stays, and what the line says of the pane in use too while
+    /// it is the other one that opens.
     /// </summary>
     private void SayOpening()
     {
-        if (!_disposed && !_viewerOpen && (LeftPane.LateFolder is not null || RightPane.LateFolder is not null || SelectionShown))
+        if (!_disposed && !_viewerOpen && (_activePane.LateFolder is not null || SelectionShown))
         {
             UpdateStatus();
         }

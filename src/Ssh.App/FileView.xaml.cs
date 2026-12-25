@@ -183,7 +183,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.FolderChanged += () => OnPaneFolderChanged(RightPane);
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
-        Console.PaneRequested += () => _activePane?.FocusList();
+        Console.PaneRequested += () => _activePane?.FocusRowInSight();
         Console.PaneKey += RunKey;
         LeftPane.Failed += ShowFailed;
         RightPane.Failed += ShowFailed;
@@ -221,6 +221,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             {
                 CancelName(focus: false);
             }
+
+            LeftPane.LeaveFields(e);
+            RightPane.LeaveFields(e);
         }), handledEventsToo: true);
         StatusLine.SizeChanged += (_, _) => ShowWholeLine();
         FindBar.Attach(Viewer);
@@ -253,6 +256,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
                 ActivatePane(RightPane);
                 UpdatePrompt();
+                if (SelectionShown && LeftPane.LastFailure is { } reason)
+                {
+                    // The right one was slow, and `opening …` took the line.
+                    ShowFailed($"{LeftPane.Folder}: {reason}");
+                }
 
                 // The folders came when they did: not from the drawer, say, or a path typed meanwhile.
                 if (Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false } &&
@@ -2272,7 +2280,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _editStatus = null;
         }
 
-        UpdateStatus();
+        if (!_viewerOpen)
+        {
+            // Else the line is the viewer's: closing it writes this one.
+            UpdateStatus();
+        }
     }
 
     private bool _viewerOpen;
@@ -3022,7 +3034,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string newName = NameField.Text;
         NameMode mode = _nameMode;
         FileEntry? entry = _nameEntry;
-        IFileSide side = _nameSide ?? pane.Side;
+
+        // The server's side as it is now: the tab may have connected again while the name was typed.
+        IFileSide side = _nameSide is RemoteFiles ? _files : _nameSide ?? pane.Side;
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
@@ -3050,7 +3064,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
-            ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
+            // "already there" is said of the new name; anything else may be about either.
+            string reason = OneLine(ex.Message);
+            string about = mode == NameMode.Rename && reason != "already there" ? $"{entry!.Name} to {newName}" : newName;
+            ShowStatus($"{about}: {reason}", "Bad");
         }
     }
 
@@ -3079,9 +3096,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         e.Handled = true;
-        if (e.IsRepeat)
+        if (IsHeld(e))
         {
-            // Held on from the question it answered: one press does one thing.
+            // Held on from the question it answered, or from another program: one press does one thing.
             return;
         }
 
@@ -3158,7 +3175,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FilePanes, e))
         {
             e.Handled = true;
-            _activePane.FocusList();
+            _activePane.FocusRowInSight();
             return;
         }
 
@@ -3223,7 +3240,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             e.Handled = true;
             ActivatePane(ReferenceEquals(_activePane, LeftPane) ? RightPane : LeftPane);
-            _activePane.FocusList();
+            _activePane.FocusRowInSight();
         }
     }
 }
