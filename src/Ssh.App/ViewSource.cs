@@ -12,7 +12,11 @@ public interface IViewSource : IDisposable
 {
     string Name { get; }
 
+    /// <summary>As it was at the open, or when it was last asked for.</summary>
     long Length { get; }
+
+    /// <summary>Asks how long the file is now: a log grows, and one that is rotated in place gets short.</summary>
+    Task<long> LengthNowAsync(CancellationToken cancellationToken);
 
     Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken);
 
@@ -24,6 +28,89 @@ public interface IViewSource : IDisposable
     Stream OpenForFind();
 }
 
+/// <summary>
+/// What a file held when it was opened whose size is given as 0, as for all those under <c>/proc</c>: each read of one makes
+/// it anew, so its parts would not fit together either.
+/// </summary>
+internal sealed class HeldViewSource : IViewSource
+{
+    private const int Most = 16 * 1024 * 1024;
+
+    /// <summary>One that never ends, as a log of the kernel's does, shows what came until then.</summary>
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(10);
+
+    private readonly byte[] _held;
+
+    private HeldViewSource(string name, byte[] held, bool isWhole)
+    {
+        Name = name;
+        _held = held;
+        IsWhole = isWhole;
+    }
+
+    /// <summary>False: there was more than is held, or it did not end in time.</summary>
+    public bool IsWhole { get; }
+
+    /// <summary>The source itself when it has a size, or when there is nothing in it; it waits on the file, not for the window's thread.</summary>
+    public static async Task<IViewSource> IfSizelessAsync(IViewSource source)
+    {
+        if (source.Length > 0)
+        {
+            return source;
+        }
+
+        var held = new MemoryStream();
+        byte[] piece = new byte[64 * 1024];
+        using var stop = new CancellationTokenSource(Longest);
+        bool isWhole = false;
+        try
+        {
+            while (!isWhole && held.Length < Most)
+            {
+                int read = await source.ReadAsync(held.Length, piece, stop.Token).ConfigureAwait(false);
+                held.Write(piece, 0, read);
+                isWhole = read == 0;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // What came is shown.
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
+
+        if (held.Length == 0)
+        {
+            return source;
+        }
+
+        source.Dispose();
+        return new HeldViewSource(source.Name, held.ToArray(), isWhole);
+    }
+
+    public string Name { get; }
+
+    public long Length => _held.Length;
+
+    public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.FromResult(Length);
+
+    public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        int read = (int)Math.Clamp(_held.Length - offset, 0, buffer.Length);
+        _held.AsMemory((int)Math.Min(offset, _held.Length), read).CopyTo(buffer);
+        return Task.FromResult(read);
+    }
+
+    public Stream OpenForFind() => new MemoryStream(_held, writable: false);
+
+    public void Dispose()
+    {
+    }
+}
+
 /// <summary>A file on this PC; a network share is read as Windows reads it (PLAN.md 7.1).</summary>
 public sealed class LocalViewSource : IViewSource
 {
@@ -33,15 +120,18 @@ public sealed class LocalViewSource : IViewSource
     private LocalViewSource(string path)
     {
         _path = path;
-        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared);
+        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared, bufferSize: 0); // what it holds may be written anew
     }
 
     /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
-    public static Task<IViewSource> OpenAsync(string path) => Task.Run<IViewSource>(() => new LocalViewSource(path));
+    public static Task<IViewSource> OpenAsync(string path) =>
+        Task.Run(() => HeldViewSource.IfSizelessAsync(new LocalViewSource(path)));
 
     public string Name => Path.GetFileName(_path);
 
     public long Length => _stream.Length;
+
+    public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.Run(() => Length, cancellationToken);
 
     public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken)
     {
@@ -80,6 +170,13 @@ public sealed class RemoteViewSource : IViewSource
     private readonly SftpFileStream _stream;
     private readonly string _path;
 
+    /// <summary>
+    /// SSH.NET keeps what it has read ahead, the file's end or a refusal too, until it is to read elsewhere: the
+    /// file may have grown since then, or may be read now.
+    /// </summary>
+    private bool _askAnew;
+    private int _readsOn;
+
     private RemoteViewSource(RemoteFiles files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
@@ -90,9 +187,6 @@ public sealed class RemoteViewSource : IViewSource
         {
             Length = (long)_channel.GetAttributes(path).Size;
             _stream = _channel.OpenRead(path);
-            // The viewer needs the window around the top row, not the hundred
-            // reads SSH.NET fetches past it on every seek (vetting G-12).
-            _stream.MaxReadAhead = 4;
         }
         catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
         {
@@ -103,27 +197,54 @@ public sealed class RemoteViewSource : IViewSource
 
     /// <summary>Opens the channel and the file off the UI thread; a failure throws from the task.</summary>
     public static Task<IViewSource> OpenAsync(RemoteFiles files, string path) =>
-        Task.Run<IViewSource>(() => new RemoteViewSource(files, path));
+        Task.Run(() => HeldViewSource.IfSizelessAsync(new RemoteViewSource(files, path)));
 
     public string Name { get; }
 
-    public long Length { get; }
+    public long Length { get; private set; }
+
+    /// <summary>Of the file that is open: a log rotated since then has another one at its path.</summary>
+    public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.Run(
+        () =>
+        {
+            try
+            {
+                _askAnew = true;
+                return Length = _stream.Length;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                throw new IOException(ex.Message, ex);
+            }
+        },
+        cancellationToken);
 
     /// <summary>Off the caller's thread: SSH.NET sends before it first waits, and a server that takes nothing holds the sender.</summary>
     public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken) => Task.Run(async () =>
     {
         try
         {
+            if (_askAnew)
+            {
+                _askAnew = false;
+                _ = _stream.Seek(offset + (1024 * 1024), SeekOrigin.Begin);
+            }
+
             if (_stream.Position != offset)
             {
                 _ = _stream.Seek(offset, SeekOrigin.Begin);
+                _readsOn = 0;
             }
 
+            // The viewer needs the window around the top row, not the hundred
+            // reads SSH.NET fetches past it on every seek (vetting G-12); a copy reads on and on.
+            _stream.MaxReadAhead = ++_readsOn > 8 ? 16 : 4;
             return await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
             // Of any kind: the viewer may close the source while this reads.
+            _askAnew = true;
             throw new IOException(ex.Message, ex);
         }
     }, cancellationToken);
@@ -139,7 +260,7 @@ public sealed class RemoteViewSource : IViewSource
         if (stream.Length < Length)
         {
             stream.Dispose();
-            throw new IOException($"{Name}: another file is there now");
+            throw new IOException("another file is there now");
         }
 
         return stream;

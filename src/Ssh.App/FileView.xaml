@@ -165,13 +165,11 @@
                         Style="{StaticResource Button.FileKey}"
                         Margin="0,0,8,0"
                         Click="ViewerWrap_Click"
-                        automation:AutomationProperties.Name="W Wrap"
                         automation:AutomationProperties.AutomationId="ViewerWrap" />
                 <Button x:Name="ViewerEncoding"
                         Content="E Encoding"
                         Style="{StaticResource Button.FileKey}"
                         Click="ViewerEncoding_Click"
-                        automation:AutomationProperties.Name="E Encoding"
                         automation:AutomationProperties.AutomationId="ViewerEncoding" />
                 </StackPanel>
             </ContentControl>

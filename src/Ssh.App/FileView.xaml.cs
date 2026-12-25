@@ -847,6 +847,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public void SettingsChanged(AppSettings before, AppSettings after)
     {
         Console.SettingsChanged(before, after);
+        if (before.TerminalFont != after.TerminalFont || before.TerminalFontSize != after.TerminalFontSize)
+        {
+            _viewerScrollShown = 0; // another font shows another share of the file
+            Viewer.FontChanged();
+        }
+
         if (!before.Keys.Equals(after.Keys))
         {
             ShowKeys();
@@ -885,7 +891,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // The tab closes with a file viewed: its file or SFTP channel goes too.
             _viewerOpen = false;
             Viewer.StatusChanged -= OnViewerStatus;
-            Viewer.Failed -= OnViewerFailed;
+            Viewer.Said -= ShowStatus;
             Viewer.Close();
         }
 
@@ -2407,7 +2413,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             {
                 target = await FollowLinkAsync(side, folder, entry).ConfigureAwait(true);
             }
-            catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
                 return;
@@ -2515,7 +2521,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ViewerArea.Visibility = Visibility.Visible;
         UpdateLayout(); // the viewer reads as many rows as it has room for
         Viewer.StatusChanged += OnViewerStatus;
-        Viewer.Failed += OnViewerFailed;
+        Viewer.Said += ShowStatus;
 
         // The keyboard first: from the command line it is in the terminal's own
         // window, which would go on typing, and running, behind the file.
@@ -2528,7 +2534,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            OnViewerFailed($"{source.Name}: {OneLine(ex.Message)}");
+            ShowStatus($"{source.Name}: {OneLine(ex.Message)}", "Bad");
             return;
         }
 
@@ -2544,7 +2550,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         if (_viewerOpen)
         {
-            ShowStatus(Viewer.StatusText, "Dim");
+            ShowStatus(Viewer.StatusText, Viewer.HasFailed ? "Bad" : "Dim");
+
+            // Their names for a screen reader too.
             ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
             ViewerEncoding.Content = $"E {Viewer.Encoding.ToString().ToLowerInvariant()}";
 
@@ -2596,11 +2604,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
     }
 
-    private void OnViewerFailed(string message)
-    {
-        ShowStatus(message, "Bad");
-    }
-
     private void CloseViewer()
     {
         if (!_viewerOpen)
@@ -2610,7 +2613,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _viewerOpen = false;
         Viewer.StatusChanged -= OnViewerStatus;
-        Viewer.Failed -= OnViewerFailed;
+        Viewer.Said -= ShowStatus;
         FindBar.Close();
         Viewer.Close();
         Console.Visibility = Visibility.Visible;
@@ -2771,6 +2774,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // Until it is there, whatever else could be said; the pane in use's first.
             ShowStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
             _selectionStatus = StatusLine.Text;
+            return;
+        }
+
+        if (_viewerOpen && _lost is null && _files.IsConnected)
+        {
+            OnViewerStatus(); // the line is the open file's
             return;
         }
 

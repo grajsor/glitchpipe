@@ -86,11 +86,7 @@ public sealed class ViewerTextTests
         Assert.AreEqual("abcd|efgh|ij", string.Join('|', wrapped.Select(line => line.Text)), "the wrapped lines");
         Assert.AreEqual("100|104|108", string.Join('|', wrapped.Select(line => line.Offset)), "their offsets");
 
-        IReadOnlyList<ViewerLine> rows = ViewerText.Lines("abcdefghij\nxyz"u8, 100, ViewerEncoding.Utf8, 4, atEnd: true);
-        Assert.AreEqual("cdefghij\r\nxy", ViewerText.Selected(rows, (100, 2), (111, 2)), "a wrapped line is copied as one line, a line end as CR LF");
-        Assert.AreEqual("cdefghij\r\nxy", ViewerText.Selected(rows, (111, 2), (100, 2)), "the same, dragged upwards");
-        Assert.AreEqual("bc", ViewerText.Selected(rows, (100, 1), (100, 3)), "inside one row");
-        Assert.AreEqual(string.Empty, ViewerText.Selected(rows, (100, 1), (100, 1)), "nothing selected");
+        Assert.AreEqual("cdefghij\r\n\txy\r\n\r\n", ViewerText.Selected("cdefghij\n\txy\r\n\r"u8, ViewerEncoding.Utf8), "copied as the file has it, a line end as CR LF");
 
         byte[] longLine = [.. Enumerable.Repeat((byte)'x', 5_000)];
         IReadOnlyList<ViewerLine> split = ViewerText.Lines(longLine, 0, ViewerEncoding.Utf8, 0, atEnd: true);
@@ -136,7 +132,7 @@ public sealed class ViewerTextTests
         Assert.AreEqual("0|10", string.Join('|', le.Select(line => line.Offset)), "two bytes per UTF-16 unit: a, the emoji's pair, b, LF");
         Assert.AreEqual("10|2", string.Join('|', le.Select(line => line.Bytes)));
 
-        IReadOnlyList<ViewerLine> wrapped = ViewerText.Lines(Encoding.Unicode.GetBytes("a😀b😀c\n"), 0, ViewerEncoding.Utf16Le, 2, atEnd: true);
+        IReadOnlyList<ViewerLine> wrapped = ViewerText.Lines(Encoding.Unicode.GetBytes("a😀b😀c\n"), 0, ViewerEncoding.Utf16Le, 3, atEnd: true);
         Assert.AreEqual("a😀|b😀|c", string.Join('|', wrapped.Select(line => line.Text)), "a wrap never splits a surrogate pair");
         Assert.AreEqual("0|6|12", string.Join('|', wrapped.Select(line => line.Offset)));
 

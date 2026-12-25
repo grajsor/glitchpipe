@@ -3712,7 +3712,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual($"art.nfo · {FileText.Size(17)} · 100 % · cp437 · wrap off", app.Text("StatusLine"), "the viewer's status");
             Assert.AreEqual("Esc Close", app.Get("ViewerClose").Current.Name);
             Assert.AreEqual("W Wrap", app.Get("ViewerWrap").Current.Name);
-            Assert.AreEqual("E Encoding", app.Get("ViewerEncoding").Current.Name);
+            Assert.AreEqual("E cp437", app.Get("ViewerEncoding").Current.Name);
 
             Rect viewer = app.Get("ViewerText").Current.BoundingRectangle;
             Rect close = app.Get("ViewerClose").Current.BoundingRectangle;
