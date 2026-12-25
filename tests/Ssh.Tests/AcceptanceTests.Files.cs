@@ -1094,6 +1094,13 @@ public sealed partial class AcceptanceTests
         var hereTime = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(Path.Combine(syncHere, "old.txt"), hereTime);
         File.SetLastWriteTimeUtc(Path.Combine(syncHere, "new.txt"), hereTime);
+        string[] kept = [.. Enumerable.Range(1, 6).Select(number => Path.Combine(local, "kept", $"{number}.txt"))];
+        Directory.CreateDirectory(Path.Combine(local, "kept"));
+        foreach (string file in kept)
+        {
+            File.WriteAllText(file, "mine");
+        }
+
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
@@ -1198,6 +1205,28 @@ public sealed partial class AcceptanceTests
                 "Overwrite Older copies only the newer file");
             Assert.AreEqual("new", File.ReadAllText(Path.Combine(syncHere, "new.txt")), "the newer server file replaced the old copy");
             Assert.AreEqual("here", File.ReadAllText(Path.Combine(syncHere, "old.txt")), "the older server file did not");
+
+            // Skip with Tab, Tab, Enter, quicker than the questions come: a Tab that
+            // lands beside a card, or is undone in it, must not make Enter overwrite.
+            AppDriver.Click(app.Pills()[0]);
+            await page.RunAsync($"mkdir '{remote}/kept' && for i in 1 2 3 4 5 6; do printf theirs > '{remote}/kept/'$i.txt; done; printf 'kep%s\\n' t");
+            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+            AppDriver.Click(app.Pills()[1]);
+            await WaitRowAsync(app, "RemoteFiles", "kept/");
+            SelectRow(app, "RemoteFiles", "kept/");
+            await app.KeyAsync(0x74);
+            await StartCopyDialogAsync(app);
+            await app.WaitConfirmAsync();
+            for (int round = 0; round < 12 && !app.Text("FilesProgress").Contains("6 ", StringComparison.Ordinal); round++)
+            {
+                await AppDriver.PauseAsync(1100); // Read first: the card takes no key that is typed on into it.
+                for (int key = 0; key < 9; key++)
+                {
+                    await app.KeyAsync(key % 3 == 2 ? 0x0D : 0x09);
+                }
+            }
+
+            Assert.AreEqual("mine mine mine mine mine mine", string.Join(' ', kept.Select(File.ReadAllText)), $"no file was overwritten: {app.Text("FilesProgress")}");
         }
         finally
         {

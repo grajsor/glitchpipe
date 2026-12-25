@@ -1,5 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
 
 namespace Ssh.App;
 
@@ -207,7 +211,97 @@ internal static class AppWindows
 
     /// <summary>The app's window in front, its dialogs counting as it; null when another program is.</summary>
     public static MainWindow? InFront() =>
-        ByHandle.TryGetValue(GetAncestor(GetForegroundWindow(), 3 /* GA_ROOTOWNER */), out MainWindow? window) && Windows.Contains(window) ? window : null;
+        ByHandle.TryGetValue(RootOwner(GetForegroundWindow()), out MainWindow? window) && Windows.Contains(window) ? window : null;
+
+    /// <summary>Whether a window of Windows' is this one, or a dialog or popup of it.</summary>
+    public static bool IsOf(Window window, IntPtr hwnd) =>
+        hwnd != IntPtr.Zero && RootOwner(hwnd) == new WindowInteropHelper(Root(window)).Handle;
+
+    /// <summary>Not GA_ROOTOWNER: that goes by GetParent, which names the owner of a WS_POPUP window only, and a WPF dialog is none.</summary>
+    private static IntPtr RootOwner(IntPtr hwnd)
+    {
+        hwnd = GetAncestor(hwnd, 2 /* GA_ROOT */);
+        while (GetWindow(hwnd, 4 /* GW_OWNER */) is var owner && owner != IntPtr.Zero)
+        {
+            hwnd = owner;
+        }
+
+        return hwnd;
+    }
+
+    /// <summary>
+    /// The user works in another of the app's windows than <paramref name="window"/> (a dialog counts as its owner):
+    /// nothing in this one takes the keyboard by itself (PLAN.md 7.2). Any focus here, WPF's too, would bring it forward.
+    /// </summary>
+    public static bool AnotherInFront(Window window) => InFront() is { } front && !ReferenceEquals(front, Root(window));
+
+    private static Window Root(Window window)
+    {
+        while (window.Owner is { } owner)
+        {
+            window = owner;
+        }
+
+        return window;
+    }
+
+    /// <summary>
+    /// For a window's PreviewGotKeyboardFocus: a field that is given the keyboard while another of the app's windows is
+    /// in front only becomes the one that gets it when this window comes forward. True when it was held back.
+    /// </summary>
+    public static bool HoldFocus(Window window, KeyboardFocusChangedEventArgs e)
+    {
+        // Windows' own focus is here already when it is the user who comes to this window.
+        if (e.NewFocus is not UIElement field || !AnotherInFront(window) || IsOf(window, GetFocus()))
+        {
+            return false;
+        }
+
+        e.Handled = true;
+        if (field is Window)
+        {
+            return true; // nobody's place to type
+        }
+
+        IInputElement? before = Held.TryGetValue(window, out HeldField? was) ? was.Before : FocusManager.GetFocusedElement(window);
+        Held.AddOrUpdate(window, new HeldField(field, before));
+        window.Activated -= GiveHeld;
+        window.Activated += GiveHeld;
+        return true;
+    }
+
+    private sealed record HeldField(UIElement Field, IInputElement? Before);
+
+    private static readonly ConditionalWeakTable<Window, HeldField> Held = new();
+
+    /// <summary>By itself WPF gives the keyboard to what had it in this window before.</summary>
+    private static void GiveHeld(object? sender, EventArgs e)
+    {
+        var window = (Window)sender!;
+        window.Activated -= GiveHeld;
+        if (!Held.TryGetValue(window, out HeldField? held))
+        {
+            return;
+        }
+
+        _ = Held.Remove(window);
+        _ = window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            // The click that brought the window forward may have gone to another field, or into another tab.
+            IInputElement? now = FocusManager.GetFocusedElement(window);
+            if (held.Field.IsVisible && (now is null || ReferenceEquals(now, held.Before) || ReferenceEquals(now, held.Field)) &&
+                (window is not MainWindow main || (main.TabMayTakeKeyboard && !main.InAnotherTab(held.Field))))
+            {
+                _ = held.Field.Focus();
+            }
+        });
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

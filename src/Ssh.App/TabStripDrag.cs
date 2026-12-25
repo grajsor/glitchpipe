@@ -21,6 +21,9 @@ public interface ITabDragSink
     /// <summary>The gesture ended without a drop.</summary>
     void Cancel();
 
+    /// <summary>The gesture ended in the strip, moved or put back: the pressed pill still has the keyboard.</summary>
+    void Ended();
+
     /// <summary>Whether <paramref name="screenPoint"/> is over a strip other than <paramref name="strip"/> (the title bar's segments sit side by side).</summary>
     bool OverAnotherStrip(ItemsControl strip, Point screenPoint);
 }
@@ -439,6 +442,8 @@ public sealed class TabStripDrag
         {
             _strip.ReleaseMouseCapture();
         }
+
+        _sink?.Ended();
     }
 
     /// <summary>
@@ -516,5 +521,7 @@ public sealed class TabStripDrag
         {
             _move(from, to);
         }
+
+        _sink?.Ended();
     }
 }

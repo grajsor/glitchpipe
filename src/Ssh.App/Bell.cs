@@ -102,7 +102,7 @@ public static class BellSignal
     }
 
     /// <summary>
-    /// Something waits for the user (PLAN.md 7.1: a save that failed): the
+    /// Something waits for the user (PLAN.md 7.1, a save that failed; 7.2, a question): the
     /// taskbar button flashes until the window comes forward, whatever the bell
     /// setting. Nothing when the window is in front or its button still flashes.
     /// </summary>
@@ -126,18 +126,21 @@ public static class BellSignal
         TaskbarFlashing[window] = now + (long)Math.Min((double)TaskbarFlashCount * GetCaretBlinkTime(), long.MaxValue / 4.0);
         window.Activated -= TaskbarFlashStopped;
         window.Activated += TaskbarFlashStopped;
+        window.Closed -= TaskbarFlashStopped;
+        window.Closed += TaskbarFlashStopped;
         return true;
     }
 
     private static bool TaskbarStillFlashing(Window window, long now) =>
         TaskbarFlashing.TryGetValue(window, out long until) && now < until;
 
-    /// <summary>The window came forward: FLASHW_TIMERNOFG has stopped its flash.</summary>
+    /// <summary>The window came forward (FLASHW_TIMERNOFG has stopped its flash) or is gone.</summary>
     private static void TaskbarFlashStopped(object? sender, EventArgs e)
     {
         if (sender is Window window)
         {
             window.Activated -= TaskbarFlashStopped;
+            window.Closed -= TaskbarFlashStopped;
             TaskbarFlashing.Remove(window);
         }
     }
@@ -360,11 +363,7 @@ public static class BellSignal
         return true;
     }
 
-    private static bool IsForeground(Window window)
-    {
-        IntPtr hwnd = new WindowInteropHelper(window).Handle;
-        return hwnd != IntPtr.Zero && GetForegroundWindow() == hwnd;
-    }
+    private static bool IsForeground(Window window) => ReferenceEquals(AppWindows.InFront(), window);
 
     private static void Trace(SessionView tab, string action) =>
         AppendTrace($"bell {tab.TabTitle} · {action}");
@@ -405,9 +404,6 @@ public static class BellSignal
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool FlashWindowEx(ref FlashWindowInfo info);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
 }
 
 /// <summary>Reads an unknown or wrong-typed bell as flash, keeping the rest of the file.</summary>

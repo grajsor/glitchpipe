@@ -361,6 +361,10 @@ public partial class MainWindow
                 opened.Close();
             }
         }
+        else
+        {
+            KeyboardBackToTab(); // refused: the pressed pill still has it
+        }
 
         ClearEveryMark();
         ClearDropState();

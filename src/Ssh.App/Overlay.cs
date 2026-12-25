@@ -83,6 +83,7 @@ public sealed class Overlay
             _sheetWindow.SourceInitialized += (_, _) =>
                 HwndSource.FromHwnd(new WindowInteropHelper(_sheetWindow).Handle)?.AddHook(StayClosedAtRestore);
             _sheetWindow.Closed += (_, _) => _sheetGone = true;
+            _sheetWindow.PreviewGotKeyboardFocus += (_, e) => _ = AppWindows.HoldFocus(_sheetWindow, e);
             _sheetWindow.Closing += (_, e) =>
             {
                 // Alt+F4 is its Cancel, as in a dialog. The one window is shown again and again: closed, the
@@ -118,6 +119,9 @@ public sealed class Overlay
     }
 
     public bool IsOpen => _open;
+
+    /// <summary>A sheet's window comes forward.</summary>
+    public void ComeForward() => _ = _sheetWindow?.Activate();
 
     /// <summary>
     /// True while this overlay is open and has the keyboard: WPF's focus is in it (a popup takes no Win32 focus,

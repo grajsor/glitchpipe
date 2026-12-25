@@ -1414,13 +1414,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (Dispatcher.CheckAccess())
         {
-            FocusTerminal();
+            FocusTerminalByItself();
             return;
         }
 
         try
         {
-            Dispatcher.Invoke(() => FocusTerminal());
+            Dispatcher.Invoke(FocusTerminalByItself);
         }
         catch (TaskCanceledException)
         {
@@ -2326,7 +2326,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (IsConnected && _rdpView is not null)
         {
-            _rdpView.FocusDesktop();
+            if (MayAsk)
+            {
+                _rdpView.FocusDesktop();
+            }
+
             return;
         }
 
@@ -2436,7 +2440,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             _dialogSuspendedForPrompt = false;
             _dialog?.ResumeAfterPrompt();
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _dialog?.Activate());
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _dialog?.ComeForward());
         }
     }
 
@@ -2452,7 +2456,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowStatusLinks(false);
         if (_dialog is { } already)
         {
-            already.Activate();
+            already.ComeForward();
             return;
         }
 
@@ -2594,7 +2598,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             RdpEndedTitle.Text = TabTitle;
             ShowRdpEndedText(_rdpEndReason.Length > 0 ? ReasonText.ForCard(_rdpEndReason) : StatusText.Text);
-            if (IsActive)
+            if (IsActive && (!MayAsk || Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false }))
             {
                 RdpEndedReconnect.Focus();
             }
@@ -2688,7 +2692,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowStatusLinks(true);
         if (_terminal is not null)
         {
-            FocusTerminal();
+            FocusTerminalByItself();
         }
     }
 
@@ -5071,7 +5075,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool jumpTypedPassphrase = false;
         SavedLogin own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
         List<SavedLogin> logins = [own]; // in the order they are made, the tab's own last
-        FocusTerminal();
+        FocusTerminalByItself();
 
         // What is saved for this login: its session's own, else one for exactly its user, host and port.
         string? savedTarget = SavedPasswordTarget();
@@ -5591,7 +5595,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CloseConnectedForm();
         if (!IsFormShown)
         {
-            FocusTerminal();
+            FocusTerminalByItself();
         }
 
         // What a lost connection must ask for before it can retry (PLAN.md 3.7). One typed and saved in the same go is a saved one.
@@ -5942,7 +5946,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _rdpSession = session;
-        if (!IsActive)
+        if (!MayAsk)
         {
             _pendingRdpLogin = new RdpLoginRequest(session, message, canSave, save);
             SetBadge("asks", WarnBrush);
@@ -5952,10 +5956,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowRdpLogin(session, message, canSave, save);
     }
 
+    /// <summary>This tab has the keyboard, or gets it from Windows: it is active, and no other window of the app is in front.</summary>
+    private bool MayAsk => IsActive && !(Window.GetWindow(this) is { } window && AppWindows.AnotherInFront(window));
+
+    /// <summary>The window came forward: what waited for that opens.</summary>
+    internal void ShowWaitingPages()
+    {
+        ShowPendingRdpLogin();
+        ShowPendingRdpHostKey();
+        ShowPendingRdpJumpLogin();
+    }
+
     /// <summary>The tab was shown: open the question that waited for it.</summary>
     private void ShowPendingRdpLogin()
     {
-        if (_disposed || !IsActive || _pendingRdpLogin is not { } pending)
+        if (_disposed || !MayAsk || _pendingRdpLogin is not { } pending)
         {
             return;
         }
@@ -7063,8 +7078,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _rdpHostKeyRequest = request;
-        if (!IsActive)
+        if (!MayAsk)
         {
+            StepOwnFormAsideFor(OwnerWindow ?? Window.GetWindow(this)!); // it holds the window, which could not come forward to ask
             SetBadge("asks", WarnBrush);
             return;
         }
@@ -7075,7 +7091,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab was shown: open the key page that waited for it.</summary>
     private void ShowPendingRdpHostKey()
     {
-        if (_disposed || !IsActive || _rdpHostKeyRequest is not { } request || _rdpHostKeyDialog is not null)
+        if (_disposed || !MayAsk || _rdpHostKeyRequest is not { } request || _rdpHostKeyDialog is not null)
         {
             return;
         }
@@ -7241,8 +7257,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _attemptAsked = true;
         EndObsoleteRdpJumpLogin();
         _rdpJumpLoginRequest = request;
-        if (!IsActive)
+        if (!MayAsk)
         {
+            StepOwnFormAsideFor(OwnerWindow ?? Window.GetWindow(this)!); // it holds the window, which could not come forward to ask
             SetBadge("asks", WarnBrush);
             return;
         }
@@ -7252,7 +7269,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowPendingRdpJumpLogin()
     {
-        if (_disposed || !IsActive || _rdpJumpLoginRequest is not { } request || _rdpJumpLoginDialog is not null)
+        if (_disposed || !MayAsk || _rdpJumpLoginRequest is not { } request || _rdpJumpLoginDialog is not null)
         {
             return;
         }
@@ -7779,6 +7796,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowMessage($"{reason} · close this tab and open a new one", "Bad");
     }
 
+    /// <summary>For a connection, which arrives when it does: not from the find bar, the drawer, a card, a menu, a question or a dialog (PLAN.md 3.7).</summary>
+    private void FocusTerminalByItself()
+    {
+        if (!FindBar.IsKeyboardFocusWithin && Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false })
+        {
+            FocusTerminal();
+        }
+    }
+
     private void FocusTerminal([CallerMemberName] string caller = "")
     {
         if (KeyTracePath is not null)
@@ -7794,7 +7820,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (Window.GetWindow(this) is MainWindow own && AppWindows.InFront() is { } front && !ReferenceEquals(front, own))
+        if (Window.GetWindow(this) is MainWindow own && (own.TabsCovered || AppWindows.AnotherInFront(own)))
         {
             // Another of the app's windows is in front (Windows' view: WPF's IsActive lags):
             // any focus here, WPF's too (it still thinks this window holds the keyboard),
@@ -8186,7 +8212,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         PasteBoxText.Clear(); // clipboard text does not linger in the box
         if (IsConnected && IsActive)
         {
-            FocusTerminal();
+            FocusTerminalByItself(); // a question or another box may have closed it
         }
     }
 
@@ -9570,6 +9596,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         ShowStatusLinks(true);
+        FocusTerminalByItself(); // the save offer's button may have had the keyboard
         AppSettings settings = AppSettings.Current;
         ReadRetrySettings();
         if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)
@@ -10546,6 +10573,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         BadgeBrush = brush;
         _stateWord = text is "asks" or "retrying" or "closed" or "failed" ? text : string.Empty;
         HasBadge = !ShowsAsksMark; // asking is the "!" mark, not a word
+        if (_stateWord == "asks" && Window.GetWindow(this) is { } window)
+        {
+            BellSignal.Attention(window); // it may be behind (PLAN.md 7.2)
+        }
+
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
         RaiseMarks();
         AnnounceState(_stateWord);
@@ -10787,7 +10819,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void SessionView_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         int before = KeyTracePath is null ? 0 : ScrolledBack();
-        if (_connecting && e.Key == Key.Escape && !_login.IsAsking)
+
+        // The find bar and the paste box, their buttons too: what is typed there is not the terminal's.
+        TextBox? field = FindBar.IsKeyboardFocusWithin ? FindField : PasteBox.Child is { IsKeyboardFocusWithin: true } ? PasteBoxText : null;
+        if (_connecting && e.Key == Key.Escape && !_login.IsAsking && field is null)
         {
             e.Handled = true;
             CancelConnect();
@@ -10799,7 +10834,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // ours (their keys are the Keyboard page's, PLAN.md 5).
         KeyMap keys = AppSettings.Current.KeyMap;
         bool copy = keys.Matches(KeyCommand.Copy, e);
-        if ((IsConnected || _login.IsAsking) &&
+        if (field is not null)
+        {
+            if (copy || keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e))
+            {
+                e.Handled = true;
+                if (copy)
+                {
+                    field.Copy();
+                }
+                else
+                {
+                    field.Paste();
+                }
+
+                TraceWpfKey(e, "field", before, ScrolledBack());
+                return;
+            }
+        }
+        else if ((IsConnected || _login.IsAsking) &&
             (copy || keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e)))
         {
             e.Handled = true;

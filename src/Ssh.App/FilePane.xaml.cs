@@ -1554,7 +1554,11 @@ public partial class FilePane : UserControl
             if (ReferenceEquals(side, Side))
             {
                 // Else the panes swapped meanwhile, and the path is not one of this side.
-                await GoAsync(folder).ConfigureAwait(true);
+                // Null too when another path or a swap of the panes overtook it.
+                if (await GoAsync(folder).ConfigureAwait(true) is null && PathField.IsKeyboardFocusWithin && Shows(side is LocalFiles, folder))
+                {
+                    FocusList();
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or

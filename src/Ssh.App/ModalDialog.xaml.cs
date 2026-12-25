@@ -77,7 +77,7 @@ public partial class ModalDialog : Window
         }
 
         _owner.IsEnabled = true;
-        if (wasActive)
+        if (wasActive && _owner.IsEnabled) // a page that waited for this dialog has the window again by now
         {
             _owner.Activate();
         }
@@ -110,6 +110,7 @@ public partial class ModalDialog : Window
             Center();
         };
         SizeChanged += (_, _) => Center();
+        PreviewGotKeyboardFocus += (_, e) => _ = AppWindows.HoldFocus(this, e);
     }
 
     /// <summary>The ×, Escape or a body Cancel: the owner decides what the cancellation means.</summary>
@@ -209,10 +210,11 @@ public partial class ModalDialog : Window
         }
 
         TakeOwner();
+        ShowActivated = !AppWindows.AnotherInFront(this);
         Show();
         UpdateHeight();
         Center();
-        Activate();
+        ComeForward();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, Center);
     }
 
@@ -273,8 +275,21 @@ public partial class ModalDialog : Window
 
         _suspended = false;
         TakeOwner();
+        ShowActivated = !AppWindows.AnotherInFront(this);
         Show();
-        Activate();
+        ComeForward();
+    }
+
+    /// <summary>To the front with the keyboard, unless another of the app's windows is typed in: then just above its own one (PLAN.md 7.2).</summary>
+    internal void ComeForward()
+    {
+        if (AppWindows.AnotherInFront(this))
+        {
+            Overlay.PlaceAboveApp(new WindowInteropHelper(this).Handle, new WindowInteropHelper(_owner).Handle);
+            return;
+        }
+
+        _ = Activate();
     }
 
     /// <summary>Asks for a cancellation without closing; the owner closes it through <see cref="CloseForm"/>.</summary>
@@ -302,10 +317,9 @@ public partial class ModalDialog : Window
         bool hadKeyboard = IsActive;
         ReleaseOwner();
         Close();
-        if (!_blocksOwner && hadKeyboard)
+        if (hadKeyboard && _owner.IsEnabled)
         {
-            // A box that left the owner enabled gives it the keyboard back
-            // the way ReleaseOwner does for a modal one.
+            // Closed while it is in front, Windows would choose the next window: another of the app's, say.
             _owner.Activate();
         }
     }
