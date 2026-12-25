@@ -125,7 +125,8 @@ the new names as you type, and `Undo`), and `Alt+Enter`
 changes permissions on the server. All of these are also in the `≡` menu of each side
 or in the right-click menu, with their keys. `Synchronise…` in that menu makes the two
 folders alike, with everything inside them: it lists what differs, an arrow says which way
-each file goes, and nothing happens until you press Start. The line above the command line drags; a double-click puts it back. A copy on the server is done by the server itself where it can; a
+each file goes, and nothing happens until you press Start. `skip` leaves out names such as `.git/`
+or `*.log`, and before a file is deleted or a newer one replaced by an older it asks once more. The line above the command line drags; a double-click puts it back. A copy on the server is done by the server itself where it can; a
 copy between this PC's folders stays here and carries on without the
 connection. F3, Enter or a double-click views a file and finds text in it, a log of several gigabytes
 too, F4 edits a server file in your own editor and saves it back (a save that
