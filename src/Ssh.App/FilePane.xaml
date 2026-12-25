@@ -61,7 +61,8 @@
                         </Button.ContextMenu>
                     </Button>
                     <TextBox x:Name="PathField" VerticalAlignment="Center" Style="{StaticResource FilePath}"
-                             KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown" />
+                             KeyDown="PathField_KeyDown" PreviewMouseDown="PathField_PreviewMouseDown"
+                             LostKeyboardFocus="PathField_LostKeyboardFocus" />
                 </DockPanel>
             </Border>
 
@@ -81,7 +82,8 @@
                       DragLeave="List_DragLeave"
                       Drop="List_Drop"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                      TextSearch.TextPath="Entry.Name"
+                      IsTextSearchEnabled="False"
+                      ContextMenuOpening="List_ContextMenuOpening"
                       SelectionChanged="List_SelectionChanged"
                       MouseDoubleClick="List_MouseDoubleClick"
                       PreviewGotKeyboardFocus="List_PreviewGotKeyboardFocus"
@@ -96,6 +98,12 @@
                     <ContextMenu x:Name="RowMenu" Opened="RowMenu_Opened" Closed="RowMenu_Closed"
                                  PreviewMouseRightButtonDown="RowMenu_PreviewMouseRightButtonDown"
                                  PreviewMouseRightButtonUp="RowMenu_PreviewMouseRightButtonUp">
+                        <MenuItem x:Name="RowMenuFor" IsEnabled="False" Opacity="1" Visibility="Collapsed">
+                            <MenuItem.Header>
+                                <TextBlock x:Name="RowMenuForText" MaxWidth="320" Style="{StaticResource MenuNote}" />
+                            </MenuItem.Header>
+                        </MenuItem>
+                        <Separator x:Name="RowMenuForLine" Visibility="Collapsed" />
                         <MenuItem x:Name="RowMenuView" Header="View" Tag="FileView" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuEdit" Header="Edit" Tag="FileEdit" Click="RowMenu_Click" />
                         <MenuItem x:Name="RowMenuCopy" Header="Copy" Tag="FileCopy" Click="RowMenu_Click" />

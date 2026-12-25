@@ -32,6 +32,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private bool _disposed;
 
+    /// <summary>One question at a time: the card takes no second one of the same words, and that is no Cancel.</summary>
+    private readonly SemaphoreSlim _asking = new(1, 1);
+
+    /// <summary>A save that finds its copy written anew under it starts again this often before it is a failure.</summary>
+    private const int MostAttempts = 5;
+
     /// <summary><c>SSH_EDIT_DIR</c> when set, else <c>%LOCALAPPDATA%\ssh\edit</c>.</summary>
     public static string Root =>
         Environment.GetEnvironmentVariable("SSH_EDIT_DIR") is { Length: > 0 } given
@@ -73,7 +79,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         {
             lock (_edits)
             {
-                return [.. _edits.Values.Select(edit => edit.Failure).OfType<FailedSave>()];
+                return [.. _edits.Values.Where(edit => edit.Failure is not null).Select(edit => edit.Failure! with { Name = Called(edit) })];
             }
         }
     }
@@ -133,6 +139,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         if (coming)
         {
             // Its copy is still coming: the first F4 owns it (F-8).
+            SayIfHeldUp(queue, $"{FileWords.Visible(name)} opens");
             return;
         }
 
@@ -162,7 +169,13 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             try
             {
                 realFolder = await files.RealFolderAsync(folder).ConfigureAwait(true);
-                report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
+                int attempt = 0;
+                do
+                {
+                    SayIfHeldUp(queue, $"{FileWords.Visible(name)} opens");
+                    report = await queue.Add([new CopyItem(CopyDirection.ToHere, folder, entry, editFolder, Overwrite: true)], CopyOptions.Edit).ConfigureAwait(true);
+                }
+                while (report.NeverBegan && ++attempt < MostAttempts && !Volatile.Read(ref _disposed)); // the copy before it was stopped, not this
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
             {
@@ -212,6 +225,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 claimed = false;
             }
 
+            // A row of another file of this name says its whole path from now on.
+            FailedSavesChanged?.Invoke(false);
             if (disposed)
             {
                 // The tab closed while the copy came: the watcher and folder go (F-8).
@@ -230,7 +245,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
 
             edit.Worker = Task.Run(() => WatchAsync(edit));
-            Say($"editing {FileWords.Visible(name)} · each save goes back to {host}", null);
+            Say($"editing {Called(edit)} · each save goes back to {host}", null);
             EditorLauncher.Open(copy, EditorFailed);
         }
         finally
@@ -328,6 +343,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             _edits.Clear();
         }
 
+        var settled = new List<string>();
         foreach (Edit edit in edits)
         {
             edit.Stopped = true;
@@ -345,7 +361,15 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             // Only a copy that still matches what was sent holds nothing the user added.
             try
             {
-                if (File.Exists(edit.Copy) && Stamp(edit.Copy) == edit.Sent)
+                bool there = File.Exists(edit.Copy);
+                bool sent = there && Stamp(edit.Copy) == edit.Sent;
+                if (sent || (edit.Listed && !there))
+                {
+                    // Saved, or deleted by the user: the next start has nothing to tell of it, whoever listed it.
+                    settled.Add(edit.Copy);
+                }
+
+                if (sent)
                 {
                     Directory.Delete(edit.Folder, recursive: true);
                 }
@@ -355,6 +379,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 // The copy stays for CleanOld.
             }
         }
+
+        UnsentEditStore.Remove(settled);
     }
 
     /// <summary>Whether any edit holds work the server has not been sent yet (vetting F-7).</summary>
@@ -364,7 +390,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     public int UnsentCount => Snapshot().Count(IsUnsent);
 
     /// <summary>The names of the edits with unsent work, in the order they were opened.</summary>
-    public IReadOnlyList<string> UnsentNames => [.. Snapshot().Where(IsUnsent).Select(edit => FileWords.Visible(edit.Name))];
+    public IReadOnlyList<string> UnsentNames => [.. Snapshot().Where(IsUnsent).Select(Called)];
 
     /// <summary>
     /// Whether an unsent edit's save already failed or was cancelled in this
@@ -519,6 +545,17 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 await Task.Delay(TimeSpan.FromMilliseconds((long)Quiet.TotalMilliseconds - since)).ConfigureAwait(false);
             }
 
+            try
+            {
+                // One write often wakes twice. What came before this moment goes up now: left over, it would send a save
+                // again that the user stops.
+                _ = edit.Wake.Wait(0);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
             edit.Dirty = false;
 
             // A failed save must not end the watch: the copy stays, and the
@@ -550,7 +587,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
             if (!IsUnsent(edit))
             {
-                ClearFailure(edit);
+                Settled(edit);
                 return true;
             }
 
@@ -587,7 +624,20 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     private async Task<bool> UploadCoreAsync(Edit edit)
     {
-        string name = FileWords.Visible(edit.Name);
+        edit.Answered = false;
+        for (int attempt = 1; ; attempt++)
+        {
+            if (await TryUploadAsync(edit, last: attempt == MostAttempts).ConfigureAwait(false) is { } done)
+            {
+                return done;
+            }
+        }
+    }
+
+    /// <summary>One try; null when there is another one to make: the copy was saved again under it, or the server's file changed.</summary>
+    private async Task<bool?> TryUploadAsync(Edit edit, bool last)
+    {
+        string name = Called(edit);
         (RemoteFiles files, CopyQueue queue) = await CurrentAsync().ConfigureAwait(false);
         FileEntry? copy = await ReadableCopyAsync(edit).ConfigureAwait(false);
         if (copy is null)
@@ -620,31 +670,66 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return false;
         }
 
+        if (there is not null && IsLastTry(edit, there))
+        {
+            // The last save had arrived whole, and only its answer did not: nobody else has changed it.
+            edit.Known = there;
+            edit.CutThere = false;
+        }
+
         string? question = there is null
             ? $"{name} is no longer on {host} · put your copy there?"
-            : Math.Abs(there.Size - edit.Known.Size) > 0 || there.Changed != edit.Known.Changed
-                ? $"{name} changed on {host} since it was opened here · replace it with your copy?"
-                : null;
+            : there.Size == edit.Known.Size && there.Changed == edit.Known.Changed
+                ? null
+                : edit.CutThere
+                    ? $"the last save of {name} to {host} stopped half way · replace it with your copy?"
+                    : $"{name} changed on {host} since it was opened here · replace it with your copy?";
+        FileEntry known = edit.Known;
         if (question is not null)
         {
             (long Length, DateTime LastWriteUtc) asked = Stamp(edit.Copy);
-            bool yes = Ask is { } ask && await ask(question).ConfigureAwait(true);
-            if (!yes)
+            if (!await AskAsync(question).ConfigureAwait(true))
             {
                 edit.Declined = asked;
                 Cancelled(edit);
                 return false;
             }
+
+            // The tab can have connected anew while the question stood.
+            (files, queue) = await CurrentAsync().ConfigureAwait(false);
+            if (there is not null)
+            {
+                // Replace is for the file as it is now: a question can stand for long, and a log is written every second.
+                // Put is only for the name being free: a file that has come there meanwhile is asked about.
+                edit.Answered = true;
+                there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
+                edit.Known = there ?? edit.Known;
+                edit.CutThere = false;
+            }
         }
 
-        (long Length, DateTime LastWriteUtc) sending = Stamp(edit.Copy);
+        (long Length, DateTime LastWriteUtc) sending;
         CopyReport report;
+        int waits = 0;
         try
         {
-            report = await queue.Add(
-                [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
-                    Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
-                CopyOptions.Edit).ConfigureAwait(true);
+            while (true)
+            {
+                sending = Stamp(edit.Copy);
+                edit.LastTry = sending;
+                SayIfHeldUp(queue, $"{name} is saved");
+                report = await queue.Add(
+                    [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
+                        Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
+                    CopyOptions.Edit).ConfigureAwait(true);
+                if (!report.NeverBegan || ++waits == MostAttempts || edit.Stopped || Volatile.Read(ref _disposed))
+                {
+                    break;
+                }
+
+                // The copy before it was stopped, not this; the tab can have connected anew, too.
+                (files, queue) = await CurrentAsync().ConfigureAwait(true);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
@@ -654,12 +739,39 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         if (report.Copied == 0 || report.Failed.Count > 0)
         {
-            string why = report.Failed.Count > 0 ? report.Failed[0].Reason : "the upload did not happen";
+            string why = report.Failed.Count > 0 ? report.Failed[0].Reason
+                : there is null && report.Skipped.Count > 0 ? CopyQueue.ChangedWhileSaving // one of its name came meanwhile
+                : "the upload did not happen";
+            if (why.StartsWith(CopyQueue.Incomplete, StringComparison.Ordinal))
+            {
+                await NoteCutAsync(files, edit).ConfigureAwait(false);
+            }
+            else if (report.Stopped)
+            {
+                edit.Known = known; // the stop takes a Replace back: the next save asks again
+            }
+
+            if (!last && !edit.Stopped && !Volatile.Read(ref _disposed))
+            {
+                // Asked about, as when it was seen before the save; once, or a file that changes all the time asks without end.
+                if (why is CopyQueue.ChangedWhileSaving or CopyQueue.ChangedOnServer && !edit.Answered)
+                {
+                    return null;
+                }
+
+                if (!report.Stopped && StampOrNone(edit.Copy) is { } now && now != sending)
+                {
+                    await Task.Delay(Quiet).ConfigureAwait(false);
+                    return null;
+                }
+            }
+
             Fail(edit, why);
             return false;
         }
 
         edit.Sent = sending;
+        edit.CutThere = false;
         try
         {
             edit.Known = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) ?? copy;
@@ -669,9 +781,69 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             edit.Known = copy;
         }
 
-        ClearFailure(edit);
+        Settled(edit);
         Say($"{name} saved to {host} · {DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}", "Ok");
         return true;
+    }
+
+    /// <summary>
+    /// What the last try sent is what is there: the same size, and the time it gives the file (the server keeps whole seconds).
+    /// </summary>
+    private static bool IsLastTry(Edit edit, FileEntry there) =>
+        edit.LastTry is { } sent && there.Size == sent.Length &&
+        there.Changed.Ticks / TimeSpan.TicksPerSecond == sent.LastWriteUtc.Ticks / TimeSpan.TicksPerSecond;
+
+    /// <summary>
+    /// A save was cut and left the server's file half written. As it is now is this app's own doing, so only a change after
+    /// this is somebody else's; when the server cannot be asked, the next save says what it knows.
+    /// </summary>
+    private static async Task NoteCutAsync(RemoteFiles files, Edit edit)
+    {
+        edit.CutThere = true;
+        try
+        {
+            if (await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) is { } left)
+            {
+                edit.Known = left;
+                edit.CutThere = false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The connection went with it.
+        }
+    }
+
+    private async Task<bool> AskAsync(string question)
+    {
+        await _asking.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            return !Volatile.Read(ref _disposed) && Ask is { } ask && await ask(question).ConfigureAwait(true);
+        }
+        finally
+        {
+            _ = _asking.Release();
+        }
+    }
+
+    /// <summary>The file's name, or its whole path while another file of that name is open here too.</summary>
+    private string Called(Edit edit)
+    {
+        lock (_edits)
+        {
+            return FileWords.Visible(_edits.Values.Any(other => !ReferenceEquals(other, edit) && other.Name == edit.Name)
+                ? edit.ServerPath
+                : edit.Name);
+        }
+    }
+
+    private void SayIfHeldUp(CopyQueue queue, string what)
+    {
+        if (queue.HoldsUpAnEdit)
+        {
+            Say($"{what} when the running copy is done", null);
+        }
     }
 
     /// <summary>The copy as a local entry, once the editor has let go of it (up to 10 s).</summary>
@@ -717,7 +889,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             return;
         }
 
-        edit.SaveFailed = true;
+        PutOnList(edit);
         lock (_edits)
         {
             if (_disposed)
@@ -739,9 +911,32 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// </summary>
     private void Cancelled(Edit edit)
     {
+        PutOnList(edit);
+        if (!edit.CutThere)
+        {
+            ClearFailure(edit);
+        }
+
+        Say($"{Called(edit)} was not saved to {host} · the save was cancelled", "Bad");
+    }
+
+    /// <summary>Not saved: on the list for the next start from now on, since a power cut or Task Manager ends the app without a word.</summary>
+    private void PutOnList(Edit edit)
+    {
         edit.SaveFailed = true;
+        UnsentEditStore.Add([new UnsentEdit(host, edit.ServerPath, edit.Copy)], held: true);
+        edit.Listed = true;
+    }
+
+    /// <summary>Saved. An editor that replaces its file is without one for a moment: that is not saved, and stays on the list.</summary>
+    private void Settled(Edit edit)
+    {
         ClearFailure(edit);
-        Say($"{FileWords.Visible(edit.Name)} was not saved to {host} · the save was cancelled", "Bad");
+        if ((edit.Listed || Volatile.Read(ref _disposed)) && File.Exists(edit.Copy))
+        {
+            edit.Listed = false;
+            UnsentEditStore.Remove(edit.Copy);
+        }
     }
 
     private bool HasFailure(Edit edit)
@@ -846,6 +1041,18 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         /// <summary>True once a save of this edit failed or was cancelled in this run (F6-1).</summary>
         public volatile bool SaveFailed;
+
+        /// <summary>On the list of unsent edits (<see cref="UnsentEditStore"/>).</summary>
+        public volatile bool Listed;
+
+        /// <summary>The user has said Replace, or Put, in the save that runs.</summary>
+        public volatile bool Answered;
+
+        /// <summary>A save was cut half way, and the app could not see what it left on the server.</summary>
+        public volatile bool CutThere;
+
+        /// <summary>The copy's stamp when it was last sent, whatever became of that.</summary>
+        public (long Length, DateTime LastWriteUtc)? LastTry { get; set; }
 
         /// <summary>The failure the row shows, until a save, a Cancel or the row's × (PLAN.md 7.1); under the owner's lock.</summary>
         public FailedSave? Failure { get; set; }

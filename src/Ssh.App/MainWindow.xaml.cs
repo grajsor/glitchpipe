@@ -5162,7 +5162,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private void ShowUnsentEditsNotice()
     {
-        IReadOnlyList<UnsentEdit> edits = UnsentEditStore.Read();
+        IReadOnlyList<UnsentEdit> edits = UnsentEditStore.ReadToTell();
         if (edits.Count == 0)
         {
             return;

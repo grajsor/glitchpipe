@@ -198,6 +198,13 @@ public static class FileWords
         (c >= '\u202A' && c <= '\u202E') ||
         (c >= '\u2066' && c <= '\u2069');
 
+    /// <summary><c>5 marked files</c>, <c>3 marked files and 2 folders</c>; a link counts as a file.</summary>
+    internal static string Marked(IReadOnlyList<FileEntry> entries)
+    {
+        string items = CopyDialogPage.ItemsText(entries, size: false);
+        return items.Insert(items.IndexOf(' ', StringComparison.Ordinal), " marked");
+    }
+
     /// <summary>
     /// Control characters and direction marks are shown, never obeyed: <c>\x1B</c>,
     /// <c>\u202E</c>.

@@ -4,36 +4,83 @@ using System.Text.Json;
 namespace Ssh.App;
 
 /// <summary>One server edit that was still unsent when the session ended (PLAN.md 7.1).</summary>
-public sealed record UnsentEdit(string Host, string ServerPath, string Copy);
+public sealed record UnsentEdit(string Host, string ServerPath, string Copy)
+{
+    /// <summary>The app that listed it while it still had the edit open; null once it had let go of it.</summary>
+    public int? Process { get; init; }
+
+    /// <summary>When that one started: a later program can have its number.</summary>
+    public DateTime? Started { get; init; }
+}
 
 /// <summary>
-/// The list logoff, and Close Without Saving, leave for the next start, beside
-/// the edit copies.
+/// The list of edits that are only here, for the next start, beside the edit copies: a save that failed or was
+/// cancelled, from then until it is saved, and what logoff, a crash and Close Without Saving leave.
 /// </summary>
 public static class UnsentEditStore
 {
     public static string FilePath => Path.Combine(ServerEdits.Root, "unsent-edits.json");
 
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>A close or a crash does not wait longer for another copy of the app to finish with the list.</summary>
+    private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(2);
 
     /// <summary>The listed edits; an entry with no copy path (a hand-edited or damaged file) is skipped (F6-9).</summary>
     public static IReadOnlyList<UnsentEdit> Read()
     {
         try
         {
-            if (!File.Exists(FilePath))
-            {
-                return [];
-            }
+            return ReadList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
+    /// <summary>What a start has to tell: not the edits that another copy of the app still has open.</summary>
+    public static IReadOnlyList<UnsentEdit> ReadToTell() => [.. Read().Where(edit => !IsHeld(edit))];
+
+    private static List<UnsentEdit> ReadList()
+    {
+        if (!File.Exists(FilePath))
+        {
+            return [];
+        }
+
+        try
+        {
             List<UnsentEdit?>? read = JsonSerializer.Deserialize<List<UnsentEdit?>>(File.ReadAllText(FilePath), Options);
             return read is null
                 ? []
                 : [.. read.OfType<UnsentEdit>().Where(edit => !string.IsNullOrEmpty(edit.Copy))];
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
             return [];
+        }
+    }
+
+    private static bool IsHeld(UnsentEdit edit)
+    {
+        if (edit.Process is not { } id || id == Environment.ProcessId)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var holder = System.Diagnostics.Process.GetProcessById(id);
+            return holder.StartTime.ToUniversalTime() == edit.Started;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
         }
     }
 
@@ -42,7 +89,8 @@ public static class UnsentEditStore
     /// twice is listed once): Close Without Saving and logoff in one run both
     /// reach the next start (F6-1).
     /// </summary>
-    public static void Add(IEnumerable<UnsentEdit> edits)
+    /// <param name="held">The edits are still open in this app: another copy of it that starts meanwhile does not tell of them.</param>
+    public static void Add(IEnumerable<UnsentEdit> edits, bool held = false)
     {
         UnsentEdit[] added = [.. edits];
         if (added.Length == 0)
@@ -50,19 +98,62 @@ public static class UnsentEditStore
             return;
         }
 
-        var list = new List<UnsentEdit>(Read());
-        foreach (UnsentEdit edit in added)
+        DateTime? started = null;
+        if (held)
         {
-            if (!list.Exists(listed => string.Equals(listed.Copy, edit.Copy, StringComparison.OrdinalIgnoreCase)))
-            {
-                list.Add(edit);
-            }
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            started = self.StartTime.ToUniversalTime();
         }
 
+        Change(list =>
+        {
+            foreach (UnsentEdit edit in added)
+            {
+                UnsentEdit entry = edit with { Process = held ? Environment.ProcessId : null, Started = started };
+                int at = list.FindIndex(listed => IsCopy(listed, edit.Copy));
+                if (at < 0)
+                {
+                    list.Add(entry);
+                }
+                else
+                {
+                    list[at] = entry;
+                }
+            }
+        });
+    }
+
+    /// <summary>These copies' bytes are on the server now.</summary>
+    public static void Remove(params IReadOnlyCollection<string> copies)
+    {
+        if (copies.Count > 0 && File.Exists(FilePath))
+        {
+            Change(list => list.RemoveAll(listed => copies.Any(copy => IsCopy(listed, copy))));
+        }
+    }
+
+    private static bool IsCopy(UnsentEdit listed, string copy) => string.Equals(listed.Copy, copy, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Reads, changes and writes the list as one step, whichever tab or copy of the app does the same. A list that cannot be
+    /// read for a moment is no empty one: what it holds must not go with it.
+    /// </summary>
+    private static void Change(Action<List<UnsentEdit>> change)
+    {
         try
         {
             Directory.CreateDirectory(ServerEdits.Root);
-            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(list, Options));
+            using IDisposable alone = SafeFile.Lock(FilePath, LockWait);
+            List<UnsentEdit> list = ReadHeldList();
+            change(list);
+            if (list.Count == 0)
+            {
+                File.Delete(FilePath);
+            }
+            else
+            {
+                SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(list, Options));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -70,14 +161,31 @@ public static class UnsentEditStore
         }
     }
 
+    private static List<UnsentEdit> ReadHeldList()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return ReadList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.Elapsed < SafeFile.HeldFileWait)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
     /// <summary>
-    /// The start tells about them: the list goes, and each copy is kept for a week from
+    /// The start tells about them: they leave the list, and each copy is kept for a week from
     /// now, however long ago it was made (<see cref="ServerEdits.CleanOld"/> goes by its folder's time).
     /// </summary>
     public static void Told(IEnumerable<UnsentEdit> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
-        foreach (UnsentEdit edit in edits)
+        UnsentEdit[] told = [.. edits];
+        foreach (UnsentEdit edit in told)
         {
             try
             {
@@ -89,12 +197,6 @@ public static class UnsentEditStore
             }
         }
 
-        try
-        {
-            File.Delete(FilePath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
+        Change(list => list.RemoveAll(listed => Array.Exists(told, edit => IsCopy(listed, edit.Copy))));
     }
 }

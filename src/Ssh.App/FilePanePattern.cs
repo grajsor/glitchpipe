@@ -23,6 +23,9 @@ public partial class FilePane
     /// <summary>When the last character of a name to jump to was typed; null when none is.</summary>
     private long? _typedAt;
 
+    /// <summary>What was typed of it so far, as far as a name starts so.</summary>
+    private string _typed = string.Empty;
+
     /// <summary>
     /// The counted sizes of the folder shown. They belong to the rows: a pane that
     /// takes another pane's rows takes this too, and a running count goes on.
@@ -48,7 +51,7 @@ public partial class FilePane
     private void InitPattern()
     {
         FolderSizes = _folderSizes;
-        List.PreviewTextInput += (_, e) => NoteTyped(e.Text);
+        List.PreviewTextInput += (_, e) => e.Handled = JumpTo(e.Text);
 
         // Any key that goes somewhere ends the name; the marks' arrows are handled before this.
         List.AddHandler(
@@ -65,17 +68,69 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// Follows WPF's search by typing (TextSearch), which does not say whether it is
-    /// on: it starts with a character some name starts with, and forgets the name
-    /// twice the double-click time after the last one.
+    /// Typing jumps to a name as in Windows' own lists: from the top to the first that starts with what was typed, on to
+    /// the next with the same letter once more; the name is forgotten twice the double-click time after its last letter.
+    /// WPF's own search goes there with Shift as Shift+click does, for a capital letter too, and takes the marks away: this
+    /// one goes as an arrow does (PLAN.md 7.1). Not by the language of Windows: in Danish "aa" does not start with "a".
     /// </summary>
-    private void NoteTyped(string text)
+    private bool JumpTo(string text)
     {
-        if (text.Length > 0 &&
-            (NameIsTyped || _rows.Exists(row => row.Entry.Name.StartsWith(text, StringComparison.CurrentCultureIgnoreCase))))
+        if (text.Length == 0 || char.IsControl(text[0]))
         {
-            _typedAt = Environment.TickCount64;
+            return false;
         }
+
+        bool goesOn = NameIsTyped;
+        string before = goesOn ? _typed : string.Empty;
+        int from = goesOn && _cursor is not null ? Math.Max(0, IndexOfCursor()) : 0;
+        bool again = before.EndsWith(text, StringComparison.InvariantCultureIgnoreCase);
+        FileRow? found = null;
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            FileRow row = _rows[(from + i) % _rows.Count];
+            if (row.Entry.Name.StartsWith(before + text, StringComparison.InvariantCultureIgnoreCase))
+            {
+                found = row;
+                before += text;
+                break;
+            }
+
+            if (again && i > 0 && found is null && row.Entry.Name.StartsWith(before, StringComparison.InvariantCultureIgnoreCase))
+            {
+                found = row;
+            }
+        }
+
+        if (found is null && !goesOn)
+        {
+            return false;
+        }
+
+        _typed = before;
+        _typedAt = Environment.TickCount64;
+        if (found is not null)
+        {
+            _cursor = found;
+            _cursorIndex = _rows.IndexOf(found);
+            if (!_marking)
+            {
+                _picked = false;
+                _syncing = true;
+                try
+                {
+                    List.SelectRows([found]);
+                }
+                finally
+                {
+                    _syncing = false;
+                }
+            }
+
+            FocusCursor();
+            List.StartRangeAt(found);
+        }
+
+        return true;
     }
 
     private bool NameIsTyped => _typedAt is { } at && Environment.TickCount64 - at < 2 * GetDoubleClickTime();

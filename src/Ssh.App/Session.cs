@@ -637,6 +637,15 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public string JumpDisplay { get; private set; } = string.Empty;
 
     /// <summary>
+    /// Whether the other session is on the same server. One address can be two machines, in two networks behind two jump
+    /// hosts or proxies: another host key by another way in is another server. By the same way in it counts as the same: its
+    /// key was replaced, or several machines answer to the name.
+    /// </summary>
+    internal bool IsOnServerOf(Session other) =>
+        User == other.User && Host == other.Host && Port == other.Port &&
+        (HostKeyFingerprint == other.HostKeyFingerprint || (JumpDisplay == other.JumpDisplay && ProxyDisplay == other.ProxyDisplay));
+
+    /// <summary>
     /// How long the server took to answer the last <see cref="MeasureRoundTrip"/>,
     /// or how long the one on its way has waited when that is longer: the whole
     /// way, jump host and proxy included, and what a key press waits for too

@@ -125,9 +125,8 @@ public partial class FilePane
 
     private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (e.NewFocus is MenuBase or MenuItem || (e.NewFocus is null && Window.GetWindow(this) is not { IsActive: true }))
+        if (LeftForMenuOrProgram(e))
         {
-            // Its own menu, for a paste, or another program: the keyboard comes back.
             return;
         }
 

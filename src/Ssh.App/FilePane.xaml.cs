@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -97,9 +98,6 @@ public partial class FilePane : UserControl
     /// <summary>This PC's names ignore case; the server's do not.</summary>
     private StringComparison NameComparison =>
         Side is LocalFiles ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
-    private StringComparer NameComparer =>
-        Side is LocalFiles ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     public string Folder { get; private set; } = string.Empty;
 
@@ -579,7 +577,7 @@ public partial class FilePane : UserControl
         FileRow? hiddenWas = sameFolder ? _hiddenCursor : null;
         HashSet<string> selected = sameFolder ? SelectedNames() : [];
         HashSet<string> marked = sameFolder && !_filter.IsEmpty
-            ? new(Marks().Concat(_resting).Select(row => row.Entry.Name), NameComparer)
+            ? new(Marks().Concat(_resting).Select(row => row.Entry.Name), StringComparer.Ordinal)
             : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
@@ -655,12 +653,12 @@ public partial class FilePane : UserControl
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
-                after = _rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison));
+                after = Named(_rows, afterName);
                 if (after is not null)
                 {
                     _cursor = after;
                 }
-                else if (_every.Exists(row => !row.IsUp && string.Equals(row.Entry.Name, afterName, NameComparison)))
+                else if (Named(_every, afterName) is not null)
                 {
                     HiddenAfter = afterName;
                 }
@@ -671,7 +669,15 @@ public partial class FilePane : UserControl
                 _cursor = SameRow(cursorWas, before, _rows);
             }
 
-            if (after is not null)
+            FileRow[] marks = after is not null && (_marking || _picked)
+                ? [.. _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name))]
+                : [];
+            if (marks.Length > 0)
+            {
+                // The new name has the keyboard and the marks stay: they may be what goes into the folder just made.
+                List.SelectRows(marks);
+            }
+            else if (after is not null)
             {
                 List.SelectRows([after]);
             }
@@ -723,12 +729,15 @@ public partial class FilePane : UserControl
         SelectionChanged?.Invoke(this);
     }
 
+    /// <summary>The row of this name, exactly; on this PC, where a name is typed in any case, else one that differs in that.</summary>
+    private FileRow? Named(FileRowList rows, string name) =>
+        rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, name, StringComparison.Ordinal)) ??
+        rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, name, NameComparison));
+
     /// <summary>The row of this name among the new ones, else the one in its place.</summary>
     private FileRow? SameRow(FileRow? was, FileRowList before, FileRowList rows) => was is null
         ? null
-        : rows.FirstOrDefault(row => was.IsUp
-            ? row.IsUp
-            : !row.IsUp && string.Equals(row.Entry.Name, was.Entry.Name, NameComparison))
+        : (was.IsUp ? rows.FirstOrDefault(row => row.IsUp) : Named(rows, was.Entry.Name))
             ?? RowInPlaceOf(before, before.IndexOf(was), rows);
 
     /// <summary>
@@ -736,14 +745,14 @@ public partial class FilePane : UserControl
     /// row there was that is among the new ones, else the nearest one above it.
     /// Null: only <c>..</c> is left, or there was no such row.
     /// </summary>
-    private FileRow? RowInPlaceOf(FileRowList before, int index, FileRowList rows)
+    private static FileRow? RowInPlaceOf(FileRowList before, int index, FileRowList rows)
     {
         if (index < 0)
         {
             return null;
         }
 
-        var now = new Dictionary<string, FileRow>(rows.Count, NameComparer);
+        var now = new Dictionary<string, FileRow>(rows.Count, StringComparer.Ordinal);
         foreach (FileRow row in rows)
         {
             if (!row.IsUp)
@@ -819,9 +828,9 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The selected rows' names, compared as this side compares names.</summary>
+    /// <summary>The selected rows' names, compared exactly: a folder of this PC too can hold two that differ in case.</summary>
     private HashSet<string> SelectedNames() =>
-        new(List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp).Select(row => row.Entry.Name), NameComparer);
+        new(List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp).Select(row => row.Entry.Name), StringComparer.Ordinal);
 
     private static ScrollViewer? FindScroller(DependencyObject parent)
     {
@@ -909,9 +918,17 @@ public partial class FilePane : UserControl
             return;
         }
 
+        if (SpaceTypes(e))
+        {
+            // The list would take it as a click on the row.
+            e.Handled = true;
+            _ = JumpTo(" ");
+            return;
+        }
+
         // These four only here, where nothing types: in the path field they are text.
         KeyMap keys = AppSettings.Current.KeyMap;
-        if (keys.Matches(KeyCommand.FileFolderSize, e) && !SpaceTypes(e))
+        if (keys.Matches(KeyCommand.FileFolderSize, e))
         {
             e.Handled = true;
             if (!e.IsRepeat)
@@ -976,6 +993,8 @@ public partial class FilePane : UserControl
             _hiddenCursor = null;
         }
 
+        // A path typed and not entered goes at the latest now: a question or a menu may have been in between.
+        ShowPath();
         if (_syncing || _focusing)
         {
             return;
@@ -1238,6 +1257,32 @@ public partial class FilePane : UserControl
         return false;
     }
 
+    /// <summary>The menu key, with nothing marked or selected: the menu is for the keyboard's row.</summary>
+    private void List_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (e.CursorLeft < 0 && Selected.Count == 0)
+        {
+            ReachCursor();
+        }
+    }
+
+    /// <summary>What the menu is for, when that is not just the row the keyboard is on.</summary>
+    private void SayWhatFor(IReadOnlyList<FileEntry> selected)
+    {
+        string? words = selected.Count switch
+        {
+            0 => null,
+            1 => ReferenceEquals(selected[0], _cursor?.Entry) ? null : FileWords.Visible(selected[0].Name),
+            _ => FileWords.Marked(selected),
+        };
+        RowMenuForText.Text = words is null ? string.Empty : $"for {words}";
+        RowMenuFor.Visibility = RowMenuForLine.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(RowMenuFor, RowMenuForText.Text);
+
+        // The arrows do not stop on that line: a screen reader says it as the menu's name.
+        AutomationProperties.SetName(RowMenu, RowMenuForText.Text);
+    }
+
     private void RowMenu_Opened(object sender, RoutedEventArgs e)
     {
         Activated?.Invoke(this);
@@ -1249,6 +1294,7 @@ public partial class FilePane : UserControl
         bool drives = Side is LocalFiles && Folder.Length == 0;
         bool selected = !drives && Selected.Count > 0;
         bool one = !drives && Selected.Count == 1;
+        SayWhatFor(drives ? [] : Selected);
         KeyMap keys = AppSettings.Current.KeyMap;
         foreach (object entry in menu.Items)
         {
@@ -1427,11 +1473,35 @@ public partial class FilePane : UserControl
 
     private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
+    /// <summary>A path that was typed and not entered goes: over the rows stands the folder they are of.</summary>
+    private void PathField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        // Not for a question of the app's or a dialog: that gives the keyboard back to the field.
+        if (!LeftForMenuOrProgram(e) &&
+            !(e.NewFocus is Visual taken && !ReferenceEquals(PresentationSource.FromVisual(taken), PresentationSource.FromVisual(this))))
+        {
+            ShowPath();
+        }
+    }
+
+    /// <summary>The heading names the folder of the rows, whatever was typed there.</summary>
+    internal void ShowPath() => PathField.Text = Folder;
+
+    /// <summary>The field's own menu, for a paste, or another program has the keyboard: it comes back.</summary>
+    private bool LeftForMenuOrProgram(KeyboardFocusChangedEventArgs e) =>
+        e.NewFocus is MenuBase or MenuItem || (e.NewFocus is null && Window.GetWindow(this) is not { IsActive: true });
+
     private async Task OpenAsync(FileRow row)
     {
         if (row.IsUp)
         {
             await GoUpAsync().ConfigureAwait(true);
+            return;
+        }
+
+        if (Side is LocalFiles && row.Entry.Kind != FileKind.File && FileNames.LeadsToNeighbour(row.Entry.Name) is { } neighbour)
+        {
+            Failed?.Invoke($"{FileWords.Visible(row.Entry.Name)}: {neighbour}");
             return;
         }
 
@@ -1457,7 +1527,12 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            if (!List.SelectedItems.Contains(_cursor))
+            if (_cursor.IsUp)
+            {
+                // Never marked: it only moves down.
+                List.SelectedItems.Remove(_cursor);
+            }
+            else if (!List.SelectedItems.Contains(_cursor))
             {
                 List.SelectedItems.Add(_cursor);
             }
@@ -1479,6 +1554,12 @@ public partial class FilePane : UserControl
         }
 
         _marking = List.SelectedItems.Count > 0;
+        if (!_marking)
+        {
+            // No mark is left: the row is reached, as by an arrow.
+            ReachCursor();
+        }
+
         FocusCursor();
     }
 

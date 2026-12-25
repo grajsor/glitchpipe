@@ -887,6 +887,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
 
         var items = new List<CopyItem>();
+        var named = new HashSet<string>(server ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase); // *.log a* can name one file twice
         SftpClient? channel = server ? Channel() : null;
         foreach (FileWord word in words)
         {
@@ -902,7 +903,10 @@ public sealed class FileCommands(IFileDesk desk)
                         continue;
                     }
 
-                    items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item), HereFolder, null, Overwrite: true));
+                    if (named.Add(item.Path))
+                    {
+                        items.Add(new CopyItem(CopyDirection.ToHere, ParentRemote(item.Path), EntryFor(item), HereFolder, null, Overwrite: true));
+                    }
                 }
             }
             else
@@ -916,7 +920,10 @@ public sealed class FileCommands(IFileDesk desk)
                         continue;
                     }
 
-                    items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? HereFolder, item.Entry, ServerFolder, null, Overwrite: true));
+                    if (named.Add(item.Path))
+                    {
+                        items.Add(new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(item.Path) ?? HereFolder, item.Entry, ServerFolder, null, Overwrite: true));
+                    }
                 }
             }
 

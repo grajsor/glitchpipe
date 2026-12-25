@@ -7,6 +7,10 @@ public static class FileNames
 {
     private static readonly SearchValues<char> Forbidden = SearchValues.Create("\\/:*?\"<>|");
 
+    /// <summary>Windows drops a dot or a blank at the end of a path: such a name opens its neighbour without it.</summary>
+    internal static string? LeadsToNeighbour(string name) =>
+        name.EndsWith('.') || name.EndsWith(' ') ? "the name ends with a dot or a space" : null;
+
     public static string? WindowsProblem(string name)
     {
         if (string.IsNullOrEmpty(name))
@@ -32,9 +36,9 @@ public static class FileNames
             }
         }
 
-        if (name.EndsWith('.') || name.EndsWith(' '))
+        if (LeadsToNeighbour(name) is { } neighbour)
         {
-            return "the name ends with a dot or a space";
+            return neighbour;
         }
 
         if (IsReserved(name))
