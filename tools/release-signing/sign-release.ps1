@@ -1,10 +1,14 @@
 #!/usr/bin/env pwsh
 # sign-release.ps1 - signs a published release's exe with the key made by
 # new-update-key.ps1 and uploads Ssh.App-<tag>.exe.sig (PLAN.md Updates).
+# -Sha256 is the hash of the exe that was built, from the release run's log
+# ("the signer knows <tag> as <sha256>") or your own build: only that file is signed,
+# not whatever stands on the release's page. -File signs a file you have instead.
 # With -NoUpload it writes <exe>.sig beside the file and touches no network.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Tag,
+    [string]$Sha256,
     [string]$Folder,
     [System.Security.SecureString]$Passphrase,
     [string]$File,
@@ -78,6 +82,11 @@ function Read-Token {
 }
 
 if (-not $File) {
+    if ($Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        Write-Error "which file? -Sha256 <the hash of the exe that was built, from the release run's log>"
+        exit 1
+    }
+
     $release = Get-Release ''
     $assetName = "Ssh.App-$Tag.exe"
     $exeAsset = Find-Asset $release $assetName
@@ -97,6 +106,11 @@ if (-not $File) {
     $actualDownload = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actualDownload -ne $expected) {
         Write-Error "SHA-256 mismatch: $assetName is $actualDownload but its .sha256 says $expected"
+        exit 1
+    }
+
+    if ($actualDownload -ne $Sha256) {
+        Write-Error "$assetName is $actualDownload, not the $($Sha256.ToLowerInvariant()) that was built; signing nothing"
         exit 1
     }
 }

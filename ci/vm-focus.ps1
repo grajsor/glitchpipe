@@ -12,7 +12,8 @@
 # artifacts\focus-<id>.zip holds the log, the TRX files and the catalogue.
 #
 # This copy in the repo is the source: after changing it, copy it to
-# %USERPROFILE%\focus.ps1 on the VM (TOOLING.md "Focused runs on the build VM").
+# %USERPROFILE%\focus.ps1 on the VM, and ci\infra.ps1 beside it, with
+# ci\focus.ps1 -Install (TOOLING.md "Focused runs on the build VM").
 $ErrorActionPreference = 'Stop'
 # Keep the screen on and the PC awake for this run, and wake a screen that
 # turned off while idle: Windows ends the request when this process exits, so
@@ -33,7 +34,8 @@ catch {
     # Waking is a help, not a requirement: a run on a screen that stayed on goes on.
 }
 $repo = (Join-Path $env:USERPROFILE 'repos\shh')
-. (Join-Path $repo 'ci\infra.ps1')
+# Installed beside this script: the checkout is still the last run's, whatever that was.
+. (Join-Path $PSScriptRoot 'infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $requestPath = (Join-Path $env:USERPROFILE 'focus-request.json')
@@ -53,6 +55,9 @@ try {
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
     $id = [string]$request.id
     if ($id -notmatch '^[\w.-]+$') { $id = '-'; throw 'bad request id' }
+    # What the last run left goes before this one says that it started, or a run
+    # that ends before its checkout would show those results as its own.
+    Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
     "$id focus started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
 
     # A run started by the CI runner asks for a heartbeat (%USERPROFILE%\

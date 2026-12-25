@@ -4316,7 +4316,7 @@ puts on the release page gets no signature. The build itself is trusted: who can
 one. Or the user signs by hand (TOOLING.md, "Signing a release":
 `tools/release-signing/new-update-key.ps1` makes the key pair and prints the
 public key for `src/Ssh.App/UpdateKey.cs`;
-`tools/release-signing/sign-release.ps1 -Tag <YYMMDD.N>` signs and uploads). A
+`tools/release-signing/sign-release.ps1 -Tag <YYMMDD.N> -Sha256 <hash>` signs and uploads). A
 key's passphrase is asked and never stored, the token is never printed, and
 every request checks the server's TLS certificate.
 

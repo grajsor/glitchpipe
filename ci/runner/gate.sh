@@ -86,6 +86,14 @@ is_release_tag() {
     [ "$(date -d "20${d%????}-$(echo "$d" | cut -c3-4)-${d#????}" +%y%m%d 2>/dev/null)" = "$d" ]
 }
 
+# The id of $1 (refs/heads/... or refs/tags/...) on the server, or nothing: for
+# a release tag the tag object's own, so that it stands for the text as well.
+# Whole names only: ls-remote's own patterns match the end of a name.
+server_id() {
+    refs=$(git ls-remote "$SERVER/$REPO.git") || die "the server did not answer"
+    printf '%s\n' "$refs" | awk -v ref="$1" '$2 == ref { print $1; exit }'
+}
+
 # The text of release $1, checked: its tag must sum up every change since the
 # last release (release-notes.sh). Only the history is fetched, no files.
 release_text() {
@@ -137,7 +145,12 @@ resolve() {
         esac
     fi
 
-    sha=$(git ls-remote "$SERVER/$REPO.git" "refs/heads/$ref" "refs/tags/$ref" | head -n1 | cut -f1)
+    # A version is a tag, whatever branch has the same name.
+    sha=
+    [ -n "$version" ] || sha=$(server_id "refs/heads/$ref")
+    [ -n "$sha" ] || sha=$(server_id "refs/tags/$ref")
+    [ -n "$sha" ] || { [ -z "$version" ] && printf '%s' "$ref" | grep -Eqx '[0-9a-f]{7,40}'; } \
+        || die "no branch or tag '$ref' on the server"
     if [ "$event" = schedule ] && [ -n "$sha" ] && [ -f "$NIGHTLY_FILE" ] && [ "$(cat "$NIGHTLY_FILE")" = "$sha" ]; then
         skip=true
         echo "master is still $sha, which the last green nightly gated: nothing to do."
@@ -198,7 +211,7 @@ start() {
     follow_reset
     touch "$FOLLOW_STATE/beat"
     vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content '$VM_HOME\\gate-request.json'
+@{ id = '$ID'; ref = '$REF'; sha = '${SHA:-}'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content '$VM_HOME\\gate-request.json'
 Start-ScheduledTask -TaskName shh-gate
 EOF
     i=0
@@ -243,10 +256,15 @@ EOF
 }
 
 publish() {
-    : "${VERSION:?}" "${RELEASE_TOKEN:?RELEASE_TOKEN is not set}"
+    : "${ID:?}" "${SHA:?}" "${VERSION:?}" "${RELEASE_TOKEN:?RELEASE_TOKEN is not set}"
+    status | grep -qx "$ID at $SHA" \
+        || die "the build VM does not say that it built $SHA (its gate.ps1 is an older copy? TOOLING.md \"Changing it\")"
     exe="out/Ssh.App-$VERSION.exe"
     mkdir -p out
     scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/Ssh.App.exe" "$exe" || die "no exe on the VM"
+    # The exe's SHA-256 as the build VM has it: what the release and the signer get.
+    hash=$(vm "(Get-FileHash -Algorithm SHA256 '$REPO_DIR\\artifacts\\publish\\Ssh.App.exe').Hash.ToLowerInvariant()" | tr -d '\r\n')
+    [ "$(sha256sum "$exe" | cut -d' ' -f1)" = "$hash" ] || die "the exe that arrived is not the build VM's (${hash:-it gave no SHA-256})"
     api="$SERVER/api/v1/repos/$REPO"
     auth="Authorization: token $RELEASE_TOKEN"
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/tags/$VERSION")
@@ -260,6 +278,9 @@ publish() {
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
     text=$(release_text "$VERSION") || die "release $VERSION has no complete text"
+    # After the text was fetched, so that a moved tag gives neither its text nor its exe.
+    now=$(server_id "refs/tags/$VERSION")
+    [ "$now" = "$SHA" ] || die "tag $VERSION moved since this run started (it was $SHA, now ${now:-gone}): nothing is published"
     body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     body=$(printf '%s\n\n%s' "$text" "$body")
@@ -274,18 +295,24 @@ publish() {
         || die "the exe upload answer did not parse: $attached"
     # The exe's SHA-256 beside it, in sha256sum's own format, so a download
     # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
-    ( cd out && sha256sum "Ssh.App-$VERSION.exe" > "Ssh.App-$VERSION.exe.sha256" ) || die "no checksum"
+    printf '%s  %s\n' "$hash" "Ssh.App-$VERSION.exe" > "$exe.sha256" || die "no checksum"
     attached=$(curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256") \
         || die "the checksum upload failed"
     printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
         || die "the checksum upload answer did not parse: $attached"
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
-    # The signing Pi signs it at once; its hourly check covers a lost nudge.
-    if answer=$(ssh signer "$VERSION" 2>&1); then
-        echo "$answer"
-    else
-        echo "warning: the signer was not nudged ($answer); its hourly check signs $VERSION"
-    fi
+    # The signing Pi signs only the exe whose SHA-256 it hears here, never
+    # just what stands on the release's page.
+    tries=1
+    until answer=$(ssh signer "$VERSION $hash" 2>&1); do
+        if [ $tries -ge 6 ]; then
+            echo "::warning::$VERSION is not signed: the signer could not be told ($answer). On the CI box, as runner: ssh signer '$VERSION $hash' (TOOLING.md \"Signing a release\")"
+            return 0
+        fi
+        tries=$((tries + 1))
+        sleep 20
+    done
+    echo "$answer"
 }
 
 nightly_done() { : "${SHA:?}"; printf '%s' "$SHA" > "$NIGHTLY_FILE"; echo "remembered $SHA"; }

@@ -9,12 +9,11 @@ User=glsigner
 Group=glsigner
 StateDirectory=glitchpipe-signer
 StateDirectoryMode=0700
-# The trigger's requests are taken before the run (as root: "+"), so one that
-# arrives during the run starts another.
-ExecStartPre=+/usr/bin/find /var/lib/glitchpipe-trigger/requests -mindepth 1 -delete
 ExecStart=/usr/bin/python3 /opt/glitchpipe-signer/glitchpipe-signer.py
-# The key and the token are in the state folder; nothing else is writable.
+# The key and the token are in the state folder. It takes the trigger's requests
+# as it starts, so one that arrives during the run starts another; nothing else is writable.
 ProtectSystem=strict
+ReadWritePaths=/var/lib/glitchpipe-trigger/requests
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

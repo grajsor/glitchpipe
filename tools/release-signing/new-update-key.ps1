@@ -84,4 +84,5 @@ if ($Passphrase.Length -eq 0) {
 
 Write-Host $publicKey
 Write-Host ''
-Write-Host 'put this in src/Ssh.App/UpdateKey.cs and commit it'
+Write-Host 'this is the public half: add it to the list in src/Ssh.App/UpdateKey.cs (and, for the key'
+Write-Host 'the signing Pi is to hold, to PUBLIC_KEYS in tools/release-signing/pi-signer/glitchpipe-signer.py)'

@@ -61,4 +61,5 @@ try {
 } finally {
     Remove-Item -LiteralPath $sumFile -Force -ErrorAction SilentlyContinue
 }
+Write-Host "sign it: tools\release-signing\sign-release.ps1 -Tag $Tag -Sha256 $hash"
 Write-Host "released $Tag with $($asset.name) ($($asset.size) bytes) and $($sum.name): $($release.html_url)"

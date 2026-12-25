@@ -14,9 +14,9 @@
 # Start it from the development machine (TOOLING.md "CI"): write the request,
 # then Start-ScheduledTask shh-probe. A CI run that arrives meanwhile waits
 # for it (at most 20 minutes). This copy in the repo is the source: after
-# changing it, copy it to %USERPROFILE%\probe.ps1 on the VM.
+# changing it, copy it to %USERPROFILE%\probe.ps1 on the VM, and ci\infra.ps1 beside it.
 Set-Location (Join-Path $env:USERPROFILE 'repos\shh')
-. (Join-Path $PWD 'ci\infra.ps1')
+. (Join-Path $PSScriptRoot 'infra.ps1')
 $fixtureUser = Get-InfraValue 'FIXTURE_USER'
 $fixtureHost = Get-InfraValue 'FIXTURE_HOST'
 $requestPath = (Join-Path $env:USERPROFILE 'probe-request.json')
