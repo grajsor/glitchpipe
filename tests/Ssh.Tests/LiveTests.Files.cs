@@ -668,6 +668,13 @@ public sealed partial class LiveTests
             Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "the bytes are the server's");
             Assert.AreEqual(0, Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories).Length, "no part is left");
 
+            // The part of another file of that size and time, as files from one archive have, is not gone on with.
+            File.WriteAllText(whole + ".shh-part", new string('A', 1_000_000));
+            File.SetLastWriteTimeUtc(whole + ".shh-part", File.GetLastWriteTimeUtc(whole));
+            File.Delete(whole);
+            _ = await CopySlowAsync();
+            Assert.AreEqual(RemoteRun($"sha256sum '{remote}/big.bin' | cut -d' ' -f1").Trim().ToUpperInvariant(), Sha(whole), "no byte of the other file");
+
             // A cut whose source changed on the server starts over and replaces the part.
             File.Delete(whole);
             CopyReport cut = await CutAsync(
@@ -994,11 +1001,42 @@ public sealed partial class LiveTests
                         string.Empty,
                         RemoteRun($"find '{remote}' -name 'new-changing.bin*'"),
                         "a new file whose source changed leaves no part");
+
+                    // What somebody else saves while an edit's save goes up is not overwritten: it asks.
+                    Environment.SetEnvironmentVariable("SSH_OPEN_EDITOR", Path.Combine(_directory, "opened.txt"));
+                    Environment.SetEnvironmentVariable("SSH_EDIT_DIR", Path.Combine(_directory, "edit"));
+                    var asked = new List<string>();
+                    using var edits = new ServerEdits(() => Task.FromResult((files, queue)), "fixture")
+                    {
+                        Ask = question =>
+                        {
+                            asked.Add(question);
+                            return Task.FromResult(false);
+                        },
+                    };
+                    await edits.OpenAsync(remote, (await files.ListAsync(remote)).Single(entry => entry.Name == "changing.bin"));
+                    var goesUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Progressed += p =>
+                    {
+                        if (p.Done >= 256 * 1024)
+                        {
+                            goesUp.TrySetResult();
+                        }
+                    };
+                    File.WriteAllBytes(File.ReadAllLines(Path.Combine(_directory, "opened.txt")).Single().Split('\t')[1], new byte[2_500_000]);
+                    Task<bool> save = edits.SaveUnsentAsync();
+                    await goesUp.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    RemoteRun($"printf 'somebody else' > '{remote}/changing.bin'");
+                    Assert.IsFalse(await save, "the user's Cancel saves nothing");
+                    Assert.AreEqual("changing.bin changed on fixture since it was opened here · replace it with your copy?", string.Join("|", asked));
+                    Assert.AreEqual("somebody else", RemoteRun($"cat '{remote}/changing.bin'"), "the other one's text is still there");
                 }
             }
         }
         finally
         {
+            Environment.SetEnvironmentVariable("SSH_OPEN_EDITOR", null);
+            Environment.SetEnvironmentVariable("SSH_EDIT_DIR", null);
             RemoteRun($"rm -rf '{remote}'");
         }
     }
