@@ -263,7 +263,9 @@ internal sealed class FileSearch(
 
                 try
                 {
-                    return await ViewerFind.ContainsAsync(file, size, text, stop, BeforeRead).ConfigureAwait(false);
+                    bool has = await ViewerFind.ContainsAsync(file, size, text, stop, BeforeRead).ConfigureAwait(false);
+                    Answered(); // the last read
+                    return has;
                 }
                 catch (SshOperationTimeoutException)
                 {

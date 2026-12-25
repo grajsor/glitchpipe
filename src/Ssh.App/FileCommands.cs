@@ -37,7 +37,7 @@ public interface IFileDesk
 /// <summary>What Tab offers: the range to replace, the text, and the choices when several fit.</summary>
 public sealed record Completion(int Start, int Length, string Text, IReadOnlyList<string> Choices)
 {
-    /// <summary>What goes behind the cursor: the closing quote of a folder left open.</summary>
+    /// <summary>What goes behind the cursor: the closing quote of a word that is not finished yet.</summary>
     public string After { get; init; } = string.Empty;
 }
 
@@ -544,6 +544,12 @@ public sealed class FileCommands(IFileDesk desk)
 
             // A folder is left open for what is in it, but not where the next word begins.
             string text = CompleteOne(Pointed(folderPart + matches[0]), isFolder && !before, server);
+            if (!before && end < line.Length && line[end] is not (' ' or '\t'))
+            {
+                // The word goes on behind it. With a blank between, rm "one file"/* would delete what is in the root.
+                text = text.TrimEnd(' ');
+            }
+
             return new Completion(replaceStart, end - replaceStart, text, []) { After = end > cursor && isFolder && text[0] is '"' or '\'' ? text[..1] : string.Empty };
         }
 

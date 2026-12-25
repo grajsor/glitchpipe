@@ -2204,10 +2204,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         LocalShell shell;
+        uint columns = _columns;
+        uint rows = _rows;
         try
         {
-            uint columns = _columns;
-            uint rows = _rows;
             shell = await Task.Run(() => LocalShell.Open(commandLine, folder, [], columns, rows));
         }
         catch (LocalShellException ex)
@@ -2243,7 +2243,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shell.Backlog.Full += OnBacklogFull;
         _local = shell;
         _bridge.Shell = shell;
-        shell.Resize(_columns, _rows); // the window may have changed while the program started
+        if (columns != _columns || rows != _rows)
+        {
+            shell.Resize(_columns, _rows); // the window changed while the program started
+        }
+
         _connected = true;
         HasConnected = true;
         SetConnecting(false);
