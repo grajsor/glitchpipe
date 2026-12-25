@@ -544,7 +544,7 @@ public partial class MainWindow : Window, ITabDragSink
             _active?.RefreshFocus();
         }
 
-        if (_drawerContent.IsKeyboardFocusWithin)
+        if (_drawerContent.IsKeyboardFocusWithin && !QuestionCardOpen)
         {
             _ = Focus(); // it slides out for a moment yet, and a tab that opens now may have the keyboard
         }
@@ -3129,7 +3129,7 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             ShowEmptyState();
-            if (place.HadKeyboard)
+            if (place.HadKeyboard && TabMayTakeKeyboard)
             {
                 _ = Focus(); // the terminal took it along, and without it the app's own keys are dead
             }
@@ -4039,7 +4039,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (question.Source == QuestionSource.User && AppWindows.AnotherInFront(this))
         {
-            _ = Activate(); // the user's own doing: Exit in another window, or a close from the taskbar
+            BringForward(); // the user's own doing: Exit in another window, or a close from the taskbar, minimised too
         }
 
         if (!_questions.Add(question))
@@ -4199,7 +4199,7 @@ public partial class MainWindow : Window, ITabDragSink
                 if (ReferenceEquals(_shownQuestion, current) && QuestionPopup.IsOpen)
                 {
                     BringQuestionCardToTop();
-                    if (GetFocus() != PopupHandle() || QuestionPopup.Child is not { IsKeyboardFocusWithin: true })
+                    if (!ReferenceEquals(_cardKeyboardFor, current) || GetFocus() != PopupHandle() || QuestionPopup.Child is not { IsKeyboardFocusWithin: true })
                     {
                         TakeQuestionFocus(current, "question"); // else a Tab pressed meanwhile would be undone, and Enter answer another button
                     }
@@ -4265,7 +4265,7 @@ public partial class MainWindow : Window, ITabDragSink
             ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
         (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
 
-    /// <summary>No tab here takes the keyboard, asked to or not: a dialog has the window, or a sheet lies over the tabs.</summary>
+    /// <summary>A dialog has the window, or a sheet lies over the tabs: no terminal takes the keyboard, asked to or not.</summary>
     internal bool TabsCovered => !IsEnabled || OpenSheet is not null;
 
     /// <summary>The import or export sheet that covers the tabs.</summary>
@@ -4343,19 +4343,20 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private bool TypedOn(KeyEventArgs e)
     {
-        if (!_cardGuarded || e.Key == Key.Escape ||
-            ((Keyboard.Modifiers & ~ModifierKeys.Shift) != 0 && e.Key is not (Key.Enter or Key.Space)))
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key; // with Alt
+        if (!_cardGuarded || key == Key.Escape ||
+            ((Keyboard.Modifiers & ~ModifierKeys.Shift) != 0 && key is not (Key.Enter or Key.Space)))
         {
             return false;
         }
 
         long now = Environment.TickCount64;
-        bool moves = e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down;
+        bool moves = key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down;
         if ((_cardFollows && moves) ||
             (now - _cardKeyboardAt >= TypedOnMs && now - _cardKeyAt >= TypingPauseMs) ||
             now - _cardKeyboardAt >= TypedOnMostMs)
         {
-            if (_cardMoved && e.Key is Key.Enter or Key.Space)
+            if (_cardMoved && key is Key.Enter or Key.Space)
             {
                 // Meant for the button that Tab would have gone to, not for the one that has the keyboard.
                 _cardMoved = false;
@@ -4625,6 +4626,7 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        _cardAnswered = null; // nothing follows a Cancel
         _questions.Finish();
         IInputElement? before = Keyboard.FocusedElement;
         answered.OnCancel?.Invoke();
