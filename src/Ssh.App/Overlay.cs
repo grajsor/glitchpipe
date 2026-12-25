@@ -120,6 +120,9 @@ public sealed class Overlay
 
     public bool IsOpen => _open;
 
+    /// <summary>A sheet's window comes forward.</summary>
+    public void ComeForward() => _ = _sheetWindow?.Activate();
+
     /// <summary>
     /// True while this overlay is open and has the keyboard: WPF's focus is in it (a popup takes no Win32 focus,
     /// the main window keeps that), or its window or a child of it has the Win32 focus.

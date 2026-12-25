@@ -258,20 +258,23 @@ internal static class AppWindows
         }
 
         e.Handled = true;
-        Held.AddOrUpdate(window, field);
+        IInputElement? before = Held.TryGetValue(window, out HeldField? was) ? was.Before : FocusManager.GetFocusedElement(window);
+        Held.AddOrUpdate(window, new HeldField(field, before));
         window.Activated -= GiveHeld;
         window.Activated += GiveHeld;
         return true;
     }
 
-    private static readonly ConditionalWeakTable<Window, UIElement> Held = new();
+    private sealed record HeldField(UIElement Field, IInputElement? Before);
+
+    private static readonly ConditionalWeakTable<Window, HeldField> Held = new();
 
     /// <summary>By itself WPF gives the keyboard to what had it in this window before.</summary>
     private static void GiveHeld(object? sender, EventArgs e)
     {
         var window = (Window)sender!;
         window.Activated -= GiveHeld;
-        if (!Held.TryGetValue(window, out UIElement? held))
+        if (!Held.TryGetValue(window, out HeldField? held))
         {
             return;
         }
@@ -279,9 +282,12 @@ internal static class AppWindows
         _ = Held.Remove(window);
         _ = window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (held.IsVisible && window is not MainWindow { TabMayTakeKeyboard: false })
+            // The click that brought the window forward may have gone to another field, or into another tab.
+            IInputElement? now = FocusManager.GetFocusedElement(window);
+            if (held.Field.IsVisible && (now is null || ReferenceEquals(now, held.Before) || ReferenceEquals(now, held.Field)) &&
+                (window is not MainWindow main || (main.TabMayTakeKeyboard && !main.InAnotherTab(held.Field))))
             {
-                _ = held.Focus();
+                _ = held.Field.Focus();
             }
         });
     }
