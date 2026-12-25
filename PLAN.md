@@ -62,8 +62,12 @@ to this file first.
   exact duplicate check, and flushed to disk; two concurrent first connects
   write one line.
 - When `known_hosts` is a link, what counts is the file it leads to: it is read again
-  when that file changes, and written there, so the link stays. A file that another
-  program has open is tried again for up to a second before a connect is refused.
+  when that file changes, and written there, so the link stays. A link whose file is not
+  there refuses the connect, `cannot read known_hosts: it is a link to <file>, which is not
+  there`, and makes nothing: else a changed or revoked key would pass for an unknown one.
+- A file that another program has open is tried again for up to a second before a connect
+  is refused, by every tab for itself. The window never waits for it: the form's row of
+  known keys stays hidden then, and Replace and Forget write in the background.
 
 ### 2.2 The allow-list
 

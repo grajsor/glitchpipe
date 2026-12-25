@@ -2818,14 +2818,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Replace: the stored key of that type becomes the server's, then connect again.</summary>
     private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
     {
+        string path = KnownHostsPath;
         try
         {
-            KnownHosts.For(KnownHostsPath).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+            // Off the window's thread: the write waits a moment for a program that has the file open.
+            await Task.Run(() => KnownHosts.For(path).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
             return;
+        }
+
+        if (_disposed || _connecting || IsConnected || IsFormShown)
+        {
+            return; // the tab went on meanwhile
         }
 
         // Connects again as Reconnect does from the status line.
@@ -3093,16 +3100,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Forget: every entry for the host and port goes at once, as Forget saved password does.</summary>
-    private void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
+    private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
     {
         if (!TryHostKeyTarget(out string host, out int port))
         {
             return;
         }
 
+        string path = KnownHostsPath;
         try
         {
-            KnownHosts.For(KnownHostsPath).Remove(host, port);
+            await Task.Run(() => KnownHosts.For(path).Remove(host, port)); // as Replace: it may wait for the file
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
