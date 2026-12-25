@@ -4081,7 +4081,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Back at the target the form was filled with, from one it never showed:
         // the password saved there meanwhile is not this Save's to forget.
         bool wentBack = Same(target, filledTarget) && !Same(leftTarget, filledTarget);
-        if (original is not null && !Same(leftTarget, target) && !wentBack)
+
+        // Capitals alone move a session that finds its password by its login (ME is not me there), not one that has its own.
+        bool moved = original is not null && !(original.Auth == SavedSessionAuth.Password || session.Auth == SavedSessionAuth.Password
+            ? Same(leftTarget, target)
+            : string.Equals(leftTarget, target, StringComparison.Ordinal));
+        if (original is not null && moved && !wentBack)
         {
             SavedPasswords.ForgetLeft(original, before, sessions);
         }

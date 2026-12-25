@@ -52,6 +52,7 @@
                           Margin="0,6,0,6"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
+                          IsTabStop="True"
                           FocusVisualStyle="{x:Null}"
                           Visibility="Collapsed"
                           automation:AutomationProperties.Name="what the server asks">
