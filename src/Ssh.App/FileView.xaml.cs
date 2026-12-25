@@ -1049,6 +1049,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>F4's work on one entry, which a new file goes through too.</summary>
     private async Task EditAsync(IFileSide side, string folder, FileEntry entry, bool madeNow = false)
     {
+        if (side is LocalFiles && FileNames.LeadsToNeighbour(entry.Name) is { } neighbour)
+        {
+            ShowStatus($"{FileWords.Visible(entry.Name)}: {neighbour}", "Bad");
+            return;
+        }
+
         if (entry.Kind == FileKind.Link)
         {
             (string Folder, FileEntry Entry)? target;
@@ -1379,10 +1385,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             // Each dropped file is read off the window: a share can take long (review F095).
             List<CopyItem> items = await Task.Run(() => paths
                 .Where(path => !string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase))
-                .Select(path => LocalFiles.Entry(path) is { } entry
-                    ? new CopyItem(CopyDirection.ToServer, Path.GetDirectoryName(path) ?? string.Empty, entry, toFolder, Work: FileWork.Copy, Ask: true)
-                    : null)
-                .OfType<CopyItem>()
+                .Select(path =>
+                {
+                    // 7-Zip unpacks into a folder of its own and removes that as soon as the drop has returned.
+                    FileEntry? entry = LocalFiles.Entry(path);
+                    return new CopyItem(
+                        CopyDirection.ToServer,
+                        Path.GetDirectoryName(path) ?? string.Empty,
+                        entry ?? new FileEntry(Path.GetFileName(path), FileKind.File, 0, DateTime.MinValue, false),
+                        toFolder,
+                        Work: FileWork.Copy,
+                        Ask: true) { Gone = entry is null };
+                })
                 .ToList()).ConfigureAwait(true);
             StartItems(items, items.Count, FileWork.Copy);
         });
@@ -1968,7 +1982,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _files.IsConnected,
             _terminalClosed,
             Terminal.IsConnected,
-            string.Equals(_files.Server, Terminal.ServerIdentity, StringComparison.Ordinal));
+            Terminal.IsOnServerOf(_files));
         if (state != FilesState.Connected && _lastState == FilesState.Connected)
         {
             foreach (FilePane pane in new[] { LeftPane, RightPane })
@@ -2131,9 +2145,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPaneActivated(FilePane pane)
     {
-        if (!IsActive)
+        if (!IsActive && !IsShown)
         {
             // The tab is hidden: its panes must not take the keyboard from the new tab's part.
+            // One in sight beside the active tab is pressed before it is the active one itself.
             return;
         }
 
@@ -2225,6 +2240,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     private async Task ViewAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
     {
+        if (side is LocalFiles && FileNames.LeadsToNeighbour(entry.Name) is { } neighbour)
+        {
+            say($"{FileWords.Visible(entry.Name)}: {neighbour}", "Bad");
+            return;
+        }
+
         if (entry.Kind == FileKind.Link)
         {
             // The follow can wait on the server or a share: a second F3

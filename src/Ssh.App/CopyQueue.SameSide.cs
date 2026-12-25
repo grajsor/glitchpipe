@@ -1423,8 +1423,9 @@ public sealed partial class CopyQueue
 
     private async Task<bool> MoveServerSourceAfterCopyAsync(string sourcePath, FileEntry entry, SftpFileAttributes start, string destination, Batch batch)
     {
-        SftpFileAttributes? after = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
+        // The original last: nothing but the delete follows it.
         SftpFileAttributes? copied = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+        SftpFileAttributes? after = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
         if (after is null || copied is null ||
             after.Size != start.Size || after.LastWriteTimeUtc != start.LastWriteTimeUtc ||
             copied.Size != start.Size)

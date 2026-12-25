@@ -3179,13 +3179,17 @@ goes up and selects the folder it came from, Tab changes pane, Alt+F1 (`left
 pane's side`) and Alt+F2 (`right pane's side`) switch their pane and give its
 list the keyboard, Ctrl+R reads
 both again, Insert marks a row and moves down (also from a row the arrows or a click
-selected; on a marked row it unmarks; marks survive the arrows, a click or
+selected; on a marked row it unmarks, and when that was the last mark the row it reaches is selected as an arrow does it; on `..` it only
+moves down; marks survive the arrows, a click or
 another folder clears them, a new folder starts fresh), the right mouse button marks as
 Insert does (below) (these and the F keys are the Keyboard page's
-defaults, 5), typing jumps to a name (searching as Windows does), Ctrl and Shift select
+defaults, 5), typing jumps to a name (searching as Windows does, a capital like a small letter; it
+goes there as an arrow would, so marks stay), Ctrl and Shift select
 as in Explorer, and a heading sorts (again reverses). A path field's Enter goes
-there and Escape puts the old path back. A folder that cannot be opened says
-`<folder>: <reason>` in `Bad` and the pane stays where it was; a slow listing
+there and Escape puts the old path back; so does leaving the field without Enter (not for another
+program or its own menu): what stands over the rows is always their folder. A folder that cannot be opened says
+`<folder>: <reason>` in `Bad` and the pane stays where it was; on this PC so does one whose name ends with a dot or a
+space, and `F3` and `F4` on such a file: Windows drops that end, and would open the neighbour without it; a slow listing
 overtaken by a newer one is dropped. One selected link shows where it points; a local listing asks for a link
 target only on a reparse point.
 The status is `connected · <host>`, then ` · N selected, <size>`.
@@ -3200,8 +3204,11 @@ click on another row starts with that one alone. Rows selected with Ctrl or Shif
 count as marks. `..` is never marked. Holding the button still on a row for half a
 second opens the row menu, for the selected rows when the row is one of them, else
 for that row alone; the menu key opens it too, and a right click below the last row
-opens it at once, with nothing selected. A pen's or finger's long press opens the
+opens it at once, with nothing selected. The menu key's menu is for the marks, wherever the keyboard is, and with none for
+the keyboard's row. When a menu is for more than one row, or for another one than the keyboard's, its first line says for what: `for 5 marked files`,
+`for 2 marked folders`, `for 3 marked files and 2 folders`, `for notes.txt`. A pen's or finger's long press opens the
 menu, as it did.
+The two sides act on what was pressed last also while a terminal beside the tab has the keyboard.
 **More of Total Commander's keys** (2026-12-23), each the Keyboard page's (5):
 - **Mark by pattern:** `+` and `-` on the number pad open a small window over the
   pane in use (2026-12-23, drawn and picked): `mark by pattern` or `unmark by pattern`, a field with the last pattern used,
@@ -3449,7 +3456,8 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
 
-A re-read of the same folder keeps the selection (by name), the keyboard row and
+A re-read of the same folder keeps the selection (by name, on this PC too with its capitals: a folder there can tell
+`Notes.txt` from `notes.txt`), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
 row still there takes its place, or the nearest one above, and when everything selected is gone the
 keyboard's row is selected (2026-12-23); the rows are built in one go and the selection put back in one
@@ -3577,15 +3585,17 @@ and its part file is removed. A copied file of
 chosen from, one request a file less; when its end differs from that listing (an
 old listing, or a change during the copy), its part is removed and it is copied
 once more with the server's size and time taken at the start, and only that copy
-can fail as `it changed during the copy`. A move keeps its own
-check: it keeps the copy and reports `copied, but it changed meanwhile: the
-original is kept`. A move to this PC, or between two drives here, writes the
+can fail as `it changed during the copy`. A move to this PC is checked the same way
+before the file has its name; then, right before the original goes, once more: a difference there
+keeps both and reports `copied, but it changed meanwhile: the
+original is kept` (so does a log that has grown). A move to this PC, or between two drives here, writes the
 copy to the disk before the original is removed; when that fails the item
 fails with the reason and the original stays.
 When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same
 place continues from the part's length when the source's size and time are what
-they were; otherwise it starts again and replaces the part. Stop, Cancel and a
+they were and the part's first and last 64 KiB are the source's own (files unpacked from one archive all have one
+time); otherwise it starts again and replaces the part. Stop, Cancel and a
 failure on this PC's side (a full disk, a locked file) still remove the part. A
 download's part is marked with the source's time when it is kept, so it
 continues after a restart too; an upload's part is remembered by its file tab, so
@@ -3703,7 +3713,10 @@ read-only file is read-only, so its attribute is cleared before deleting the
 part. Both folders' final paths (links, junctions and subst drives resolved by
 `GetFinalPathNameByHandle`) are compared ignoring case; equal folders skip
 `the same folder` only when the new name equals the old one ignoring case. A target equal to or under
-the item's own path at a path boundary is `into itself`. Work between two PC folders needs no connection: its batches do not
+the item's own path at a path boundary is `into itself`. Two items of one name in one copy never write one file: the first to
+start has the name, the other is skipped `already there`, in every direction (on a server that tells `README` from `readme`, exactly
+that name). Two tabs of the app that send a file to one place on one server do not either: the second fails with
+`another copy is writing it`. Work between two PC folders needs no connection: its batches do not
 ping, pace, open a server channel or treat an error as the connection gone; ping
 and pace begin at the first batch that uses the server, once per run, and always
 ask the current connection. When the connection goes only waiting batches that
@@ -3739,10 +3752,17 @@ Windows would run a `README.cmd` beside it — and says
 `editing <name> · each save goes back to <host>`. Every save is uploaded back
 through the tab's copy queue, with the safe replace above, half a second after the
 copy goes quiet; one upload at a time, and a save during one starts one more, so
-the last bytes win. Before uploading, a server file that changed since it was
+the last bytes win. The copy is read while the program has it open, as Excel leaves a workbook, and a program can save
+again while a save goes up: that save starts anew with the new bytes, up to five times, before it is a failure. While another copy of the tab
+runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`. Before uploading, a server file that changed since it was
 opened or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
-asks `<name> is no longer on <host> · put your copy there?`. One that is a
+asks `<name> is no longer on <host> · put your copy there?`. It is looked at once more right before it is
+replaced: changed while the save was on its way, it asks then. What the app's own last save left there is no change of
+somebody else's: when that was cut, or its answer never came, the next one asks nothing if the file is as that save
+left it; if the app could not see how it left it, it asks `the last save of <name> to <host> stopped half way · replace it with your copy?`,
+and Cancel there keeps the row below. Two files of one name open at once are called by their whole path in every line and question,
+and questions of one tab's saves come one after the other. One that is a
 link now, or no file any more, is not written: the save fails as `it is a link
 now` or `it is not a file any more`, and when its folder, with every link
 followed, is another one than when it was opened, as `its folder leads
@@ -3799,7 +3819,9 @@ written to `unsent-edits.json` beside the copies, after any the run already
 listed; the next start says `1 edit was not saved to the server` (or `<N> edits
 were not saved to the server`) with `Open Folder`, and deletes the list once
 shown; from then each copy is kept for another week, however old it is. A crash
-lists them the same way before the app ends. Edit copies older than a week are
+lists them the same way before the app ends. A save that failed or was cancelled is on the list from that moment until it is
+saved, so that a power cut or Task Manager loses nothing; an edit that is listed by a copy of the app that still
+runs is not told by the start of another one, and stays on the list. Edit copies older than a week are
 deleted at start, except those on the list,
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
@@ -3869,7 +3891,8 @@ kept.
 current key. The buttons fill the tab's width and follow it (2026-12-23), equally
 wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
-losing the keyboard cancels, and the pane reloads with the new name selected.
+losing the keyboard cancels, and the pane reloads with the keyboard on the new name, which is selected;
+with files marked the marks stay instead, so that F7 can make the folder they go to (a marked file that is renamed stays marked).
 A refused name says `<name>: <reason>` in `Bad`. With more than one marked, F2 opens the window of Rename many (above).
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
@@ -3885,7 +3908,8 @@ link by a delete, at any depth; its target stays.
 A file already there that no answer lets be replaced is skipped `already there`. The
 row menu (the right button held, or the menu key) has `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`,
 `Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, `New Folder` and `New File`; dragging between the panes copies, with Shift
-moves, and a drop from Explorer onto the server's pane copies. While moving or
+moves, and a drop from Explorer onto the server's pane copies. What is gone when it is read (7-Zip takes its files away as soon as they are dropped) is a
+failure in the copy's row: `it is gone already · the program it was dragged from took it away`. While moving or
 deleting the pill says `moving`/`deleting` and the close question says
 `stop the move…`/`stop deleting…`. Deletes here go to the Recycle Bin up to
 100 names in one call: Stop leaves the names after that call in place, and a
@@ -3919,7 +3943,8 @@ the file transfer`. Copies, searches and commands have channels of their own and
 go on while the connection is there, and why a folder could not be read stays on
 the line. Nothing that is asked of a server holds up the window, not even one
 that takes nothing more. If the terminal
-tab is closed or now reaches another server, the file tab says `connection lost
+tab is closed or now reaches another server (another user, address or port; or, at the same address, another host key by
+another way in: two customers' networks can both have a 10.0.0.5), the file tab says `connection lost
 · open Files (SFTP) from a connected tab` and does not follow it. A file tab
 closed while it reconnects disposes what it opened.
 

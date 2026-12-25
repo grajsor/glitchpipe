@@ -2050,8 +2050,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The first tab's status counts its shared copies again.</summary>
     internal void RefreshSharedStatus() => UpdateConnectedStatus();
 
-    /// <summary>user@host:port of the live connection, for a file tab's same-server test.</summary>
-    internal string ServerIdentity => _session is { } session ? $"{session.User}@{session.Host}:{session.Port}" : string.Empty;
+    /// <summary>Whether the live connection is to the server a file tab's files are of.</summary>
+    internal bool IsOnServerOf(RemoteFiles files) => files.IsServerOf(_session);
 
     /// <summary>The server's files on this tab's connection, for the file tab (PLAN.md 7.1).</summary>
     internal RemoteFiles? OpenFiles(out string? refusal)
