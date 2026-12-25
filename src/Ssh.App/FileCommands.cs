@@ -35,7 +35,11 @@ public interface IFileDesk
 }
 
 /// <summary>What Tab offers: the range to replace, the text, and the choices when several fit.</summary>
-public sealed record Completion(int Start, int Length, string Text, IReadOnlyList<string> Choices);
+public sealed record Completion(int Start, int Length, string Text, IReadOnlyList<string> Choices)
+{
+    /// <summary>What goes behind the cursor: the closing quote of a word that is not finished yet.</summary>
+    public string After { get; init; } = string.Empty;
+}
 
 /// <summary>The file browser's command line (PLAN.md 7.1): <c>sftp</c>'s commands.</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -466,6 +470,11 @@ public sealed class FileCommands(IFileDesk desk)
             return null;
         }
 
+        // Right before its closing quote: that one goes with what is replaced, or a second one would stay behind.
+        int end = word is not null && cursor > word.Start && cursor < line.Length && line[word.Start] is '"' or '\'' && line[cursor] == line[word.Start]
+            ? cursor + 1
+            : cursor;
+
         // At a word's first letter a name of its own goes in before it.
         bool before = word is not null && cursor == word.Start;
         if (before)
@@ -480,7 +489,7 @@ public sealed class FileCommands(IFileDesk desk)
         if (index == 0)
         {
             int commandStart = word is not null && word.Quoted ? word.Start : cursor - prefix.Length;
-            return CompleteCommands(prefix, commandStart, cursor);
+            return CompleteCommands(prefix, commandStart, end);
         }
 
         string command = words[0].Text;
@@ -535,7 +544,13 @@ public sealed class FileCommands(IFileDesk desk)
 
             // A folder is left open for what is in it, but not where the next word begins.
             string text = CompleteOne(Pointed(folderPart + matches[0]), isFolder && !before, server);
-            return new Completion(replaceStart, cursor - replaceStart, text, []);
+            if (!before && end < line.Length && line[end] is not (' ' or '\t'))
+            {
+                // The word goes on behind it. With a blank between, rm "one file"/* would delete what is in the root.
+                text = text.TrimEnd(' ');
+            }
+
+            return new Completion(replaceStart, end - replaceStart, text, []) { After = end > cursor && isFolder && text[0] is '"' or '\'' ? text[..1] : string.Empty };
         }
 
         string common = Common(matches, ignoreCase: !server);
@@ -550,7 +565,7 @@ public sealed class FileCommands(IFileDesk desk)
             string text = quotedWord ? quote + begun
                 : FileWords.Quote(begun) is { } whole && whole != begun ? whole[..^1]
                 : begun;
-            return new Completion(replaceStart, cursor - replaceStart, text, []);
+            return new Completion(replaceStart, end - replaceStart, text, []) { After = end > cursor ? quote : string.Empty };
         }
 
         return new Completion(replaceStart, 0, string.Empty, matches);
@@ -595,7 +610,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    private static Completion? CompleteCommands(string prefix, int start, int cursor)
+    private static Completion? CompleteCommands(string prefix, int start, int end)
     {
         var matches = CommandNames
             .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -608,12 +623,12 @@ public sealed class FileCommands(IFileDesk desk)
 
         if (matches.Count == 1)
         {
-            return new Completion(start, cursor - start, matches[0] + " ", []);
+            return new Completion(start, end - start, matches[0] + " ", []);
         }
 
         string common = Common(matches, ignoreCase: true);
         return common.Length > prefix.Length
-            ? new Completion(start, cursor - start, common, [])
+            ? new Completion(start, end - start, common, [])
             : new Completion(start, 0, string.Empty, matches);
     }
 

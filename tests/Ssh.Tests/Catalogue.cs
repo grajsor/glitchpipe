@@ -554,7 +554,7 @@ public sealed class Catalogue
             await Task.Delay(400);
             AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", TimeSpan.FromSeconds(10)));
             await AppDriver.WaitAsync(
-                () => app.Pills().Length == 2 && AppDriver.PillText(app.Pills()[1]).StartsWith("files ·", StringComparison.Ordinal),
+                () => app.PillTitle(app.Pills().Length - 1).StartsWith("files ·", StringComparison.Ordinal), // the first tab may still be there
                 TimeSpan.FromSeconds(10),
                 "the file tab");
             app.SetValue("LocalPath", local);

@@ -1930,6 +1930,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
         _bridge.Shell = shared;
+        SendSize(shared);
         _connected = true;
         HasConnected = true;
         StartLatencyTimer();
@@ -2203,10 +2204,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         LocalShell shell;
+        uint columns = _columns;
+        uint rows = _rows;
         try
         {
-            uint columns = _columns;
-            uint rows = _rows;
             shell = await Task.Run(() => LocalShell.Open(commandLine, folder, [], columns, rows));
         }
         catch (LocalShellException ex)
@@ -2242,6 +2243,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shell.Backlog.Full += OnBacklogFull;
         _local = shell;
         _bridge.Shell = shell;
+        if (columns != _columns || rows != _rows)
+        {
+            shell.Resize(_columns, _rows); // the window changed while the program started
+        }
+
         _connected = true;
         HasConnected = true;
         SetConnecting(false);
@@ -5559,6 +5565,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _bridge.Shell = session;
+        SendSize(session);
         _connected = true;
         HasConnected = true;
         StartLatencyTimer();
@@ -7770,6 +7777,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         return null;
+    }
+
+    /// <summary>The window may have got another size while the tab logged in: only now is there a shell to tell.</summary>
+    private void SendSize(Session session)
+    {
+        if (session.Columns != _columns || session.Rows != _rows)
+        {
+            session.Resize(_columns, _rows);
+        }
     }
 
     private void OnTerminalResized(uint columns, uint rows)

@@ -108,6 +108,7 @@ public partial class SearchPage : UserControl
     internal void End(string why)
     {
         _ended = why;
+        _counts = _counts with { SecondsSilent = 0 };
         ShowRunning(false);
         ShowCounts();
         if (IsLoaded && !_noted)
@@ -176,6 +177,11 @@ public partial class SearchPage : UserControl
         if (_counts.Unread > 0)
         {
             line += $" · {Number(_counts.Unread)} could not be read";
+        }
+
+        if (_counts.SecondsSilent > 0)
+        {
+            line += $" · waiting for the server · {_counts.SecondsSilent} s";
         }
 
         if (_ended.Length > 0)

@@ -1394,6 +1394,7 @@ public sealed partial class CopyQueue
             // The first block can fail with some of it written: only a refusal to open the source leaves the file
             // there as it was.
             begun?.Value = true;
+            _copiesThere = true;
             try
             {
                 bool Go(long done)
@@ -1457,6 +1458,10 @@ public sealed partial class CopyQueue
                 // The file there is open to write by now: it is the source that may not be read, or is gone.
                 FailsOfSource();
                 throw;
+            }
+            finally
+            {
+                _copiesThere = false;
             }
 
             if (inPlace && !_stopped)
@@ -1530,7 +1535,7 @@ public sealed partial class CopyQueue
         catch (Exception ex)
         {
             LeaveIfSilent(ex);
-            batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+            batch.Failed.Add(new CopyProblem(entry.Name, OriginalNotRemoved(ex)));
             return false;
         }
     }

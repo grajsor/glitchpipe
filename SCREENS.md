@@ -1111,7 +1111,7 @@ moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Car
 at least 32 high, 10 px before the text and 6 after the last button, buttons
 `Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
 and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
-card's bottom edge as long as the share done; done, a `✓` in `Ok` or, when a file
+card's bottom edge as long as the share done; while it waits only `waiting for the server · 12 s`; done, a `✓` in `Ok` or, when a file
 failed, `!`, the words and the card's border in `Bad`, then `Show`/`Hide` when there are names. The not-saved row: the border
 in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
 line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
@@ -1182,7 +1182,7 @@ on its row, `Search` (`SearchStart`, at least 96 wide, `Stop` while it runs). Un
 (`SearchFound`) in a 1 px `Line` frame, radius 5, with the file panes' headings and 24 px rows: `name` 206,
 `folder` 284 in `Dim` (a long one with `…` in its middle), `size` 68, `changed` 68, long ones with a tooltip. It is 264 high from the
 start, less only where the main window is low, and its first row is selected when it comes. Last the line
-`4 found · looked at 1,240 files` in `Status` (`SearchCount`), what went wrong in `Warn`, a file that does not open in
+`4 found · looked at 1,240 files` in `Status` (`SearchCount`), what went wrong in `Warn`, as is ` · waiting for the server · 40 s` while it is silent, a file that does not open in
 `Bad`, on two lines when it is long, said to a screen reader when the search ends; and right-aligned `Go There`
 (`SearchGoThere`), `F3 View` (`SearchView`), both off while they have no row, and `Close` (`SearchClose`).
 

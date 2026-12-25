@@ -240,14 +240,14 @@ public sealed class LineEditor(Action<string> show)
         Draw();
     }
 
-    /// <summary>Completion: replaces a range and leaves the cursor after it.</summary>
-    public void Replace(int start, int length, string text)
+    /// <summary>Completion: replaces a range and leaves the cursor after it, before what comes with it in <paramref name="after"/>.</summary>
+    public void Replace(int start, int length, string text, string after = "")
     {
         ArgumentNullException.ThrowIfNull(text);
         int safeStart = Math.Clamp(start, 0, _line.Length);
         int safeLength = Math.Clamp(length, 0, _line.Length - safeStart);
         _line.Remove(safeStart, safeLength);
-        _line.Insert(safeStart, text);
+        _line.Insert(safeStart, text + after);
         _cursor = safeStart + text.Length;
         Draw();
     }

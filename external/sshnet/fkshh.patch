@@ -4783,7 +4783,7 @@ index 3b14aae..4a639e0 100644
          /// Gets a value indicating whether file represents a block device.
          /// </summary>
 diff --git a/src/Renci.SshNet/Sftp/SftpFileReader.cs b/src/Renci.SshNet/Sftp/SftpFileReader.cs
-index bdb309e..bcfad6b 100644
+index bdb309e..7341761 100644
 --- a/src/Renci.SshNet/Sftp/SftpFileReader.cs
 +++ b/src/Renci.SshNet/Sftp/SftpFileReader.cs
 @@ -1,4 +1,4 @@
@@ -4838,6 +4838,30 @@ index bdb309e..bcfad6b 100644
                      while (_requests.Count < _currentMaxRequests)
                      {
                          AddRequest(_readAheadOffset, _chunkSize);
+@@ -183,7 +202,22 @@ public void Dispose()
+                         }
+                         else
+                         {
+-                            _ = request.Task.Exception;
++                            // fkshh.32: one that is still open may fail, or bring its data, after this.
++                            _ = request.Task.ContinueWith(
++                                static late =>
++                                {
++                                    if (late.IsCompletedSuccessfully)
++                                    {
++                                        late.GetAwaiter().GetResult().Dispose();
++                                    }
++                                    else
++                                    {
++                                        _ = late.Exception;
++                                    }
++                                },
++                                CancellationToken.None,
++                                TaskContinuationOptions.ExecuteSynchronously,
++                                TaskScheduler.Default);
+                         }
+                     }
+ 
 diff --git a/src/Renci.SshNet/Sftp/SftpFileStream.cs b/src/Renci.SshNet/Sftp/SftpFileStream.cs
 index d8c0d12..05b8747 100644
 --- a/src/Renci.SshNet/Sftp/SftpFileStream.cs
@@ -5534,7 +5558,7 @@ index 0000000..b13d510
 +    }
 +}
 diff --git a/src/Renci.SshNet/SftpClient.cs b/src/Renci.SshNet/SftpClient.cs
-index 947139f..1fcb9f9 100644
+index 947139f..607c3d1 100644
 --- a/src/Renci.SshNet/SftpClient.cs
 +++ b/src/Renci.SshNet/SftpClient.cs
 @@ -1,4 +1,4 @@
@@ -5915,16 +5939,45 @@ index 947139f..1fcb9f9 100644
  
              _sftpSession.RequestSymLink(fullPath, linkFullPath);
          }
-@@ -643,7 +890,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+@@ -636,16 +883,18 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+             CheckDisposed();
+             ArgumentNullException.ThrowIfNull(path);
+ 
+-            if (_sftpSession is null)
++            // fkshh.32: the client may be closed while the list comes.
++            var sftpSession = _sftpSession;
++            if (sftpSession is null)
+             {
+                 throw new SshConnectionException("Client not connected.");
+             }
  
              cancellationToken.ThrowIfCancellationRequested();
  
 -            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
 +            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
  
-             var handle = await _sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
+-            var handle = await _sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
++            var handle = await sftpSession.RequestOpenDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
              try
-@@ -668,7 +915,22 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+             {
+                 var basePath = (fullPath[fullPath.Length - 1] == '/') ?
+@@ -654,7 +903,7 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+ 
+                 while (true)
+                 {
+-                    var files = await _sftpSession.RequestReadDirAsync(handle, cancellationToken).ConfigureAwait(false);
++                    var files = await sftpSession.RequestReadDirAsync(handle, cancellationToken).ConfigureAwait(false);
+                     if (files is null)
+                     {
+                         break;
+@@ -662,13 +911,28 @@ public async IAsyncEnumerable<ISftpFile> ListDirectoryAsync(string path, [Enumer
+ 
+                     foreach (var file in files)
+                     {
+-                        yield return new SftpFile(_sftpSession, basePath + file.Key, file.Value);
++                        yield return new SftpFile(sftpSession, basePath + file.Key, file.Value);
+                     }
+                 }
              }
              finally
              {
@@ -5934,7 +5987,7 @@ index 947139f..1fcb9f9 100644
 +                    // fkshh.27: a list that is given up still closes its folder, without waiting for the answer.
 +                    try
 +                    {
-+                        _sftpSession.SendClose(handle);
++                        sftpSession.SendClose(handle);
 +                    }
 +                    catch (Exception)
 +                    {
@@ -5943,12 +5996,12 @@ index 947139f..1fcb9f9 100644
 +                }
 +                else
 +                {
-+                    await _sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
++                    await sftpSession.RequestCloseAsync(handle, cancellationToken).ConfigureAwait(false);
 +                }
              }
          }
  
-@@ -746,7 +1008,7 @@ public ISftpFile Get(string path)
+@@ -746,7 +1010,7 @@ public ISftpFile Get(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -5957,7 +6010,7 @@ index 947139f..1fcb9f9 100644
  
              var attributes = _sftpSession.RequestLStat(fullPath);
  
-@@ -778,7 +1040,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
+@@ -778,7 +1042,7 @@ public async Task<ISftpFile> GetAsync(string path, CancellationToken cancellatio
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -5966,7 +6019,7 @@ index 947139f..1fcb9f9 100644
  
              var attributes = await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
  
-@@ -807,7 +1069,7 @@ public bool Exists(string path)
+@@ -807,7 +1071,7 @@ public bool Exists(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -5975,7 +6028,7 @@ index 947139f..1fcb9f9 100644
  
              /*
               * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
-@@ -865,7 +1127,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
+@@ -865,7 +1129,7 @@ public async Task<bool> ExistsAsync(string path, CancellationToken cancellationT
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -5984,7 +6037,7 @@ index 947139f..1fcb9f9 100644
  
              /*
               * Using SSH_FXP_REALPATH is not an alternative as the SFTP specification has not always
-@@ -1149,6 +1411,52 @@ public Task UploadFileAsync(Stream input, string path, bool canOverride, IProgre
+@@ -1149,6 +1413,52 @@ public Task UploadFileAsync(Stream input, string path, bool canOverride, IProgre
                  cancellationToken);
          }
  
@@ -6037,7 +6090,7 @@ index 947139f..1fcb9f9 100644
          /// <summary>
          /// Begins an asynchronous uploading the stream into remote file.
          /// </summary>
-@@ -1355,7 +1663,7 @@ public SftpFileSystemInformation GetStatus(string path)
+@@ -1355,7 +1665,7 @@ public SftpFileSystemInformation GetStatus(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6046,7 +6099,7 @@ index 947139f..1fcb9f9 100644
  
              return _sftpSession.RequestStatVfs(fullPath);
          }
-@@ -1384,7 +1692,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
+@@ -1384,7 +1694,7 @@ public async Task<SftpFileSystemInformation> GetStatusAsync(string path, Cancell
  
              cancellationToken.ThrowIfCancellationRequested();
  
@@ -6055,7 +6108,7 @@ index 947139f..1fcb9f9 100644
              return await _sftpSession.RequestStatVfsAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
  
-@@ -2043,7 +2351,7 @@ public SftpFileAttributes GetAttributes(string path)
+@@ -2043,7 +2353,7 @@ public SftpFileAttributes GetAttributes(string path)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6064,7 +6117,7 @@ index 947139f..1fcb9f9 100644
  
              return _sftpSession.RequestLStat(fullPath);
          }
-@@ -2070,7 +2378,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
+@@ -2070,7 +2380,7 @@ public async Task<SftpFileAttributes> GetAttributesAsync(string path, Cancellati
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6073,7 +6126,7 @@ index 947139f..1fcb9f9 100644
  
              return await _sftpSession.RequestLStatAsync(fullPath, cancellationToken).ConfigureAwait(false);
          }
-@@ -2092,7 +2400,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
+@@ -2092,7 +2402,7 @@ public void SetAttributes(string path, SftpFileAttributes fileAttributes)
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6082,7 +6135,7 @@ index 947139f..1fcb9f9 100644
  
              _sftpSession.RequestSetStat(fullPath, fileAttributes);
          }
-@@ -2292,7 +2600,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
+@@ -2292,7 +2602,7 @@ private List<ISftpFile> InternalListDirectory(string path, SftpListDirectoryAsyn
                  throw new SshConnectionException("Client not connected.");
              }
  
@@ -6091,7 +6144,7 @@ index 947139f..1fcb9f9 100644
  
              var handle = _sftpSession.RequestOpenDir(fullPath);
  
-@@ -2359,7 +2667,7 @@ private async Task InternalDownloadFile(
+@@ -2359,7 +2669,7 @@ private async Task InternalDownloadFile(
  
              if (isAsync)
              {
@@ -6100,7 +6153,7 @@ index 947139f..1fcb9f9 100644
  
                  sftpStream = await SftpFileStream.OpenAsync(
                      _sftpSession,
-@@ -2372,7 +2680,7 @@ private async Task InternalDownloadFile(
+@@ -2372,7 +2682,7 @@ private async Task InternalDownloadFile(
              }
              else
              {
@@ -6109,7 +6162,7 @@ index 947139f..1fcb9f9 100644
  
                  sftpStream = SftpFileStream.Open(
                      _sftpSession,
-@@ -2460,7 +2768,8 @@ private async Task InternalUploadFile(
+@@ -2460,7 +2770,8 @@ private async Task InternalUploadFile(
          {
              Debug.Assert(isAsync || cancellationToken == default);
  
@@ -6119,7 +6172,7 @@ index 947139f..1fcb9f9 100644
              {
                  throw new SshConnectionException("Client not connected.");
              }
-@@ -2470,19 +2779,57 @@ private async Task InternalUploadFile(
+@@ -2470,19 +2781,57 @@ private async Task InternalUploadFile(
  
              if (isAsync)
              {
@@ -6183,7 +6236,7 @@ index 947139f..1fcb9f9 100644
  
              using var buffer = new SftpWriteRequestBuffer(handle, dataCapacity, usePool: true);
  
-@@ -2490,7 +2837,9 @@ private async Task InternalUploadFile(
+@@ -2490,7 +2839,9 @@ private async Task InternalUploadFile(
  
              Debug.Assert(dataBuffer.Count >= dataCapacity);
  
@@ -6194,7 +6247,7 @@ index 947139f..1fcb9f9 100644
  
              // We will send out all the write requests without waiting for each response.
              // Afterwards, we may wait on this handle until all responses are received
-@@ -2527,9 +2876,8 @@ private async Task InternalUploadFile(
+@@ -2527,9 +2878,8 @@ private async Task InternalUploadFile(
                  var writtenBytes = offset + (ulong)bytesRead;
  
                  _ = Interlocked.Increment(ref expectedResponses);
@@ -6205,7 +6258,7 @@ index 947139f..1fcb9f9 100644
                  {
                      var setHandle = false;
  
-@@ -2571,28 +2919,19 @@ private async Task InternalUploadFile(
+@@ -2571,28 +2921,19 @@ private async Task InternalUploadFile(
              // the read of expectedResponses so that we do not miss an
              // exception.
  
@@ -6618,7 +6671,7 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/src/Renci.SshNet/SubsystemSession.cs b/src/Renci.SshNet/SubsystemSession.cs
-index 3185cf5..61b34d3 100644
+index 3185cf5..01eaefa 100644
 --- a/src/Renci.SshNet/SubsystemSession.cs
 +++ b/src/Renci.SshNet/SubsystemSession.cs
 @@ -1,5 +1,6 @@
@@ -6628,7 +6681,35 @@ index 3185cf5..61b34d3 100644
  using System.Runtime.ExceptionServices;
  using System.Threading;
  using System.Threading.Tasks;
-@@ -200,6 +201,13 @@ public void SendData(byte[] data, int offset, int count)
+@@ -31,6 +32,7 @@ internal abstract class SubsystemSession : ISubsystemSession
+         private EventWaitHandle _sessionDisconnectedWaitHandle = new ManualResetEvent(initialState: false);
+         private EventWaitHandle _channelClosedWaitHandle = new ManualResetEvent(initialState: false);
+         private bool _isDisposed;
++        private volatile bool _closedHere;
+ 
+         /// <inheritdoc/>
+         public int OperationTimeout { get; set; }
+@@ -118,6 +120,7 @@ public void Connect()
+             _ = _sessionDisconnectedWaitHandle.Reset();
+             _ = _sessionDisconnectedWaitHandle.Reset();
+             _ = _channelClosedWaitHandle.Reset();
++            _closedHere = false;
+ 
+             _session.ErrorOccured += Session_ErrorOccurred;
+             _session.Disconnected += Session_Disconnected;
+@@ -152,6 +155,11 @@ public void Disconnect()
+             var channel = _channel;
+             if (channel is not null)
+             {
++                // fkshh.32: whoever still waits for an answer hears now that none comes; it sat out its
++                // time limit before. First, as the close may have to wait for the server.
++                _closedHere = true;
++                _ = _channelClosedWaitHandle?.Set();
++
+                 _channel = null;
+                 channel.DataReceived -= Channel_DataReceived;
+                 channel.Exception -= Channel_Exception;
+@@ -200,6 +208,13 @@ public void SendData(byte[] data, int offset, int count)
          /// <param name="error">The error.</param>
          protected void RaiseError(Exception error)
          {
@@ -6642,15 +6723,55 @@ index 3185cf5..61b34d3 100644
              _exception = error;
  
              _logger.LogInformation(error, "Raised exception");
+@@ -231,6 +246,12 @@ private void Channel_Closed(object sender, ChannelEventArgs e)
+             _ = _channelClosedWaitHandle?.Set();
+         }
+ 
++        /// <summary>The channel is closed: by the server, or here (fkshh.32), which says nothing about the server or the connection.</summary>
++        private Exception ChannelClosedException()
++        {
++            return _closedHere ? new ObjectDisposedException(GetType().FullName) : new SshException("Channel was closed.");
++        }
++
+         /// <summary>
+         /// Waits a specified time for a given <see cref="WaitHandle"/> to get signaled.
+         /// </summary>
+@@ -258,7 +279,7 @@ public void WaitOnHandle(WaitHandle waitHandle, int millisecondsTimeout)
+                 case 1:
+                     throw new SshException("Connection was closed by the server.");
+                 case 2:
+-                    throw new SshException("Channel was closed.");
++                    throw ChannelClosedException();
+                 case 3:
+                     break;
+                 case WaitHandle.WaitTimeout:
+@@ -300,7 +321,7 @@ async Task<T> DoWaitAsync(TaskCompletionSource<T> tcs, int millisecondsTimeout,
+ 
+                 using RegisteredWait channelClosedReg = new(
+                     _channelClosedWaitHandle,
+-                    static (tcs, _) => ((TaskCompletionSource<T>)tcs).TrySetException(new SshException("Channel was closed.")),
++                    (tcs, _) => ((TaskCompletionSource<T>)tcs).TrySetException(ChannelClosedException()),
+                     state: tcs);
+ 
+                 using var timeoutCts = new CancellationTokenSource(millisecondsTimeout);
+@@ -358,7 +379,7 @@ public int WaitAny(WaitHandle[] waitHandles, int millisecondsTimeout)
+                 case 1:
+                     throw new SshException("Connection was closed by the server.");
+                 case 2:
+-                    throw new SshException("Channel was closed.");
++                    throw ChannelClosedException();
+                 case WaitHandle.WaitTimeout:
+                     throw new SshOperationTimeoutException("Operation has timed out.");
+                 default:
 diff --git a/version.json b/version.json
-index 47fd8a1..d861532 100644
+index 47fd8a1..4f03af1 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.31",
++  "version": "2026.0.1-fkshh.32",
    "assemblyVersion": {
      "precision": "revision"
    },

@@ -1731,7 +1731,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         if (progress.Work == FileWork.Delete)
         {
-            CopyRow.ShowText($"deleting {FileWords.Visible(progress.Name)}", canStop: true);
+            CopyRow.ShowText($"deleting {FileWords.Visible(progress.Name)}{(progress.Waits is { } waits ? $" · {waits}" : string.Empty)}", canStop: true);
             return;
         }
 
@@ -1745,6 +1745,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool HoldYoungEdit(CopyProgress progress)
     {
         DropYoungEdit();
+        if (progress.Waits is not null)
+        {
+            return false; // the wait can last a minute: it shows at once
+        }
+
         TimeSpan ran = progress.BytesPerSecond > 0
             ? TimeSpan.FromSeconds(Math.Min(progress.Done / progress.BytesPerSecond, EditShownAfter.TotalSeconds))
             : TimeSpan.Zero;

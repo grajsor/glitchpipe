@@ -41,16 +41,25 @@ internal sealed class FileSearch(
     private int _looked;
     private int _unread;
 
+    /// <summary>From here on the line says that the server is waited for.</summary>
+    private static readonly TimeSpan Silent = TimeSpan.FromSeconds(5);
+
+    /// <summary>When the server last answered.</summary>
+    private long _answeredAt = Environment.TickCount64;
+
     /// <summary>What was found since the last call, and the counts so far.</summary>
     public (IReadOnlyList<FoundFile> New, SearchCounts Counts) Take()
     {
+        var silent = TimeSpan.FromMilliseconds(side is LocalFiles ? 0 : Environment.TickCount64 - Interlocked.Read(ref _answeredAt));
         lock (_lock)
         {
             List<FoundFile> found = _new;
             _new = [];
-            return (found, new SearchCounts(_found, _looked, _unread));
+            return (found, new SearchCounts(_found, _looked, _unread, silent < Silent ? 0 : (int)silent.TotalSeconds));
         }
     }
+
+    private void Answered() => Interlocked.Exchange(ref _answeredAt, Environment.TickCount64);
 
     /// <summary>
     /// The folders nearest the top first; a link is not followed. Throws when it was
@@ -59,6 +68,7 @@ internal sealed class FileSearch(
     public async Task RunAsync(CancellationToken stop)
     {
         using ServerReads? server = side is RemoteFiles files ? new ServerReads(files, files.OpenCopyChannel(), withText: text.Length > 0, stop) : null;
+        Answered();
         Put(0, top);
         try
         {
@@ -138,6 +148,7 @@ internal sealed class FileSearch(
         }
         catch (Exception ex) when (IsFailure(ex))
         {
+            Answered();
             lock (_lock)
             {
                 _unread++;
@@ -150,15 +161,17 @@ internal sealed class FileSearch(
         }
     }
 
-    private static async IAsyncEnumerable<FileEntry> ListAsync(SftpClient? channel, string folder, [EnumeratorCancellation] CancellationToken stop)
+    private async IAsyncEnumerable<FileEntry> ListAsync(SftpClient? channel, string folder, [EnumeratorCancellation] CancellationToken stop)
     {
         if (channel is not null)
         {
             await foreach (ISftpFile file in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
             {
+                Answered();
                 yield return RemoteFiles.Entry(file);
             }
 
+            Answered();
             yield break;
         }
 
@@ -189,6 +202,7 @@ internal sealed class FileSearch(
             }
             catch (Exception ex) when (IsFailure(ex))
             {
+                Answered();
                 unread = true;
             }
 
@@ -241,9 +255,17 @@ internal sealed class FileSearch(
             await using (file.ConfigureAwait(false))
             {
                 int reads = 0;
+                void BeforeRead()
+                {
+                    Answered(); // the open, or the read before
+                    file.MaxReadAhead = server.ReadsAhead(reads++);
+                }
+
                 try
                 {
-                    return await ViewerFind.ContainsAsync(file, size, text, stop, () => file.MaxReadAhead = server.ReadsAhead(reads++)).ConfigureAwait(false);
+                    bool has = await ViewerFind.ContainsAsync(file, size, text, stop, BeforeRead).ConfigureAwait(false);
+                    Answered(); // the last read
+                    return has;
                 }
                 catch (SshOperationTimeoutException)
                 {
@@ -348,5 +370,8 @@ internal sealed class FileSearch(
 /// <summary>A name that fits, and the folder it is in, on this PC or the server.</summary>
 internal sealed record FoundFile(bool Local, string Folder, FileEntry Entry);
 
-/// <summary>How far a search has got; <c>Unread</c> is folders, and with a text files too.</summary>
-internal readonly record struct SearchCounts(int Found, int Looked, int Unread);
+/// <summary>
+/// How far a search has got; <c>Unread</c> is folders, and with a text files too. <c>SecondsSilent</c> is how long the server
+/// has not answered, 0 while that is no news.
+/// </summary>
+internal readonly record struct SearchCounts(int Found, int Looked, int Unread, int SecondsSilent = 0);
