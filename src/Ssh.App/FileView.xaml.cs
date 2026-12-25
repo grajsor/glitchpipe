@@ -2050,6 +2050,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         }
+
+        OnCopyStateForPermissions();
     }
 
     /// <summary>The terminal tab this file tab was opened from has closed (PLAN.md 7.1).</summary>
@@ -3270,12 +3272,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         // Not held on from the press that closed a filter: one press does one thing. In a field, or on the
-        // command line (WPF's focus is nowhere then), it is theirs.
-        if (e.Key == Key.Escape && _copying && !e.IsRepeat && e.OriginalSource is not TextBox &&
+        // command line (WPF's focus is nowhere then), it is theirs. A copy goes before a change of permissions.
+        if (e.Key == Key.Escape && (_copying || _permissionsDone is not null) && !e.IsRepeat && e.OriginalSource is not TextBox &&
             !(e.OriginalSource is DependencyObject from && Console.IsAncestorOf(from)))
         {
             e.Handled = true;
-            _queue?.Stop();
+            if (_copying)
+            {
+                _queue?.Stop();
+            }
+            else
+            {
+                StopChangingPermissions();
+            }
+
             return;
         }
 

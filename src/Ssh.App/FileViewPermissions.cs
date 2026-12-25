@@ -13,8 +13,14 @@ public partial class FileView
     /// <summary>Stops the change that runs; null when none does.</summary>
     private CancellationTokenSource? _permissionsStop;
 
+    /// <summary>How many names it has done; null when none runs, and once it only reads the panes again.</summary>
+    private int? _permissionsDone;
+
     /// <summary>The count is not shown before this: another line is being read.</summary>
     private long _permissionsShownFrom;
+
+    /// <summary>The status line as the count was last shown on it.</summary>
+    private string _permissionsLine = string.Empty;
 
     /// <summary>Opens the dialog for the pane's selected names.</summary>
     private void OpenPermissions(FilePane pane)
@@ -92,6 +98,38 @@ public partial class FileView
         _ = _permissionsStop?.CancelAsync();
     }
 
+    /// <summary>Escape in a list: the change stops after the names it is at.</summary>
+    private void StopChangingPermissions()
+    {
+        _ = _permissionsStop?.CancelAsync();
+        _permissionsShownFrom = 0;
+        ShowPermissionsDone();
+    }
+
+    /// <summary>How far the change is, and that Escape stops it, while that is what the next Escape does.</summary>
+    /// <param name="over">Only the panes are read again: there is nothing left to stop.</param>
+    private void ShowPermissionsDone(bool over = false)
+    {
+        if (_disposed || _permissionsDone is not { } done || Environment.TickCount64 < _permissionsShownFrom)
+        {
+            return;
+        }
+
+        bool stopsNext = !over && !_copying && !_viewerOpen && !_activePane.FilterIsOpen && LeftPane.LateFolder is null && RightPane.LateFolder is null;
+        string escape = _permissionsStop is { IsCancellationRequested: true } ? " · stopping" : stopsNext ? " · Esc stops" : string.Empty;
+        ShowStatus($"changing permissions · {done} done{escape}", "Dim");
+        _permissionsLine = StatusLine.Text;
+    }
+
+    /// <summary>A copy that begins has the next Escape, and gives it back when it ends: the line says so at once.</summary>
+    private void OnCopyStateForPermissions()
+    {
+        if (_permissionsDone is not null && StatusLine.Text == _permissionsLine)
+        {
+            ShowPermissionsDone();
+        }
+    }
+
     private async Task ChangePermissionsAsync(string folder, FileEntry[] entries, string[] links, PermissionChange change, bool inside)
     {
         if (_disposed || _permissionsStop is not null)
@@ -102,35 +140,46 @@ public partial class FileView
         var stop = new CancellationTokenSource();
         _permissionsStop = stop;
         _permissionsShownFrom = 0;
+        _permissionsDone = 0;
         RemoteFiles files = _files;
-        void ShowDone(int done)
-        {
-            if (!stop.IsCancellationRequested && Environment.TickCount64 >= _permissionsShownFrom)
-            {
-                ShowStatus($"changing permissions · {done} done", "Dim");
-            }
-        }
-
         try
         {
-            ShowDone(0);
+            ShowPermissionsDone();
 
             // Made here, so its reports come back on this thread.
-            var progress = new Progress<int>(ShowDone);
+            var progress = new Progress<int>(done =>
+            {
+                if (_permissionsDone is not null && ReferenceEquals(_permissionsStop, stop))
+                {
+                    _permissionsDone = done;
+                    ShowPermissionsDone();
+                }
+            });
             var work = new RemotePermissions(change, inside, ex => IsServerGone(files, ex), progress, stop.Token);
             RemotePermissions.Target[] targets =
                 [.. entries.Select(entry => new RemotePermissions.Target(files.Join(folder, entry.Name), entry.Name, entry.Kind == FileKind.Folder))];
             string? ended = null;
+            bool stopped = false;
             try
             {
                 await Task.Run(() => RunOnOwnChannelAsync(files, work, targets), stop.Token).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
-                // Nobody awaits this task: nothing may escape it.
-                ended = !files.HasConnection || ex is SshConnectionException or ObjectDisposedException ? "connection lost" : OneLine(ex.Message);
+                // Nobody awaits this task: nothing may escape it. Escape stopped it only when it ended early: one that
+                // came as the last name was done is not said.
+                stopped = ex is OperationCanceledException && stop.IsCancellationRequested && files.HasConnection;
+                ended = stopped ? null
+                    : !files.HasConnection || ex is SshConnectionException or ObjectDisposedException ? "connection lost"
+                    : OneLine(ex.Message);
             }
 
+            if (!stopped && StatusLine.Text == _permissionsLine)
+            {
+                ShowPermissionsDone(over: true);
+            }
+
+            _permissionsDone = null;
             if (_disposed)
             {
                 return;
@@ -145,12 +194,13 @@ public partial class FileView
 
             if (!_disposed)
             {
-                (string text, string brush) = PermissionsResult(work, ended, [.. links, .. work.Links]);
+                (string text, string brush) = PermissionsResult(work, stopped, ended, [.. links, .. work.Links]);
                 ShowStatus(text, brush);
             }
         }
         finally
         {
+            _permissionsDone = null;
             _permissionsStop = null;
         }
     }
@@ -180,18 +230,22 @@ public partial class FileView
         ex is SshConnectionException or SshOperationTimeoutException or ObjectDisposedException || !files.HasConnection;
 
     /// <summary>The line at the end; a name that had the mode already is not counted as changed.</summary>
-    private static (string Text, string Brush) PermissionsResult(RemotePermissions work, string? ended, string[] links)
+    private static (string Text, string Brush) PermissionsResult(RemotePermissions work, bool stopped, string? ended, string[] links)
     {
         IReadOnlyList<CopyProblem> failed = work.Failed;
         bool bad = ended is not null || failed.Count > 0;
         string text = work.Changed switch
         {
-            0 when bad => "no permissions changed",
+            0 when bad || stopped => "no permissions changed",
             0 => "the permissions were already like that",
             1 => $"permissions of {work.LastChanged} changed",
             _ => $"permissions of {work.Changed} names changed",
         };
-        if (ended is not null)
+        if (stopped)
+        {
+            text = $"stopped · {text}";
+        }
+        else if (ended is not null)
         {
             text += $" · stopped: {ended}";
         }
