@@ -200,7 +200,7 @@ internal sealed class FolderSizes
                     }
                 }
                 catch (Exception ex) when (request.Side is RemoteFiles server
-                    ? ex is SftpException && server.HasConnection
+                    ? ex is SftpException or IOException && server.HasConnection // too many names is an IOException
                     : ex is IOException or UnauthorizedAccessException)
                 {
                     unread++;

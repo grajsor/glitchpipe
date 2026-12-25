@@ -181,9 +181,9 @@ public static class ViewerFind
     /// <summary>
     /// Whether the text is in the file, ignoring case: as UTF-16 when the file
     /// starts with its mark, else as UTF-8 (PLAN.md 7.1, Search). The stream
-    /// stands at its start and is read up to the first find.
+    /// stands at its start and is read up to the first find; <paramref name="beforeRead"/> is called before each read.
     /// </summary>
-    public static async Task<bool> ContainsAsync(Stream stream, long length, string text, CancellationToken stop)
+    public static async Task<bool> ContainsAsync(Stream stream, long length, string text, CancellationToken stop, Action? beforeRead = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(text);
@@ -209,6 +209,7 @@ public static class ViewerFind
             for (long left = length; !isEnd;)
             {
                 // Looked through as it comes: on a server that is less than was asked for, and a find ends the reading.
+                beforeRead?.Invoke();
                 int read = await stream.ReadAsync(bytes.AsMemory(held, (int)Math.Min(left, bytes.Length - held)), stop).ConfigureAwait(false);
                 left -= read;
                 held += read;

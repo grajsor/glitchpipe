@@ -23,15 +23,6 @@ internal sealed class FileSearch(
     public const int Most = 10_000;
 
     /// <summary>
-    /// How many blocks of a server's file are asked for before they are needed, as in the viewer: the terminal
-    /// is on the same connection, and its answers wait behind all that is on the way.
-    /// </summary>
-    private const int ReadsAhead = 4;
-
-    /// <summary>A server's file of more bytes has that many blocks on the way for as long as it is read.</summary>
-    private const int Big = ReadsAhead * 32 * 1024;
-
-    /// <summary>
     /// ERROR_CANT_ACCESS_FILE: what Windows says of a name of 0 bytes that is no ordinary file, as the Store's stand-ins
     /// for its programs are (python.exe), or a link that WSL made. Nothing in it is missed.
     /// </summary>
@@ -67,7 +58,7 @@ internal sealed class FileSearch(
     /// </summary>
     public async Task RunAsync(CancellationToken stop)
     {
-        using ServerReads? server = side is RemoteFiles files ? new ServerReads(files.OpenCopyChannel()) : null;
+        using ServerReads? server = side is RemoteFiles files ? new ServerReads(files, files.OpenCopyChannel(), withText: text.Length > 0) : null;
         Put(0, top);
         try
         {
@@ -88,6 +79,10 @@ internal sealed class FileSearch(
         catch (OperationCanceledException) when (IsFull && !stop.IsCancellationRequested)
         {
             // Enough was found.
+        }
+        catch (Exception ex) when (server is { IsSilent: true } && !stop.IsCancellationRequested)
+        {
+            throw new SshOperationTimeoutException("the server did not answer", ex);
         }
     }
 
@@ -120,6 +115,7 @@ internal sealed class FileSearch(
         {
             await foreach (FileEntry entry in ListAsync(server?.Channel, folder, stop).ConfigureAwait(false))
             {
+                server?.Answered();
                 bool isFolder = entry.Kind == FileKind.Folder;
                 bool fits = names.IsEmpty || names.Fits(entry.Name, isFolder);
 
@@ -144,9 +140,12 @@ internal sealed class FileSearch(
 
                 EndWhenFull();
             }
+
+            server?.Answered();
         }
-        catch (Exception ex) when (IsFailure(ex))
+        catch (Exception ex) when (IsFailure(server, ex))
         {
+            server?.Answered();
             lock (_lock)
             {
                 _unread++;
@@ -196,8 +195,9 @@ internal sealed class FileSearch(
             {
                 found = await HasTextAsync(server, folder, entry, token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsFailure(ex))
+            catch (Exception ex) when (IsFailure(server, ex))
             {
+                server?.Answered();
                 unread = true;
             }
 
@@ -243,33 +243,19 @@ internal sealed class FileSearch(
 
     private async Task<bool> HasTextThereAsync(ServerReads server, string path, long size, CancellationToken stop)
     {
-        // A big one's turn comes first: while it waits for that, the small ones go on.
-        SemaphoreSlim? big = size > Big ? server.BigFiles : null;
-        if (big is not null)
-        {
-            await big.WaitAsync(stop).ConfigureAwait(false);
-        }
-
+        await server.Files.WaitAsync(stop).ConfigureAwait(false);
         try
         {
-            await server.Files.WaitAsync(stop).ConfigureAwait(false);
-            try
+            SftpFileStream file = await server.Channel.OpenAsync(path, FileMode.Open, FileAccess.Read, stop).ConfigureAwait(false);
+            await using (file.ConfigureAwait(false))
             {
-                SftpFileStream remote = await server.Channel.OpenAsync(path, FileMode.Open, FileAccess.Read, stop).ConfigureAwait(false);
-                await using (remote.ConfigureAwait(false))
-                {
-                    remote.MaxReadAhead = ReadsAhead;
-                    return await ViewerFind.ContainsAsync(remote, size, text, stop).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                _ = server.Files.Release();
+                int reads = 0;
+                return await ViewerFind.ContainsAsync(file, size, text, stop, () => file.MaxReadAhead = server.ReadsAhead(reads++)).ConfigureAwait(false);
             }
         }
         finally
         {
-            _ = big?.Release();
+            _ = server.Files.Release();
         }
     }
 
@@ -300,27 +286,83 @@ internal sealed class FileSearch(
         }
     }
 
-    private bool IsFailure(Exception ex) => ex is not OperationCanceledException && !gone(ex);
+    private bool IsFailure(ServerReads? server, Exception ex) => ex is not OperationCanceledException && server is not { IsSilent: true } && !gone(ex);
 
-    /// <summary>
-    /// The search's own channel, and how many files are read on it at once, whatever folders they are in. Small ones
-    /// are mostly round trips; two big ones fill a line, and more would only stand before the terminal's answers.
-    /// </summary>
-    private sealed class ServerReads(SftpClient channel) : IDisposable
+    /// <summary>The search's own channel, and what its folders and files side by side on it have to share.</summary>
+    private sealed class ServerReads : IDisposable
     {
-        public SftpClient Channel => channel;
+        /// <summary>What SSH.NET asks for in one read.</summary>
+        private const int Block = 32 * 1024;
 
+        /// <summary>A server that says nothing for so long does not answer.</summary>
+        private static readonly TimeSpan Silence = TimeSpan.FromSeconds(60);
+
+        /// <summary>How much may be on the way, as for a copy: the terminal is on the same connection, and its answers wait behind it.</summary>
+        private readonly CopyPace _pace = new();
+
+        private readonly CancellationTokenSource _ended = new();
+        private readonly Timer _watch;
+        private long _answeredAt = Environment.TickCount64;
+        private volatile bool _silent;
+
+        public ServerReads(RemoteFiles server, SftpClient channel, bool withText)
+        {
+            Channel = channel;
+
+            // A server answers one after the other: with slow folders the last of six waits for the five before it, and
+            // more than a minute for one answer is no silence then. So it is the channel's answers that are watched.
+            channel.OperationTimeout = Timeout.InfiniteTimeSpan;
+            _watch = new Timer(_ => EndWhenSilent(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            if (withText)
+            {
+                _pace.Start(server.PingAsync, _ended.Token);
+            }
+        }
+
+        public SftpClient Channel { get; }
+
+        /// <summary>The files that are read at once, whatever folders they are in.</summary>
         public SemaphoreSlim Files { get; } = new(CopyQueue.Lanes);
 
-        public SemaphoreSlim BigFiles { get; } = new(2);
+        /// <summary>Its channel was closed, as nothing came on it for a minute: what fails now fails of that.</summary>
+        public bool IsSilent => _silent;
+
+        public void Answered() => Interlocked.Exchange(ref _answeredAt, Environment.TickCount64);
+
+        /// <summary>
+        /// How many blocks of a file to ask for ahead, its share of what may be on the way; few at first, as a find can
+        /// be at its start.
+        /// </summary>
+        public int ReadsAhead(int readsBefore)
+        {
+            Answered();
+            int share = _pace.Limit / Block / Math.Max(1, CopyQueue.Lanes - Files.CurrentCount);
+            return Math.Clamp(share, 1, readsBefore < 8 ? 4 : int.MaxValue);
+        }
 
         public void Dispose()
         {
+            _watch.Dispose();
+            _ended.Cancel();
+            _ended.Dispose();
             Files.Dispose();
-            BigFiles.Dispose();
+            CloseChannel();
+        }
+
+        private void EndWhenSilent()
+        {
+            if (!_silent && Environment.TickCount64 - Interlocked.Read(ref _answeredAt) > Silence.TotalMilliseconds)
+            {
+                _silent = true;
+                CloseChannel();
+            }
+        }
+
+        private void CloseChannel()
+        {
             try
             {
-                channel.Dispose();
+                Channel.Dispose();
             }
             catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
             {

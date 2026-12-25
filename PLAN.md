@@ -3404,7 +3404,8 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   UTF-16 when the file starts with its mark, ignoring case, in files of any size; with a text no folder is found. Both empty say `type a name
   or a text`.
 - What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
-  channel of its own, several folders at a time there, those nearest the top first; the window, the terminal and a copy go on. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
+  channel of its own, several folders at a time there, those nearest the top first; the window, the terminal and a copy go on: with a text no more is on the way than for a copy. A server that
+  says nothing on it for a minute ends it, `stopped: the server did not answer`. No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
   text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, on the server none in `/proc` and none the list gives 0 bytes (some of
   those never end; on this PC the list can be behind for a file that a program has open, so they are); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
 - `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
@@ -3666,9 +3667,9 @@ continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
 folder are skipped `a link`, and a device or pipe is `not a file`. A file the server does not answer for
-within a minute fails, and so may those that go beside it on the same channel; the next ones go on over a new channel. A server that
+within a minute fails, and so may those that go beside it on the same channel when nothing of them moves either; the next ones go on over a new channel (a big upload, which goes alone, waits as long as the server needs). A server that
 leaves three in a row without an answer or a channel, with nothing done in between, ends the copy: its row says `stopped`, and the last
-failed name is the first one left, `left, and all after it: the server does not answer`. The changed
+failed name is the first one left, with its folder, `left, and all after it: the server does not answer` (and each that still waited for its question, `left: the server does not answer`). The changed
 time is kept; a download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
 VPN). On the server, a copy goes from one folder to another of the same server:
@@ -3992,7 +3993,7 @@ closed while it reconnects disposes what it opened.
 **A folder with too many names:** at most 2,000,000 names of a folder are read (a
 name counts one more for each 64 letters): the pane says `<folder>: only the first
 2,000,000 names are shown`, and a copy, a compare or a synchronise refuses it with
-`too many names in one folder`. Another folder, `Stop` and the tab's close end a
+`too many names in one folder`; for a search, the size of a folder and a change of permissions it is a folder that could not be read. Another folder, `Stop` and the tab's close end a
 list that is on its way. A stopped copy that the server holds up ends after 10 s.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
