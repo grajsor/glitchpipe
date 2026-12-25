@@ -317,6 +317,13 @@ public sealed class SessionExchangeTests
         Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
     }
 
+    /// <summary>A version 3 file as release 261225.2's code writes it, under PBKDF2 (at the least iterations).</summary>
+    private const string Version3 = """
+        {"format":"shh-sessions","version":3,"exported":"2026-12-25T12:00:00+00:00","sealed":{"kdf":"pbkdf2-sha256","iterations":100000,"salt":"bhitX595L2er1k0Wzy6O4Q==",
+        "nonce":"SNffDPfuguM4VEDW","tag":"HNFkWwo4iQFe3xGr93zF3w==",
+        "data":"74Jpnj+ZcU0uw/81XyiCJeUo4kocwlEExyAQBFO2pU89+Kfsoih1PJhhfd6p0YVdGErcSmYw8qGEwHIx7XugXNUJvqCmIgMEandDizeGRr+LD526jJp8uVQAT5SUuXFks5gii6nj3o/WwpT7dl0x7OPjZ917Ia4VPalnBB6kB7e4Z2n2jztFVGATINLruF8ZXjNhh9Vnh/V/2RyOXFCxG1DzoJMGTlWK5GpDvdn9qBw547IiyncZSa7D6myIGy2hSODDRvnkC65xJ5oNYTQciGNXB994ug7TMRijCg0EwaTIe+CBnJuppRJhIdfCA21JsH35UB7z6aM2JC0UtHzo9FYPU6Z7aMpjhDF1aWXzXCa5wwpCJQQOHvXtecef7ky2MDBkBK2A9gUXDtvC8nnN/pfCT3kQW4qi/AV7l14WvGcnuy9RKLfcQnu4Ax44JqhzHm/nNV0ODALYh+xvInV2hxfREAR47qZ4nGxax5Cq0bXP5btPWgnIG8wngkJPo71uUaY3tkLljNlPyqGleV0I2Dfb5Sa1F4ic/KBkAjcd37c1Kam7kQHN2pqVQSYR9s6o7+EKg1o8H6OS6Skm8pidLwMf8gjs5Lj5vfWsy5v5hAO/iwP0QgvwnX/nXkor4sy3UyTAptftGdyHdHuf/XiVKgbaeRd7/CFqpwh20b9L++GNN1XSi/HQCTEAgVaVtCPwtn1bQBheJ7LEvc8UBQZ3Kqm/Md5rIVP1ShgTRkzXtt+8Vr21/uiOGPYAX/2UeUdGwRF89jF+11JWX28P4piAwT4oeCKwsJC99fuRaddG888V2hbeiiw4JH9/YVN2eZb/NrlsHausccQYjkvsasGMPPhUcOdFZtIZFt4IYzOHvRY1NOPPH4b8H+sQYKQQz6WVFQaXiOkyiKscOtNAQThA6hLD7Ym5zibUIYsCL9CZxBRLvBUx4uSPu2Uu+V7gCSkHFlQ81opeMMaDFGWNbHRmnuTGosUxz/6JHOzuEOrusZ1rBIN1w5jnb1T4XEUMg/BLb8MCha8cMQ=="}}
+        """;
+
     [TestMethod]
     public void A_profile_round_trips_every_part()
     {
@@ -335,12 +342,7 @@ public sealed class SessionExchangeTests
         Assert.AreEqual("work", file.Layouts.Single().Name);
         Assert.AreEqual(When, file.Exported);
 
-        // Written by release 261225.2: version 3, under PBKDF2.
-        SessionExchangeFile older = SessionExchange.Open(SessionExchange.Read("""
-            {"format":"shh-sessions","version":3,"exported":"2026-12-25T12:00:00+00:00","sealed":{"kdf":"pbkdf2-sha256","iterations":100000,"salt":"bhitX595L2er1k0Wzy6O4Q==",
-            "nonce":"SNffDPfuguM4VEDW","tag":"HNFkWwo4iQFe3xGr93zF3w==",
-            "data":"74Jpnj+ZcU0uw/81XyiCJeUo4kocwlEExyAQBFO2pU89+Kfsoih1PJhhfd6p0YVdGErcSmYw8qGEwHIx7XugXNUJvqCmIgMEandDizeGRr+LD526jJp8uVQAT5SUuXFks5gii6nj3o/WwpT7dl0x7OPjZ917Ia4VPalnBB6kB7e4Z2n2jztFVGATINLruF8ZXjNhh9Vnh/V/2RyOXFCxG1DzoJMGTlWK5GpDvdn9qBw547IiyncZSa7D6myIGy2hSODDRvnkC65xJ5oNYTQciGNXB994ug7TMRijCg0EwaTIe+CBnJuppRJhIdfCA21JsH35UB7z6aM2JC0UtHzo9FYPU6Z7aMpjhDF1aWXzXCa5wwpCJQQOHvXtecef7ky2MDBkBK2A9gUXDtvC8nnN/pfCT3kQW4qi/AV7l14WvGcnuy9RKLfcQnu4Ax44JqhzHm/nNV0ODALYh+xvInV2hxfREAR47qZ4nGxax5Cq0bXP5btPWgnIG8wngkJPo71uUaY3tkLljNlPyqGleV0I2Dfb5Sa1F4ic/KBkAjcd37c1Kam7kQHN2pqVQSYR9s6o7+EKg1o8H6OS6Skm8pidLwMf8gjs5Lj5vfWsy5v5hAO/iwP0QgvwnX/nXkor4sy3UyTAptftGdyHdHuf/XiVKgbaeRd7/CFqpwh20b9L++GNN1XSi/HQCTEAgVaVtCPwtn1bQBheJ7LEvc8UBQZ3Kqm/Md5rIVP1ShgTRkzXtt+8Vr21/uiOGPYAX/2UeUdGwRF89jF+11JWX28P4piAwT4oeCKwsJC99fuRaddG888V2hbeiiw4JH9/YVN2eZb/NrlsHausccQYjkvsasGMPPhUcOdFZtIZFt4IYzOHvRY1NOPPH4b8H+sQYKQQz6WVFQaXiOkyiKscOtNAQThA6hLD7Ym5zibUIYsCL9CZxBRLvBUx4uSPu2Uu+V7gCSkHFlQ81opeMMaDFGWNbHRmnuTGosUxz/6JHOzuEOrusZ1rBIN1w5jnb1T4XEUMg/BLb8MCha8cMQ=="}}
-            """), "correct horse");
+        SessionExchangeFile older = SessionExchange.Open(SessionExchange.Read(Version3), "correct horse");
         Assert.AreEqual("web.lan", older.Candidates.Single().Session.Host, "an earlier export still opens");
         Assert.AreEqual("pw", older.Passwords!["deploy@web.lan"]);
     }
@@ -366,7 +368,7 @@ public sealed class SessionExchangeTests
         root["sealed"]!["data"] = Convert.ToBase64String(data);
         Assert.Throws<CryptographicException>(() => SessionExchange.Open(SessionExchange.Read(root.ToJsonString()), Pass));
 
-        JsonObject envelope = JsonNode.Parse(text)!.AsObject();
+        JsonObject envelope = JsonNode.Parse(Version3)!.AsObject(); // the version is part of what is sealed
         var version2 = new JsonObject
         {
             ["format"] = SessionExchange.Format,
@@ -374,7 +376,8 @@ public sealed class SessionExchangeTests
             ["sessions"] = new JsonArray(),
             ["secrets"] = envelope["sealed"]!.DeepClone(),
         };
-        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(version2.ToJsonString()));
+        SessionSecrets secrets = SessionExchange.Read(version2.ToJsonString()).Secrets!;
+        Assert.Throws<CryptographicException>(() => secrets.Decrypt(Pass));
     }
 
     [TestMethod]

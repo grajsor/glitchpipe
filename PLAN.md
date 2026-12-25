@@ -2093,7 +2093,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
 - **Encryption:** every export is encrypted whole (the user). `sealed` has a
   16-byte salt, a 12-byte nonce, a 16-byte tag. One try of a passphrase costs 64 MiB of memory and three passes over it, about
   0.4 s: a graphics card has no room to try many at once, as it could with PBKDF2, and an export leaves the PC. A file's
-  own numbers must be 19–256 MiB and 2–10 passes; in a version 1 to 3 file 100,000–1,000,000 iterations.
+  own numbers must be 19–128 MiB and 2–4 passes; in a version 1 to 3 file 100,000–1,000,000 iterations.
   A higher count is refused as damaged before any derivation: a future stronger
   format needs a new file `version`, never a silent higher count. The export
   and import key work runs off the UI thread; the sheet says `encrypting…`
@@ -4282,9 +4282,9 @@ The windows close only once the new copy says that it runs: it says so (an event
 one to go. Until then the pill says `starting <tag>`, the card `starting <tag> · this copy closes once that one runs`. A new copy that ends before that is taken away again, the old exe is put back, and the
 card, opened again if it was closed (without the keyboard, which may be in a terminal), says `<tag> ended as it started (code <n>) · the app is as it was`. One that has said nothing for 10 minutes and has no
 window is ended, with `<tag> did not come up in 10 minutes`. The reason stays in every window's card until the next `Restart Now`.
-Its windows closed and its lock released, the old copy waits, unseen, until the new one has drawn its first window (a second event), for at most a minute. When the new
-one ends before that, however it ends, the old exe is put back and started again, with the tabs; its card says `<tag> ended before its window was up (code <n>) · this
-is the version you had`. A new version that fails later than that is not taken back.
+Its windows closed and its lock released, the old copy waits, unseen, until the new one has drawn its first window (a second event). When the new
+one ends before that, however it ends, or has no window after 2 minutes (it is then ended), the old exe is put back (trying for up to 2 minutes, as the user may have started the app meanwhile) and started again, with the tabs. A notice says so at once,
+`<tag> ended before its window was up (code <n>) · this is the version you had` (or `<tag> had no window after 2 minutes · …`), and the update's card as well. At a logoff the new version stays. One that fails later than its first window is not taken back.
 The new instance deletes `<exe>.old` (retrying for up to
 5 s while the old process ends) and reopens the recorded tabs as a crash
 reopen does, with the layout kept, whatever `reopenTabs` says. It never

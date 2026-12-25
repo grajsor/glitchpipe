@@ -601,9 +601,9 @@ public static class SessionExchange
     public const int MinIterations = 100_000;
     public const int MaxIterations = 1_000_000;
 
-    /// <summary>The same for Argon2id: the least that is still advised, and what takes some seconds and 256 MiB.</summary>
+    /// <summary>The same for Argon2id: the least that is still advised, and what takes a second or two and 128 MiB.</summary>
     public static KeyCost MinCost { get; } = new(Iterations: 2, MemoryKib: 19 * 1024);
-    public static KeyCost MaxCost { get; } = new(Iterations: 10, MemoryKib: 256 * 1024);
+    public static KeyCost MaxCost { get; } = new(Iterations: 4, MemoryKib: 128 * 1024);
 
     /// <summary>An export file larger than this is not read.</summary>
     public const long MaxFileBytes = 4 * 1024 * 1024;
@@ -776,6 +776,10 @@ public static class SessionExchange
             byte[] key = new byte[KeySize];
             _ = argon2.GenerateBytes(secret, key);
             return key;
+        }
+        catch (OutOfMemoryException ex)
+        {
+            throw new InvalidDataException($"not enough memory: the passphrase needs {cost.MemoryKib / 1024} MB for a moment", ex);
         }
         finally
         {

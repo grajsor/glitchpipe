@@ -275,6 +275,11 @@ public partial class MainWindow : Window, ITabDragSink
         StartUpdateTimer();
         ShowCrashNotice();
         Question? crash = _questions.Current;
+        if (_updateFailed is { } failed)
+        {
+            AskNotice(failed, "OK", () => { }); // the old version, back after an update: it would look like the new one
+        }
+
         ShowUnsentEditsNotice();
         ShowSettingsNotice();
         ShowImportOffer();
@@ -5261,7 +5266,8 @@ public partial class MainWindow : Window, ITabDragSink
             // A notice is not worth failing the start for.
         }
 
-        LastWindowsFile recorded = AppSettings.Current.ReopenTabs ? LastWindowsFile.Empty : LastTabs.ReadAll();
+        // With reopenTabs, or after an update that did not take, the tabs come back by themselves.
+        LastWindowsFile recorded = AppSettings.Current.ReopenTabs || _reopenAfterCrash is not null ? LastWindowsFile.Empty : LastTabs.ReadAll();
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         List<LastWindow> kept = [];
         int total = 0;

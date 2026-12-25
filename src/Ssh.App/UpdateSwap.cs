@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 
@@ -15,8 +16,8 @@ public static class UpdateSwap
     /// <summary>The first start unpacks about 180 MB, on a slow disk too; a new copy that has said nothing by then is ended.</summary>
     private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(10);
 
-    /// <summary>How long the old copy, its windows closed, waits for the new one's window.</summary>
-    private static readonly TimeSpan ShownLimit = TimeSpan.FromMinutes(1);
+    /// <summary>How long the old copy, its windows closed, waits for the new one's window, and tries to put itself back.</summary>
+    private static readonly TimeSpan ShownLimit = TimeSpan.FromMinutes(2);
 
     /// <summary>Says to the old exe, started again, why the update did not take.</summary>
     private const string FailedVariable = "SSH_UPDATE_FAILED";
@@ -102,8 +103,8 @@ public static class UpdateSwap
 
     /// <summary>
     /// The old copy's last step, its windows closed and its lock released: it
-    /// ends once the new copy's window is up. When that one ends first, the old
-    /// exe is put back and started again.
+    /// ends once the new copy's window is up. When that one ends first, or has
+    /// no window by then, the old exe is put back and started again.
     /// </summary>
     public static void SeeItUp()
     {
@@ -116,18 +117,29 @@ public static class UpdateSwap
         {
             using var shown = new EventWaitHandle(false, EventResetMode.ManualReset, ShownName(started.Process.Id));
             var clock = Stopwatch.StartNew();
-            while (!shown.WaitOne(50) && clock.Elapsed < ShownLimit)
+            string? failed = null;
+            while (failed is null && !shown.WaitOne(50))
             {
                 if (started.Process.HasExited && !shown.WaitOne(0))
                 {
-                    string failed = $"{started.Tag} ended before its window was up (code {CodeOf(started.Process)}) · this is the version you had";
-                    if (PutBack(started.Exe + ".old", started.Exe))
+                    failed = $"{started.Tag} ended before its window was up (code {CodeOf(started.Process)})";
+                }
+                else if (clock.Elapsed > ShownLimit)
+                {
+                    if (HasWindow(started.Process))
                     {
-                        Start(started.Exe, failed)?.Dispose();
+                        return;
                     }
 
-                    return;
+                    End(started.Process);
+                    failed = $"{started.Tag} had no window after {ShownLimit.TotalMinutes:0} minutes";
                 }
+            }
+
+            // At a logoff Windows ended it: the new version stays.
+            if (failed is not null && GetSystemMetrics(SmShuttingDown) == 0 && PutBack(started.Exe + ".old", started.Exe, ShownLimit))
+            {
+                Start(started.Exe, $"{failed} · this is the version you had")?.Dispose();
             }
         }
         catch (Exception ex) when (ex is IOException
@@ -143,6 +155,23 @@ public static class UpdateSwap
     private static string RunningName(int processId) => $@"Local\shh-updated-{processId}";
 
     private static string ShownName(int processId) => $@"Local\shh-shown-{processId}";
+
+    private const int SmShuttingDown = 0x2000;
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    private static bool HasWindow(Process process)
+    {
+        process.Refresh();
+        return process.MainWindowHandle != IntPtr.Zero;
+    }
+
+    private static void End(Process process)
+    {
+        process.Kill();
+        _ = process.WaitForExit(5000);
+    }
 
     private static string CodeOf(Process ended) => ended.ExitCode is < 0 and int code ? $"0x{code:X8}" : $"{ended.ExitCode}";
 
@@ -164,14 +193,12 @@ public static class UpdateSwap
 
             if (clock.Elapsed > StartLimit)
             {
-                started.Refresh();
-                if (started.MainWindowHandle != IntPtr.Zero)
+                if (HasWindow(started))
                 {
                     return;
                 }
 
-                started.Kill();
-                _ = started.WaitForExit(5000);
+                End(started);
                 throw new InvalidOperationException($"{tag} did not come up in {StartLimit.TotalMinutes:0} minutes");
             }
         }
@@ -277,11 +304,11 @@ public static class UpdateSwap
 
     private static string RenameItBack(string oldExe) => $"the app is now {oldExe}: rename it back";
 
-    private static bool PutBack(string oldExe, string currentExe)
+    private static bool PutBack(string oldExe, string currentExe, TimeSpan? patience = null)
     {
         try
         {
-            Patiently(() => File.Move(oldExe, currentExe, overwrite: true));
+            Patiently(() => File.Move(oldExe, currentExe, overwrite: true), patience);
             _notPutBack = null;
             return true;
         }
@@ -292,8 +319,8 @@ public static class UpdateSwap
         }
     }
 
-    /// <summary>Tries for <see cref="Patience"/> while the file is held; a file that is not there is not waited for.</summary>
-    private static void Patiently(Action step)
+    /// <summary>Tries for <see cref="Patience"/>, or as long as is said, while the file is held; a file that is not there is not waited for.</summary>
+    private static void Patiently(Action step, TimeSpan? patience = null)
     {
         var clock = Stopwatch.StartNew();
         while (true)
@@ -304,7 +331,7 @@ public static class UpdateSwap
                 return;
             }
             catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException) and not (FileNotFoundException or DirectoryNotFoundException) &&
-                clock.Elapsed < Patience)
+                clock.Elapsed < (patience ?? Patience))
             {
                 Thread.Sleep(100);
             }
