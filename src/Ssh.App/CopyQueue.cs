@@ -2597,8 +2597,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private const string WrittenElsewhere = "another copy is writing it";
 
-    /// <summary>The server files that some tab of the app is writing now.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> s_sending = new(StringComparer.Ordinal);
+    /// <summary>The server files that some tab of the app is writing now, each with its machine before it.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CopyQueue> s_sending = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The part file has a fixed name, so that a cut copy can go on. Two tabs that write to one place would remove each
@@ -2607,8 +2607,36 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// </summary>
     private async Task<PlaceClaim?> ClaimPlaceAsync(string destination, Batch batch)
     {
-        string place = $"{_server.Machine} {PlaceName(await RealPathAsync(destination, batch).ConfigureAwait(false))}";
-        return s_sending.TryAdd(place, 0) ? new PlaceClaim(place) : null;
+        string machine = _server.Machine + " ";
+        string named = PlaceName(destination);
+        if (!s_sending.TryAdd(machine + named, this))
+        {
+            return null;
+        }
+
+        // The folder can have two names, by a link. That costs requests, so only a file of the same name makes it ask.
+        var claim = new PlaceClaim(machine + named);
+        string name = named[(named.LastIndexOf('/') + 1)..];
+        try
+        {
+            foreach ((string other, CopyQueue owner) in s_sending)
+            {
+                if (owner != this && other.StartsWith(machine, StringComparison.Ordinal) && other.EndsWith("/" + name, StringComparison.Ordinal) &&
+                    PlaceName(await RealPathAsync(other[machine.Length..], batch).ConfigureAwait(false)) ==
+                    PlaceName(await RealPathAsync(destination, batch).ConfigureAwait(false)))
+                {
+                    claim.Dispose();
+                    return null;
+                }
+            }
+        }
+        catch
+        {
+            claim.Dispose();
+            throw;
+        }
+
+        return claim;
     }
 
     private sealed class PlaceClaim(string place) : IDisposable
