@@ -20,7 +20,9 @@ internal static class LocalCopy
     private const uint DaclInformation = 0x4;
     private const int HResultInvalidFunction = unchecked((int)0x80070001);
     private const int HResultNotSupported = unchecked((int)0x80070032);
+    private const int HResultOfWin32 = unchecked((int)0x80070000);
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
+    private const uint CreateFileFlagOpenReparsePoint = 0x00200000;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
     private const uint AccessDelete = 0x00010000;
@@ -221,6 +223,7 @@ internal static class LocalCopy
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
+        using IDisposable watchersLetGo = FolderWatcher.LetGo([source]);
         if (MoveFileExW(Extended(source), Extended(destination), replace ? MoveFileReplaceExisting : 0))
         {
             return true;
@@ -232,7 +235,21 @@ internal static class LocalCopy
             return false;
         }
 
-        throw new IOException(new Win32Exception(error).Message);
+        throw new IOException(new Win32Exception(error).Message, HResultOfWin32 | error);
+    }
+
+    /// <summary>Whether the file may be moved away or deleted as far as it itself and its folder go.</summary>
+    public static bool MayGo(string path)
+    {
+        using SafeFileHandle handle = CreateFileW(
+            Extended(path),
+            AccessDelete,
+            FileShareReadWriteDelete,
+            IntPtr.Zero,
+            OpenExisting,
+            CreateFileFlagBackupSemantics | CreateFileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        return !handle.IsInvalid;
     }
 
     /// <summary>
@@ -270,6 +287,28 @@ internal static class LocalCopy
 
             buffer = new char[(int)length + 1];
         }
+    }
+
+    /// <summary>
+    /// A file's name as its folder has it: Windows also finds it in another case, or by its short name. Of a link, the
+    /// name that was asked for: the other way leads to the file behind it.
+    /// </summary>
+    public static string NameOnDisk(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+            {
+                return Path.GetFileName(FinalPath(path));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The name it was asked by, then.
+        }
+
+        return Path.GetFileName(path);
     }
 
     /// <summary>

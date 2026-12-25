@@ -27,6 +27,15 @@ public partial class FilePane
     /// </summary>
     private FileRow? _hiddenCursor;
 
+    /// <summary>
+    /// The row the keyboard is on, <c>..</c> too. While it is elsewhere, on the command line say, no row has the frame: then
+    /// the one selected row, and null for several, as nothing on the screen says which.
+    /// </summary>
+    internal FileEntry? KeyboardRow =>
+        _cursor is not null && List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocusWithin: true } ? _cursor.Entry
+        : List.SelectedItems.Count == 1 ? ((FileRow)List.SelectedItems[0]!).Entry
+        : null;
+
     private void InitFilter()
     {
         FilterField.TextChanged += (_, _) => ApplyFilter();
@@ -123,9 +132,25 @@ public partial class FilePane
         FilterField.Clear();
     }
 
-    private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => LeaveFilter(e);
+
+    /// <summary>From a question or a menu the keyboard may go elsewhere in the tab, and not back to the field it came from.</summary>
+    internal void LeaveFields(KeyboardFocusChangedEventArgs e)
     {
-        if (LeftForMenuOrProgram(e))
+        if (!ReferenceEquals(e.NewFocus, PathField) && !ComesBack(PathField, e))
+        {
+            ShowPath();
+        }
+
+        if (!ReferenceEquals(e.NewFocus, FilterField))
+        {
+            LeaveFilter(e);
+        }
+    }
+
+    private void LeaveFilter(KeyboardFocusChangedEventArgs e)
+    {
+        if (ComesBack(FilterField, e))
         {
             return;
         }

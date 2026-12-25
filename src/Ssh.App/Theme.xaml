@@ -1769,6 +1769,10 @@
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Fill" Property="Background" Value="{StaticResource RowSel}" />
                         </Trigger>
+                        <!-- A drop goes into this row's folder: seen on a selected row too (PLAN.md 7.1). -->
+                        <Trigger Property="local:FilePane.TakesDrop" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource RowHover}" />
+                        </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Cursor" Property="BorderBrush" Value="{StaticResource Acc}" />
                         </Trigger>
@@ -1801,6 +1805,14 @@
                     <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
                 </MultiDataTrigger.Conditions>
                 <Setter Property="Foreground" Value="{StaticResource SelFg}" />
+            </MultiDataTrigger>
+            <!-- High contrast: lit for a drop it has the window's own colour behind it, also when it is selected. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding (local:FilePane.TakesDrop), RelativeSource={RelativeSource Self}}" Value="True" />
+                    <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource Fg}" />
             </MultiDataTrigger>
         </Style.Triggers>
     </Style>
@@ -1848,6 +1860,23 @@
 
     <Style x:Key="FileHeadingRight" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeading}">
         <Setter Property="HorizontalContentAlignment" Value="Right" />
+    </Style>
+
+    <!-- The name's in a file pane, with no edge to drag: it takes what the other columns leave. -->
+    <Style x:Key="FileHeadingRest" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeading}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridViewColumnHeader">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="FileHeadingLast" TargetType="GridViewColumnHeader" BasedOn="{StaticResource FileHeadingRight}">

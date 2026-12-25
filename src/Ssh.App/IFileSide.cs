@@ -12,8 +12,14 @@ public interface IFileSide
     /// <summary>Joins a name to a folder.</summary>
     string Join(string folder, string name);
 
-    /// <summary>The absolute folder a typed path means.</summary>
+    /// <summary>The absolute folder a typed path means; every letter of it counts, blanks at its ends too.</summary>
     Task<string> ResolveAsync(string typed, string current);
+
+    /// <summary>
+    /// What is there under exactly this path: a folder, or else the folder it is in and its name
+    /// there. Null when nothing is.
+    /// </summary>
+    Task<(string Folder, string? Name)?> LocateAsync(string typed, string current);
 
     /// <summary>What the folder holds, unsorted, without <c>.</c> and <c>..</c>. Told to stop, it is over at once.</summary>
     Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default);

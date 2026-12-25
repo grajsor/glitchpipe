@@ -33,15 +33,14 @@ public static class CopyTarget
                 return new(current, null, "type where to");
             }
 
-            bool bareDrive = local && text.Length == 2 && char.IsAsciiLetter(text[0]) && text[1] == ':';
-            if (bareDrive)
+            if (local && LocalFiles.IsDrive(text))
             {
                 text += "\\";
             }
             else if (local && Path.IsPathRooted(text) && !Path.IsPathFullyQualified(text))
             {
-                // D:sub and \sub depend on the app's own working folder.
-                return new(current, null, "type the whole path");
+                // D:sub depends on the app's own working folder, and \sub does not say which drive it writes to.
+                return new(current, null, LocalFiles.NotWhole);
             }
 
             string folderText = text;
@@ -101,8 +100,9 @@ public static class CopyTarget
             string resolved = await side.ResolveAsync(text, current).ConfigureAwait(false);
             return await IsFolderAsync(side, resolved).ConfigureAwait(false) ? resolved : null;
         }
-        catch (SftpPathNotFoundException)
+        catch (Exception ex) when (ex is SftpPathNotFoundException || (ex is IOException && side is LocalFiles))
         {
+            // Not there, or a name Windows cannot hold: as a new name it is refused with its reason.
             return null;
         }
     }

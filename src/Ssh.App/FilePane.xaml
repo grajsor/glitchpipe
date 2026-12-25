@@ -78,6 +78,7 @@
                       PreviewMouseLeftButtonDown="List_PreviewMouseLeftButtonDown"
                       PreviewMouseMove="List_PreviewMouseMove"
                       MouseLeftButtonUp="List_MouseLeftButtonUp"
+                      DragEnter="List_DragOver"
                       DragOver="List_DragOver"
                       DragLeave="List_DragLeave"
                       Drop="List_Drop"
@@ -124,16 +125,18 @@
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource FileRow}">
                         <Setter Property="automation:AutomationProperties.Name" Value="{Binding Display}" />
                         <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding SignWords}" />
+                        <Setter Property="local:FilePane.TakesDrop" Value="{Binding TakesDrop}" />
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.View>
                     <GridView AllowsColumnReorder="False" ColumnHeaderContainerStyle="{StaticResource FileHeading}">
-                        <GridViewColumn x:Name="NameColumn" Header="name" Width="200">
+                        <GridViewColumn x:Name="NameColumn" Header="name" Width="200" HeaderContainerStyle="{StaticResource FileHeadingRest}">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
                                     <DockPanel>
                                         <local:SignText Text="{Binding SignText}" Style="{StaticResource RowSign}" />
-                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Display}" ToolTipOpening="Cell_ToolTipOpening" />
                                     </DockPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
@@ -141,28 +144,32 @@
                         <GridViewColumn x:Name="SizeColumn" Header="size" Width="68" HeaderContainerStyle="{StaticResource FileHeadingRight}">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource RowNote}" TextAlignment="Right" />
+                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource RowNote}" TextAlignment="Right" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding SizeText}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="PermissionsColumn" Header="permissions" Width="92">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Permissions}" Style="{StaticResource RowNote}" />
+                                    <TextBlock Text="{Binding Permissions}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Permissions}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="OwnerColumn" Header="owner" Width="76">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Owner}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Owner}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Owner}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>
                         <GridViewColumn x:Name="GroupColumn" Header="group" Width="76">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Group}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Group}" Style="{StaticResource RowNote}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Group}" ToolTipOpening="Cell_ToolTipOpening" />
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

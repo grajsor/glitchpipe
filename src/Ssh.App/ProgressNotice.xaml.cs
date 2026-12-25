@@ -82,7 +82,7 @@ public partial class ProgressNotice : UserControl
         ArgumentNullException.ThrowIfNull(report);
         bool failed = report.Failed.Count > 0;
         ShowDone(report.Summary, [.. report.Skipped, .. report.Failed, .. report.Grew], failed);
-        if (!failed && (report.Stopped || report.Copied + report.Moved + report.Deleted == 0))
+        if (!failed && (report.Stopped || report.DidNothing))
         {
             return; // stopped, all skipped or left out: neither a tick nor a failure
         }
@@ -172,7 +172,7 @@ public partial class ProgressNotice : UserControl
     }
 
     /// <summary>The text's width as <paramref name="block"/> draws it, rounded up as its layout is.</summary>
-    private static double WidthOf(TextBlock block, string text) =>
+    internal static double WidthOf(TextBlock block, string text) =>
         Math.Ceiling(new FormattedText(
             text,
             CultureInfo.CurrentCulture,

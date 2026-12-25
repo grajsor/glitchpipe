@@ -58,6 +58,19 @@ public partial class FileView
             ? shown with { Side = _files, ReadAgain = true }
             : shown;
 
+    /// <summary>
+    /// A folder is not there after half a second: said until it is, then the line is the usual one again, or the
+    /// reason that it did not open. An open viewer's line stays, and what the line says of the pane in use too while
+    /// it is the other one that opens.
+    /// </summary>
+    private void SayOpening()
+    {
+        if (!_disposed && !_viewerOpen && (_activePane.LateFolder is not null || SelectionShown))
+        {
+            UpdateStatus();
+        }
+    }
+
     /// <summary>The other pane shows the side and folder of the pane in use; the keyboard stays.</summary>
     private async Task ShowSameFolderAsync()
     {

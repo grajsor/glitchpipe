@@ -127,7 +127,7 @@ or in the right-click menu, with their keys. `Synchronise…` in that menu makes
 folders alike, with everything inside them: it lists what differs, an arrow says which way
 each file goes, and nothing happens until you press Start. The line above the command line drags; a double-click puts it back. A copy on the server is done by the server itself where it can; a
 copy between this PC's folders stays here and carries on without the
-connection. F3 views a file and finds text in it, a log of several gigabytes
+connection. F3, Enter or a double-click views a file and finds text in it, a log of several gigabytes
 too, F4 edits a server file in your own editor and saves it back (a save that
 fails stays on screen until it is done), F5 copies and F6 moves, and files drag to and from Explorer.
 F5 and F6 open a dialog where the copy or move can get another name or folder,

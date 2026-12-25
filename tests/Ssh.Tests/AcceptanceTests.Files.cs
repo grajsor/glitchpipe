@@ -351,8 +351,8 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "F5 from the command line");
 
             console2.Element.SetFocus();
-            await app.ChordAsync(0x26, ctrl: true, until: () => app.Get("RemoteFiles").Current.HasKeyboardFocus);
-            await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "Ctrl+Up goes to the pane");
+            await app.ChordAsync(0x26, ctrl: true, until: () => HasFocus(app, "RemoteFiles", "up.txt"));
+            await AppDriver.WaitAsync(() => HasFocus(app, "RemoteFiles", "up.txt"), Short, "Ctrl+Up goes to the pane's row");
             await app.ChordAsync(0x28, ctrl: true, until: () => console2.Element.Current.HasKeyboardFocus);
             await AppDriver.WaitAsync(() => console2.Element.Current.HasKeyboardFocus, Short, "Ctrl+Down comes back");
 

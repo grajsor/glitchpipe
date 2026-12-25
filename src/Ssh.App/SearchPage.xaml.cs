@@ -191,6 +191,15 @@ public partial class SearchPage : UserControl
 
     private FoundRow? Row => FoundList.SelectedItem as FoundRow;
 
+    /// <summary>Another day has begun; what was found is kept for as long as the tab is open.</summary>
+    internal void SayChangedTimes(DateTime now)
+    {
+        foreach (FoundRow row in _rows)
+        {
+            row.Row.SayChanged(now);
+        }
+    }
+
     private void ShowButtons()
     {
         GoButton.IsEnabled = Row is not null;
@@ -340,7 +349,8 @@ public partial class SearchPage : UserControl
 
         public string SizeText => _row.SizeText;
 
-        public string ChangedText => _row.ChangedText;
+        /// <summary>For its changed time, which it says anew on another day.</summary>
+        public FilePane.FileRow Row => _row;
 
         public string? ChangedFull => _row.ChangedFull;
 

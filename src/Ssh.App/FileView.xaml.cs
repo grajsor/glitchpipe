@@ -34,8 +34,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     // The uploads a dropped connection cut, kept across a reconnect's new queue (PLAN.md 7.1).
     private readonly ContinuedUploads _continued = new();
     private ServerEdits? _edits;
-    private string? _editStatus;
+    private (string Text, string Brush)? _editStatus;
     private string _editSelection = string.Empty;
+
+    /// <summary>What the line says of a lost connection, and its colour; null while there is a connection, and until the loss is seen.</summary>
+    private (string Words, string Brush)? _lost;
+
+    /// <summary>F8's question, answered or not: the next F8 asks anew in its place.</summary>
+    private Question? _deleteAsked;
+
     private bool _copying;
     private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
@@ -99,6 +106,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private string _pillQuestion = string.Empty;
     private bool _naming;
     private bool _shownBefore;
+
+    /// <summary>The day the panes' changed times are said for.</summary>
+    private DateTime _day = DateTime.Now.Date;
     private bool _loadedOnce;
     private NameMode _nameMode;
     private FilePane? _namePane;
@@ -147,6 +157,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.Owner = this;
         LeftPane.RowsDropped += DropRows;
         RightPane.RowsDropped += DropRows;
+        LeftPane.DropTaken += PutAwayMessage;
+        RightPane.DropTaken += PutAwayMessage;
         LeftPane.PathsDropped += DropPaths;
         RightPane.PathsDropped += DropPaths;
         LeftPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
@@ -161,20 +173,26 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.DraggedOut += OnDraggedOut;
         LeftPane.DragListing += OnDragListing;
         RightPane.DragListing += OnDragListing;
+        LeftPane.FileOpened += (pane, entry, noFolder) => _ = ViewOpenedAsync(pane, entry, noFolder);
+        RightPane.FileOpened += (pane, entry, noFolder) => _ = ViewOpenedAsync(pane, entry, noFolder);
         LeftPane.KeyRequested += RunKey;
         RightPane.KeyRequested += RunKey;
+        LeftPane.RowRequested += RunKey;
+        RightPane.RowRequested += RunKey;
         LeftPane.MenuClosed += () => _closingKeyHeld = true;
         RightPane.MenuClosed += () => _closingKeyHeld = true;
         LeftPane.FolderChanged += () => OnPaneFolderChanged(LeftPane);
         RightPane.FolderChanged += () => OnPaneFolderChanged(RightPane);
         Console.Init(this, StopCopies);
         Console.Focused += () => _consoleHadFocus = true;
-        Console.PaneRequested += () => _activePane?.FocusList();
+        Console.PaneRequested += () => _activePane?.FocusRowInSight();
         Console.PaneKey += RunKey;
         LeftPane.Failed += ShowFailed;
         RightPane.Failed += ShowFailed;
         LeftPane.Warned += message => ShowStatus(message, "Warn");
         RightPane.Warned += message => ShowStatus(message, "Warn");
+        LeftPane.LateChanged += SayOpening;
+        RightPane.LateChanged += SayOpening;
         LeftPane.StarClicked += OpenFavourites;
         RightPane.StarClicked += OpenFavourites;
         InitFavourites();
@@ -197,6 +215,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             KeyRow.Width = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
+
+        // From a question or a menu the keyboard may go elsewhere, and not back to the name.
+        AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
+        {
+            if (_naming && !ReferenceEquals(e.NewFocus, NameField) && !FilePane.ComesBack(NameField, e))
+            {
+                CancelName(focus: false);
+            }
+
+            LeftPane.LeaveFields(e);
+            RightPane.LeaveFields(e);
+        }), handledEventsToo: true);
+        StatusLine.SizeChanged += (_, _) => ShowWholeLine();
         FindBar.Attach(Viewer);
         FindBar.OpenChanged += () => ViewerKeys.Visibility = FindBar.IsOpen ? Visibility.Collapsed : Visibility.Visible;
         CopyRow.CloseRequested += StopOrClear;
@@ -222,11 +253,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             if (!_loadedOnce)
             {
                 _loadedOnce = true;
-                await Task.WhenAll(
-                    LeftPane.GoAsync(LeftPane.Side.Home),
-                    RightPane.GoAsync(RightPane.Side.Home)).ConfigureAwait(true);
+
+                // Each is in its home folder already: read again, so that why one did not open is still said when the other has come.
+                await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
                 ActivatePane(RightPane);
                 UpdatePrompt();
+                if (SelectionShown && !LeftPane.HasShown && LeftPane.LastFailure is { } reason)
+                {
+                    // The right one was slow, and `opening …` took the line.
+                    ShowFailed($"{LeftPane.Folder}: {reason}");
+                }
 
                 // The folders came when they did: not from the drawer, say, or a path typed meanwhile.
                 if (Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false } &&
@@ -788,6 +824,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             FocusViewer();
         }
+        else if (_naming)
+        {
+            // A question or another program had it meanwhile.
+            _ = NameField.Focus();
+        }
         else if (_consoleHadFocus)
         {
             Console.FocusConsole();
@@ -838,6 +879,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         DropSearch();
         StopSynchronise();
         DropRenames();
+        AskLink(_activePane, null);
         if (_viewerOpen)
         {
             // The tab closes with a file viewed: its file or SFTP channel goes too.
@@ -1021,7 +1063,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        _editStatus = text;
+        _editStatus = (text, brush ?? "Dim");
         _editSelection = SelectionKey();
         ShowStatus(text, brush ?? "Dim");
     }
@@ -1032,18 +1074,26 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ? pane.Folder + "\u0001" + string.Join('\u0001', pane.Selected.Select(entry => entry.Name))
             : string.Empty;
 
-    /// <summary>F4: a server file opens in the editor here from its copy; a file here opens where it is.</summary>
-    private async Task EditSelectionAsync()
+    /// <summary>
+    /// F4 on the row the keyboard is on, or on <paramref name="row"/>: a server file opens in the editor here from its
+    /// copy; a file here opens where it is.
+    /// </summary>
+    private async Task EditRowAsync(FileEntry? row)
     {
         FilePane pane = _activePane;
-        IReadOnlyList<FileEntry> selected = pane.Selected;
-        if (selected.Count != 1)
+        if ((row ?? pane.KeyboardRow) is not { } entry)
         {
-            ShowStatus("select one file to edit", "Warn");
+            ShowStatus("select a file to edit", "Warn");
             return;
         }
 
-        await EditAsync(pane.Side, pane.Folder, selected[0]).ConfigureAwait(true);
+        if (entry.Kind is not (FileKind.File or FileKind.Link))
+        {
+            ShowStatus("only a file can be edited", "Warn");
+            return;
+        }
+
+        await EditAsync(pane.Side, pane.Folder, entry).ConfigureAwait(true);
     }
 
     /// <summary>On this PC Windows opens another file for this name: said, and not opened.</summary>
@@ -1077,7 +1127,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
             catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                ShowStatus($"{entry.Name}: {ex.Message}", "Bad");
+                ShowStatus($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
                 return;
             }
 
@@ -1421,6 +1471,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void BeginDelete()
     {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        if (_deleteAsked is { } asked)
+        {
+            // It is about what was selected then, and its answer would delete nothing now.
+            _deleteAsked = null;
+            window.RemoveQuestion(asked, keepsKeyboard: true);
+        }
+
         FilePane pane = _activePane;
         if (pane.Side is LocalFiles && pane.Folder.Length == 0)
         {
@@ -1438,11 +1500,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string folder = pane.Folder;
         IFileSide side = pane.Side;
         string host = side is RemoteFiles remote ? remote.Name : string.Empty;
-        string question = DeleteQuestion(side, selected, host);
-        if (Window.GetWindow(this) is MainWindow window)
+        _deleteAsked = new Question
         {
-            window.Ask(question, "Delete", () => ConfirmDelete(pane, side, folder, selected), near: this);
-        }
+            Text = DeleteQuestion(side, selected, host),
+            Action = "Delete",
+            OnYes = () => ConfirmDelete(pane, side, folder, selected),
+            Tab = this,
+        };
+        _ = window.Ask(_deleteAsked);
     }
 
     private static string DeleteQuestion(IFileSide side, IReadOnlyList<FileEntry> selected, string host)
@@ -1995,6 +2060,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        DateTime now = DateTime.Now;
+        if (_day != now.Date)
+        {
+            _day = now.Date;
+            LeftPane.SayChangedTimes(now);
+            RightPane.SayChangedTimes(now);
+            _searchPage?.SayChangedTimes(now);
+        }
+
         FilesState state = FilesConnection.Next(
             _files.IsConnected,
             _terminalClosed,
@@ -2017,6 +2091,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 if (_lastState != FilesState.Connected)
                 {
                     // The connection is back: the edit's line gives way to the connected one.
+                    _lost = null;
                     _editStatus = null;
                     UpdateStatus();
                 }
@@ -2027,12 +2102,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 // a refusal from before (a reopen tried while the drop was still
                 // reported as connected) must not hold it back 15 s.
                 _retryAfter = DateTime.MinValue;
-                _editStatus = null;
-                ShowStatus($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
+                ShowLost($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
                 break;
             case FilesState.Gone:
-                _editStatus = null;
-                ShowStatus("connection lost · open Files (SFTP) from a connected tab", "Bad");
+                ShowLost("connection lost · open Files (SFTP) from a connected tab", "Bad");
                 break;
             case FilesState.Reopen:
                 if (!_reopening && DateTime.UtcNow >= _retryAfter)
@@ -2046,13 +2119,27 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 }
                 else if (!_reopening && _lastState == FilesState.Connected && !ShowsFailed)
                 {
-                    ShowStatus($"connection lost · {_files.WhyEnded}", "Warn");
+                    ShowLost($"connection lost · {_files.WhyEnded}", "Warn");
                 }
 
                 break;
         }
 
         _lastState = state;
+    }
+
+    /// <summary>
+    /// The connection is lost, or something else is known of that: said once and not at every look, so that what a
+    /// command says meanwhile can be read (PLAN.md 7.1).
+    /// </summary>
+    private void ShowLost(string words, string brush)
+    {
+        if (_lost?.Words != words)
+        {
+            _lost = (words, brush);
+            _editStatus = null;
+            UpdateStatus();
+        }
     }
 
     private async Task ReopenAsync()
@@ -2077,7 +2164,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 // The terminal is back but the server will not give files again:
                 // ask once more in 15 s.
                 _retryAfter = DateTime.UtcNow.AddSeconds(15);
-                ShowStatus($"connection lost · {refusal}", "Warn");
+                ShowLost($"connection lost · {refusal}", "Warn");
                 return;
             }
 
@@ -2089,6 +2176,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             string? failed = ShowsFailed && old.HasConnection ? _failedStatus : null;
             CopyQueue? queue = _queue;
             _files = files;
+            _lost = null;
             _queueFiles = files;
             LeftPane.RemoteName = files.Name;
             RightPane.RemoteName = files.Name;
@@ -2119,7 +2207,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _ = Task.Run(async () => await old.DisposeAsync().ConfigureAwait(false));
             if (!files.IsConnected)
             {
-                ShowStatus($"connection lost · {files.WhyEnded}", "Warn");
+                ShowLost($"connection lost · {files.WhyEnded}", "Warn");
             }
             else if (wentHome is not null)
             {
@@ -2144,6 +2232,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void ActivatePane(FilePane pane)
     {
+        bool other = !ReferenceEquals(pane, _activePane);
         _activePane = pane;
         _consoleHadFocus = false;
         if (pane.Side is LocalFiles)
@@ -2158,6 +2247,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         LeftPane.IsActive = ReferenceEquals(pane, LeftPane);
         RightPane.IsActive = ReferenceEquals(pane, RightPane);
         UpdatePrompt();
+        if (other && SelectionShown)
+        {
+            // The line names a row: this pane's now.
+            UpdateStatus();
+        }
     }
 
     private void OnPaneActivated(FilePane pane)
@@ -2174,6 +2268,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPaneChanged(FilePane pane)
     {
+        if ((pane.Reloading || !ReferenceEquals(pane, _activePane)) && !SelectionShown)
+        {
+            // Nobody selected anything in the pane in use: what a command said, or an edit, can still be read (PLAN.md 7.1).
+            return;
+        }
+
         // A selection the user moved gives the line back; a reload restoring the
         // same selection does not (PLAN.md 7.1).
         if (_editStatus is not null && !pane.Reloading &&
@@ -2182,7 +2282,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _editStatus = null;
         }
 
-        UpdateStatus();
+        if (!_viewerOpen)
+        {
+            // Else the line is the viewer's: closing it writes this one.
+            UpdateStatus();
+        }
     }
 
     private bool _viewerOpen;
@@ -2230,32 +2334,63 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }).ConfigureAwait(true);
     }
 
-    /// <summary>F3 View: the selected file, in this PC's pane for now (PLAN.md 7.1).</summary>
-    private async Task ViewSelectionAsync()
+    /// <summary>F3 View: the row the keyboard is on, whatever is marked, or <paramref name="row"/> (PLAN.md 7.1).</summary>
+    private async Task ViewRowAsync(FileEntry? row)
     {
         if (_viewerOpen || _viewerOpening)
         {
             return;
         }
 
-        FilePane pane = LeftPane.IsKeyboardFocusWithin ? LeftPane
+        FilePane pane = row is not null ? _activePane
+            : LeftPane.IsKeyboardFocusWithin ? LeftPane
             : RightPane.IsKeyboardFocusWithin ? RightPane
             : _activePane;
-        IReadOnlyList<FileEntry> selected = pane.Selected;
-        if (selected.Count != 1 || selected[0].Kind is not (FileKind.File or FileKind.Link))
+        if ((row ?? pane.KeyboardRow) is not { } entry)
+        {
+            ShowStatus("select a file to view", "Warn");
+            return;
+        }
+
+        if (entry.Kind is not (FileKind.File or FileKind.Link))
         {
             ShowStatus("only a file can be viewed", "Warn");
             return;
         }
 
-        await ViewAsync(pane, pane.Side, pane.Folder, selected[0], ShowStatus, () => !_disposed).ConfigureAwait(true);
+        await ViewAsync(pane, pane.Side, pane.Folder, entry, ShowStatus, () => !_disposed).ConfigureAwait(true);
+    }
+
+    /// <summary>Enter or a double-click on a row that opened as no folder, for a link with the reason: what F3 does (PLAN.md 7.1).</summary>
+    private async Task ViewOpenedAsync(FilePane pane, FileEntry entry, string? noFolder)
+    {
+        if (_viewerOpen || _viewerOpening)
+        {
+            return;
+        }
+
+        if (entry.Kind is not (FileKind.File or FileKind.Link))
+        {
+            ShowStatus("only a file can be viewed", "Warn");
+            return;
+        }
+
+        await ViewAsync(pane, pane.Side, pane.Folder, entry, ShowStatus, () => !_disposed, noFolder).ConfigureAwait(true);
     }
 
     /// <summary>
     /// F3's work on one file or link. What it has to say goes to <paramref name="say"/>, a text and
     /// its colour; nothing opens when what asked for it is no longer <paramref name="wanted"/>.
+    /// A link that was opened first says <paramref name="noFolder"/>, why it did not, when it leads to no file either.
     /// </summary>
-    private async Task ViewAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
+    private async Task ViewAsync(
+        FilePane pane,
+        IFileSide side,
+        string folder,
+        FileEntry entry,
+        Action<string, string> say,
+        Func<bool> wanted,
+        string? noFolder = null)
     {
         if (OpensNeighbour(side, folder, entry, say))
         {
@@ -2274,7 +2409,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             }
             catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                say($"{entry.Name}: {ex.Message}", "Bad");
+                say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
                 return;
             }
             finally
@@ -2290,7 +2425,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
             if (target is not { } followed)
             {
-                say("only a file can be viewed", "Warn");
+                if (noFolder is null)
+                {
+                    say("only a file can be viewed", "Warn");
+                }
+                else
+                {
+                    say($"{entry.Name}: {noFolder}", "Bad");
+                }
+
                 return;
             }
 
@@ -2330,7 +2473,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
-            say($"{entry.Name}: {ex.Message}", "Bad");
+            say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
             return;
         }
         finally
@@ -2385,7 +2528,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            OnViewerFailed($"{source.Name}: {ex.Message}");
+            OnViewerFailed($"{source.Name}: {OneLine(ex.Message)}");
             return;
         }
 
@@ -2471,7 +2614,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         FindBar.Close();
         Viewer.Close();
         Console.Visibility = Visibility.Visible;
-        _viewerPane?.FocusList();
+        _viewerPane?.FocusRowInSight();
         _viewerPane = null;
         ViewerArea.Visibility = Visibility.Collapsed;
         UpdateStatus();
@@ -2483,6 +2626,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
             ? given
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
+
+    /// <summary>The server's files on their way to the viewer program.</summary>
+    private readonly HashSet<string> _fetching = [];
 
     /// <summary>F3 with a viewer set: hand the file to that program (PLAN.md 5, 7.1).</summary>
     private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer, Action<string, string> say, Func<bool> wanted)
@@ -2507,13 +2653,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(viewFolder);
-        string target = Path.Combine(viewFolder, entry.Name);
         RemoteFiles remote = side as RemoteFiles ?? _files;
         string remotePath = remote.Join(folder, entry.Name);
+        say($"fetching {entry.Name} …", "Dim");
+        if (!_fetching.Add(remotePath))
+        {
+            // Asked for once more while it is on its way.
+            return;
+        }
+
+        string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
+        string target = Path.Combine(viewFolder, entry.Name);
         try
         {
+            Directory.CreateDirectory(viewFolder);
             await Task.Run(() =>
             {
                 using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
@@ -2523,8 +2676,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or SshException or System.Net.Sockets.SocketException)
         {
-            say($"{entry.Name}: {ex.Message}", "Bad");
+            say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
             return;
+        }
+        finally
+        {
+            _ = _fetching.Remove(remotePath);
         }
 
         if (!wanted())
@@ -2554,7 +2711,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         KeyMap keys = AppSettings.Current.KeyMap;
-        if (e.Key is Key.Escape or Key.Q || keys.Matches(KeyCommand.FileView, e))
+        bool viewKey = keys.Matches(KeyCommand.FileView, e);
+        if (viewKey && IsHeld(e))
+        {
+            // The F3 that opened it, still down.
+            return true;
+        }
+
+        if (e.Key is Key.Escape or Key.Q || viewKey)
         {
             CloseViewer();
             return true;
@@ -2602,29 +2766,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void UpdateStatus()
     {
-        // While a server file is being edited its line stays: the plan's text,
-        // not the connected line a reload of the panes would put back.
-        if (_edits is { AnyOpen: true } && _editStatus is { Length: > 0 } editLine)
+        if ((_activePane.LateFolder ?? OtherPane(_activePane).LateFolder) is { } late)
         {
-            ShowStatus(editLine, "Dim");
+            // Until it is there, whatever else could be said; the pane in use's first.
+            ShowStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
+            _selectionStatus = StatusLine.Text;
             return;
         }
 
-        bool connected = _files.IsConnected;
-        string status = connected ? $"connected · {_files.Name}" : $"connection lost · {_files.WhyEnded}";
-        IReadOnlyList<FileEntry> selected = _activePane.Selected;
-        if (selected.Count > 0)
+        // While a server file is being edited its line stays: the plan's text,
+        // not the connected line a reload of the panes would put back.
+        if (_edits is { AnyOpen: true } && _editStatus is { Text.Length: > 0 } edit)
         {
-            long size = _activePane.SizeOf(selected);
-            status += $" · {selected.Count} selected, {FileText.Size(size)}";
-            // From the listing: a lookup here froze the window on a slow share (vetting G-7).
-            if (selected.Count == 1 && selected[0].LinkTarget is { } target)
-            {
-                status += $" → {target}";
-            }
+            ShowStatus(edit.Text, edit.Brush);
+            return;
         }
 
-        ShowStatus(status, connected ? "Dim" : "Warn");
+        (string words, string brush) = _lost ??
+            (_files.IsConnected ? ($"connected · {_files.Name}", "Dim") : ($"connection lost · {_files.WhyEnded}", "Warn"));
+        ShowStatus(words + SelectionWords(_activePane), brush);
         _selectionStatus = StatusLine.Text;
     }
 
@@ -2642,15 +2802,30 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         StatusLine.Text = FileWords.Visible(text);
         StatusLine.Foreground = (Brush)(TryFindResource(brush) ?? Brushes.Gray);
+        ShowWholeLine();
     }
 
     /// <summary>The one place the key row, the keyboard, the command line and (Task 5) the menu call.</summary>
-    public void RunKey(KeyCommand command)
+    public void RunKey(KeyCommand command) => RunKey(command, null);
+
+    /// <summary>What the last command said has had its time (PLAN.md 7.1).</summary>
+    private void PutAwayMessage()
+    {
+        if (!SelectionShown && !_viewerOpen)
+        {
+            UpdateStatus();
+        }
+    }
+
+    /// <summary><paramref name="row"/>: the one the row menu is for, which its View and Edit take wherever the keyboard is.</summary>
+    private void RunKey(KeyCommand command, FileEntry? row)
     {
         if (_naming)
         {
             return;
         }
+
+        PutAwayMessage();
 
         if (ActsOnRows(command))
         {
@@ -2664,10 +2839,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 BeginName(NameMode.Rename);
                 return;
             case KeyCommand.FileView:
-                _ = ViewSelectionAsync();
+                _ = ViewRowAsync(row);
                 return;
             case KeyCommand.FileEdit:
-                _ = EditSelectionAsync();
+                _ = EditRowAsync(row);
                 return;
             case KeyCommand.FileCopy:
                 CopySelection(FileWork.Copy);
@@ -2747,6 +2922,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The tab's keys that have no button, wherever its keyboard is.</summary>
     private static readonly KeyCommand[] MoreCommands =
     [
+        KeyCommand.FileLeftSide,
+        KeyCommand.FileRightSide,
+        KeyCommand.FileReload,
         KeyCommand.FileSwapSides,
         KeyCommand.FileSameFolder,
         KeyCommand.FileBack,
@@ -2764,11 +2942,22 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     ];
 
     /// <summary>
-    /// Done once however long the key is held: repeated, a swap would end on either
-    /// side and a name would land on the command line several times.
+    /// Done once however long the key is held: repeated, a swap would end on either side, a name would
+    /// land on the command line several times and F4 would open editor after editor.
     /// </summary>
-    internal static bool OncePerPress(KeyCommand command) =>
-        MoreCommands.Contains(command) && command is not (KeyCommand.FileBack or KeyCommand.FileForward);
+    internal static bool OncePerPress(KeyCommand command) => command is not (KeyCommand.FileBack or KeyCommand.FileForward);
+
+    /// <summary>
+    /// The key was down before, by Windows' own word. WPF knows only of its own windows: a key pressed on the command line can
+    /// still be down when the keyboard comes here, and one let go in another program, an editor F4 opened say, is up again.
+    /// </summary>
+    internal static bool IsHeld(KeyEventArgs e)
+    {
+        const int KeyDownMessage = 0x0100;
+        const int SysKeyDownMessage = 0x0104;
+        MSG pressed = ComponentDispatcher.CurrentKeyboardMessage;
+        return pressed.message is KeyDownMessage or SysKeyDownMessage ? ((long)pressed.lParam & (1L << 30)) != 0 : e.IsRepeat;
+    }
 
     /// <summary>The commands for the selected rows or a new one: not from the filter's field, where they are being looked for.</summary>
     private static bool ActsOnRows(KeyCommand command) =>
@@ -2871,7 +3060,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string newName = NameField.Text;
         NameMode mode = _nameMode;
         FileEntry? entry = _nameEntry;
-        IFileSide side = _nameSide ?? pane.Side;
+
+        // The server's side as it is now: the tab may have connected again while the name was typed.
+        IFileSide side = _nameSide is RemoteFiles ? _files : _nameSide ?? pane.Side;
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
@@ -2888,6 +3079,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             if (mode == NameMode.Rename)
             {
                 await side.RenameAsync(folder, entry!.Name, newName).ConfigureAwait(true);
+                FollowRename(side, side.Join(folder, entry.Name), side.Join(folder, newName));
             }
             else
             {
@@ -2899,11 +3091,28 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
-            ShowStatus($"{FileWords.Visible(newName)}: {OneLine(ex.Message)}", "Bad");
+            // "already there" is said of the new name; anything else may be about either.
+            string reason = OneLine(ex.Message);
+            string about = mode == NameMode.Rename && reason != "already there" ? $"{entry!.Name} to {newName}" : newName;
+            ShowStatus($"{about}: {reason}", "Bad");
         }
     }
 
-    private void CancelName()
+    /// <summary>A pane that shows the renamed folder or one inside it, or is on its way there, goes along to its new path.</summary>
+    private void FollowRename(IFileSide side, string was, string now)
+    {
+        bool local = side is LocalFiles;
+        foreach (FilePane pane in new[] { LeftPane, RightPane }.Where(pane => IsSide(pane.Side, local)))
+        {
+            if (pane.GoesTo is { } folder && IsInFolder(local, folder, was))
+            {
+                _ = pane.GoAsync(now + folder[was.Length..]);
+            }
+        }
+    }
+
+    /// <summary>The name is given up; <paramref name="focus"/>: the pane gets the keyboard, else it is somewhere already.</summary>
+    private void CancelName(bool focus)
     {
         if (!_naming)
         {
@@ -2913,34 +3122,47 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _naming = false;
         NameRow.Visibility = Visibility.Collapsed;
         KeyRow.Visibility = Visibility.Visible;
-        _namePane?.FocusList();
+        if (focus)
+        {
+            _namePane?.FocusList();
+        }
     }
 
     private void NameField_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key is not (Key.Enter or Key.Escape))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (IsHeld(e))
+        {
+            // Held on from the question it answered, or from another program: one press does one thing.
+            return;
+        }
+
         if (e.Key == Key.Enter)
         {
-            e.Handled = true;
             _ = CommitNameAsync();
         }
-        else if (e.Key == Key.Escape)
+        else
         {
-            e.Handled = true;
-            CancelName();
+            CancelName(focus: true);
         }
     }
 
     private void NameField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (_naming)
+        if (!FilePane.ComesBack(NameField, e))
         {
-            CancelName();
+            CancelName(focus: false);
         }
     }
 
     private static string OneLine(string message)
     {
-        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string line = FileWords.Reason(message);
         return line.Length == 0 ? "it did not work" : line;
     }
 
@@ -2993,7 +3215,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FilePanes, e))
         {
             e.Handled = true;
-            _activePane.FocusList();
+            _activePane.FocusRowInSight();
             return;
         }
 
@@ -3001,20 +3223,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             e.Handled = true;
             Console.FocusConsole();
-            return;
-        }
-
-        if (keys.Matches(KeyCommand.FileLeftSide, e))
-        {
-            e.Handled = true;
-            _ = SwitchSideAsync(LeftPane);
-            return;
-        }
-
-        if (keys.Matches(KeyCommand.FileRightSide, e))
-        {
-            e.Handled = true;
-            _ = SwitchSideAsync(RightPane);
             return;
         }
 
@@ -3029,7 +3237,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 }
 
                 e.Handled = true;
-                if (!(e.IsRepeat && OncePerPress(command)))
+                if (!(IsHeld(e) && OncePerPress(command)))
                 {
                     RunKey(command);
                 }
@@ -3041,6 +3249,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (e.Key == Key.Escape && inConsole)
         {
             // The command line's own Escape empties its line.
+            return;
+        }
+
+        // Before a copy's: the folder on its way was asked for last. In a path field only its own pane's.
+        if (e.Key == Key.Escape && !e.IsRepeat && !(e.OriginalSource is DependencyObject at && Console.IsAncestorOf(at)) &&
+            (_activePane.GiveUpOpening() || (e.OriginalSource is not TextBox && OtherPane(_activePane).GiveUpOpening())))
+        {
+            e.Handled = true;
             return;
         }
 
@@ -3064,14 +3280,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             e.Handled = true;
             ActivatePane(ReferenceEquals(_activePane, LeftPane) ? RightPane : LeftPane);
-            _activePane.FocusList();
-            return;
-        }
-
-        if (keys.Matches(KeyCommand.FileReload, e))
-        {
-            e.Handled = true;
-            RunKey(KeyCommand.FileReload);
+            _activePane.FocusRowInSight();
         }
     }
 }

@@ -113,9 +113,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
     public string Join(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
 
-    public async Task<string> ResolveAsync(string typed, string current)
+    public Task<string> ResolveAsync(string typed, string current) => RealFolderAsync(Absolute(typed, current));
+
+    private string Absolute(string typed, string current)
     {
-        string path = typed.Trim();
+        string path = typed;
         if (path.Length == 0 || path == "~")
         {
             path = Home;
@@ -130,7 +132,40 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             path = folder == "/" ? "/" + path : folder + "/" + path;
         }
 
-        return await AskAsync(browsing => browsing.ResolvePathAsync(path, CancellationToken.None)).ConfigureAwait(false);
+        return path;
+    }
+
+    public async Task<(string Folder, string? Name)?> LocateAsync(string typed, string current)
+    {
+        string path = Absolute(typed, current).TrimEnd('/');
+        string name = path[(path.LastIndexOf('/') + 1)..];
+        if (name is "" or "." or "..")
+        {
+            return (await RealFolderAsync(path + "/").ConfigureAwait(false), null);
+        }
+
+        string folder = Parent(path)!;
+        if (await FindAsync(folder, name).ConfigureAwait(false) is not { } found)
+        {
+            return null;
+        }
+
+        // A link to a file is shown where the link is, and so is one that leads nowhere.
+        return found.Kind == FileKind.Folder || (found.Kind == FileKind.Link && await LeadsToFolderAsync(path).ConfigureAwait(false))
+            ? (await RealFolderAsync(path).ConfigureAwait(false), null)
+            : (await RealFolderAsync(folder).ConfigureAwait(false), name);
+    }
+
+    private async Task<bool> LeadsToFolderAsync(string link)
+    {
+        try
+        {
+            return await IsFolderAsync(await RealFolderAsync(link).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -159,8 +194,22 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     {
         var entries = new List<FileEntry>();
         int names = 0;
-        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, stop).ConfigureAwait(false))
+
+        // Told to stop while the server still opens the folder, this waits for the first name, though its caller
+        // does not: stopped before that nobody would close the folder, and it stays open there as long as the channel.
+        bool open = false;
+        using var reading = new CancellationTokenSource();
+        using CancellationTokenRegistration stopped = stop.Register(() =>
         {
+            if (Volatile.Read(ref open))
+            {
+                reading.Cancel();
+            }
+        });
+        await foreach (ISftpFile file in browsing.ListDirectoryAsync(folder, reading.Token).ConfigureAwait(false))
+        {
+            Volatile.Write(ref open, true);
+            stop.ThrowIfCancellationRequested();
             if (file.Name is "." or "..")
             {
                 continue;
@@ -302,6 +351,16 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             Changed = attributes.LastWriteTimeUtc,
         }, target);
     }
+
+    /// <summary>
+    /// Where a link leads, with every other link on the way followed. On a channel of its own: a target on a mount that
+    /// does not answer holds the server's program at the other end, and the panes' lists would wait behind it.
+    /// </summary>
+    internal Task<string> LinkTargetAsync(string path) => Task.Run(async () =>
+    {
+        using SftpClient channel = OpenCopyChannel();
+        return await channel.ResolvePathAsync(path, CancellationToken.None).ConfigureAwait(false);
+    });
 
     /// <summary>One round trip on the browsing channel.</summary>
     public Task<TimeSpan> PingAsync() => PingAsync(CancellationToken.None);

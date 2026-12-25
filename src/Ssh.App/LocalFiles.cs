@@ -33,36 +33,127 @@ public sealed class LocalFiles : IFileSide
 
     public string Join(string folder, string name) => folder.Length == 0 ? name : Path.Combine(folder, name);
 
-    public Task<string> ResolveAsync(string typed, string current)
+    /// <summary>Why a path that <see cref="LacksDrive"/> is refused.</summary>
+    internal const string NotWhole = "type the whole path";
+
+    /// <summary><c>D:</c> alone is the drive's top, not the folder the app happens to work in there.</summary>
+    internal static bool IsDrive(string path) => path.Length == 2 && char.IsAsciiLetter(path[0]) && path[1] == ':';
+
+    /// <summary><c>D:sub</c> depends on the app's own working folder; <c>\sub</c> is on the drive shown, and the list of drives is on none.</summary>
+    internal static bool LacksDrive(string path, string current) =>
+        Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path) && !IsDrive(path) && (path[0] is not ('\\' or '/') || current.Length == 0);
+
+    /// <summary>
+    /// <c>~</c>, <c>%APPDATA%</c> and the like filled in; not a name of the path that is there with its signs: Copy Path
+    /// writes it so, and it could not be reached in any other way.
+    /// </summary>
+    internal string Filled(string typed, string current)
     {
-        string path = typed.Trim();
-        if (path.Length == 0 || path == "~")
+        string path = typed == "~" ? Home
+            : typed.StartsWith("~/", StringComparison.Ordinal) || typed.StartsWith("~\\", StringComparison.Ordinal) ? Path.Join(Home, typed[2..])
+            : typed;
+        if (Environment.ExpandEnvironmentVariables(path) == path)
         {
-            path = Home;
-        }
-        else if (path.StartsWith("~/", StringComparison.Ordinal) || path.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            path = Path.Combine(Home, path[2..]);
-        }
-        else if (!Path.IsPathRooted(path))
-        {
-            path = Path.Combine(current.Length == 0 ? Home : current, path);
+            return path;
         }
 
-        return Task.FromResult(Path.GetFullPath(path));
+        var filled = new System.Text.StringBuilder(path.Length);
+        for (int start = 0; start < path.Length;)
+        {
+            int separator = path.IndexOfAny(['\\', '/'], start);
+            int end = separator < 0 ? path.Length : separator;
+            string name = path[start..end];
+            string value = Environment.ExpandEnvironmentVariables(name);
+            _ = filled.Append(value == name || Path.Exists(Path.GetFullPath(filled + name, current.Length == 0 ? Home : current)) ? name : value);
+            if (separator >= 0)
+            {
+                _ = filled.Append(path[separator]);
+            }
+
+            start = end + 1;
+        }
+
+        return filled.ToString();
     }
 
-    public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<FileEntry>>(() =>
+    // Off the caller's thread, which may be the window's: a name with % is looked for.
+    public Task<string> ResolveAsync(string typed, string current) => Task.Run(() => Resolve(typed, current));
+
+    private string Resolve(string typed, string current)
     {
-        if (folder.Length == 0)
+        string path = typed.Length == 0 ? Home : Filled(typed, current);
+        if (IsDrive(path))
         {
-            return DriveInfo.GetDrives()
-                .Select(drive => new FileEntry(drive.Name, FileKind.Folder, 0, DateTime.MinValue, false))
-                .ToList();
+            path += "\\";
+        }
+        else if (LacksDrive(path, current))
+        {
+            throw new IOException(NotWhole);
         }
 
-        return Enumerate(folder).ToList();
-    }, cancellationToken);
+        // Anywhere in the path, not only at its end; behind \\?\ Windows takes the names as they are.
+        if (!path.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+            path.Split('\\', '/').FirstOrDefault(LeadsElsewhere) is { } name)
+        {
+            throw new IOException(FileNames.LeadsToNeighbour(name));
+        }
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, current.Length == 0 ? Home : current));
+    }
+
+    private static bool LeadsElsewhere(string name) => name is not ("." or "..") && FileNames.LeadsToNeighbour(name) is not null;
+
+    public Task<(string Folder, string? Name)?> LocateAsync(string typed, string current) => Task.Run<(string, string?)?>(() =>
+    {
+        int start = typed.LastIndexOfAny(['\\', '/']) + 1;
+        string name = typed[start..];
+        if (LeadsElsewhere(name))
+        {
+            // Asked by its path, Windows would answer for the neighbour: the folder's list has the names as they are.
+            string folder = Resolve(start == 0 ? "." : typed[..start], current);
+            return Enumerate(folder).FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } found ? null
+                : found.Kind == FileKind.Folder ? (Path.Combine(folder, name), null)
+                : (folder, name);
+        }
+
+        // Asked once: a share that does not answer takes its time for every question.
+        var there = new FileInfo(Resolve(typed, current));
+        return there.Exists ? (there.DirectoryName!, there.Name)
+            : (int)there.Attributes != -1 ? (there.FullName, null)
+            : null;
+    });
+
+    public async Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        Task<IReadOnlyList<FileEntry>> listed = Task.Run<IReadOnlyList<FileEntry>>(() =>
+        {
+            if (folder.Length == 0)
+            {
+                return DriveInfo.GetDrives()
+                    .Select(drive => new FileEntry(drive.Name, FileKind.Folder, 0, DateTime.MinValue, false))
+                    .ToList();
+            }
+
+            var entries = new List<FileEntry>();
+            foreach (FileEntry entry in Enumerate(folder))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                entries.Add(entry);
+            }
+
+            return entries;
+        }, cancellationToken);
+        try
+        {
+            return await listed.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Windows may hold it, for a drive that sleeps say: left alone, and what it ends with is nobody's fault to report.
+            _ = listed.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+    }
 
     /// <summary>What a folder holds, one by one as Windows gives it; not for the list of drives.</summary>
     internal static IEnumerable<FileEntry> Enumerate(string folder) =>
@@ -141,7 +232,10 @@ public sealed class LocalFiles : IFileSide
 
         if (Directory.Exists(oldPath))
         {
-            Directory.Move(oldPath, newPath);
+            using (FolderWatcher.LetGo([oldPath]))
+            {
+                Directory.Move(oldPath, newPath);
+            }
         }
         else
         {

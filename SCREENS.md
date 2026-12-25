@@ -1084,13 +1084,14 @@ above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
 `SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
 folder or `..` in `Acc`, a hidden name in `Dim` (`SelFg` on a selected row), the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
-the card's colour, with a gripper). Columns, in this order: `name` the rest less
+the card's colour, with a gripper but for `name`'s). Columns, in this order: `name` the rest less
 the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
 `group` 76 (the last three on a pane showing the server only; the name keeps at least
 180 px: as the window narrows, `owner` and `group` go first, then
 `permissions`), `changed` 68 right-aligned in `Dim` (its tooltip is the whole
-time); nothing scrolls
-sideways. The filter (Ctrl+S) is a 31 px strip at the card's bottom under a 1 px `Line`, collapsed until
+time); a cut `name`, `owner` or `group` has its whole text as the tooltip; a dragged width stays while the tab is open and `name`
+takes the rest; nothing scrolls
+sideways. A folder's row that a drop would go into has `RowHover`. The filter (Ctrl+S) is a 31 px strip at the card's bottom under a 1 px `Line`, collapsed until
 opened, inset as the heading (`8,0,4,0`): `filter` in `Status`, a `BarField` filling the rest
 (`LocalFilterField`, `RemoteFilterField`), the count `3 of 14` in `Status` (`…FilterCount`; `Warn` when
 nothing fits) and `×` (`Button.Bar`, `…FilterClose`, not a tab stop), 8 px apart; it takes its height from

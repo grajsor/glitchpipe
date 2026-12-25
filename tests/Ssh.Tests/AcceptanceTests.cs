@@ -3767,7 +3767,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.Find("LocalFiles") is not null, Short, "the panes are reachable again");
             Assert.IsTrue(app.IsShown("RemoteFiles"), "the panes are back");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "art.nfo"), "the selection stays");
-            await AppDriver.WaitAsync(() => app.Get("LocalFiles").Current.HasKeyboardFocus, Short, "this PC's pane has the keyboard");
+            await AppDriver.WaitAsync(() => HasFocus(app, "LocalFiles", "art.nfo"), Short, "the file's row has the keyboard again");
 
             SelectRow(app, "LocalFiles", "here.txt");
             await app.KeyAsync(0x72);
@@ -3841,7 +3841,7 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => !app.IsShown("ViewerText"), Short, "Escape closes it");
             Assert.IsTrue(IsSelected(app, "RemoteFiles", "art.nfo"), "the server row is still selected");
-            await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "the server pane has the keyboard");
+            await AppDriver.WaitAsync(() => HasFocus(app, "RemoteFiles", "art.nfo"), Short, "the server file's row has the keyboard again");
 
             await WaitRowAsync(app, "RemoteFiles", "long.txt");
             SelectRow(app, "RemoteFiles", "long.txt");

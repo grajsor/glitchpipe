@@ -97,7 +97,7 @@ public sealed class RemoteViewSource : IViewSource
         catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
         {
             _channel.Dispose();
-            throw new IOException($"could not read {Name}: {(ex is SftpException { StatusCode: StatusCode.Failure } ? FileWords.CouldNotOpen : ex.Message)}", ex);
+            throw new IOException(ex is SftpException { StatusCode: StatusCode.Failure } ? FileWords.CouldNotOpen : ex.Message, ex);
         }
     }
 

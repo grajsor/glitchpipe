@@ -200,7 +200,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 RealFolder = realFolder,
                 Folder = editFolder,
                 Copy = copy,
-                Known = entry,
+                // As it was fetched: the list it was opened from can be older, and that is no change of somebody else's.
+                Known = report.Fetched is { } fetched ? entry with { Size = fetched.Size, Changed = fetched.Changed } : entry,
                 Sent = Stamp(copy),
             };
             edit.Watcher = new FileSystemWatcher(editFolder, name)
@@ -987,7 +988,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     private static string OneLine(string message)
     {
-        string line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        string line = FileWords.Reason(message);
         return line.Length == 0 ? "it did not work" : line;
     }
 

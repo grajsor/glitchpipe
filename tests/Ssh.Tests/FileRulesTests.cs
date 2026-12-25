@@ -43,8 +43,8 @@ public sealed class FileRulesTests
 
         var now = new DateTime(2026, 12, 4, 16, 0, 0, DateTimeKind.Local);
         Assert.AreEqual("09:05", FileText.Changed(new DateTime(2026, 12, 4, 9, 5, 0, DateTimeKind.Local), now), "today");
-        Assert.AreEqual("3 dec", FileText.Changed(new DateTime(2026, 12, 3, 9, 5, 0, DateTimeKind.Local), now), "this year");
-        Assert.AreEqual("2025", FileText.Changed(new DateTime(2025, 12, 3, 9, 5, 0, DateTimeKind.Local), now), "another year");
+        Assert.AreEqual("3 dec", FileText.Changed(new DateTime(2026, 12, 3, 9, 5, 0, DateTimeKind.Local), now), "within six months");
+        Assert.AreEqual("2026", FileText.Changed(new DateTime(2026, 1, 3, 9, 5, 0, DateTimeKind.Local), now), "longer ago");
     }
 
     [TestMethod]

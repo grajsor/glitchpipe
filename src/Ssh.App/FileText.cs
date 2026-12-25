@@ -106,7 +106,10 @@ public static class FileText
         return (ownerName, groupName);
     }
 
-    /// <summary>A file's changed time as the panes show it: <c>09:05</c>, <c>3 dec</c> or <c>2025</c>.</summary>
+    /// <summary>
+    /// A file's changed time as the panes show it: <c>09:05</c> today, <c>3 dec</c> within about six months and else
+    /// <c>2025</c>. The same for a time to come, as a server's clock can be ahead; no day and month stands for two days.
+    /// </summary>
     public static string Changed(DateTime changed, DateTime now)
     {
         if (changed.Date == now.Date)
@@ -114,7 +117,7 @@ public static class FileText
             return changed.ToString("HH:mm", CultureInfo.InvariantCulture);
         }
 
-        return changed.Year == now.Year
+        return Math.Abs((changed.Date - now.Date).Days) <= 182
             ? changed.ToString("d MMM", CultureInfo.InvariantCulture).ToLowerInvariant()
             : changed.ToString("yyyy", CultureInfo.InvariantCulture);
     }
