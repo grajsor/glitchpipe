@@ -483,7 +483,7 @@ public partial class FileConsole : UserControl
             return;
         }
 
-        _editor.Replace(completion.Start, completion.Length, completion.Text);
+        _editor.Replace(completion.Start, completion.Length, completion.Text, completion.After);
     }
 
     private void OnInterrupted(bool dropped)

@@ -293,7 +293,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.31`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.32`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -539,7 +539,8 @@ server is told (`TERM`):
 
 `COLORTERM=truecolor` is sent for all three, because the control renders
 24-bit colour whatever `TERM` says. Nothing else is accepted (no `vt100`,
-`linux`, `screen`). The shell gets `IUTF8` and `ERASE=0x7F`.
+`linux`, `screen`). The shell gets `IUTF8` and `ERASE=0x7F`. It hears of every
+new size of the window, also of one the window got during the login.
 
 **Font:** `default` (Settings', 5) or an installed monospace family,
 and a size of 6–36 pt or empty (the default). A new default reaches every
@@ -3406,7 +3407,7 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
   or a text`.
 - What is found comes into the list at once, in the order it is found, while the search goes on in the background, the server's on a
   channel of its own, several folders at a time there, those nearest the top first; the window, the terminal and a copy go on: with a text no more is on the way than for a copy. A server that
-  leaves a question on it without an answer for three minutes ends it, `stopped: the server did not answer` (it answers one after the other, so behind slow folders the others wait too). No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
+  leaves a question on it without an answer for three minutes ends it, `stopped: the server did not answer`; from the fifth second on the line says how long it has been silent, ` · waiting for the server · 40 s`, until the next answer comes (it answers one after the other, so behind slow folders the others wait too). No link is followed, a link's own name can be found. A folder that cannot be read, or a file when there is a
   text, is counted: ` · 2 could not be read` in `Warn`. For a text only ordinary files are opened, on the server none in `/proc` and none the list gives 0 bytes (some of
   those never end; on this PC the list can be behind for a file that a program has open, so they are); a file that is only in the cloud is not fetched, it counts as not read. After 10,000 it stops and says `10,000 found, and there may be more`.
 - `Go There`, Enter in the list or a double click closes the window and shows the folder in the pane it was opened for, on that
@@ -3548,7 +3549,9 @@ skips it `not newer`.
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes, while a folder, a link or a bigger file waits for them
-and keeps its place. Reads from the server are 64 KiB each. A small file
+and keeps its place. Reads from the server are 64 KiB each. From a server, a small file
+starts beside others only while what they ask for comes within 15 s at the line's present speed: on a line of a few KB/s they go one or two at a time, or each
+would wait behind the others for longer than an answer is waited for. A small file
 that meets one already there steps aside: when the small files in flight are
 done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
@@ -3995,7 +3998,9 @@ closed while it reconnects disposes what it opened.
 name counts one more for each 64 letters): the pane says `<folder>: only the first
 2,000,000 names are shown`, and a copy, a compare or a synchronise refuses it with
 `too many names in one folder`; for a search, the size of a folder and a change of permissions it is a folder that could not be read. Another folder, `Stop` and the tab's close end a
-list that is on its way. A stopped copy that the server holds up ends after 10 s.
+list that is on its way. A stopped copy that the server holds up ends once nothing has moved for 5 s (at once, when that is so already), after 10 s at the latest:
+its channel is closed, and what still waited there hears so at once. A server that answers nothing at all, not on a new channel either, can hold a stopped upload up for some 10 s more:
+it is still asked to delete the half files.
 
 **Refusals:** `the connection is gone`, `the server does not offer file transfer
 (SFTP)` (the subsystem was refused, its channel closed, or the home folder's
@@ -4043,7 +4048,7 @@ a shell on Linux; four set them. An unquoted `~` or `~/` at the start of what `l
 `get` and `mget` skip what is no file, folder or link, `not a file`, as the panes do. A name typed with its dot is listed (`ls .bashrc`);
 `ls -l` shows the time of this year's files and the date with the year of older ones. A command that needs a name and has none says so, `rm: a name is needed`. Tab completes a command or a name
 on the side the command uses for that word, quoting the whole path and keeping a folder's
-quote open, keeping the typed folder and matching the server's case; several names give their common beginning or a list; at the first letter of a word it puts a name before it. The next key or Ctrl+C gives up a Tab that
+quote open, keeping the typed folder and matching the server's case (right before a word's closing quote it takes that quote with it); several names give their common beginning or a list; at the first letter of a word it puts a name before it. The next key or Ctrl+C gives up a Tab that
 still waits for the server; another Tab waits with it. A wide character (Chinese, Japanese, Korean, emoji) counts as the two cells it takes, so the caret is always in sight. A word runs to
 the next blank, as in a shell (`"my dir"/*` is one name), and any quoted part
 makes it literal: no wildcard, and a quoted `~` alone is a name, never home, before a `/` too (`"~"/x`). A file or folder that is

@@ -4783,7 +4783,7 @@ index 3b14aae..4a639e0 100644
          /// Gets a value indicating whether file represents a block device.
          /// </summary>
 diff --git a/src/Renci.SshNet/Sftp/SftpFileReader.cs b/src/Renci.SshNet/Sftp/SftpFileReader.cs
-index bdb309e..bcfad6b 100644
+index bdb309e..7341761 100644
 --- a/src/Renci.SshNet/Sftp/SftpFileReader.cs
 +++ b/src/Renci.SshNet/Sftp/SftpFileReader.cs
 @@ -1,4 +1,4 @@
@@ -4838,6 +4838,30 @@ index bdb309e..bcfad6b 100644
                      while (_requests.Count < _currentMaxRequests)
                      {
                          AddRequest(_readAheadOffset, _chunkSize);
+@@ -183,7 +202,22 @@ public void Dispose()
+                         }
+                         else
+                         {
+-                            _ = request.Task.Exception;
++                            // fkshh.32: one that is still open may fail, or bring its data, after this.
++                            _ = request.Task.ContinueWith(
++                                static late =>
++                                {
++                                    if (late.IsCompletedSuccessfully)
++                                    {
++                                        late.GetAwaiter().GetResult().Dispose();
++                                    }
++                                    else
++                                    {
++                                        _ = late.Exception;
++                                    }
++                                },
++                                CancellationToken.None,
++                                TaskContinuationOptions.ExecuteSynchronously,
++                                TaskScheduler.Default);
+                         }
+                     }
+ 
 diff --git a/src/Renci.SshNet/Sftp/SftpFileStream.cs b/src/Renci.SshNet/Sftp/SftpFileStream.cs
 index d8c0d12..05b8747 100644
 --- a/src/Renci.SshNet/Sftp/SftpFileStream.cs
@@ -6618,7 +6642,7 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/src/Renci.SshNet/SubsystemSession.cs b/src/Renci.SshNet/SubsystemSession.cs
-index 3185cf5..61b34d3 100644
+index 3185cf5..01eaefa 100644
 --- a/src/Renci.SshNet/SubsystemSession.cs
 +++ b/src/Renci.SshNet/SubsystemSession.cs
 @@ -1,5 +1,6 @@
@@ -6628,7 +6652,35 @@ index 3185cf5..61b34d3 100644
  using System.Runtime.ExceptionServices;
  using System.Threading;
  using System.Threading.Tasks;
-@@ -200,6 +201,13 @@ public void SendData(byte[] data, int offset, int count)
+@@ -31,6 +32,7 @@ internal abstract class SubsystemSession : ISubsystemSession
+         private EventWaitHandle _sessionDisconnectedWaitHandle = new ManualResetEvent(initialState: false);
+         private EventWaitHandle _channelClosedWaitHandle = new ManualResetEvent(initialState: false);
+         private bool _isDisposed;
++        private volatile bool _closedHere;
+ 
+         /// <inheritdoc/>
+         public int OperationTimeout { get; set; }
+@@ -118,6 +120,7 @@ public void Connect()
+             _ = _sessionDisconnectedWaitHandle.Reset();
+             _ = _sessionDisconnectedWaitHandle.Reset();
+             _ = _channelClosedWaitHandle.Reset();
++            _closedHere = false;
+ 
+             _session.ErrorOccured += Session_ErrorOccurred;
+             _session.Disconnected += Session_Disconnected;
+@@ -152,6 +155,11 @@ public void Disconnect()
+             var channel = _channel;
+             if (channel is not null)
+             {
++                // fkshh.32: whoever still waits for an answer hears now that none comes; it sat out its
++                // time limit before. First, as the close may have to wait for the server.
++                _closedHere = true;
++                _ = _channelClosedWaitHandle?.Set();
++
+                 _channel = null;
+                 channel.DataReceived -= Channel_DataReceived;
+                 channel.Exception -= Channel_Exception;
+@@ -200,6 +208,13 @@ public void SendData(byte[] data, int offset, int count)
          /// <param name="error">The error.</param>
          protected void RaiseError(Exception error)
          {
@@ -6642,15 +6694,55 @@ index 3185cf5..61b34d3 100644
              _exception = error;
  
              _logger.LogInformation(error, "Raised exception");
+@@ -231,6 +246,12 @@ private void Channel_Closed(object sender, ChannelEventArgs e)
+             _ = _channelClosedWaitHandle?.Set();
+         }
+ 
++        /// <summary>The channel is closed: by the server, or here (fkshh.32), which says nothing about the server or the connection.</summary>
++        private Exception ChannelClosedException()
++        {
++            return _closedHere ? new ObjectDisposedException(GetType().FullName) : new SshException("Channel was closed.");
++        }
++
+         /// <summary>
+         /// Waits a specified time for a given <see cref="WaitHandle"/> to get signaled.
+         /// </summary>
+@@ -258,7 +279,7 @@ public void WaitOnHandle(WaitHandle waitHandle, int millisecondsTimeout)
+                 case 1:
+                     throw new SshException("Connection was closed by the server.");
+                 case 2:
+-                    throw new SshException("Channel was closed.");
++                    throw ChannelClosedException();
+                 case 3:
+                     break;
+                 case WaitHandle.WaitTimeout:
+@@ -300,7 +321,7 @@ async Task<T> DoWaitAsync(TaskCompletionSource<T> tcs, int millisecondsTimeout,
+ 
+                 using RegisteredWait channelClosedReg = new(
+                     _channelClosedWaitHandle,
+-                    static (tcs, _) => ((TaskCompletionSource<T>)tcs).TrySetException(new SshException("Channel was closed.")),
++                    (tcs, _) => ((TaskCompletionSource<T>)tcs).TrySetException(ChannelClosedException()),
+                     state: tcs);
+ 
+                 using var timeoutCts = new CancellationTokenSource(millisecondsTimeout);
+@@ -358,7 +379,7 @@ public int WaitAny(WaitHandle[] waitHandles, int millisecondsTimeout)
+                 case 1:
+                     throw new SshException("Connection was closed by the server.");
+                 case 2:
+-                    throw new SshException("Channel was closed.");
++                    throw ChannelClosedException();
+                 case WaitHandle.WaitTimeout:
+                     throw new SshOperationTimeoutException("Operation has timed out.");
+                 default:
 diff --git a/version.json b/version.json
-index 47fd8a1..d861532 100644
+index 47fd8a1..4f03af1 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.31",
++  "version": "2026.0.1-fkshh.32",
    "assemblyVersion": {
      "precision": "revision"
    },

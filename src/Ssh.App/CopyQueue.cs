@@ -463,6 +463,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private int _serverRequests;
     private int _mostAtOnce;
     private int _atOnce;
+
+    /// <summary>What the small files under way ask for (<see cref="AsksFor"/>).</summary>
+    private long _asked;
     private volatile bool _laneFailed;
 
     /// <summary>
@@ -509,7 +512,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>
     /// Whether no byte moved while an answer was waited for in vain, as it was when the silent channel was closed: after
-    /// that nothing can move, as what still waits on a closed channel sits out its minute.
+    /// that nothing can move on it.
     /// </summary>
     private bool? _nothingMoved;
 
@@ -609,27 +612,38 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>
-    /// A server that takes nothing more holds the copy's send for ever, and never says so. A stopped
-    /// copy that is not over in time loses its channel, which ends the send; the clean-up opens another.
+    /// A server that takes nothing more holds the copy's send for ever, and one that hangs its answers for a minute. A
+    /// stopped copy that is not over in time, or that nothing moves in any more, loses its channel, which ends both; the
+    /// clean-up opens another, and has as long.
     /// </summary>
     private async Task EndHeldAsync(Batch stopped)
     {
+        var clock = Stopwatch.StartNew();
         while (true)
         {
             try
             {
-                _ = await stopped.Done.Task.WaitAsync(StopWait).ConfigureAwait(false);
+                _ = await stopped.Done.Task.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
                 return;
             }
             catch (TimeoutException)
             {
-                DropChannel();
+                if (clock.Elapsed > StopWait || IsQuiet(StopQuiet))
+                {
+                    LeaveChannel();
+                    CloseSilent();
+                    Moved();
+                    clock.Restart();
+                }
             }
         }
     }
 
     /// <summary>Far longer than what is on the way takes (<see cref="CopyPace"/>); on a line slower still, the next copy goes on with the part.</summary>
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>A stopped copy in which nothing has moved for so long is held by the server: what was on the way has come, or does not come.</summary>
+    private static readonly TimeSpan StopQuiet = TimeSpan.FromSeconds(5);
 
     /// <summary>Stops, waits for the clean-up (at most 5 s), and closes the channel.</summary>
     public async Task CloseAsync()
@@ -974,13 +988,16 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 alive = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
             }
-            else if (lanes.Running.Count >= Lanes)
+            else
             {
-                Task<Task<LaneEnd>> first = Task.WhenAny(lanes.Running);
-                await WaitForLanesAsync(first).ConfigureAwait(false);
-                Task<LaneEnd> done = await first.ConfigureAwait(false);
-                lanes.Running.Remove(done);
-                alive = lanes.Took(await done.ConfigureAwait(false));
+                while (alive && !_stopped && !_unanswered && lanes.Running.Count > 0 && (lanes.Running.Count >= Lanes || !HasRoomFor(item)))
+                {
+                    Task<Task<LaneEnd>> first = Task.WhenAny(lanes.Running);
+                    await WaitForLanesAsync(first).ConfigureAwait(false);
+                    Task<LaneEnd> done = await first.ConfigureAwait(false);
+                    lanes.Running.Remove(done);
+                    alive = lanes.Took(await done.ConfigureAwait(false));
+                }
             }
 
             if (alive && _unanswered)
@@ -1004,6 +1021,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (small)
             {
+                Interlocked.Add(ref _asked, AsksFor(item));
                 lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, batch, askToken)));
             }
             else
@@ -1015,6 +1033,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         bool settled = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
         return alive && settled && !batch.LeftSome;
     }
+
+    /// <summary>What a small file from the server has on the way at a time, at least.</summary>
+    private static long AsksFor(CopyItem item) => item.Direction == CopyDirection.ToHere ? Math.Min(item.Entry.Size, ReadBlock) : 0;
+
+    /// <summary>
+    /// Whether a small file may go beside the others. It waits behind what they asked for: on a slow line that is longer
+    /// than an answer is waited for, and all would fail, so there they go one or two at a time.
+    /// </summary>
+    private bool HasRoomFor(CopyItem item) => Interlocked.Read(ref _asked) + AsksFor(item) <= Math.Max(2 * ReadBlock, 15 * _pace.PerSecond);
 
     /// <summary>Where an item comes from, in full.</summary>
     private string PathOf(CopyItem item) => item.Direction is CopyDirection.ToHere or CopyDirection.OnServer
@@ -1130,6 +1157,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         finally
         {
             Interlocked.Decrement(ref _atOnce);
+            Interlocked.Add(ref _asked, -AsksFor(item));
         }
     }
 
@@ -2315,6 +2343,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         }
 
                         MarkMoved();
+                        _pace.Came(read);
                         try
                         {
                             await partStream.WriteAsync(buffer.AsMemory(0, read), CancellationToken.None).ConfigureAwait(false);
@@ -2330,7 +2359,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
                         done += read;
                         Report(entry.Name, toFolder, done, total, work, fileWatch);
-                        source.MaxReadAhead = Math.Max(2, _pace.Limit / ReadBlock);
+                        source.MaxReadAhead = ReadsAhead();
                     }
 
                     if (!_stopped)
@@ -3829,6 +3858,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             MarkMoved();
         }
+    }
+
+    /// <summary>
+    /// How many blocks of a file to ask for at once. Small files side by side share what may be on the way (<see cref="HasRoomFor"/>).
+    /// </summary>
+    private int ReadsAhead()
+    {
+        int beside = Math.Max(1, Volatile.Read(ref _atOnce));
+        return Math.Max(beside > 1 ? 1 : 2, _pace.Limit / ReadBlock / beside);
     }
 
     /// <param name="offset">Where in the file the first byte goes: what is before it counts as confirmed.</param>
