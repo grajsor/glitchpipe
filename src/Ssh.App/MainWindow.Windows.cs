@@ -36,42 +36,26 @@ public partial class MainWindow
         {
             _secondary = true,
             _launcherOnFirstRender = launcher,
-            WindowStartupLocation = WindowStartupLocation.Manual,
-            Left = placement.Left,
-            Top = placement.Top,
-            Width = placement.Width,
-            Height = placement.Height,
         };
-        if (placement.Maximized)
-        {
-            window.WindowState = WindowState.Maximized;
-        }
-
+        WindowPlacement.Put(window, placement);
         window.Show();
         return window;
     }
 
     /// <summary>New Window's place: default size, 32 DIP down and right from this window, clamped.</summary>
-    private WindowPlacement NewWindowPlacement()
-    {
-        WindowPlacement normal = NormalPlacement;
-        var raw = normal with
-        {
-            Left = normal.Left + 32,
-            Top = normal.Top + 32,
-            Width = WindowPlacement.DefaultWidth,
-            Height = WindowPlacement.DefaultHeight,
-            Maximized = false,
-        };
-        return ClampPlacement(raw);
-    }
+    private WindowPlacement NewWindowPlacement() => WindowPlacement.OnScreens(Beside(NormalPlacement, 1));
 
-    internal static WindowPlacement ClampPlacement(WindowPlacement raw) =>
-        WindowPlacement.Clamp(
-            raw,
-            WindowPlacement.VirtualScreen(),
-            SystemParameters.WorkArea,
-            WindowPlacement.MonitorWorkAreas());
+    /// <summary>The default size, <paramref name="steps"/> times 32 DIP down and right from a place of this window.</summary>
+    private WindowPlacement Beside(WindowPlacement place, int steps)
+    {
+        double scale = WindowPlacement.ScaleOf(this);
+        return new WindowPlacement(
+            place.Left + (32 * steps * scale),
+            place.Top + (32 * steps * scale),
+            WindowPlacement.DefaultWidth * scale,
+            WindowPlacement.DefaultHeight * scale,
+            false);
+    }
 
     /// <summary>New Window (the menu item and Ctrl+Shift+N): default size, 32 DIP down and right, clamped, launcher open.</summary>
     private void OpenNewWindow() => _ = OpenWindow(NewWindowPlacement(), launcher: true);
@@ -197,8 +181,9 @@ public partial class MainWindow
         }
 
         Point p = new(screenPixels.X / scale, screenPixels.Y / scale);
-        double width = Math.Max(WindowPlacement.MinWidth, Math.Min(WindowPlacement.DefaultWidth, work.Width));
-        double height = Math.Max(WindowPlacement.MinHeight, Math.Min(WindowPlacement.DefaultHeight, work.Height));
+        double its = WindowPlacement.ScaleOf(monitor);
+        double width = Math.Max(WindowPlacement.MinWidth * its, Math.Min(WindowPlacement.DefaultWidth * its, work.Width));
+        double height = Math.Max(WindowPlacement.MinHeight * its, Math.Min(WindowPlacement.DefaultHeight * its, work.Height));
         double left = Math.Clamp(p.X, work.Left, Math.Max(work.Left, work.Right - width));
         double top = Math.Clamp(p.Y, work.Top, Math.Max(work.Top, work.Bottom - height));
         return new WindowPlacement(left, top, width, height, false);

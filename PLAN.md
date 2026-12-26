@@ -744,7 +744,8 @@ local program (3.15), `{ "protocol": "local" }`, which reopens started with
 the current `localProgram` (there is nothing to ask); the same session may
 appear more than once, and a **Duplicate**'s second shell is recorded where it
 sits with `"duplicate": true` (it comes back sharing its original's
-connection, or connecting anew when the server refuses another shell); it
+connection, or connecting anew when the server refuses another shell), a typed
+target's as well, and one that still waits for its original as it was recorded; it
 follows its original's reconnect rule, typed secret or not, and waits only for
 its own original, never for another tab that is still asking. A typed tab is
 recorded as it is connected, not as an open `Edit Session…` form says, and
@@ -770,8 +771,8 @@ tab closes, and the window recorded active is brought forward last. Each
 window's build phase finishes before the next starts, and only then do all the
 connections start, together. A restored window shows no start notice of its
 own. A Duplicate looks back across all restored windows in reading order for
-the nearest earlier entry of its session; with none it opens as a plain
-session tab on its own connection (a saved layout keeps today's rule: a lone
+the nearest earlier entry of its session, or of the same typed target; with none it opens as a plain
+tab on its own connection (a saved layout keeps today's rule: a lone
 Duplicate there opens no tab). A typed target connects again the way it was
 connected, and asks for what it needs; one that is not valid any more ends its
 tab with the reason (`cannot reopen <target>: <reason>`). Only what the entry
@@ -1385,7 +1386,8 @@ after it leaves, stays while pinned (`rdpStripPinned` in `window.json`) and
 hides while the window is not the active one. Full screen ends by itself when
 the tab ends, another tab is selected, a question or a dialog needs the user,
 or the window is minimised; it stays while the control reconnects. After
-leaving, the window is where it was, maximised if it was. Never remembered.
+leaving, the window is where it was, maximised if it was, and inside the monitors there are by then. When its monitor
+goes away or changes its size, the window covers the one it is on now and the strip follows. Never remembered.
 Ctrl+Alt+Break enters and leaves full screen while the remote desktop has the
 keyboard, however full screen was entered (each press toggles the app's full
 screen; the control's own idea of it is not used): the control is set to
@@ -2523,7 +2525,10 @@ save offer's Never is kept in memory the same way.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
-choice. They are written on close through `SafeFile` and read at start; a
+choice. Every kept place is in the units of the main monitor's scaling (device pixels divided by the
+system DPI), also for a window on a monitor with another scaling, and the window is put back on
+those same pixels; the sizes named here count at the scaling of the monitor it is on. A maximised window that
+is minimised counts as maximised. They are written on close through `SafeFile` and read at start; a
 rectangle mostly off every monitor falls back to the centred 1280 × 840
 default on the primary work area, and a size below 900 × 520 is raised to it.
 A rectangle bigger than the work area of the monitor it is mostly on is shrunk
@@ -3090,7 +3095,7 @@ the defaults; a bad one, as above.
   cancels it, after the double-click time; a press on its own pill does not, so
   the pill can still be dragged with it open (the user, 2026-12-21). The card
   follows the window when it moves or resizes, and hides while the window is
-  minimized. Questions are asked one at a time: a new one never replaces the one on
+  minimized; closing a minimized window from the taskbar brings it back first when there is something to ask. Questions are asked one at a time: a new one never replaces the one on
   screen. One the user just caused (a close, a paste) opens at once and the
   one it covers waits first in line; the
   app's own questions wait at the back; while a question waits, its tab's pill shows
@@ -4429,6 +4434,13 @@ Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a te
 seam that fails on purpose one second after the window appears. Crash and fault
 reports older than 30 days are moved to the Recycle Bin at start, after the
 crash notice has read them.
+**An end without a report.** A crash inside the terminal or the remote desktop control, Task Manager or a power cut ends the app
+before it can write anything. So `%LOCALAPPDATA%\ssh\running-<instance>.txt` stands while the app runs (its process, when it started, how
+many runs in a row ended like this) and goes when it ends properly, a Windows logoff included. A start that finds one whose process is gone
+says `the last session ended without closing · 6 tabs were open` with `Reopen 6 Tabs`, or, with `reopenTabs` on, reopens them by itself and
+says nothing. When that run ends without closing as well, the next start asks even with `reopenTabs` on (`the last 2 sessions ended without
+closing · …`), so that a tab that ends the app does not do it at every start; Escape starts without them. An unanswered notice comes again. With no tab to reopen nothing is said.
+
 `Open Folder` leaves that notice up, so the tabs can still be reopened, and it counts as told only when it was answered, or, without tabs to reopen, shown.
 
 A Windows logoff or restart closes every window as a confirmed close does: no

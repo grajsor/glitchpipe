@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -11,7 +13,105 @@ public static class CrashNotice
         ? $"the last session ended with an error · report in {report}"
         : $"the last session ended with an error · {tabs} {(tabs == 1 ? "tab was" : "tabs were")} open · report in {report}";
 
+    /// <summary>After <paramref name="runs"/> runs that ended without a report (<see cref="RunMark"/>).</summary>
+    public static string WithoutReport(int runs, int tabs) =>
+        $"the last {(runs == 1 ? "session" : $"{runs} sessions")} ended without closing · {tabs} {(tabs == 1 ? "tab was" : "tabs were")} open";
+
     public static string ReopenLabel(int tabs) => $"Reopen {tabs} {(tabs == 1 ? "Tab" : "Tabs")}";
+}
+
+/// <summary>
+/// A file that stands while the app runs (PLAN.md, When the app fails): one whose process is gone tells of an end that could
+/// write no report, a crash in native code or a power cut.
+/// </summary>
+public static class RunMark
+{
+    private static string? s_path;
+    private static bool s_told;
+
+    /// <summary>How many runs in a row ended like that before this one.</summary>
+    public static int Ended { get; private set; }
+
+    public static void Begin(string instance)
+    {
+        string path = Path.Combine(CrashReport.DirectoryPath, $"running-{instance}.txt");
+        try
+        {
+            Ended = File.Exists(path) ? EndedBefore(File.ReadAllText(path)) : 0;
+            s_told = Ended == 0;
+            Directory.CreateDirectory(CrashReport.DirectoryPath);
+            Write(path, Environment.ProcessId, StartOf(Process.GetCurrentProcess()));
+            s_path = path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // Without the file the next start cannot tell, as before there was one.
+        }
+    }
+
+    /// <summary>The user has answered, or there is nothing to say.</summary>
+    public static void Told() => s_told = true;
+
+    /// <summary>The app ends properly. What the user was not told yet stays for the next start.</summary>
+    public static void End()
+    {
+        if (Interlocked.Exchange(ref s_path, null) is not { } path)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!File.ReadAllText(path).StartsWith($"{Environment.ProcessId} ", StringComparison.Ordinal))
+            {
+                return; // another copy's by now
+            }
+
+            if (s_told)
+            {
+                File.Delete(path);
+            }
+            else
+            {
+                Write(path, 0, 0);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next start says that this one did not close.
+        }
+    }
+
+    private static void Write(string path, int process, long started) =>
+        File.WriteAllText(path, string.Create(CultureInfo.InvariantCulture, $"{process} {started} {Ended}"));
+
+    private static int EndedBefore(string mark)
+    {
+        if (mark.Split(' ') is not [var id, var started, var ended] ||
+            !int.TryParse(id, CultureInfo.InvariantCulture, out int process) ||
+            !long.TryParse(started, CultureInfo.InvariantCulture, out long start) ||
+            !int.TryParse(ended, CultureInfo.InvariantCulture, out int before) || before is < 0 or > 1000)
+        {
+            return 1; // half written: that run ended at once
+        }
+
+        return process == 0 ? before : IsRunning(process, start) ? 0 : before + 1;
+    }
+
+    private static bool IsRunning(int id, long start)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return StartOf(process) == start;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private static long StartOf(Process process) => process.StartTime.ToUniversalTime().Ticks;
 }
 
 /// <summary>A crash report with the exception only: no session, environment or window data.</summary>

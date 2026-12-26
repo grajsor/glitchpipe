@@ -211,6 +211,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The saved session a new tab is about to open, empty otherwise (PLAN.md 7.2).</summary>
     internal string OpeningSession { get; set; } = string.Empty;
 
+    /// <summary>A Duplicate that came back and waits for its original is recorded as it was.</summary>
+    internal LastTab? WaitsAs { get; set; }
+
     /// <summary>True while this tab's RDP login dialog is open or waiting for its turn.</summary>
     internal bool AsksRdpLogin => _rdpLoginDialog is not null || _pendingRdpLogin is not null;
 
@@ -9954,15 +9957,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
 
     /// <summary>
-    /// A typed tab's entry for tabs.json; null for a saved session, a shared
-    /// shell, or a form that could not connect as it stands. While Edit Session…
+    /// A typed tab's entry for tabs.json, marked on a shared shell; null for a saved session
+    /// or a form that could not connect as it stands. While Edit Session…
     /// is open the tab is still what it was before.
     /// </summary>
     public LastTab? RecordTyped
     {
         get
         {
-            if (RecordSessionName.Length > 0 || IsSharedShell)
+            if (RecordSessionName.Length > 0)
             {
                 return null;
             }
@@ -9972,7 +9975,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (SavedSession tab, SavedSession? last) = _formSnapshot is { } before
                 ? (before.Form, before.Rdp)
                 : (FormAsItStands(string.Empty), _rdpSession);
-            return LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && last is not null ? last : tab);
+            LastTab? typed = LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && last is not null ? last : tab);
+            return typed is null ? null : typed with { Duplicate = IsSharedShell };
         }
     }
 

@@ -32,6 +32,15 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     /// <summary>An rdp target's switches; null is the defaults, which share the clipboard and the printers.</summary>
     public RdpSettings? Rdp { get; init; }
 
+    /// <summary>The same saved session, or the same target by the same protocol.</summary>
+    public bool NamesSame(LastTab other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return string.Equals(Session, other.Session, StringComparison.OrdinalIgnoreCase) &&
+            (Session.Length > 0 || (string.Equals(Target, other.Target, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Protocol, other.Protocol, StringComparison.OrdinalIgnoreCase)));
+    }
+
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");
 
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
@@ -168,10 +177,7 @@ public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Acti
 
         LastTab Left(LastTab tab)
         {
-            int at = tab == LastTab.Missing ? -1 : gone.FindIndex(one =>
-                string.Equals(one.Session, tab.Session, StringComparison.OrdinalIgnoreCase) &&
-                (tab.Session.Length > 0 || (string.Equals(one.Target, tab.Target, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(one.Protocol, tab.Protocol, StringComparison.OrdinalIgnoreCase))));
+            int at = tab == LastTab.Missing ? -1 : gone.FindIndex(tab.NamesSame);
             if (at < 0)
             {
                 return tab;
