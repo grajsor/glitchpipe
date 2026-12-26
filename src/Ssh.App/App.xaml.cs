@@ -56,6 +56,13 @@ public partial class App : Application, IDisposable
         Current.Shutdown();
     }
 
+    /// <summary>Only when <see cref="WaitForSessionEnd"/> found no window to hear it on: WPF's own way, at the question already.</summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        EndWithSession();
+    }
+
     /// <summary>
     /// WPF ends the app when Windows only asks whether the session may end, and another program can still stop it. Its
     /// hidden window, which hears the question, answers yes here, and the app ends when Windows says that the session does.

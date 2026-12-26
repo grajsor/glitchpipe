@@ -168,9 +168,10 @@ public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Acti
 
         LastTab Left(LastTab tab)
         {
-            int at = gone.FindIndex(one => tab.Session.Length > 0
-                ? string.Equals(one.Session, tab.Session, StringComparison.OrdinalIgnoreCase)
-                : tab.Target.Length > 0 && string.Equals(one.Target, tab.Target, StringComparison.OrdinalIgnoreCase));
+            int at = tab == LastTab.Missing ? -1 : gone.FindIndex(one =>
+                string.Equals(one.Session, tab.Session, StringComparison.OrdinalIgnoreCase) &&
+                (tab.Session.Length > 0 || (string.Equals(one.Target, tab.Target, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(one.Protocol, tab.Protocol, StringComparison.OrdinalIgnoreCase))));
             if (at < 0)
             {
                 return tab;

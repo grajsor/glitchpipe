@@ -784,11 +784,13 @@ beside the own windows of startup sessions (7.2).
 
 **Nothing in the record is lost before it is opened.** A start with a target, `--new` or `--drawer` skips the startup
 sessions, not the last tabs: they come back too, to the right of the target's tab, which keeps the keyboard, or under
-the form or the drawer; a tab that the target opened already is left out. Until the recorded tabs are
+the form or the drawer; a tab that the target opened already is left out, a target with a window of its own opens beside
+theirs, and all tabs are there before the first one connects. Until the recorded tabs are
 open (a notice is still up, the crash notice is not answered, or the saved sessions cannot be read) they stay in
 `tabs.json` behind the windows that are open. When the saved sessions cannot be read at the start (4.1), no recorded
 tab of a saved session can open: the drawer opens and says why, and after `Use Backup` the start goes on where it stopped,
-with the recorded tabs and, unless the start skips them, the startup sessions. A held `tabs.json` or `sessions.json` is waited for up to a second, once.
+with the recorded tabs and, unless the start skips them, the startup sessions. `Reopen` on a crash notice then counts as
+answered only once the tabs are open. A held `tabs.json` or `sessions.json` is waited for up to a second, once.
 
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own

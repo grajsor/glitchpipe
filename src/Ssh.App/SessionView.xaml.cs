@@ -2500,7 +2500,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _dialog = dialog;
         if (_savedReadOnly)
         {
-            ShowMessage($"saved sessions could not be read · {_savedError}", "Bad"); // why Save is off
+            ShowMessage(SessionsUnread + _savedError, "Bad"); // why Save is off
         }
 
         dialog.ShowOver();
@@ -2894,6 +2894,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RdpCard.UpdateLayout();
     }
 
+    private const string SessionsUnread = "saved sessions could not be read · ";
+
     /// <summary>
     /// Reads the sessions for the form's folder list, the jump hosts and the
     /// name checks; a file that cannot be read leaves Save off (PLAN.md 4.1),
@@ -2917,8 +2919,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
+        if (_savedReadOnly && result.Error is null && MessageText.Text.StartsWith(SessionsUnread, StringComparison.Ordinal))
+        {
+            ShowMessage(string.Empty, "Dim");
+        }
+
         _savedReadOnly = result.Error is not null;
         _savedError = result.Error ?? string.Empty;
+
         string folder = FormFolder.Text;
         FormFolder.ItemsSource = result.Folders;
         FormFolder.Text = folder;
@@ -3758,7 +3766,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (_savedReadOnly)
         {
-            ShowMessage($"saved sessions could not be read · {_savedError}", "Bad");
+            ShowMessage(SessionsUnread + _savedError, "Bad");
             return false;
         }
 
