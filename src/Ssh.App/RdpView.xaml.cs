@@ -49,10 +49,14 @@ public sealed partial class RdpView : UserControl, IDisposable
     private bool _disposed;
     private bool _resizedByReconnecting;
     private bool _loggedOn;
+    private readonly CbtProc _focusProc; // kept alive while the hook may call it
+    private IntPtr _focusHook;
+    private IntPtr _reconnectBox;
 
     public RdpView()
     {
         InitializeComponent();
+        _focusProc = KeepKeyboardFromBox;
         _control = new RdpControl();
         _control.Events.Connected += OnConnected;
         _control.Events.LoginComplete += OnLoginComplete;
@@ -133,6 +137,12 @@ public sealed partial class RdpView : UserControl, IDisposable
         SharesDrives = connection.Settings.Drives;
         RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height} clipboard={(connection.Settings.Clipboard ? "on" : "off")}");
         _control.Apply(connection with { Size = _currentFit });
+        _focusHook = SetWindowsHookExW(CbtHook, _focusProc, IntPtr.Zero, GetWindowThreadProcessId(_control.Handle, out _));
+        if (_focusHook == IntPtr.Zero)
+        {
+            RdpTrace.Write("reconnect-box watch failed");
+        }
+
         _control.Connect();
     }
 
@@ -197,6 +207,42 @@ public sealed partial class RdpView : UserControl, IDisposable
         return IntPtr.Zero;
     }
 
+    /// <summary>
+    /// For each reconnect the control makes a box of its own, unseen here (<see cref="ShowOverlay"/>), that takes the
+    /// keyboard from wherever the user is typing, and Enter or Escape in it ends the connection. Windows asks this hook
+    /// before the focus moves, so what has it notices nothing. Only when the desktop itself had it does the box get it:
+    /// the app's own keys work there, and in the desktop's window they would not (PLAN.md 3.13).
+    /// </summary>
+    private IntPtr KeepKeyboardFromBox(int code, IntPtr wParam, IntPtr lParam)
+    {
+        int error = Marshal.GetLastSystemError(); // this runs inside other calls, and WPF reads their error after them
+        if (code == WindowCreated)
+        {
+            // The box belongs to the main window, as Windows' own questions do, but is asked for by a window in the
+            // control, and has no title.
+            CreateStruct made = Marshal.PtrToStructure<CreateStruct>(Marshal.ReadIntPtr(lParam));
+            if ((made.Style & (PopupStyle | CaptionStyle)) == (PopupStyle | BorderStyle) && IsInControl(made.Parent))
+            {
+                _reconnectBox = DesktopHadKeyboard() ? IntPtr.Zero : wParam;
+            }
+        }
+
+        bool refused = code is FocusMoves or WindowActivates && _reconnectBox != IntPtr.Zero &&
+            (wParam == _reconnectBox || IsChild(_reconnectBox, wParam));
+        IntPtr answer = refused ? 1 : CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+        Marshal.SetLastSystemError(error);
+        return answer;
+    }
+
+    /// <summary>As the box is made, the control has already taken the desktop's input window out of its own, with the keyboard.</summary>
+    private bool DesktopHadKeyboard()
+    {
+        IntPtr focus = GetFocus();
+        return IsInControl(focus) || (GetAncestor(focus, RootWindow) == focus && IsOfClass(focus, InputWindowClass));
+    }
+
+    private bool IsInControl(IntPtr hwnd) => _control.IsHandleCreated && IsChild(_control.Handle, hwnd);
+
     /// <summary>True when the control's own input window has the keyboard focus.</summary>
     public bool HasKeyboardFocus(IntPtr mainWindow)
     {
@@ -231,14 +277,26 @@ public sealed partial class RdpView : UserControl, IDisposable
     // WM_SETFOCUS
     private const int SetFocusMessage = 0x0007;
 
+    // WH_CBT with HCBT_CREATEWND, HCBT_ACTIVATE and HCBT_SETFOCUS
+    private const int CbtHook = 5;
+    private const int WindowCreated = 3;
+    private const int WindowActivates = 5;
+    private const int FocusMoves = 9;
+
+    // WS_POPUP, WS_BORDER and WS_CAPTION, which is WS_BORDER and one more
+    private const uint PopupStyle = 0x80000000;
+    private const uint BorderStyle = 0x00800000;
+    private const uint CaptionStyle = 0x00C00000;
+
+    // GA_ROOT
+    private const uint RootWindow = 2;
+
     private static IntPtr FindChild(IntPtr parent, string className)
     {
         IntPtr child = IntPtr.Zero;
-        char[] name = new char[64];
         while ((child = FindWindowEx(parent, child, null, null)) != IntPtr.Zero)
         {
-            int length = GetClassName(child, name, name.Length);
-            if (length == className.Length && new string(name, 0, length) == className)
+            if (IsOfClass(child, className))
             {
                 return child;
             }
@@ -251,6 +309,13 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         return IntPtr.Zero;
+    }
+
+    private static bool IsOfClass(IntPtr hwnd, string className)
+    {
+        char[] name = new char[64];
+        int length = GetClassName(hwnd, name, name.Length);
+        return length == className.Length && new string(name, 0, length) == className;
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -289,6 +354,39 @@ public sealed partial class RdpView : UserControl, IDisposable
         public int CaretBottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CreateStruct
+    {
+        public IntPtr Parameters;
+        public IntPtr Instance;
+        public IntPtr Menu;
+        public IntPtr Parent;
+        public int Height;
+        public int Width;
+        public int Top;
+        public int Left;
+        public uint Style;
+    }
+
+    private delegate IntPtr CbtProc(int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWindowsHookExW(int hook, CbtProc callback, IntPtr module, uint thread);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsChild(IntPtr parent, IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
     [DllImport("user32.dll")]
     private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
 
@@ -304,6 +402,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
 
         _disposed = true;
+        _ = UnhookWindowsHookEx(_focusHook);
         _sized?.TrySetResult();
         _life.Close();
         _resize?.Stop();

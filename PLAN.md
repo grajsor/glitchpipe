@@ -299,7 +299,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.32`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.33`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -594,6 +594,19 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   listed among the status line's warnings as
   `exposed beyond this machine: …` and turns it `Warn`, and the form shows
   `exposed beyond this machine: …` under the forwards list.
+- **`localhost` is both loopbacks,** as for ssh(1). An `L` or `D` on it listens
+  on 127.0.0.1 and `::1` here. When another program has the port on one of the
+  two, the forward listens on the other, and its row says so (`listening on
+  127.0.0.1 only · [::1]:8080 is in use`); a PC without IPv6 has only the one,
+  and nothing is said. One that listens on all addresses (`0.0.0.0`, `[::]`) does
+  not have the port in that sense: Windows gives the loopbacks to the forward, as
+  it does for a plain `L 8080`. An `R` on it asks the server for `localhost` by
+  that name. At a login those on `localhost` start last, so that another line with
+  the same port on `127.0.0.1` or `[::1]` gets its own.
+- **The target of an `R`** is looked up at each connection, and its addresses
+  are tried until one answers: `localhost` reaches a program that listens on
+  127.0.0.1 as well as one on `::1`. A name that is not found refuses that
+  connection (`target refused`, below), not the forward.
 - **In the form** the session's forwards are a list in the `forwarding` card's
   row under the label `ports`: one row per forward with its sentence in 13 px and
   its OpenSSH line in 11 px `Dim` under it, a 1 px rule between rows, the
@@ -622,7 +635,16 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   connection's ports all at once, before its shell is closed.
 - One that cannot listen (port taken, server refuses) is named in the status
   line (`fwd failed: L 8080 (…)`, `Warn`) and the session stays; active ones
-  show as `fwd L 8080, D 1080`.
+  show as `fwd L 8080, D 1080`. For an `R` the server gives no reason, so the
+  line says `fwd failed: R 9000 (the server will not listen on 9000: in use
+  there, or not allowed)`, and so does the editor when an `Add` is refused.
+- **A refused `R` is asked for again** after a login or a reconnect, since the
+  server can hold the old connection's port until it notices the loss: after 5,
+  10, 20 and 40 s, then every 60 s, for 5 minutes in all. So is one that the
+  server did not answer in time; an answer that comes later gives the port back.
+  Meanwhile its row says
+  `… · trying again`; once it listens the warning goes by itself. After that it
+  stays failed until the next reconnect, or until it is removed and added again.
 - A connection through a forward whose target is down closes only that
   connection and names the forward once in the status line
   (`fwd L 8080: target refused`, `Warn`), however many connections fail. The
@@ -1089,8 +1111,14 @@ agent.
   signatures. The question is asked off SSH.NET's receive thread, so the
   connection's other channels keep running while it waits; in the "every key"
   mode each agent channel opened while the setting is on answers every request
-  through its own connection to the agent, as the scoped mode does, and with
-  the setting off it stays a plain pass-through. The question is resolved
+  through its own connection to the agent, as the scoped mode does; one opened
+  with the setting off is a plain pass-through and ends at its next request once
+  the setting is on, so that the program's next channel asks. **One question at a
+  time:** programs that ask together on one connection are shown one after the
+  other, and the 60 s of each begin when its turn comes (they run on while
+  another question or a dialog is in front). One whose program has gone meanwhile is not shown, or goes from
+  the screen, none is shown for a connection that has ended, and `Allow for this
+  connection` answers those that wait too. The question is resolved
   against the newest live tab at each signature; with no live tab left, the
   sign is denied. A sign request the channel would refuse anyway — another key
   in the scoped mode, an RSA sign without the SHA-2 flags, a malformed one — is
@@ -1404,7 +1432,11 @@ without reconnecting the jump); cancelling the target's login closes it.
   connects, or is back after a reconnect, gets the keyboard the same way, but only in the active tab of the window in front, and not while a dialog, a question,
   the drawer, a card, a menu or a sheet has it: the control would take it from
   wherever the user is typing (`GrabFocusOnConnect`, off). It gets it when that
-  closes, or when its window is in front again.
+  closes, or when its window is in front again. For each reconnect the control makes a box of its own, which the app does not show, and
+  gives it the keyboard. The app refuses that (`RdpView`, a hook on the window's thread), so that what has the keyboard keeps it without a
+  break: a terminal, a field, a dialog, another remote desktop, another window or another program. Only when the desktop that reconnects
+  had it itself does the box get it: the app's own keys work there until the desktop is back (measured 2026-12-26). Whoever goes from a
+  terminal to a tab whose desktop is connecting or reconnecting has the keyboard on that tab's pill until the desktop is there.
 - **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
   `SSH_WINRDP_HOST`, ACCEPTANCE.md): what a tab does at a logon, a resize, a drop
   and an end of a real Windows. What is dated 2026-12-26 was measured by hand.
@@ -3819,7 +3851,7 @@ with more than one marked opens a window `rename 4 files in <folder>` (`3 files 
   `Rename` stays off until something in the window is changed, so that a second press does not do it twice.
 - **Undo** gives the names back that the last `Rename` changed, as far as they are still there and the old names free, and says what it could not; again for the one before, to the names
   the window opened with. After a lost connection the folder is read first, so that a name the server changed without its answer arriving is known by the name it has, when size and time are the ones the window shows; what was not reached stays for the next Undo. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names, unless the window was closed
-  meanwhile. When the app closes, a renaming is stopped the same way, and waited for, 5 s at most. There is no undo once it is closed.
+  meanwhile. When the app closes, a renaming is stopped the same way, and waited for (as a copy is, below), 5 s at most. There is no undo once it is closed.
 - **Saved:** `Save…` asks a name in the place of the list of saved ones: Enter keeps all the fields under it, one of the same name is replaced, Escape leaves it. Picking one fills the
   fields, `none` puts them back as at first, `Delete` takes the picked one away. They are in `settings.json` (`renames`), at most 50, and travel with the settings (4.4).
 - A tab whose connection is lost meanwhile says `stopped: connection lost`, and what was renamed is listed so.
@@ -4016,7 +4048,8 @@ Windows keeps and no program puts back, must be the same too, the part must have
 line that lets so much be on the way; with less confirmed it starts again); over a file already there the part must
 also have that file's owner, group and permissions as they are now, and the drive here must keep a change time. A move starts over, in both directions, as its original is deleted after it; so do an edit's save and a file reached through a
 link on the server. Stop, Cancel and a
-failure on this PC's side (a full disk) still remove the part. A file here that is read-only is refused before its first byte comes, `it is read-only`. When another program holds the
+failure on this PC's side (a full disk) still remove the part. So does the end of the app (the last window, Exit, `Restart Now`, a sign-out): it stops
+its copies and waits until their parts are removed, 5 s at most for all of them and a renaming together, 3 s at a sign-out. A file here that is read-only is refused before its first byte comes, `it is read-only`. When another program holds the
 new part, or the old file here, as the part is put in place, it is tried again for up to a second (once in vain, the rest of the copy no longer waits); then the item fails as `it is open in
 another program`, or as `changed meanwhile` when that program has saved the old file by then, and a downloaded part of more than 1 MiB stays, complete, so that the next copy only puts it in place (not for a move). A
 download's part is marked with the source's time when it is kept, so it

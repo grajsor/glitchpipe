@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -52,9 +53,11 @@ public partial class App : Application, IDisposable
     private static void EndWithSession()
     {
         Ssh.App.MainWindow.QuitAll(sessionEnd: true);
+        long closed = Stopwatch.GetTimestamp();
         SessionView.FinishForwardWrites(); // Windows may not wait for OnExit
         RunMark.End();
         SessionLog.WaitForEnds(); // after the mark: Windows may not wait for a folder that is gone
+        FileView.WaitForEnds(TimeSpan.FromSeconds(3) - Stopwatch.GetElapsedTime(closed)); // Windows gives about 5 s in all
         Current.Shutdown();
     }
 
@@ -490,11 +493,16 @@ public partial class App : Application, IDisposable
 
     protected override void OnExit(ExitEventArgs e)
     {
+        long closed = Stopwatch.GetTimestamp();
         SessionView.FinishForwardWrites();
         SessionLog.WaitForEnds();
         Dispose();
         base.OnExit(e);
         UpdateSwap.SeeItUp(); // after an update, and the lock is free for the new copy
+
+        // Last: with the lock free, a start meanwhile opens its own window. The mark goes first, as the PC may be shut down now.
+        RunMark.End();
+        FileView.WaitForEnds(TimeSpan.FromSeconds(5) - Stopwatch.GetElapsedTime(closed));
     }
 
     public void Dispose()

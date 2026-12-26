@@ -2601,6 +2601,12 @@ public partial class MainWindow : Window, ITabDragSink
         _active = view;
         LayoutGroups();
         view.RefreshFocus();
+        if (view is SessionView { RdpDesktopAway: true } && IsChild(_hwnd, GetFocus()))
+        {
+            // Nothing in it takes the keyboard, which would stay in the terminal now hidden: its shell would run what is typed.
+            KeyboardToPill(view);
+        }
+
         BringPillIntoView(view);
         RequestStripLayout();
     }
@@ -3224,6 +3230,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void RemoveTab(IAppTab view, bool closesEmptyWindow = false)
     {
+        (view as SessionView)?.LeaveAgentQuestions();
         foreach (Question removed in _questions.RemoveTab(view))
         {
             removed.OnCancel?.Invoke();
@@ -7868,8 +7875,6 @@ public partial class MainWindow : Window, ITabDragSink
             SaveWindowFile(this);
         }
 
-        // Before the terminals go, whose connections the file tabs use.
-        FileView.FinishRenames(OpenFileViews());
         foreach (IAppTab tab in Tabs.ToArray())
         {
             tab.DisposeSession();

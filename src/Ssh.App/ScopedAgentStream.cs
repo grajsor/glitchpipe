@@ -27,6 +27,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly List<byte[]> _outgoing = [];
     private int _outgoingBytes;
     private readonly SemaphoreSlim _signal = new(0);
+    private readonly CancellationTokenSource _gone = new();
     private bool _ended;
 
     // Set while a worker answers the queued frames; at most one runs, so the
@@ -127,7 +128,8 @@ public sealed class ScopedAgentStream : Stream
 
         if (start)
         {
-            _ = Task.Run(ProcessFrames);
+            // A thread of its own: it may wait for the user, and several channels at once would hold up the pool.
+            _ = Task.Factory.StartNew(ProcessFrames, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
     }
 
@@ -224,6 +226,7 @@ public sealed class ScopedAgentStream : Stream
             _signal.Release();
         }
 
+        _gone.Cancel(); // a question for it is not asked any more
         base.Dispose(disposing);
     }
 
@@ -396,7 +399,7 @@ public sealed class ScopedAgentStream : Stream
         }
 
         // Asked only about a request the channel would sign (D5).
-        if (_ask is not null && !_ask(new SignQuestion(blob)))
+        if (_ask is not null && !_ask(new SignQuestion(blob, _gone.Token)))
         {
             return [AgentFailure];
         }

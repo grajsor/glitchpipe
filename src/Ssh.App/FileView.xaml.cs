@@ -889,6 +889,26 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private static string KeyButtonText(KeyMap keys, KeyCommand command, string name) =>
         keys.Text(command) is { Length: > 0 } key ? $"{key} {name}" : name;
 
+    /// <summary>The copies and renamings of closed tabs that have not ended yet. For the window's thread only.</summary>
+    private static Task s_ends = Task.CompletedTask;
+
+    private static void AddEnd(Task end) => s_ends = s_ends.IsCompleted ? end : Task.WhenAll(s_ends, end);
+
+    /// <summary>
+    /// The app ends, and everything in the background with it: waits until what the closed tabs were at has ended, so that
+    /// no half file stays, nor a name that stepped aside for others (PLAN.md 7.1). Only the first call waits: a sign-out
+    /// makes two. Nothing it waits for may need the window's thread.
+    /// </summary>
+    internal static void WaitForEnds(TimeSpan most)
+    {
+        if (most > TimeSpan.Zero)
+        {
+            _ = Task.WaitAny([s_ends], most);
+        }
+
+        s_ends = Task.CompletedTask;
+    }
+
     public void DisposeSession()
     {
         DetachTerminal();
@@ -942,6 +962,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         UnsentEditStore.Add(UnsentEdits); // whoever closed the tab asked before: one saved in its editor since then
         _edits?.Dispose();
         _edits = null;
+        AddEnd(renaming);
+        AddEnd(queue?.Idle ?? Task.CompletedTask);
         _ = Task.Run(async () =>
         {
             if (queue is not null)
@@ -962,6 +984,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             CopyQueue? old = _queue;
             if (old is not null)
             {
+                AddEnd(old.Idle);
                 _ = Task.Run(() => old.CloseAsync());
             }
 
@@ -1649,7 +1672,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         using CancellationTokenRegistration registration = token.Register(() =>
         {
-            Dispatcher.Invoke(() =>
+            // Not Invoke: as the app ends, the window's thread waits for the copy that asked.
+            _ = Dispatcher.InvokeAsync(() =>
             {
                 if (Window.GetWindow(this) is MainWindow owner)
                 {
@@ -1666,7 +1690,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ? FileText.Size(size)
         : $"{FileText.Size(size)} · {changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
 
-    private void SetAsks(bool on) => Dispatcher.Invoke(() =>
+    /// <summary>Not Invoke, as for the question itself.</summary>
+    private void SetAsks(bool on) => _ = Dispatcher.InvokeAsync(() =>
     {
         _asks = Math.Max(0, _asks + (on ? 1 : -1));
         RaiseCopyState();

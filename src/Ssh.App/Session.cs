@@ -323,6 +323,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private readonly Lock _gate = new();
     private readonly Lock _forwardsGate = new();
     private readonly List<ForwardRuntime> _forwardRuntimes = [];
+
+    /// <summary>
+    /// Held for each request about an R on this connection, asking again included: one that is removed while the server
+    /// is asked for it is stopped once it listens. Never taken inside <see cref="_forwardsGate"/>.
+    /// </summary>
+    private readonly Lock _remoteForwardRequests = new();
+
+    /// <summary>
+    /// How long after the last answer a refused R is asked for again (PLAN.md 3.5), 5 minutes in all: the server can
+    /// hold the old connection's port until it notices the loss.
+    /// </summary>
+    private static readonly TimeSpan[] AskAgainAfter =
+        [.. new[] { 5, 10, 20, 40, 60, 60, 60, 45 }.Select(seconds => TimeSpan.FromSeconds(seconds))];
     private SshClient? _client;
     private ShellStream? _shell;
     private SharedClient? _shared;
@@ -489,7 +502,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             lock (_forwardsGate)
             {
                 return [.. _forwardRuntimes.Select(runtime =>
-                    new ForwardState(runtime.Forward, runtime.Status, runtime.Reason, runtime.RefusedAt))];
+                    new ForwardState(runtime.Forward, runtime.Status, runtime.Reason, runtime.RefusedAt, runtime.TryingAgain))];
             }
         }
     }
@@ -613,9 +626,37 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>The live tab that answers a sign question now, or null when none is left.</summary>
     internal Func<SignQuestion, bool>? NewestAgentSignQuestion => _shared?.NewestAsker ?? _agentSignQuestion;
 
+    // Of the session that answers the connection's agent channels.
+    private readonly SemaphoreSlim _signTurn = new(1, 1);
+
+    /// <summary>
+    /// Whether the agent may make this signature. Those asked for together take turns (PLAN.md 3.10): one tab
+    /// shows no second question with the same words, and it would count as refused without having been seen.
+    /// </summary>
+    private bool MaySign(SignQuestion question)
+    {
+        try
+        {
+            _signTurn.Wait(question.Gone);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+
+        try
+        {
+            return MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(question) : !AsksBeforeAgentSigns());
+        }
+        finally
+        {
+            _ = _signTurn.Release();
+        }
+    }
+
     /// <summary>
     /// Whether to ask before each signature, read as each "every key" agent channel
-    /// opens: with it off that channel stays a plain pass-through on one pipe.
+    /// opens: with it off that channel is a plain pass-through on one pipe, until it is on.
     /// </summary>
     public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
 
@@ -1463,6 +1504,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         _monitor = new CancellationTokenSource();
         _ = MonitorConnectionAsync(_monitor.Token);
+        _ = AskForForwardsAgainAsync(_client, _monitor.Token);
     }
 
     /// <summary>The shell's writer task, null before the shell starts (tests).</summary>
@@ -2068,18 +2110,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 // connection: stop them before the count is released (D-3). All
                 // at once, and before the shell: a reconnect needs their ports,
                 // and on a dead line each close waits for the server.
-                List<ForwardRuntime> forwards;
+                List<ForwardedPort> ports;
                 lock (_forwardsGate)
                 {
-                    forwards = [.. _forwardRuntimes];
+                    ports = [.. _forwardRuntimes.SelectMany(runtime => runtime.Ports)];
                     _forwardRuntimes.Clear();
                 }
 
-                Task.WaitAll([.. forwards.Select(runtime => Task.Factory.StartNew(
-                    () => StopForward(client, runtime),
-                    CancellationToken.None,
-                    TaskCreationOptions.LongRunning,
-                    TaskScheduler.Default))]);
+                StopPorts(client, ports);
 
                 try
                 {
@@ -3068,38 +3106,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private void StartForwards(SshClient client)
     {
         var runtimes = new List<ForwardRuntime>(_options.Forwards.Count);
-        foreach (PortForward forward in _options.Forwards)
+        runtimes.AddRange(_options.Forwards.Select(forward => new ForwardRuntime(forward)));
+
+        // One on localhost last: it takes both loopbacks, and leaves the one that another line of its port names.
+        foreach (ForwardRuntime runtime in runtimes.OrderBy(runtime => IsLocalhost(runtime.Forward)))
         {
-            var runtime = new ForwardRuntime(forward);
-            try
+            Started started = StartForward(client, runtime);
+            lock (_forwardsGate)
             {
-                runtime.Port = CreateForwardedPort(forward);
-                Attach(runtime);
-                client.AddForwardedPort(runtime.Port);
-                runtime.Port.Start();
-                runtime.Status = ForwardStatus.Listening;
+                runtime.Take(started);
             }
-            catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException or ArgumentException)
-            {
-                runtime.Status = ForwardStatus.Failed;
-                runtime.Reason = OneLine(ex.Message);
-                if (runtime.Port is not null)
-                {
-                    try
-                    {
-                        client.RemoveForwardedPort(runtime.Port);
-                    }
-                    catch (Exception remove) when (remove is SshException or InvalidOperationException or ObjectDisposedException)
-                    {
-                        // It never started; nothing to undo.
-                    }
-
-                    runtime.Port.Dispose();
-                    runtime.Port = null;
-                }
-            }
-
-            runtimes.Add(runtime);
         }
 
         lock (_forwardsGate)
@@ -3112,6 +3128,86 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
+    /// Asks again for each R that the server refused at the login (PLAN.md 3.5), until it listens, is removed, or the
+    /// connection ends. A Duplicate has none: they are its original's.
+    /// </summary>
+    private async Task AskForForwardsAgainAsync(SshClient? client, CancellationToken token)
+    {
+        for (int turn = 0; turn < AskAgainAfter.Length; turn++)
+        {
+            List<ForwardRuntime> refused;
+            lock (_forwardsGate)
+            {
+                refused = [.. _forwardRuntimes.Where(runtime => runtime.TryingAgain)];
+            }
+
+            if (client is null || refused.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(AskAgainAfter[turn], token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            foreach (ForwardRuntime runtime in refused)
+            {
+                if (!IsLive(client))
+                {
+                    return;
+                }
+
+                AskAgain(client, runtime, last: turn == AskAgainAfter.Length - 1);
+            }
+        }
+    }
+
+    private void AskAgain(SshClient client, ForwardRuntime runtime, bool last)
+    {
+        Started started;
+        bool gone;
+        bool changed = false;
+        lock (_remoteForwardRequests)
+        {
+            lock (_forwardsGate)
+            {
+                if (_disposed || !_forwardRuntimes.Contains(runtime))
+                {
+                    return;
+                }
+            }
+
+            started = StartForward(client, runtime);
+            lock (_forwardsGate)
+            {
+                // The tab closed while the server was asked, and has stopped the ones it knew.
+                gone = _disposed;
+                if (!gone)
+                {
+                    string before = runtime.Reason;
+                    runtime.Take(started);
+                    runtime.TryingAgain &= !last;
+                    changed = !runtime.TryingAgain || runtime.Reason != before;
+                }
+            }
+        }
+
+        if (gone)
+        {
+            StopPorts(client, started.Ports);
+        }
+        else if (changed)
+        {
+            ForwardsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
     /// Adds a started forward to the connected session. The caller runs this
     /// off the UI thread (like <see cref="StartForwards"/>); null means it is
     /// listening, else the reason it could not start and the set is unchanged.
@@ -3119,6 +3215,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public string? AddForward(PortForward forward)
     {
         ArgumentNullException.ThrowIfNull(forward);
+        if (forward.Kind != ForwardKind.Remote)
+        {
+            return StartAdded(forward);
+        }
+
+        lock (_remoteForwardRequests)
+        {
+            return StartAdded(forward);
+        }
+    }
+
+    private string? StartAdded(PortForward forward)
+    {
         SshClient? client = _client;
         if (client is not { IsConnected: true })
         {
@@ -3139,19 +3248,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         var runtime = new ForwardRuntime(forward);
-        try
+        Started started = StartForward(client, runtime);
+        if (started.Ports.Count == 0)
         {
-            runtime.Port = CreateForwardedPort(forward);
-            Attach(runtime);
-            client.AddForwardedPort(runtime.Port);
-            runtime.Port.Start();
-            runtime.Status = ForwardStatus.Listening;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
-        {
-            string refusal = DescribeRefusal(client, ex);
-            StopForward(client, runtime);
-            return refusal;
+            return started.Reason;
         }
 
         bool closed;
@@ -3161,13 +3261,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             closed = _disposed;
             if (!closed)
             {
+                runtime.Take(started);
                 _forwardRuntimes.Add(runtime);
             }
         }
 
         if (closed)
         {
-            StopForward(client, runtime);
+            StopPorts(client, started.Ports);
             return "not connected";
         }
 
@@ -3179,6 +3280,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public bool RemoveForward(PortForward forward)
     {
         ArgumentNullException.ThrowIfNull(forward);
+        if (forward.Kind != ForwardKind.Remote)
+        {
+            return StopRemoved(forward);
+        }
+
+        lock (_remoteForwardRequests)
+        {
+            return StopRemoved(forward);
+        }
+    }
+
+    private bool StopRemoved(PortForward forward)
+    {
         ForwardRuntime? runtime;
         lock (_forwardsGate)
         {
@@ -3192,17 +3306,72 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _forwardRuntimes.RemoveAt(index);
         }
 
-        StopForward(_client, runtime);
+        StopPorts(_client, runtime.Ports);
         ForwardsChanged?.Invoke();
         return true;
     }
 
-    private static ForwardedPort CreateForwardedPort(PortForward forward) => forward.Kind switch
+    private static ForwardedPort CreateForwardedPort(PortForward forward, string bindHost) => forward.Kind switch
     {
-        ForwardKind.Local => new ForwardedPortLocal(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
-        ForwardKind.Remote => new ForwardedPortRemote(forward.BindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
-        _ => new ForwardedPortDynamic(forward.BindHost, (uint)forward.BindPort),
+        ForwardKind.Local => new ForwardedPortLocal(bindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
+        ForwardKind.Remote => new ForwardedPortRemote(bindHost, (uint)forward.BindPort, forward.Host, (uint)forward.HostPort),
+        _ => new ForwardedPortDynamic(bindHost, (uint)forward.BindPort),
     };
+
+    /// <summary>
+    /// What came of a start: the ports that listen, with what the row adds to `listening`; or none, with why, and
+    /// whether the server may allow it later: an R that it refused, or did not answer in time.
+    /// </summary>
+    private sealed record Started(IReadOnlyList<ForwardedPort> Ports, string Reason, bool AskAgain = false);
+
+    /// <summary>
+    /// Starts a forward. An L or D on <c>localhost</c> is two ports, one for each loopback, as for ssh(1): it listens
+    /// when one of them does. The library asks the server for an R's <c>localhost</c> by that name.
+    /// </summary>
+    private Started StartForward(SshClient client, ForwardRuntime runtime)
+    {
+        PortForward forward = runtime.Forward;
+        bool bothLoopbacks = forward.Kind != ForwardKind.Remote && IsLocalhost(forward);
+        var ports = new List<ForwardedPort>();
+        string? listens = null;
+        string? fails = null;
+        Started? failure = null;
+        foreach (string bindHost in bothLoopbacks ? ["127.0.0.1", "::1"] : new[] { forward.BindHost })
+        {
+            ForwardedPort? port = null;
+            try
+            {
+                port = CreateForwardedPort(forward, bindHost);
+                Attach(runtime, port);
+                client.AddForwardedPort(port);
+                port.Start();
+                ports.Add(port);
+                listens = bindHost;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                bool refused = port is ForwardedPortRemote { IsRefused: true };
+                failure ??= new Started([], refused ? $"the server will not listen on {forward.BindPort}: in use there, or not allowed" : DescribeRefusal(client, ex),
+                    refused || (port is ForwardedPortRemote && ex is SshOperationTimeoutException));
+                if (port is not null)
+                {
+                    StopPort(client, port);
+                }
+
+                // A PC without IPv6 has only the one loopback, and nothing is said.
+                if (ex is not SocketException { SocketErrorCode: SocketError.AddressNotAvailable or SocketError.AddressFamilyNotSupported })
+                {
+                    string address = $"{PortForward.Bracket(bindHost)}:{forward.BindPort}";
+                    fails = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse } ? $"{address} is in use" : $"{address}: {OneLine(ex.Message)}";
+                }
+            }
+        }
+
+        return listens is null ? failure! : new Started(ports, fails is null ? string.Empty : $"on {listens} only · {fails}");
+    }
+
+    private static bool IsLocalhost(PortForward forward) =>
+        string.Equals(forward.BindHost, "localhost", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The refusal signal (spec 2): RequestReceived comes before the channel
@@ -3210,10 +3379,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// a good connection clears and a refused one sets it again at once. No
     /// timer.
     /// </summary>
-    private void Attach(ForwardRuntime runtime)
+    private void Attach(ForwardRuntime runtime, ForwardedPort port)
     {
-        runtime.Port!.RequestReceived += (_, _) => ClearRefused(runtime);
-        runtime.Port.Exception += (_, e) => SetRefused(runtime, e.Exception);
+        port.RequestReceived += (_, _) => ClearRefused(runtime);
+        port.Exception += (_, e) => SetRefused(runtime, e.Exception);
     }
 
     private void ClearRefused(ForwardRuntime runtime)
@@ -3225,7 +3394,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             if (changed)
             {
                 runtime.Status = ForwardStatus.Listening;
-                runtime.Reason = string.Empty;
+                runtime.Reason = runtime.Partly;
                 runtime.RefusedAt = null;
             }
         }
@@ -3249,14 +3418,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ForwardsChanged?.Invoke();
     }
 
-    private static void StopForward(SshClient? client, ForwardRuntime runtime)
-    {
-        if (runtime.Port is not { } port)
-        {
-            return;
-        }
+    /// <summary>Stops ports side by side: on a dead line each waits for its connections and for the server.</summary>
+    private static void StopPorts(SshClient? client, IEnumerable<ForwardedPort> ports) =>
+        Task.WaitAll([.. ports.Select(port => Task.Factory.StartNew(
+            () => StopPort(client, port),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default))]);
 
-        runtime.Port = null;
+    private static void StopPort(SshClient? client, ForwardedPort port)
+    {
         try
         {
             client?.RemoveForwardedPort(port);
@@ -3276,18 +3447,39 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    /// <summary>One configured forward and its live port; guarded by <see cref="_forwardsGate"/>.</summary>
+    /// <summary>One configured forward and its live ports; guarded by <see cref="_forwardsGate"/>.</summary>
     private sealed class ForwardRuntime(PortForward forward)
     {
         public PortForward Forward { get; } = forward;
 
-        public ForwardedPort? Port { get; set; }
+        /// <summary>What listens for it: two for <c>localhost</c> here, one for any other.</summary>
+        public IReadOnlyList<ForwardedPort> Ports { get; private set; } = [];
 
         public ForwardStatus Status { get; set; } = ForwardStatus.Failed;
 
         public string Reason { get; set; } = string.Empty;
 
+        /// <summary>The loopback it listens on alone, and why; empty for one that listens on all it was asked for.</summary>
+        public string Partly { get; private set; } = string.Empty;
+
         public DateTimeOffset? RefusedAt { get; set; }
+
+        /// <summary>The server refused it, or did not answer in time, and is asked again.</summary>
+        public bool TryingAgain { get; set; }
+
+        public void Take(Started started)
+        {
+            Ports = started.Ports;
+            TryingAgain = started.AskAgain;
+            Partly = started.Ports.Count > 0 ? started.Reason : string.Empty;
+
+            // A connection may have come, and its target refused it, before the start was over.
+            if (Status != ForwardStatus.Refused)
+            {
+                Status = started.Ports.Count > 0 ? ForwardStatus.Listening : ForwardStatus.Failed;
+                Reason = started.Reason;
+            }
+        }
     }
 
     /// <summary>Unreachable, timed out or cut off: worth another try. Never a host-key or auth refusal.</summary>
@@ -3692,17 +3884,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     {
                         client.ForwardAgent(() =>
                         {
+                            bool asks = AsksBeforeAgentSigns();
                             _ = AgentChannels.TryOpen(
                                 // Asking blocks until the user answers: off SSH.NET's receive
                                 // thread, so the connection's other channels keep running.
-                                () => AsksBeforeAgentSigns()
+                                () => asks
                                     ? ScopedAgentStream.EveryKey(
                                         request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                         CountAgentSignature,
-                                        request => MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns()))
+                                        MaySign)
                                     : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
                                 out Stream stream,
-                                MayForwardAgent);
+                                // A pass-through cannot ask: it ends once the setting is on, and the program's next channel asks.
+                                () => MayForwardAgent() && (asks || !AsksBeforeAgentSigns()));
                             return stream;
                         });
                         _agentAnswered = true;
@@ -3725,7 +3919,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                     allowed,
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
-                                    request => MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns())),
+                                    MaySign),
                                 out Stream stream,
                                 MayForwardAgent);
                             return stream;
@@ -3946,7 +4140,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
 /// <summary>One signature the server asks the forwarded agent for (PLAN.md 3.10).</summary>
 /// <param name="KeyBlob">The public key blob from the request; empty when it cannot be read.</param>
-public sealed record SignQuestion(byte[] KeyBlob);
+/// <param name="Gone">Cancelled when the channel ends: nobody waits for the signature any more.</param>
+public sealed record SignQuestion(byte[] KeyBlob, CancellationToken Gone = default);
 
 
 /// <summary>
