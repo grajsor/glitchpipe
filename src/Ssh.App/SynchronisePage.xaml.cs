@@ -169,7 +169,7 @@ public partial class SynchronisePage : UserControl
         _before = (List.SelectedItem, FilePane.FindScroller(List)?.VerticalOffset ?? 0);
         ShowAsking(true);
         List.ItemsSource = list.Lines.Where(line => line.IsAsked).ToList();
-        YesButton.Content = counts.Deletes == 0 ? "Copy" : counts.Copies == 0 ? "Delete" : "Copy and Delete";
+        YesButton.Content = counts.Deletes == 0 ? "_Copy" : counts.Copies == 0 ? "_Delete" : "Copy and _Delete";
         Say([(list.Question(counts), "Warn", int.MaxValue)]);
         Live.Announce(CountsText);
         _ = BackButton.Focus();

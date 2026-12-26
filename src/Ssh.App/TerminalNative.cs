@@ -8,7 +8,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// The patched exports of our terminal control (history, delimiters, snap,
-/// selection, find, select all, links), upstream's read-and-clear selection
+/// selection, find, select all, mark mode, links), upstream's read-and-clear selection
 /// export, and the handle reflection.
 /// </summary>
 /// <remarks>
@@ -103,6 +103,28 @@ public static class TerminalNative
     {
         ArgumentNullException.ThrowIfNull(control);
         Marshal.ThrowExceptionForHR(FkshhSelectAll(Handle(control)));
+    }
+
+    /// <summary>
+    /// Marking with the keyboard, Windows Terminal's mark mode, on or off (nothing is marked then). It starts at
+    /// the marked text, find's current match, the top of a view that is scrolled back, or the cursor. While it is
+    /// on, the control sends no key. A press, a resize, the other screen and text that leaves the history end it.
+    /// </summary>
+    public static void MarkText(TerminalControl control, bool on)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        Marshal.ThrowExceptionForHR(FkshhMarkText(Handle(control), on));
+    }
+
+    /// <summary>
+    /// Gives a key pressed now, with the modifiers held, to the marking (0 only asks): whether it is still on, and
+    /// whether the key was one of its own. Copying and ending are not the control's.
+    /// </summary>
+    public static (bool Marking, bool Taken) MarkKey(TerminalControl control, int virtualKey = 0)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        int answer = FkshhMarkKey(Handle(control), (ushort)virtualKey);
+        return (answer > 0, answer == 2);
     }
 
     /// <summary>Turns detection of plain-text URLs on or off (OSC 8 links are always known).</summary>
@@ -423,6 +445,15 @@ public static class TerminalNative
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     [DefaultDllImportSearchPaths(OurFolder)]
     private static extern int FkshhSelectAll(IntPtr terminal);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
+    private static extern int FkshhMarkText(IntPtr terminal, [MarshalAs(UnmanagedType.U1)] bool on);
+
+    // 0 not marking, 1 marking, 2 marking and the key was the mode's.
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
+    private static extern int FkshhMarkKey(IntPtr terminal, ushort virtualKey);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     [DefaultDllImportSearchPaths(OurFolder)]

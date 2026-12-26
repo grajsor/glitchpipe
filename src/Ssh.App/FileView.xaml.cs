@@ -46,6 +46,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private bool _copying;
     private bool _readingRow;
     private readonly List<ServerDrag> _drags = [];
+
+    /// <summary>Dropped files that are read from the program they were in, before they are copied; null when none are.</summary>
+    private VirtualDrop? _virtualDrop;
+
+    /// <summary>Files move that are not in the queue: to Explorer, or out of another program.</summary>
+    private bool HasDrag => _drags.Count > 0 || _virtualDrop is not null;
+
     private FileWork _work = FileWork.Copy;
 
     /// <summary>The folder the running copy downloads into, when it downloads into this PC (vetting G-6).</summary>
@@ -166,6 +173,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.DropTaken += PutAwayMessage;
         LeftPane.PathsDropped += DropPaths;
         RightPane.PathsDropped += DropPaths;
+        LeftPane.VirtualDropped += DropVirtual;
+        RightPane.VirtualDropped += DropVirtual;
         LeftPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
         RightPane.SideRequested += (pane, remote) => _ = SwitchSideAsync(pane, remote);
         LeftPane.DriveRequested += (pane, root) => _ = OpenDriveAsync(pane, root);
@@ -245,6 +254,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         FindBar.Attach(Viewer);
         FindBar.OpenChanged += () => ViewerKeys.Visibility = FindBar.IsOpen ? Visibility.Collapsed : Visibility.Visible;
         CopyRow.CloseRequested += StopOrClear;
+        CopyRow.RetryRequested += TryAgain;
         NotSaved.RetryRequested += () => _ = RetryFailedSavesAsync();
         NotSaved.CloseRequested += () => _edits?.DismissFailed();
         foreach (FilePane pane in new[] { LeftPane, RightPane })
@@ -420,7 +430,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public bool ShowsLeftOutMark => false;
 
-    public bool HasBadge => _copying || _drags.Count > 0;
+    public bool HasBadge => _copying || HasDrag;
 
     /// <summary>A question waits for this tab: the Warn "!" mark, not a badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _asks > 0;
@@ -441,7 +451,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{word} {percent} %")
         : word;
 
-    public Brush BadgeBrush => _copying || _drags.Count > 0 ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
+    public Brush BadgeBrush => _copying || HasDrag ? (Brush)(TryFindResource("Acc") ?? Brushes.Gray) : Brushes.Gray;
 
     public string? CloseQuestion
     {
@@ -454,7 +464,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                     FileWork.Delete => $"stop deleting and close {TabTitle}?",
                     _ => $"stop the copy and close {TabTitle}?",
                 }
-                : _drags.Count > 0
+                : HasDrag
                     ? $"stop the copy and close {TabTitle}?"
                     : null;
             string? edit = UnsentCloseLine();
@@ -492,7 +502,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Stops the running copy and drags before Save and Close uploads (T67-5).</summary>
     public void StopWork()
     {
-        _queue?.Stop();
+        StopCopies();
         foreach (ServerDrag drag in _drags.ToArray())
         {
             drag.Stop();
@@ -512,7 +522,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             : $"{edits.UnsentCount} edits are not saved to {_files.Name} yet · save them and close the tab?";
     }
 
-    public bool IsCopying => _copying || _drags.Count > 0;
+    public bool IsCopying => _copying || HasDrag;
 
     LocalFiles IFileDesk.Here => _local;
 
@@ -564,7 +574,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return await task;
     }
 
-    private void StopCopies() => _queue?.Stop();
+    private void StopCopies()
+    {
+        _virtualDrop?.Stop();
+        _queue?.Stop();
+    }
 
     /// <summary>Set only when it changed: setting it draws the command line's row again, also under a running command.</summary>
     private void UpdatePrompt()
@@ -939,6 +953,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         LeftPane.StopWatching();
         RightPane.StopWatching();
         Console.Close();
+        _virtualDrop?.Stop();
         ServerDrag[] drags = [.. _drags];
         _drags.Clear();
         foreach (ServerDrag drag in drags)
@@ -1448,6 +1463,28 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _ = Queue().Add(items, options);
     }
 
+    /// <summary>The copy row's Try Again: only what did not come; the queue looks at all of it anew (PLAN.md 7.1).</summary>
+    private void TryAgain(IReadOnlyList<CopyAgain> notCome)
+    {
+        CopyItem first = notCome[0].Items[0];
+        bool move = first.Work == FileWork.Move;
+        if (!_files.IsConnected && notCome.Any(copy => copy.Items.Any(item => item.Direction != CopyDirection.OnThisPc)))
+        {
+            ShowStatus($"not connected to {_files.Name} · nothing {(move ? "moved" : "copied")}", "Warn");
+            return;
+        }
+
+        if (CopyRow.IsKeyboardFocusWithin)
+        {
+            // The button is about to go from under it.
+            RefreshFocus();
+        }
+
+        _copyTargetFolder = first.Direction is CopyDirection.ToHere or CopyDirection.OnThisPc ? first.ToFolder : null;
+        BeginWork(first.Work, move ? "moving again…" : "copying again…");
+        Queue().AddAgain(notCome);
+    }
+
     /// <summary>The user's own work begins: the badge, and the row says what was asked until the first report.</summary>
     private void BeginWork(FileWork work, string text)
     {
@@ -1526,6 +1563,93 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 .ToList()).ConfigureAwait(true);
             StartItems(items, items.Count, FileWork.Copy);
         });
+    }
+
+    /// <summary>
+    /// Files that are nowhere on a disk (PLAN.md 7.1). The program they are in gives them only until the drop returns,
+    /// so this waits for them, and the window goes on meanwhile.
+    /// </summary>
+    private void DropVirtual(FilePane target, IFileSide targetSide, string toFolder, System.Runtime.InteropServices.ComTypes.IDataObject data)
+    {
+        if (targetSide is not RemoteFiles || VirtualDrop.IsBusy || _disposed)
+        {
+            return;
+        }
+
+        var waits = new DispatcherFrame();
+        VirtualDrop.IsBusy = true;
+        try
+        {
+            _ = TakeVirtualAsync(new VirtualDrop(data, toFolder)).ContinueWith(_ => waits.Continue = false, TaskScheduler.Default);
+            Dispatcher.PushFrame(waits);
+        }
+        finally
+        {
+            VirtualDrop.IsBusy = false;
+        }
+    }
+
+    private async Task TakeVirtualAsync(VirtualDrop drop)
+    {
+        _virtualDrop = drop;
+        _result = null;
+        RaiseCopyState();
+        ShowReading(drop);
+        var row = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromMilliseconds(200) };
+        row.Tick += (_, _) => ShowReading(drop);
+        row.Start();
+        drop.Start();
+        bool read = await drop.Reading.ConfigureAwait(true);
+        string? problem = read ? drop.Problem : null;
+        row.Stop();
+        _virtualDrop = null;
+        if (read && problem is null && !_disposed)
+        {
+            _copyTargetFolder = null;
+            BeginWork(FileWork.Copy, $"copying {drop.Items.Count}…");
+            AddEnd(drop.DeleteAfterAsync(Queue().Add(drop.Items)));
+            return;
+        }
+
+        if (read && problem is null)
+        {
+            AddEnd(drop.DeleteAfterAsync(Task.CompletedTask));
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_readingRow)
+        {
+            ClearRow();
+        }
+
+        if (problem is not null)
+        {
+            ShowStatus($"{problem} · nothing was copied", "Bad");
+        }
+        else if (!_copying && !_editRow && _result is null)
+        {
+            _result = () => CopyRow.ShowResult(new CopyReport(0, [], [], Stopped: true));
+            ShowLastResult();
+            CopyRow.Announce();
+        }
+
+        RaiseCopyState();
+    }
+
+    /// <summary>Not over a copy that runs, nor over the result of one that ended meanwhile.</summary>
+    private void ShowReading(VirtualDrop drop)
+    {
+        if (_copying || _editRow || _result is not null)
+        {
+            return;
+        }
+
+        _readingRow = true;
+        CopyRow.ShowText(drop.Words, canStop: true);
     }
 
     private void BeginDelete()
@@ -2067,6 +2191,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     private void StopOrClear()
     {
+        if (CopyRow.CanStop && _virtualDrop is { } drop)
+        {
+            drop.Stop();
+            if (_queue?.IsRunning != true)
+            {
+                return;
+            }
+        }
+
         if (CopyRow.CanStop && _queue?.IsRunning == true)
         {
             _queue.Stop();
@@ -3555,13 +3688,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         // Not held on from the press that closed a filter: one press does one thing. In a field, or on the
         // command line (WPF's focus is nowhere then), it is theirs. A copy goes before a change of permissions.
-        if (e.Key == Key.Escape && (_copying || _permissionsDone is not null) && !e.IsRepeat && e.OriginalSource is not TextBox &&
+        if (e.Key == Key.Escape && (_copying || _virtualDrop is not null || _permissionsDone is not null) && !e.IsRepeat && e.OriginalSource is not TextBox &&
             !(e.OriginalSource is DependencyObject from && Console.IsAncestorOf(from)))
         {
             e.Handled = true;
             if (_copying)
             {
-                _queue?.Stop();
+                StopCopies();
+            }
+            else if (_virtualDrop is { } drop)
+            {
+                drop.Stop();
             }
             else
             {

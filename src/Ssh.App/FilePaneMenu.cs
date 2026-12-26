@@ -16,6 +16,7 @@ public partial class FilePane
     private void MenuButton_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        KeepKeyboard(); // before the menu, as for the drives: the command line's window would take its keys
         PaneMenu.PlacementTarget = MenuButton;
         PaneMenu.Placement = PlacementMode.Custom;
         PaneMenu.CustomPopupPlacementCallback = PlacePaneMenu;

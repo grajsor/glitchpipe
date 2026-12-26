@@ -21,7 +21,7 @@ public partial class PatternPage : UserControl
         ArgumentNullException.ThrowIfNull(last);
         InitializeComponent();
         Title = mark ? "mark by pattern" : "unmark by pattern";
-        MarkButton.Content = mark ? "Mark" : "Unmark";
+        MarkButton.Content = mark ? "_Mark" : "_Unmark";
         foreach (string pattern in last)
         {
             LastList.Items.Add(pattern);

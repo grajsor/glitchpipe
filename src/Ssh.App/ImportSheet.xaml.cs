@@ -36,7 +36,7 @@ public partial class ImportSheet : UserControl
     private IReadOnlyList<SavedSession> _sessions = [];
     private bool _readOnly;
     private ImportSource _importSource = ImportSource.SshConfig;
-    private string? _importPath;
+    private string[] _importPaths = [];
     private bool _choosingSource;
     private SessionSecrets? _importSecrets;
     private SessionExchangeFile? _exchange;
@@ -80,7 +80,7 @@ public partial class ImportSheet : UserControl
         _decrypting = false;
         _sessions = [];
         _readOnly = false;
-        _importPath = null;
+        _importPaths = [];
         _importSource = source;
         _importSecrets = null;
         _exchange = null;
@@ -152,7 +152,7 @@ public partial class ImportSheet : UserControl
         }
 
         _importSource = SessionImport.Sources[ImportSourceCombo.SelectedIndex];
-        _importPath = null;
+        _importPaths = [];
         ImportFolderField.Text = SessionImport.DefaultFolder(_importSource);
         RefreshImport();
     }
@@ -165,18 +165,23 @@ public partial class ImportSheet : UserControl
             var folder = new OpenFolderDialog { Title = $"{SessionImport.SourceName(_importSource)} Config folder" };
             if ((owner is null ? folder.ShowDialog() : folder.ShowDialog(owner)) == true)
             {
-                _importPath = folder.FolderName;
+                _importPaths = [folder.FolderName];
                 RefreshImport();
             }
 
             return;
         }
 
-        var dialog = new OpenFileDialog { CheckFileExists = true, Filter = SessionImport.BrowseFilter(_importSource) };
+        var dialog = new OpenFileDialog
+        {
+            CheckFileExists = true,
+            Filter = SessionImport.BrowseFilter(_importSource),
+            Multiselect = SessionImport.BrowsesFiles(_importSource),
+        };
         bool? chosen = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
         if (chosen == true)
         {
-            _importPath = dialog.FileName;
+            _importPaths = dialog.FileNames;
             RefreshImport();
         }
     }
@@ -215,17 +220,27 @@ public partial class ImportSheet : UserControl
         bool needsPath = SessionImport.NeedsPath(_importSource);
         bool canBrowse = SessionImport.CanBrowse(_importSource);
         ImportBrowseButton.Visibility = canBrowse ? Visibility.Visible : Visibility.Collapsed;
-        ImportPathText.Text = canBrowse ? _importPath ?? string.Empty : string.Empty;
-        if (needsPath && _importPath is null)
+        ImportPathText.Text = _importPaths.Length switch
+        {
+            0 => string.Empty,
+            1 => _importPaths[0],
+            // Chosen from search results, they can lie in several folders.
+            int count => _importPaths.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1
+                ? $"{count} files in {Path.GetDirectoryName(_importPaths[0])}"
+                : $"{count} files",
+        };
+        if (needsPath && _importPaths.Length == 0)
         {
             _scanning = false;
-            _nothing = ImportGlobalNotes.Text = "choose a file with Browse…";
+            _nothing = ImportGlobalNotes.Text = SessionImport.BrowsesFiles(_importSource)
+                ? "choose one or more files with Browse…"
+                : "choose a file with Browse…";
             UpdateImportState();
             return;
         }
 
         ImportSource source = _importSource;
-        string? path = _importPath;
+        string[] paths = _importPaths;
         _scanning = true;
         _scanMessage = $"reading {SessionImport.SourceName(source)}…";
         UpdateImportState();
@@ -238,7 +253,7 @@ public partial class ImportSheet : UserControl
                 ImportResult result;
                 try
                 {
-                    result = SessionImport.Load(source, path);
+                    result = SessionImport.Load(source, paths);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
@@ -915,11 +930,12 @@ public partial class ImportSheet : UserControl
         bool profileTicked = opened && TickedProfileParts().Count > 0;
         bool actionEnabled = !_scanning && !_decrypting && !sealedWaiting && folderValid &&
             (!sessionsTicked || (!_readOnly && !limit)) && ((sessionsTicked && (selected > 0 || onlyPasswords)) || profileTicked);
-        ImportSessionsButton.Content =
+        string label =
             profileTicked ? "Import Profile" + ReplacedNote(sessionsTicked ? replaced : 0)
             : onlyPasswords ? !opened ? "Import Passwords" : _passwordsLeft == 1 ? "Import 1 Password" : $"Import {_passwordsLeft} Passwords"
             : (selected == 1 ? "Import 1 Session" : $"Import {selected} Sessions") + ReplacedNote(replaced);
-        AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
+        ImportSessionsButton.Content = "_" + label;
+        AutomationProperties.SetName(ImportSessionsButton, label);
         ImportSessionsButton.IsEnabled = actionEnabled;
         ImportCancelButton.IsEnabled = !_decrypting;
 

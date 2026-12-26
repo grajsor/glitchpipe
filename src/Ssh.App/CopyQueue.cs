@@ -50,6 +50,9 @@ public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEn
     /// <summary>A dropped file that was not there any more when it was looked at: it fails with those words.</summary>
     internal bool Gone { get; init; }
 
+    /// <summary>A dropped file that the program it was in did not give, or that no file here can be called: it fails, or is skipped, with these words.</summary>
+    internal (string Reason, bool Skipped)? NotRead { get; init; }
+
     /// <summary>From a folder's list that was read for this copy: its size and time are not old, as a pane's list may be.</summary>
     internal bool JustListed { get; init; }
 
@@ -67,7 +70,23 @@ public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEn
 
     /// <summary>For a save whose file is gone from the server: the permissions it had (<c>rw-r-----</c>), which the new one gets. Null for all other work.</summary>
     internal string? Permissions { get; init; }
+
+    /// <summary>From a folder that goes when the copy ends (files dropped from a mail or a zip folder): Try Again would find nothing.</summary>
+    internal bool Passing { get; init; }
+
+    /// <summary>For Try Again: what is known of it from the last time. Null for all other work.</summary>
+    internal LastTime? Last { get; init; }
 }
+
+/// <summary>What is known of an item that did not come, for the next time (PLAN.md 7.1, Try Again).</summary>
+/// <param name="Looked">What is at its place was seen; false for one whose turn did not come, or that failed before.</param>
+/// <param name="There">Size and time of the file it was to go over; null when none was seen there.</param>
+/// <param name="Made">Of a folder: it was not there, and its copy made it, or asked the server for it.</param>
+/// <param name="Inside">Of a folder that was gone into: what in it did not come. Null: all that is in it.</param>
+internal sealed record LastTime(bool Looked, (long Size, DateTime Changed)? There, bool Made, IReadOnlyList<CopyItem>? Inside);
+
+/// <summary>What did not come of one copy or move, and the choices it was made with.</summary>
+internal sealed record CopyAgain(IReadOnlyList<CopyItem> Items, CopyOptions Options);
 
 public sealed record CopyProgress(
     string Name,
@@ -279,6 +298,9 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 
     /// <summary>The server refused to set the changed time of something that was copied: it has the time of the copy.</summary>
     public bool TimeNotKept { get; init; }
+
+    /// <summary>What Try Again copies or moves: each item of <see cref="Failed"/> that did not come, and what was left with it.</summary>
+    internal IReadOnlyList<CopyAgain> NotCome { get; init; } = [];
 
     /// <summary>
     /// True on <see cref="CopyQueue.Finished"/> when every batch of the run was a
@@ -515,9 +537,50 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>The item being copied, for what its failure means and says.</summary>
     private static readonly AsyncLocal<ItemState?> CurrentItem = new();
 
-    private sealed class ItemState(CopyItem item)
+    private sealed class ItemState(CopyItem item, ItemState? folder)
     {
+        private readonly List<CopyItem> _inside = [];
+
         public CopyItem Item => item;
+
+        /// <summary>The copied folder it is in; null for a marked item.</summary>
+        public ItemState? Folder => folder;
+
+        /// <summary>It is among the failed, and did not come.</summary>
+        public bool Failed { get; set; }
+
+        /// <summary>A folder whose files have their turn, or had it.</summary>
+        public bool Entered { get; set; }
+
+        /// <summary>Size and time of the file there when it was decided what becomes of it.</summary>
+        public (long Size, DateTime Changed)? There { get; set; }
+
+        /// <summary>Its place was looked at, and no file was there.</summary>
+        public bool NothingThere { get; set; }
+
+        /// <inheritdoc cref="LastTime"/>
+        public bool Made { get; set; }
+
+        /// <summary>Something in this folder did not come; small files say so from several tasks at once.</summary>
+        public void AddInside(CopyItem notCome)
+        {
+            lock (_inside)
+            {
+                _inside.Add(notCome);
+            }
+        }
+
+        /// <summary>The item for the next time, when it or something in it did not come.</summary>
+        public CopyItem? NotCome() => Failed || _inside.Count > 0
+            ? item with
+            {
+                Last = new LastTime(
+                    There is not null || NothingThere || item.Last is { Looked: true },
+                    There ?? item.Last?.There,
+                    Made || item.Last is { Made: true },
+                    Entered ? _inside : item.Last?.Inside),
+            }
+            : null;
 
         /// <summary>A byte of it moved (<see cref="KeepsChannel"/>).</summary>
         public bool Moved { get; set; }
@@ -540,6 +603,18 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>What fails now is the file that is read, whatever it goes over.</summary>
     private static void FailsOfSource() => CurrentItem.Value?.OfSource = true;
+
+    /// <summary>For Try Again: once no file was at the item's place, one that is there later came meanwhile.</summary>
+    private static void NoteThere(bool isThere)
+    {
+        if (!isThere)
+        {
+            CurrentItem.Value?.NothingThere = true;
+        }
+    }
+
+    /// <summary>For Try Again, before the current folder is made: a server that is gone by the answer can have made it.</summary>
+    private static void NoteMade() => CurrentItem.Value?.Made = true;
 
     private readonly Lock _channelGate = new();
     private readonly SemaphoreSlim _askOne = new(1, 1);
@@ -680,12 +755,25 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     {
         ArgumentNullException.ThrowIfNull(items);
         var batch = new Batch(items, options ?? CopyOptions.None);
+        Enqueue([batch]);
+        return batch.Done.Task;
+    }
+
+    /// <summary>What did not come, once more: all of it in one run, which ends with one report.</summary>
+    internal void AddAgain(IReadOnlyList<CopyAgain> again) => Enqueue([.. again.Select(copy => new Batch(copy.Items, copy.Options))]);
+
+    private void Enqueue(Batch[] batches)
+    {
         lock (_gate)
         {
-            _queue.Enqueue(batch);
+            foreach (Batch batch in batches)
+            {
+                _queue.Enqueue(batch);
+            }
+
             if (_running)
             {
-                return batch.Done.Task;
+                return;
             }
 
             _running = true;
@@ -695,7 +783,6 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
 
         _ = Task.Run(RunAsync);
-        return batch.Done.Task;
     }
 
     /// <summary>Every waiting batch ends with <c>Stopped</c>; the queue is emptied.</summary>
@@ -1030,6 +1117,16 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
                             foreach (Batch next in stopped)
                             {
+                                // An edit's caller sends it again itself.
+                                if (!next.ForEdit)
+                                {
+                                    next.LeaveFrom(PathOf(next.Items[0]), WhyLeft(running));
+                                    foreach (CopyItem item in next.Items)
+                                    {
+                                        AddLeft(item, next);
+                                    }
+                                }
+
                                 Complete(next);
                             }
                         }
@@ -1180,11 +1277,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// </summary>
     private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
     {
+        CurrentItem.Value?.Entered = true;
         var lanes = new LaneSet();
         bool alive = true;
+        bool left = false;
         int index = 0;
         foreach (CopyItem item in items)
         {
+            if (left)
+            {
+                AddLeft(item, batch);
+                continue;
+            }
+
             if (_stopped)
             {
                 break;
@@ -1237,7 +1342,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 // First those that still waited for their question.
                 _ = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
                 batch.LeaveFrom(PathOf(item), WhyLeft(batch));
-                break;
+                AddLeft(item, batch);
+                left = true;
+                continue;
             }
 
             if (small)
@@ -1253,6 +1360,27 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         bool settled = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
         return alive && settled && !batch.LeftSome;
+    }
+
+    /// <summary>Nobody tried it this time: Try Again does, with what is known of it from before.</summary>
+    private static void AddLeft(CopyItem item, Batch batch) =>
+        AddNotCome(item with { Last = item.Last ?? new LastTime(Looked: false, null, Made: false, null) }, CurrentItem.Value, batch);
+
+    private static void AddNotCome(CopyItem item, ItemState? folder, Batch batch)
+    {
+        if (item.Work == FileWork.Delete || item.Passing)
+        {
+            return;
+        }
+
+        if (folder is null)
+        {
+            batch.AddNotCome(item);
+        }
+        else
+        {
+            folder.AddInside(item);
+        }
     }
 
     /// <summary>Why nobody tries the rest of a batch.</summary>
@@ -1394,6 +1522,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             if (batch.GivesUp)
             {
                 batch.Leave(item.Within + item.Entry.Name, WhyLeft(batch));
+                AddLeft(item, batch);
                 continue;
             }
 
@@ -1480,7 +1609,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, SeenThere? seen, Func<FileEntry, CopyItem> item)
     {
         string within = CurrentItem.Value?.Item.Inside ?? string.Empty;
-        foreach (FileEntry listed in children)
+        foreach ((FileEntry listed, LastTime? last) in ToCopy(children))
         {
             FileEntry child = seen is null ? listed : listed.AsItIs;
             if (seen?.Inside?.LeavesOut(child) == true)
@@ -1514,8 +1643,29 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 JustListed = true,
                 Within = within,
                 Seen = seen is null ? null : new SeenThere(null, seen.Inside?.Folders.GetValueOrDefault(child.Name)),
+                Last = last,
             };
         }
+    }
+
+    /// <summary>
+    /// What of the current folder's entries is to be copied: all of them, or, for Try Again, what did not come of a folder
+    /// that was gone into. One that is gone since is as it was listed then, so that its own copy says so.
+    /// </summary>
+    private static IEnumerable<(FileEntry Entry, LastTime? Last)> ToCopy(IReadOnlyList<FileEntry> children)
+    {
+        if (CurrentItem.Value?.Item.Last?.Inside is not { } inside)
+        {
+            return children.Select(child => (child, (LastTime?)null));
+        }
+
+        var now = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
+        foreach (FileEntry child in children)
+        {
+            now[child.Name] = child;
+        }
+
+        return inside.Select(item => (now.GetValueOrDefault(item.Entry.Name, item.Entry), item.Last));
     }
 
     /// <summary>Why a file whose name ends as a part's is neither copied nor synchronised.</summary>
@@ -1553,17 +1703,23 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         bool stepsAside = false;
         int silences = batch.Silences;
-        var state = new ItemState(item);
+        var state = new ItemState(item, CurrentItem.Value);
         CurrentItem.Value = state;
         try
         {
+            if (item.NotRead is { } notRead)
+            {
+                (notRead.Skipped ? batch.Skipped : batch.Failed).Add(new CopyProblem(item.Entry.Name, notRead.Reason));
+                return true;
+            }
+
             if ((item.Direction is CopyDirection.ToServer or CopyDirection.OnThisPc) && FileNames.WindowsProblem(item.Entry.Name) is { } problem)
             {
                 batch.Skipped.Add(new CopyProblem(item.Entry.Name, problem));
                 return true;
             }
 
-            if (item.Gone)
+            if (item.Gone && !File.Exists(PathOf(item)))
             {
                 batch.Failed.Add(new CopyProblem(item.Entry.Name, "it is not there any more · 7-Zip, for one, takes a file away as soon as it is dropped"));
                 return true;
@@ -1612,7 +1768,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return true;
             }
 
-            if (item.Seen is not null)
+            // A folder that the last time made, or went into, is there by now: what is still to come looks for itself.
+            if (item.Seen is not null && item.Last is null or { Made: false, Inside: null })
             {
                 string toName = item.ToName ?? item.Entry.Name;
                 if (item.Direction is CopyDirection.ToServer or CopyDirection.OnServer)
@@ -1696,6 +1853,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             if (file && !stepsAside)
             {
                 batch.AddDone(item.Entry.Size);
+            }
+
+            if (!stepsAside && state.NotCome() is { } notCome)
+            {
+                AddNotCome(notCome, state.Folder, batch);
             }
 
             if (state is { Channel: not null, Silence: null } && batch.Silences == silences)
@@ -2123,7 +2285,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// it (PLAN.md 7.1). A small file in a lane never asks: it steps aside and
     /// is asked about in order (CopyAllAsync).
     /// </summary>
-    private async Task<ExistingAnswer> AskAsync(ExistingFile existing, Batch batch, CancellationToken askToken)
+    /// <param name="another">It is not the file the batch's rule was chosen for (<see cref="Batch.Replaces"/>).</param>
+    private async Task<ExistingAnswer> AskAsync(ExistingFile existing, bool another, Batch batch, CancellationToken askToken)
     {
         Func<ExistingFile, CancellationToken, Task<ExistingAnswer>>? ask = AskExisting;
         if (ask is null)
@@ -2147,7 +2310,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return ExistingAnswer.SkipAll;
             }
 
-            if (batch.OverwriteAll)
+            if (batch.Replaces(another))
             {
                 return ExistingAnswer.OverwriteAll;
             }
@@ -2167,7 +2330,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             // Before the next question may start: it reads these first.
             if (answer == ExistingAnswer.OverwriteAll)
             {
-                batch.OverwriteAll = true;
+                batch.AnswerOverwriteAll();
             }
             else if (answer == ExistingAnswer.SkipAll)
             {
@@ -2214,7 +2377,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         Batch batch,
         CancellationToken askToken)
     {
-        if (overwrite)
+        // Try Again: to overwrite was chosen for the file that was there then. A synchronise's item looks for itself.
+        ItemState? state = CurrentItem.Value;
+        bool another = state is { There: null, Item: { Seen: null, Last: { Looked: true } last } } && last.There != (sizeThere, changedThere);
+        state?.There = (sizeThere, changedThere);
+        if (overwrite && !another)
         {
             return Replace();
         }
@@ -2224,7 +2391,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             return Skip("already there");
         }
 
-        if (batch.OverwriteAll)
+        if (batch.Replaces(another))
         {
             return Replace();
         }
@@ -2234,7 +2401,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             return await OnlyOlderAsync((await SourceNowAsync().ConfigureAwait(false)).Changed).ConfigureAwait(false);
         }
 
-        if (ask && AskExisting is not null)
+        if ((ask || another) && AskExisting is not null)
         {
             if (InLane.Value)
             {
@@ -2248,13 +2415,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             var existing = new ExistingFile(name, toFolder, sizeThere, changedThere, size, changed);
-            ExistingAnswer answer = await AskAsync(existing, batch, askToken).ConfigureAwait(false);
+            ExistingAnswer answer = await AskAsync(existing, another, batch, askToken).ConfigureAwait(false);
             switch (answer)
             {
                 case ExistingAnswer.Overwrite:
                     return Replace();
                 case ExistingAnswer.OverwriteAll:
-                    batch.OverwriteAll = true;
+                    batch.AnswerOverwriteAll();
                     return Replace();
                 case ExistingAnswer.OverwriteOlder:
                     batch.OverwriteOlder = true;
@@ -2545,6 +2712,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             bool wasThere = Directory.Exists(target);
+            if (!wasThere)
+            {
+                NoteMade();
+            }
+
             Directory.CreateDirectory(target);
             IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath, Channel(), askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
@@ -2599,6 +2771,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         bool keepOriginal = false;
         string there = fileName;
         (long Size, DateTime Changed)? old = null;
+        NoteThere(File.Exists(destination));
         if (File.Exists(destination))
         {
             (long sizeThere, DateTime changedThere) = SeenHere(destination);
@@ -3028,6 +3201,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     return;
                 }
 
+                NoteMade();
                 await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
             }
 
@@ -3076,6 +3250,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         long lookedAt = Environment.TickCount64;
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+        NoteThere(found is not null);
         if (expectedFolder is not null && found is { IsRegularFile: false })
         {
             batch.Failed.Add(new CopyProblem(entry.Name, NoFileNow(found.IsSymbolicLink)));
@@ -5249,7 +5424,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         SftpClient? listing = null;
         try
         {
-            foreach (CopyItem item in batch.Items)
+            // Of a folder that is tried again only what did not come counts.
+            var items = new Stack<CopyItem>(batch.Items);
+            while (items.TryPop(out CopyItem? item))
             {
                 stop.ThrowIfCancellationRequested();
                 if (item.Work == FileWork.Delete)
@@ -5261,6 +5438,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 {
                     counted.Files++;
                     counted.Bytes += item.Entry.Size;
+                }
+                else if (item.Last?.Inside is { } inside)
+                {
+                    foreach (CopyItem child in inside)
+                    {
+                        items.Push(child);
+                    }
                 }
                 else
                 {
@@ -5408,9 +5592,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private sealed class Batch
     {
         private int _leftOut;
+        private readonly CopyOptions _options;
+        private readonly List<CopyItem> _notCome = [];
 
         public Batch(IReadOnlyList<CopyItem> items, CopyOptions options)
         {
+            _options = options;
             Filter = options.Filter;
             ForEdit = options.ForEdit;
             switch (options.Existing)
@@ -5516,6 +5703,19 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         public string? FetchedPermissions { get; set; }
 
         public volatile bool OverwriteAll;
+
+        /// <summary><see cref="OverwriteAll"/> is an answer to a question of this batch, not the rule it came with.</summary>
+        private volatile bool _answeredAll;
+
+        public void AnswerOverwriteAll()
+        {
+            _answeredAll = true;
+            OverwriteAll = true;
+        }
+
+        /// <summary>Whether a file there is replaced without a question.</summary>
+        /// <param name="another">It is tried again, and what is there is not what the rule was chosen for.</param>
+        public bool Replaces(bool another) => OverwriteAll && (!another || _answeredAll);
 
         /// <summary>Replace only files there that are more than 2 s older (PLAN.md 7.1).</summary>
         public volatile bool OverwriteOlder;
@@ -5659,7 +5859,16 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public Problems Skipped { get; } = new();
 
-        public Problems Failed { get; } = new();
+        public Problems Failed { get; } = new(didNotCome: true);
+
+        /// <summary>A marked item that did not come, or of which something did not.</summary>
+        public void AddNotCome(CopyItem item)
+        {
+            lock (_notCome)
+            {
+                _notCome.Add(item);
+            }
+        }
 
         public Problems Grew { get; } = new();
 
@@ -5681,17 +5890,25 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         /// <summary>It has been taken from the queue; one that never was did not even begin.</summary>
         public volatile bool Began;
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, FoldersCopied = _foldersCopied, FoldersMoved = _foldersMoved, FoldersRenamed = _foldersRenamed, Fetched = Fetched, FetchedPermissions = FetchedPermissions, NothingDeleted = DeletesWait && _mayDelete != true, TimeNotKept = _timeNotKept, PermissionsRefused = PermissionsRefused };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, FoldersCopied = _foldersCopied, FoldersMoved = _foldersMoved, FoldersRenamed = _foldersRenamed, Fetched = Fetched, FetchedPermissions = FetchedPermissions, NothingDeleted = DeletesWait && _mayDelete != true, TimeNotKept = _timeNotKept, PermissionsRefused = PermissionsRefused, NotCome = _notCome.Count > 0 ? [new CopyAgain(_notCome, _options)] : [] };
     }
 
     /// <summary>A batch's skipped, failed or grown names, added to from several tasks at once.</summary>
-    private sealed class Problems : IEnumerable<CopyProblem>
+    /// <param name="didNotCome">The item that is named did not come, but for one that only lost its old access rules.</param>
+    private sealed class Problems(bool didNotCome = false) : IEnumerable<CopyProblem>
     {
         private readonly List<CopyProblem> _items = [];
 
         /// <summary>One of the item that is copied now, by its name in its folder: told with the folders before it.</summary>
-        public void Add(CopyProblem problem) =>
+        public void Add(CopyProblem problem)
+        {
+            if (didNotCome && problem.Reason != RulesNotKept)
+            {
+                CurrentItem.Value?.Failed = true;
+            }
+
             AddNamed(CurrentItem.Value?.Item.Within is { Length: > 0 } within ? problem with { Name = within + problem.Name } : problem);
+        }
 
         /// <summary>One whose name has its folders already.</summary>
         public void AddNamed(CopyProblem problem)
@@ -5780,6 +5997,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public List<CopyProblem> Grew { get; } = [];
 
+        public List<CopyAgain> NotCome { get; } = [];
+
         public void Add(CopyReport report)
         {
             _nothing = false;
@@ -5796,8 +6015,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
             Grew.AddRange(report.Grew);
+            NotCome.AddRange(report.NotCome);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, FoldersCopied = FoldersCopied, FoldersMoved = FoldersMoved, FoldersRenamed = FoldersRenamed, NothingDeleted = NothingDeleted, TimeNotKept = TimeNotKept, Nothing = _nothing };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, FoldersCopied = FoldersCopied, FoldersMoved = FoldersMoved, FoldersRenamed = FoldersRenamed, NothingDeleted = NothingDeleted, TimeNotKept = TimeNotKept, NotCome = NotCome, Nothing = _nothing };
     }
 }

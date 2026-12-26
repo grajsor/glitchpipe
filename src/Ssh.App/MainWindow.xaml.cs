@@ -1656,7 +1656,8 @@ public partial class MainWindow : Window, ITabDragSink
         Dictionary<SessionView, Task> starts = share.Starts;
         var ownStarts = new List<Task>();
         // A tab closed while the other windows were built does not connect; one moved to another window does.
-        foreach ((SessionView view, SavedSession session) in pending.Where(pair => AppWindows.Holding(pair.View) is not null))
+        // The tabs on the screen first: at one server only eight log in at a time, and one more on the screen (PLAN.md 3.6).
+        foreach ((SessionView view, SavedSession session) in pending.Where(pair => AppWindows.Holding(pair.View) is not null).OrderByDescending(pair => pair.View.IsShown))
         {
             Task start = StartupTabAsync(view, session);
             starts[view] = start;
@@ -4157,10 +4158,10 @@ public partial class MainWindow : Window, ITabDragSink
     private IEnumerable<SessionView> ReconnectableTabs() =>
         TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect && !view.AsksRdpLogin);
 
-    /// <summary>Reconnect All (PLAN.md 3.7): each such tab does what its own Reconnect does.</summary>
+    /// <summary>Reconnect All (PLAN.md 3.7): each such tab does what its own Reconnect does, those on the screen first.</summary>
     private void TabMenuReconnectAll_Click(object sender, RoutedEventArgs e)
     {
-        foreach (SessionView view in ReconnectableTabs().ToList())
+        foreach (SessionView view in ReconnectableTabs().OrderByDescending(view => view.IsShown).ToList())
         {
             view.ReconnectFromMenu();
         }
@@ -4980,8 +4981,9 @@ public partial class MainWindow : Window, ITabDragSink
         // A question moved in from another window remembers that window's focus (M-8);
         // a dialog this window owns (the connection form, Settings) is its own.
         // The window itself is nobody's place to type, nor is a remote desktop's surface, which only holds the keyboard
-        // until the desktop is back: then the tab has it.
+        // until the desktop is back: then the tab has it. A pill has it only for its menu, where the question was asked.
         if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element and not Window and not RdpView && ReferenceEquals(MainWindowOf(element), this) &&
+            AutomationProperties.GetAutomationId(element) != "TabPill" &&
             !InAnotherTab(element)) // the action went to another tab
         {
             _ = element.Focus();
@@ -5111,6 +5113,12 @@ public partial class MainWindow : Window, ITabDragSink
             SelectTab(info.View);
         }
     }
+
+    /// <summary>
+    /// The pill has the keyboard before its menu opens, as with the menu key: Windows' keyboard would stay with a
+    /// terminal or a command line, which then takes the menu's keys. The menu's Closed gives it back.
+    /// </summary>
+    private void TabPill_ContextMenuOpening(object sender, ContextMenuEventArgs e) => _ = ((Button)sender).Focus();
 
     private void TabPill_MouseDown(object sender, MouseButtonEventArgs e)
     {
@@ -6520,7 +6528,7 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        var openFolder = new MessageButton("Open Folder", "MessageOpenFolder");
+        var openFolder = new MessageButton("_Open Folder", "MessageOpenFolder");
         var ok = new MessageButton("OK", "MessageOk", IsDefault: true, IsCancel: true);
         ShowMessage(result.Title, MessageIcon.Info, result.Heading, result.Text, result.File is null ? [ok] : [openFolder, ok], choice =>
         {
@@ -6611,6 +6619,7 @@ public partial class MainWindow : Window, ITabDragSink
         menu.Placement = PlacementMode.Relative;
         menu.HorizontalOffset = offset.X;
         menu.VerticalOffset = offset.Y;
+        _ = TabMenuButton.Focus(); // as a press on it does: see TabPill_ContextMenuOpening
         menu.IsOpen = true;
     }
 
@@ -6648,6 +6657,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuDuplicate", keys.Text(KeyCommand.DuplicateTab));
         SetTabItemKey(menu, "TabMenuClose", keys.Text(KeyCommand.CloseTab));
         SetTabItemKey(menu, "TabMenuSelectAll", keys.Text(KeyCommand.SelectAll));
+        SetTabItemKey(menu, "TabMenuMarkText", keys.Text(KeyCommand.MarkText));
         SetTabItemKey(menu, "TabMenuForwards", keys.Text(KeyCommand.Forwards));
         SetTabItemKey(menu, "TabMenuFiles", keys.Text(KeyCommand.Files));
         SetTabItemKey(menu, "TabMenuLog", keys.Text(KeyCommand.LogToFile));
@@ -6687,6 +6697,7 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuCopy", false);
             ShowTabItem(menu, "TabMenuPaste", false);
             ShowTabItem(menu, "TabMenuSelectAll", false);
+            ShowTabItem(menu, "TabMenuMarkText", false);
             ShowTabItem(menu, "TabMenuFind", false);
             ShowTabItem(menu, "TabMenuForwards", false);
             ShowTabItem(menu, "TabMenuFiles", false);
@@ -6726,6 +6737,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowTabItem(menu, "TabMenuPaste", ssh);
         SetTabItem(menu, "TabMenuPaste", paste, null);
         ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
+        ShowTabItem(menu, "TabMenuMarkText", ssh && selectAll);
         ShowTabItem(menu, "TabMenuFind", ssh && find);
         ShowTabItem(menu, "TabMenuForwards", sshNoLocal);
         SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
@@ -6927,6 +6939,8 @@ public partial class MainWindow : Window, ITabDragSink
     private void TabMenuPaste_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.PasteFromMenu();
 
     private void TabMenuSelectAll_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.SelectAllFromMenu();
+
+    private void TabMenuMarkText_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.MarkText();
 
     private void TabMenuFind_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.OpenFind();
 
@@ -7422,6 +7436,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static readonly KeyCommand[] MenuCommands =
     [
         KeyCommand.SelectAll,
+        KeyCommand.MarkText,
         KeyCommand.ArrangeTabs,
         KeyCommand.Forwards,
         KeyCommand.Files,
@@ -7473,7 +7488,7 @@ public partial class MainWindow : Window, ITabDragSink
             _ = parent.Items.Add(new Separator());
         }
 
-        var edit = new MenuItem { Header = "Edit Commands…" };
+        var edit = new MenuItem { Header = "_Edit Commands…" };
         edit.Click += (_, _) => OpenSettings(SettingsPage.CommandsPage);
         _ = parent.Items.Add(edit);
     }
@@ -7493,6 +7508,9 @@ public partial class MainWindow : Window, ITabDragSink
         {
             case KeyCommand.SelectAll when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
                 view.SelectAllFromMenu();
+                break;
+            case KeyCommand.MarkText when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
+                view.MarkText();
                 break;
             case KeyCommand.ArrangeTabs when _active is not null:
                 OpenArrangePicker();
@@ -7533,11 +7551,14 @@ public partial class MainWindow : Window, ITabDragSink
                 {
                     sendMenu.PlacementTarget = TabMenuButton;
                     sendMenu.Placement = PlacementMode.Bottom;
+                    _ = TabMenuButton.Focus(); // as a press on it does: see TabPill_ContextMenuOpening
                     sendMenu.IsOpen = true;
                     if (sendMenu.Items.OfType<MenuItem>()
                         .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is { } send)
                     {
                         send.IsSubmenuOpen = true;
+                        send.UpdateLayout();
+                        _ = (send.Items[0] as MenuItem)?.Focus(); // the arrows and the letters are the submenu's
                     }
                 }
 

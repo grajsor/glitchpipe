@@ -19,6 +19,17 @@ file. Git has the history.
   every start. Worth another look when the WPF bug is fixed and the plain
   in-memory single file works.
 
+- **Stepping into a zip file in the file tab**, as into a folder (2026-12-27).
+  To settle first: only a zip on this PC, or one on the server too, which has to
+  be fetched or read in parts; copying out only, or also into it; what F3 does
+  on a file inside; what Enter on a zip does then, and how it is still opened in
+  its own program.
+- **Splitting up `Session.cs`** (2026-12-27): 4,450 lines, and one method,
+  `ConnectClientAsync`, of about 500 with the login, the host keys and the proxy
+  in it. Keys, forwards and the texts of connection errors can move to files of
+  their own first, then that method into its steps. Only moves, no change in what
+  the app does. `SessionView` and `MainWindow` are larger still and come after it.
+
 ## Questions
 
 None now.

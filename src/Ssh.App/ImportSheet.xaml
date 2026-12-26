@@ -59,7 +59,7 @@
                                   automation:AutomationProperties.Name="Import from"
                                   automation:AutomationProperties.AutomationId="ImportSourceCombo" />
                         <Button x:Name="ImportBrowseButton"
-                                Content="Browse…"
+                                Content="_Browse…"
                                 Margin="8,0,0,0"
                                 Visibility="Collapsed"
                                 Click="ImportBrowse_Click"
@@ -165,7 +165,7 @@
                                      automation:AutomationProperties.Name="File passphrase"
                                      automation:AutomationProperties.AutomationId="ImportFilePassphraseField" />
                         <Button x:Name="ImportDecryptButton"
-                                Content="Decrypt"
+                                Content="_Decrypt"
                                 Margin="8,0,0,0"
                                 VerticalAlignment="Center"
                                 Click="ImportDecrypt_Click"
@@ -326,7 +326,7 @@
                 <Button x:Name="ImportSessionsButton"
                         Grid.Column="1"
                         VerticalAlignment="Center"
-                        Content="Import 0 Sessions"
+                        Content="_Import 0 Sessions"
                         IsDefault="True"
                         Click="ImportSessions_Click"
                         automation:AutomationProperties.Name="Import sessions"

@@ -113,7 +113,7 @@ Windows Terminal's renderer draws every character: 24-bit colour, mouse and all.
 ### Your sessions, one keystroke away
 
 `Shift+Tab` slides out your saved sessions, with folders and a filter; the shell
-does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY or SecureCRT
+does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY, SecureCRT or `.rdp` files
 (their saved passwords stay behind). Export some to share with a colleague, or
 your whole profile to move to another PC, encrypted under a passphrase. Saved
 passwords go along unless you untick them.
@@ -250,7 +250,7 @@ cd shh
 | saved passwords | Windows Credential Manager (`ssh:…`, remote desktops `ssh:rdp:…`, proxies `ssh:proxy:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
 | session logs | `Documents\GlitchPipe logs` (a setting) |
-| copies of server files opened in an editor or viewer | `%LOCALAPPDATA%\ssh\edit` and `view`, deleted when the file tab closes; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
+| copies of server files opened in an editor or viewer, and files dropped from a mail or a zip folder | `%LOCALAPPDATA%\ssh\edit` and `view`, deleted when the file tab closes, dropped ones as soon as they are copied; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
 | downloaded updates, crash reports | `%LOCALAPPDATA%\ssh\updates`, `crash-<time>-exe-….txt` (the exception only) |
 
 </details>

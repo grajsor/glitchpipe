@@ -84,6 +84,9 @@ public partial class FilePane : UserControl
     /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
     public event Action<FilePane, IFileSide, string, IReadOnlyList<string>>? PathsDropped;
 
+    /// <summary>Files dropped that are nowhere on a disk: the program gives them only until this returns.</summary>
+    public event Action<FilePane, IFileSide, string, System.Runtime.InteropServices.ComTypes.IDataObject>? VirtualDropped;
+
     /// <summary>The side menu asked for the other side: true means the server.</summary>
     public event Action<FilePane, bool>? SideRequested;
 
@@ -1410,7 +1413,7 @@ public partial class FilePane : UserControl
             return sameTab ? DragDropEffects.Copy : DragDropEffects.None;
         }
 
-        return Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop)
+        return Side is RemoteFiles && (e.Data.GetDataPresent(DataFormats.FileDrop) || VirtualDrop.IsOffered(e))
             ? DragDropEffects.Copy
             : DragDropEffects.None;
     }
@@ -1467,10 +1470,21 @@ public partial class FilePane : UserControl
             return;
         }
 
-        if (Side is RemoteFiles && e.Data.GetDataPresent(DataFormats.FileDrop) &&
-            e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+        if (Side is not RemoteFiles)
         {
-            PathsDropped?.Invoke(this, Side, folder, paths);
+            return;
+        }
+
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+            {
+                PathsDropped?.Invoke(this, Side, folder, paths);
+            }
+        }
+        else if (e.Data is System.Runtime.InteropServices.ComTypes.IDataObject data)
+        {
+            VirtualDropped?.Invoke(this, Side, folder, data);
         }
     }
 
@@ -1545,16 +1559,16 @@ public partial class FilePane : UserControl
                 if (item.Tag is string tag && Enum.TryParse(tag, out KeyCommand command))
                 {
                     item.InputGestureText = keys.Text(command);
+                    item.IsEnabled = command switch
+                    {
+                        KeyCommand.FileCopy or KeyCommand.FileMove or KeyCommand.FileRename or KeyCommand.FileDelete or
+                            KeyCommand.FileCopyName or KeyCommand.FileNameToLine => selected,
+                        KeyCommand.FilePermissions => selected && Side is RemoteFiles,
+                        KeyCommand.FileView or KeyCommand.FileEdit => _menuRow is { Kind: FileKind.File or FileKind.Link },
+                        KeyCommand.FileNewFolder or KeyCommand.FileNewFile => !drives,
+                        _ => item.IsEnabled,
+                    };
                 }
-
-                item.IsEnabled = item.Header switch
-                {
-                    "Copy…" or "Move…" or "Rename…" or "Delete" or "Copy Name" or "Name to Command Line" => selected,
-                    "Permissions…" => selected && Side is RemoteFiles,
-                    "View" or "Edit" => _menuRow is { Kind: FileKind.File or FileKind.Link },
-                    "New Folder…" or "New File…" => !drives,
-                    _ => item.IsEnabled,
-                };
             }
         }
     }
@@ -1652,6 +1666,8 @@ public partial class FilePane : UserControl
 
     private void OpenSideMenu()
     {
+        // Before the menu, as for the favourites: the command line's window would take its keys.
+        KeepKeyboard();
         SideMenu.PlacementTarget = SideLabel;
         SideMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SideMenu.IsOpen = true;
@@ -1660,8 +1676,6 @@ public partial class FilePane : UserControl
     /// <summary>The menu by its key: on the place the pane shows, from where the arrows go on (PLAN.md 7.1).</summary>
     internal void OpenSideMenuByKey()
     {
-        // Before the menu, as for the favourites: the command line's window would take its keys.
-        KeepKeyboard();
         OpenSideMenu();
         SideMenu.UpdateLayout();
         MenuItem[] places = [.. SideMenu.Items.OfType<MenuItem>()];

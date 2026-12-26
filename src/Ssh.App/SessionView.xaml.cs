@@ -284,6 +284,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _passingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(5) };
     private bool _findOpen;
+
+    // Marking with the keyboard (MarkText). What a program does can end it in the control, which does not say so.
+    private readonly DispatcherTimer _markingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
+    private bool _marking;
+    private int _markingEndedBy; // the key that ended it, while it may still be held
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
@@ -553,6 +558,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private DispatcherTimer? _singleShiftClick;
     private int _gestureClicks;
+    private bool _gestureDragged;
     private int _lastDownTime;
     private IntPtr _firstDownPoint;
     private IntPtr _lastDownPoint;
@@ -570,6 +576,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             RunFind(step: false, forward: false);
         };
         _findFollowTimer.Tick += (_, _) => FollowFindTick();
+        _markingTimer.Tick += (_, _) => FollowMarking();
         _linkTipTimer.Tick += (_, _) => ShowLinkTip();
         Overlay.OnWindowsClose(PasteBox, () => PasteBox.IsOpen = false);
         _passingTimer.Tick += (_, _) => EndPassingWord();
@@ -753,6 +760,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 FollowFind();
                 SayUnseenRefusal();
+                LoginTurns.LookAgain();
             }
 
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
@@ -1253,6 +1261,97 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FocusTerminal();
     }
 
+    // ---------------------------------------------------- mark text
+
+    /// <summary>Mark Text: the terminal's text is marked with the keyboard until Enter copies it or Escape ends it (PLAN.md 6); again, it ends too.</summary>
+    internal void MarkText()
+    {
+        if (_marking)
+        {
+            EndMarking();
+            return;
+        }
+
+        if (_terminal is null || !TerminalCall(() => TerminalNative.MarkText(_terminal, on: true)))
+        {
+            return;
+        }
+
+        CloseFind(); // after it: the marking starts at find's current match
+        _marking = true;
+        _markingEndedBy = 0;
+        StatusText.Visibility = Visibility.Collapsed;
+        MarkingText.Visibility = Visibility.Visible;
+        Live.Announce(MarkingText);
+        _markingTimer.Start();
+        FocusTerminal();
+    }
+
+    private void EndMarking()
+    {
+        if (!_marking)
+        {
+            return;
+        }
+
+        _marking = false;
+        _markingTimer.Stop();
+        Live.Announce(MarkingText, routine: true);
+        MarkingText.Visibility = Visibility.Collapsed;
+        StatusText.Visibility = Visibility.Visible;
+        if (_terminal is not null)
+        {
+            _ = TerminalCall(() => TerminalNative.MarkText(_terminal, on: false));
+        }
+    }
+
+    private void FollowMarking()
+    {
+        if (_terminal is null || !TerminalNative.MarkKey(_terminal).Marking)
+        {
+            EndMarking();
+        }
+    }
+
+    /// <summary>
+    /// A key pressed in the terminal while marking. False for a modifier and the window's keys, which do what they
+    /// always do; any other goes no further, also one that found the marking just ended by the program.
+    /// </summary>
+    private bool MarkingKey(MSG msg)
+    {
+        int key = (int)(long)msg.wParam;
+        if (IsModifierKey(key))
+        {
+            return false;
+        }
+
+        if (key == VkEscape || (key == VkReturn && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == ModifierKeys.None))
+        {
+            string? text = key == VkReturn ? TerminalNative.GetSelection(_terminal!) : null;
+            if (CopyText(text, "marking"))
+            {
+                EndMarking();
+                _markingEndedBy = key;
+                if (key == VkReturn && string.IsNullOrEmpty(text))
+                {
+                    SayInPassing("no text was marked · nothing was copied"); // the place is drawn like a marked letter
+                }
+            }
+
+            return true;
+        }
+
+        (bool marking, bool taken) = TerminalNative.MarkKey(_terminal!, key);
+        if (!marking)
+        {
+            EndMarking();
+            return true;
+        }
+
+        // Alt with a key is no text here (the control drops it), but may be Windows' (Alt+F4).
+        return taken || (msg.message == WmKeyDown && !AppSettings.Current.KeyMap.IsEverywhere(key, Keyboard.Modifiers));
+    }
+
     // ------------------------------------------------------------- find
 
     internal void OpenFind()
@@ -1262,6 +1361,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        EndMarking();
         _findOpen = true;
         KeyMap keys = AppSettings.Current.KeyMap;
         FindPrev.ToolTip = MainWindow.WithKey("older match", keys.Text(KeyCommand.FindNext)); // up the scrollback
@@ -3326,7 +3426,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string forget = IsRdp ? ForgetCertificate : "Forget Host Keys";
-        ForgetHostKeysButton.Content = forget;
+        ForgetHostKeysButton.Content = forget.Replace("get", "_get", StringComparison.Ordinal);
         AutomationProperties.SetName(ForgetHostKeysButton, forget);
         HostKeyState.Text = known;
         HostKeyStateRow.Visibility = known.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -3724,7 +3824,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ShowAdvanced(bool show)
     {
         AdvancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        AdvancedButton.Content = show ? "Hide Advanced" : "Show Advanced";
+        AdvancedButton.Content = show ? "Hide _Advanced" : "Show _Advanced";
     }
 
     /// <summary>What "default" means here, from the settings.</summary>
@@ -4671,6 +4771,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StopBusy();
         _passingTimer.Stop();
         _findFollowTimer.Stop();
+        _markingTimer.Stop();
         PasteBox.IsOpen = false;
         DetachPasteBoxWindow();
         // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
@@ -5007,6 +5108,31 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Says on the status line that the login waits for its turn at a server (PLAN.md 3.6), and
+    /// once it has come what stands there now.
+    /// </summary>
+    private Action<string?> LoginTurnLine(CancellationToken connect)
+    {
+        (string text, Brush brush) = _underPassingWord is { } under ? (under.Text, under.Brush) : (StatusText.Text, StatusText.Foreground);
+        return host => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (_disposed || !_connecting || connect.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (host is null)
+            {
+                SetStatus(text, brush);
+            }
+            else
+            {
+                SetStatus($"waiting · {LoginTurns.AtOnce} other tabs are logging in to {host}", DimBrush);
+            }
+        });
     }
 
     /// <summary>One place for the connecting state: Cancel replaces Connect while a connect runs.</summary>
@@ -5811,6 +5937,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         session.AgentSignQuestion = question => AskAgentSign(session, question);
         session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
         session.MayForwardAgent = () => AppSettings.Current.AgentForwarding;
+        session.IsOnScreen = () => _isShown;
+        session.LoginWaits = LoginTurnLine(cancellationToken);
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bridge.HoldForLog(logWanted);
         session.DataReceived += _bridge.Output;
@@ -6749,7 +6877,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else
             {
                 DisposeRdpTunnel();
-                tunnel = new Session();
+                tunnel = new Session { IsOnScreen = () => _isShown, LoginWaits = LoginTurnLine(cancel) };
                 try
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
@@ -8523,6 +8651,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (CopyText(TerminalNative.GetSelection(_terminal), "right-press-selection"))
         {
             _ = TerminalNative.TakeSelection(_terminal);
+            EndMarking();
         }
 
         return true;
@@ -8596,6 +8725,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             TracePaste("no-text", 0);
             return;
         }
+
+        EndMarking();
 
         if (asking)
         {
@@ -9066,6 +9197,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (msg.message is WmKeyDown or WmSysKeyDown)
         {
+            // The Enter or Escape that ended the marking, still held, is not for the shell either.
+            if ((int)(long)msg.wParam != _markingEndedBy || ((long)msg.lParam & KeyRepeated) == 0)
+            {
+                _markingEndedBy = 0;
+            }
+
+            if (_markingEndedBy != 0 || (_marking && MarkingKey(msg)))
+            {
+                handled = true;
+                TraceTerminalKey("filter", msg, "handled-marking", before, ScrolledBack());
+                return;
+            }
+
             // A key other than a modifier takes the hover away: the user is
             // typing, not pointing. Ctrl must keep it for a Ctrl+click.
             if (!IsModifierKey((int)(long)msg.wParam))
@@ -9140,6 +9284,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
             }
 
+            return;
+        }
+
+        if (msg.message == WmKeyUp && _markingEndedBy != 0 && (int)(long)msg.wParam == _markingEndedBy)
+        {
+            _markingEndedBy = 0;
+            handled = true;
+            return;
+        }
+
+        if (_marking && msg.message is WmChar or WmSysChar)
+        {
+            handled = true; // a character that came without its key
             return;
         }
 
@@ -9251,6 +9408,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CloseFind();
         }
 
+        // A press begins something else; a right one takes the marked text along (ConfirmSelectionCopy), also from
+        // a program that has the mouse.
+        bool confirms = _marking && msg.message is WmRButtonDown or WmRButtonDblClk;
+        if (msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk)
+        {
+            EndMarking();
+        }
+
         // A new press ends what an earlier one left open: its release went elsewhere.
         if (msg.message is WmLButtonDown or WmLButtonDblClk)
         {
@@ -9297,7 +9462,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (tracking == MouseTracking.None || _bridge.Modes.AlternateScreen)
             ? FastWheelTurns
             : 1;
-        bool programs = (!shift || turns > 1) && !_selectionGesture;
+        bool programs = (!shift || turns > 1) && !_selectionGesture && !confirms;
         if (release)
         {
             _ownButtons &= ~button;
@@ -9415,6 +9580,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
                 _gestureClicks = CountClicks(msg, doubleClick);
                 _gestureStart = msg.lParam;
+                _gestureDragged = false;
                 if (_gestureClicks >= 2)
                 {
                     // The control selects the word and its drag snaps word by
@@ -9438,6 +9604,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 if (_selectionGesture || (_ownButtons & 1) != 0)
                 {
                     GestureShift(ref msg, tracking);
+
+                    // A click marks nothing: the control would mark the letter from a quarter of its width on.
+                    _gestureDragged |= Distance(msg.lParam, _gestureStart) > AppSettings.Current.ClickDriftPixels;
+                    handled = _gestureClicks == 1 && !_gestureDragged;
                 }
 
                 return;
@@ -9462,6 +9632,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     string why = $"mouse-up copy=True clicks={_gestureClicks} drift={drift} distance={Distance(point, _gestureStart)}";
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection(why));
+                }
+                else if (_gestureDragged && _terminal is not null)
+                {
+                    _ = TerminalNative.TakeSelection(_terminal); // dragged out and back: a click after all
                 }
 
                 TraceGesture(
@@ -9772,7 +9946,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                point.Y >= client.Top && point.Y < client.Bottom;
     }
 
-    private static int Distance(IntPtr a, IntPtr b)
+    /// <summary>How far apart two mouse messages' points are, in pixels.</summary>
+    internal static int Distance(IntPtr a, IntPtr b)
     {
         int ax = (short)((long)a & 0xFFFF), ay = (short)(((long)a >> 16) & 0xFFFF);
         int bx = (short)((long)b & 0xFFFF), by = (short)(((long)b >> 16) & 0xFFFF);
@@ -9785,6 +9960,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int WmSysKeyDown = 0x104;
     private const int WmSysKeyUp = 0x105;
     private const int WmSysChar = 0x106;
+    private const long KeyRepeated = 1L << 30; // in a key message's lParam: it was down already
     private const int WmPaste = 0x302;
     private const int WmMouseMove = 0x200;
     private const int WmLButtonDown = 0x201;
@@ -9812,6 +9988,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int MkAnyButton = 0x1 | 0x2 | 0x10;
     private const int VkTab = 0x09;
     private const int VkI = 0x49;
+    private const int VkReturn = 0x0D;
+    private const int VkEscape = 0x1B;
     private const int VkShift = 0x10;
     private const int VkPrior = 0x21;
     private const int VkDown = 0x28;

@@ -18,7 +18,7 @@ modern algorithm allow-list and nothing to install.
 **In the app:** key (with or without an OpenSSH certificate), SSH agent,
 password, keyboard-interactive and Kerberos authentication; saved sessions in
 folders, with passwords in Windows Credential Manager; import from
-`~/.ssh/config`, PuTTY, SecureCRT and an export file, and export; sessions
+`~/.ssh/config`, PuTTY, SecureCRT, `.rdp` files and an export file, and export; sessions
 that connect at startup, and reopening last time's tabs; reconnect after a
 lost connection; per-session keepalive, compression, environment variables,
 commands after login, port forwarding, a proxy, a jump host, agent and X11
@@ -754,11 +754,12 @@ while its native terminal is prepared (a terminal created while its tab is in
 the background never gets WPF's `Loaded`; an RDP tab makes no terminal and is only
 laid out), then the tab of the session
 marked active on Settings' Startup page is selected (`startupActive`, at
-most one session), else the **right-most** one, and all connections start
-concurrently, so a slow host does not hold the others. A startup session with
+most one session), else the **right-most** one, and the connections start
+together, so a slow host does not hold the others; only at one server they take
+turns, eight at a time (below). A startup session with
 `open in its own window` that no recorded window holds opens there (7.2): the
 first one in the app's first window when nothing else opens in it, the others in
-windows of their own; all connections still start together. The app raises .NET's thread-pool minimum to 64 worker threads at
+windows of their own; the connections still start together. The app raises .NET's thread-pool minimum to 64 worker threads at
 start: an SSH connect blocks a pool thread, and with the default minimum (one
 per core) ten startup sessions took 2.7 s to connect where one takes 0.4 s;
 with it, 0.8 s (build VM, 8 cores). Connections start only after every
@@ -771,13 +772,28 @@ on its pill until it is shown. Command-line targets are opened the same way,
 but their first tab is selected. A background terminal created without that
 preparation fails after 15 s with `terminal could not start`. A tab that needs the
 user (no saved password, a passphrase, an unknown host key, `login as`, an RDP
-login) asks in its terminal or its RDP dialog and waits; the others carry on.
+login) asks in its terminal or its RDP dialog and waits; the others carry on, though eight
+that wait like this at one server hold up the background tabs behind them (below).
 An unknown SSH host key is asked in that tab's terminal; an RDP tab's jump
 host asks in the tab's RDP dialog, which opens when that tab is shown. With
 no startup session, the launcher drawer opens when saved
 sessions exist or cannot be read (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
 (3.1), as with `--new` and `--drawer` (7).
+
+**At most eight logins at a time at one server** (host and port; the user, 2026-12-26). OpenSSH drops connections at random
+once ten have not logged in yet (`MaxStartups 10:30:100`), so with more tabs some ended as failed. It holds for every
+SSH login the app makes: a connect, a reconnect, Reconnect All, a layout, the last tabs, startup sessions, and an RDP
+tab's jump host; tabs that share a connection log in only once. The rest follow as each one ends (0.1 s later, as the server
+counts it that much longer), a tab on the screen first, then in the order they were started; at a start and with Reconnect All the tabs on the screen begin.
+**A tab on the screen may be the ninth**, also one that already waits when it is shown, so that it does not wait behind eight
+background tabs that stand at a question; a second one waits for its turn.
+A login has its place from before the TCP connect until it has succeeded, failed or been cancelled, also while it waits for a
+password or a host key's answer, as the server counts it then too, but for two minutes at most: after that OpenSSH has
+closed it (`LoginGraceTime`). A key's passphrase and `Username:` are asked before that and take no place. On the way through jump
+hosts each host's login takes its own place there and has given it back when the next one begins; a proxy is not a server
+that logs in and has none. A tab that waits says `waiting · 8 other tabs are logging in to <host>` on its status line,
+`Cancel` and Escape end it like a connect, and the 10 s for reaching the server begin when its turn comes.
 
 **Reopen the last tabs:** `reopenTabs` (off by default) brings back every
 recorded window and every terminal tab in its place. The app writes
@@ -824,7 +840,7 @@ entry opens as its own window at its recorded placement (clamped, else, its moni
 cascaded, maximised if it was) with its tabs, layout and keyboard tab; a later window left with no
 tab closes, and the window recorded active is brought forward last. Each
 window's build phase finishes before the next starts, and only then do all the
-connections start, together. A restored window shows no start notice of its
+connections start, together (eight logins at a time at one server). A restored window shows no start notice of its
 own. A Duplicate looks back across all restored windows in reading order for
 the nearest earlier entry of its session, or of the same typed target; with none it opens as a plain
 tab on its own connection (a saved layout keeps today's rule: a saved session's lone
@@ -927,7 +943,7 @@ refusal should decide (7.1).
 - **Reconnect All** (the tab menu, from SecureCRT's File menu):
   every SSH and RDP tab in the window that shows `Reconnect` (ended, failed,
   or waiting between automatic attempts) does what its `Reconnect` does, at
-  once: after sleep or a network change, one click instead of one a tab. A
+  once (eight logins at a time at one server, 3.6): after sleep or a network change, one click instead of one a tab. A
   local program's tab is left alone (its `Restart` starts a program, not a
   connection), and so are tabs connected, connecting or waiting with their RDP login.
   Greyed when no tab shows `Reconnect`.
@@ -1113,7 +1129,9 @@ agent.
 - The status line says `agent forwarded · 1 key` or `agent forwarded · no key`
   among its details, and `agent forwarded · every key` among its warnings; with
   forwarding asked for the line is in `Warn` either way. `agent forwarding
-  refused` shows for `AllowAgentForwarding no`. A channel that arrives before
+  refused` shows for `AllowAgentForwarding no`. OpenSSH says yes to the first shell of a
+  connection that asks and no to every later one, though the agent works in them all: once one shell
+  had its yes, the no to a Duplicate is not a refusal, and its line says `agent forwarded` too. A channel that arrives before
   the success reply is refused with `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED` and
   never reaches the agent.
 - **Counting:** a connected tab with forwarding on shows the signatures the
@@ -2197,7 +2215,7 @@ and the import/export sheets: 5, 4.3 and 4.4.
 `Import…` in the drawer closes it and opens a **sheet** over the content area
 on the form's grid, its rows in one `import` section card: a `from` row
 (`from` label, the source picker, `Browse…` when the source needs a file, then
-the path), the preview table, the notes at the value edge, the `passwords` row
+the path, or `3 files in C:\rdp`, `3 files` from several folders), the preview table, the notes at the value edge, the `passwords` row
 (its `passwords` label in the label column, the checkbox at the value edge and
 the passphrase field) and the `folder` row; the message and the two actions are
 under the card, `Cancel` last. A sheet is not light-dismissed: only `Cancel`, Alt+F4, Escape or the import closes
@@ -2320,7 +2338,7 @@ unreadable one, means no offer.
   characters no host name has`.
 
 The sheet opens before it scans. Its message line says `reading ~/.ssh/config…`,
-`reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
+`reading PuTTY…`, `reading SecureCRT…` or `reading .rdp files…` while the read and plan run off the
 UI thread, and the import action stays off; Cancel or Escape drops the late
 result. SecureCRT enumeration skips reparse points, stops at 16 levels, and
 skips folders it cannot read and files over 1 MiB with one `some SecureCRT files
@@ -2564,6 +2582,33 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   its delegation. A folder with no session says `no SecureCRT sessions in …`, an
   `SSH2.ini` that cannot be read `could not read SSH2.ini`.
 
+#### `.rdp` files
+
+What Windows' Remote Desktop saves and administrators hand out. `Browse…` takes one or
+several; before that the sheet says `choose one or more files with Browse…`. Folder field
+`rdp`. Each file is one `rdp` session with a password, named as the file. The files can come from
+anyone: nothing in one is opened or started, and its signature is neither checked nor spoken of.
+
+- **Read:** UTF-16 with or without a byte-order mark, UTF-8, else Windows' ANSI code page; any line
+  ends; a line that is not `name:type:value` is skipped, and of a name that comes twice the first
+  counts. A file over 1 MiB or one that cannot be read is a refused row, `could not read: …`.
+- **Mapped:** `full address` (without it `alternate full address`; an IPv6 address with or without
+  brackets), the port in it, else `server port`, else 3389; `username`, with `domain` before it
+  (`CORP\anna`) when it has none of its own (empty: ask); `redirectclipboard`, `redirectprinters`,
+  `redirectsmartcards`; `drivestoredirect` when it is `*`, every drive, as the app's switch is (in an
+  old file without it `redirectdrives`); `audiomode` (0 here, 1 remote, 2 off) and `keyboardhook`
+  (0 here, 1 remote, 2 full screen). What a file does not say has the app's default (3.13). Size and full
+  screen are not taken: a remote desktop fits its tab.
+- **The password** in a file (`password 51`) is never taken, shown or logged.
+- **Noted,** in one note as PuTTY's, `not imported: stored password, gateway, …`: a stored
+  password, a domain without a user, an alternate address that is another one, a gateway that the file
+  uses (`gatewayusagemethod` 1 or 2), load balance info, the administrative console, a RemoteApp
+  (the session shows the whole desktop), a program to start, several monitors and the sharing of single drives, which
+  stays off: the app's switch would share them all.
+- **Refused:** no address (`no host name`), and load balance info that names a broker's
+  collection (`tsv://…`), since the file's address is then the broker's and not the desktop's:
+  `needs a connection broker · not supported`.
+
 ### 4.4 Export
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
@@ -2768,7 +2813,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search (`fileSearch`, Alt+F7), synchronise (`fileSynchronise`, no key) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -2795,7 +2840,7 @@ or OK, and `Defaults` puts the keys back too. Navigation keys are not on the
 page and keep their meaning: Escape, Enter in forms, the arrows, Backspace,
 Delete in the panes (it deletes, as F8 does; a file-tab command given Delete wins),
 Home/End, the Page keys in the panes, Tab in forms and the command line's Tab,
-the Menu key and `Shift+F10` (a drawer row's menu), typing to jump to a name,
+the Menu key and `Shift+F10` (a drawer row's menu), the letters of menus and dialogs (7), typing to jump to a name,
 Ctrl and Shift selecting rows, Alt+Up/Down moving a drawer row; so are the
 mouse's (Ctrl+wheel, Shift+wheel, right-click paste). The tab menu's commands act on the
 active tab as its menu item does, and only when that item would be enabled;
@@ -3020,7 +3065,8 @@ the defaults; a bad one, as above.
   pause, the terminal is searched again, so that new matches are coloured and
   counted; the view does not move and the current match stays the current one. The
   same after a resize or zoom, a reset, and when a program goes to the alternate
-  screen or leaves it. A search takes 6 to 30 ms with 10,000 lines of 80
+  screen or leaves it. When a very narrow terminal cuts rows at the top (below), the current match is
+  counted from the newest, so it stays the same one. A search takes 6 to 30 ms with 10,000 lines of 80
   characters and 25 to 90 ms with 32,000, and output waits for it, so the next one
   comes at the soonest after twenty times as long. A tab that is not on screen searches when it is
   shown again. Escape or `×` calls `ClearFind` (no highlight, no
@@ -3129,10 +3175,13 @@ the defaults; a bad one, as above.
   taking the mouse in between gets no half of a click. A release that never came
   here is told to the program when the mouse goes to another window, or with the next
   move that has no button down.
-  A drag may leave the terminal: the mark follows to the edge, and letting go outside copies as inside. The release of a double-click or drag copies
+  A drag marks from the letter it began on, to the left too, up to the cell edge nearest
+  to the pointer, as in Windows Terminal: half a letter is enough. Dragged out and back, it
+  is a click after all and the mark goes. It
+  may leave the terminal: the mark follows to the edge, and letting go outside copies as inside. The release of a double-click or drag copies
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than
-  `clickDriftPixels` (5 by default) is a click and copies nothing; a press
+  `clickDriftPixels` (5 by default) is a click: it marks and copies nothing; a press
   that follows a drag is a new click even inside the double-click interval
   (only a press after a click can be a double-click's second); `Ctrl+Shift+C`
   does the same, also in a tab whose connection has ended. A right press while the
@@ -3147,6 +3196,22 @@ the defaults; a bad one, as above.
   selects. The control's word rules, not the app's, decide what a delimiter
   run selects. A left press focuses the terminal itself (`FocusTerminal`), so a
   click always gives it the keyboard, posted or real.
+- **Mark Text** (`Ctrl+Shift+M`, the tab menu; 5) marks with the keyboard, in the
+  control's own mark mode, as Windows Terminal: the arrows move, by words with `Ctrl`;
+  Home and End go to the ends of the row, with `Ctrl` to the ends of the text; Page Up and
+  Page Down go a screen; with `Shift` they all mark, and `Ctrl+A` marks everything. It
+  starts at the text that is marked, at find's current match (the find bar closes), at the
+  top of a view that is scrolled back, or at the cursor; while nothing is marked its place
+  is drawn as one marked letter. Enter copies as a drag does, takes the mark away and ends it
+  (with nothing marked the line then says `no text was marked · nothing was copied`);
+  while another program holds the clipboard it goes on. Escape or the command again ends it without a copy. Meanwhile
+  nothing typed reaches the server, from an input method neither; the window's keys keep their
+  work, except those the marking uses (Shift+PageUp and Shift+PageDown). The status line's place says `marking · Enter copies ·
+  Escape ends · Shift+arrows mark`, and what the line said, or says by then, comes back after it.
+  Output goes on and the view stays, as with any marked text. It works in a tab whose connection
+  has ended, goes on when the connection ends or another tab is shown, and a program that takes the mouse changes nothing. A press of the mouse, a paste,
+  opening the find bar, a new size or font, a program that goes to the alternate screen or
+  leaves it, and output that pushes the marked text out of the history end it.
 - **Paste:** a plain right-click and `Shift`+right-click
   (`rightClickPastes` turns the plain one off), `Ctrl+Shift+V` or `Shift+Insert`,
   with nothing selected
@@ -3399,6 +3464,9 @@ the defaults; a bad one, as above.
   passphrase that a tab keeps for Duplicate and reconnect is held encrypted
   with Windows' `CryptProtectMemory` (this process only) and decrypted only
   for the moment it is used; the plain text is never kept in a string field.
+  Readable copies can still be left in memory for a while: SSH.NET and WPF's
+  password box take and give ordinary strings, which cannot be cleared, only
+  let go of.
   The connection itself drops its plain copies of each hop's
   password, passphrase and proxy password (the login request's, and the login's
   own last copy of the password it sent) as soon as that login has finished,
@@ -3425,7 +3493,7 @@ the defaults; a bad one, as above.
   badge; Windows' window menu opens from a right-click on the logo, under it
   (and with Alt+Space, unless another program has taken that key). The menu is in scope order (the user): this terminal, this
   connection, this tab, then four submenus one level deep, then the app. An
-  SSH tab's menu lists Copy, Paste, Select All, Find…; Files (SFTP),
+  SSH tab's menu lists Copy, Paste, Select All, Mark Text, Find…; Files (SFTP),
   Forwards…, Send Command ▸, Install Public Key… (2.3), Save Password (only while
   the offer to save it stands, 2.4); Duplicate Tab, Reconnect, Edit
   Session…, Close Tab; Terminal ▸ (Log to File, Scroll Page Up, Scroll Page Down,
@@ -3458,7 +3526,7 @@ the defaults; a bad one, as above.
   the window until Close, its × or Escape closes it (closing the window or
   going full screen closes it too). Items that never
   apply to the tab's kind are collapsed, and separators collapse with them.
-  The items about what a tab shows (Copy, Paste, Select All, Find…, Forwards…,
+  The items about what a tab shows (Copy, Paste, Select All, Mark Text, Find…, Forwards…,
   Files, Save Password, Log to File, Scroll Page Up and Down, Reset Screen and Scrollback, Reconnect, Edit Session…) make that tab
   active first; Duplicate Tab and Close Tab act on it without switching.
   `Send Input to All Tabs` is checkable, shows a checkmark while on, and turns relay on for the window:
@@ -3477,6 +3545,15 @@ the defaults; a bad one, as above.
   `Warn` (N counting itself). Mouse reports, focus reports and the terminal's own
   answers to a program are never relayed. Sending is off at start, and a tab
   that disconnects stops receiving until it connects again.
+  **Letters:** in an open menu a letter picks its item, and in a dialog, a sheet and the forwards card Alt and a
+  letter press a button; the letter is underlined as Windows is set, else once Alt is pressed or when the
+  menu was opened with the keyboard. No menu and no dialog uses one letter twice, and an item has the same letter
+  everywhere (the letters: SCREENS.md 6). In a dialog a letter counts only with Alt and once per press. None has
+  a letter: what the user named (a session, a folder, a layout, a command, a host), what stands in every row of a list,
+  `OK` and `Cancel` (Enter and Escape), the rename window's codes (they can be typed), and a question that can come by itself (the question card, a remote desktop's login and host key), so that
+  typing never answers it. Nor does any button in the window itself, the drawer, the find bar, the paste box and the update card:
+  Alt and a letter there, in a terminal, on the command line and in a remote desktop go where they went. A menu opened with the
+  mouse has the keys also when a terminal or the command line had the keyboard.
   Escape closes either menu and gives the active terminal the keyboard; it
   closes the question card, the dialog, a card or the find bar, in that order
   of what is open. The tab keys are the Keyboard page's defaults (5):
@@ -3821,7 +3898,8 @@ Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Si
 Again`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
 at the end, marks, compare, search and synchronise in the list of drives). `Name to Command Line` is in the row menu, after `Copy
 Path`. A new command of the file tab gets a button or a place in one of the two menus, never only a key. While one of a pane's
-menus is open the tab's keys do nothing, so Escape closes it and stops no copy.
+menus is open the tab's keys do nothing, so Escape closes it and stops no copy. It opens with the keyboard on its pane's
+row, from the command line too, and gives it back there.
 
 **Filter:** Ctrl+S (Ctrl+F only means find) opens a strip at the bottom of the pane in use, `filter`, a
 field, `3 of 14` and `×`, and the list shows only what fits as it is typed. Plain
@@ -4097,7 +4175,17 @@ stopped or nothing was copied, moved or deleted); it stays until its `×`
 or the next copy. The skipped, the failed and then the grown names are in its
 tooltip, at most 20, and under the row after `Show` (`Hide` closes the list
 again): one inside a copied, moved or deleted folder with the folders from the marked one on before it, as its
-side writes them (`site/a/index.html`, `site\a\index.html`). While the share is known the tab's badge says it: `copying 61 %`. A
+side writes them (`site/a/index.html`, `site\a\index.html`). After a copy or a move in which something failed,
+`Try Again` stands before `Show` (2026-12-26): it copies or moves only what failed, to the same place, with the same `only`, `skip` and `if it exists`. Files dropped
+from a mail or a zip folder have none: what they were copied from is gone when the copy ends.
+Of a folder that is what did not come from it, at every depth: its other files, and new ones, are left alone, and a moved
+folder goes once nothing is left in it. What was not reached when the server was gone, a copy that waited behind it too, counts as failed; a copy whose question still stood open when it was
+connected again is stopped, with those behind it. What was skipped, left out or stopped does not, nor
+does a file that came without its old access rules; a delete is not tried again. Each file is looked at anew: `overwrite`
+replaces without a question only the file that was there the first time, and asks about another one or one that has changed since; where nobody had looked yet it is as the first time. An answer given to a question, an
+`… All` too, was for that time: it is asked again. The row then tells of these files only, and has `Try Again` again while some of
+them fail. It is there as long as the row, also after a reconnect; while the server is away it says `not connected to <host> · nothing copied` (`nothing moved`) in the status and the
+row stays. While the share is known the tab's badge says it: `copying 61 %`. A
 batch of files counts the whole batch: `<name> → <folder>`, `37 % · file 12 of
 340 · 1.2 of 4 GB · 11.0 MB/s · 3 min left`. A batch with a folder in it walks
 the whole tree alongside the copy (the copy starts at once) and, once the
@@ -4511,6 +4599,27 @@ deleting the pill says `moving`/`deleting` and the close question says
 100 names in one call: Stop leaves the names after that call in place, and a
 name still there after it is tried again on its own, with its own reason (and
 its own question when the Recycle Bin cannot take it).
+
+**Dropping what is nowhere on a disk** (2026-12-27): attachments and whole mails dragged out of Outlook, and files and
+folders dragged out of a zip folder in Explorer, can be dropped on the server's pane too, on a folder's row as well: all
+that a program offers as Windows' virtual files. Where it offers real files as well, those are taken. The pointer shows
+`copy` only where the drop works: not on this PC's pane, and not while the app still reads such a drop, as it takes one at a time.
+They are first written to `<root>\<8 hex>` where F3's copies go (below), and copied from there like
+any others, with a copy's questions, progress, Stop and errors. That folder goes when the copy has ended, however it did;
+what a crash leaves goes with F3's copies, a week later at start. The program gives them only until the drop has
+returned, so it waits that long; they are read on a thread of their own, and our window goes on working. Meanwhile the row says
+`reading <name> · 12 MB`, the badge `copying`, and closing the tab asks as for a copy. When nothing came for 2 s the row
+adds ` · nothing came for 12 s`: there is no limit, since a mail program may have to fetch an attachment first. Its × and Escape stop
+it, also while the program does not answer, and then nothing is copied.
+What the program says about them is not believed. A name is taken only when every part of it is one that Windows can
+hold, with a zip's folders but never a way out of ours, and the place is looked at once more when it is written; the others are skipped with the reason.
+The second file of one name becomes `<name> (2)`, since two mails can have one subject. A file that comes with another size than was said (in the list, or by
+the file's own contents, as the list may be only roughly right), that the
+program cannot give, or whose program ends fails by name in the copy's row, `it came with another size than its program said`,
+`its program could not give it (0x80004005)` or `the program it was in has ended`, and the others are copied. Nothing at all is copied, and the status line
+says so in `Bad`, when the list cannot be read (`what was dropped cannot be read: <reason> · nothing was copied`) or is empty (`there was no
+file in what was dropped`), over 100,000 files (`too many to drop`), and when the disk would have less than 1 GB left,
+or less than half of what was free: `not enough room on C: for what was dropped`.
 
 **Dragging out:** rows from either pane can be dragged to an Explorer window
 or the desktop; it always copies, and nothing outside shh can move or delete

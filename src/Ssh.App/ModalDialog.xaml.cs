@@ -111,6 +111,7 @@ public partial class ModalDialog : Window
         };
         SizeChanged += (_, _) => Center();
         PreviewGotKeyboardFocus += (_, e) => _ = AppWindows.HoldFocus(this, e);
+        Overlay.LettersOnlyWithAlt(this);
     }
 
     /// <summary>The ×, Escape or a body Cancel: the owner decides what the cancellation means.</summary>

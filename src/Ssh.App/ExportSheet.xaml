@@ -240,7 +240,7 @@
                 <Button x:Name="ExportSessionsButton"
                         Grid.Column="1"
                         VerticalAlignment="Center"
-                        Content="Export 0 Sessions…"
+                        Content="_Export 0 Sessions…"
                         IsDefault="True"
                         Click="ExportSessions_Click"
                         automation:AutomationProperties.Name="Export sessions"

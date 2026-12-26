@@ -701,6 +701,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     public Func<bool> MayForwardAgent { get; set; } = () => true;
 
+    private static long _made;
+
+    /// <summary>Which session was made earlier: its login's turn comes earlier too (PLAN.md 3.6).</summary>
+    private readonly long _order = Interlocked.Increment(ref _made);
+
+    /// <summary>Whether its tab is on the screen, where it logs in before the others that wait; asked on any thread.</summary>
+    public Func<bool> IsOnScreen { get; set; } = () => false;
+
+    /// <summary>The host whose login waits for its turn, and null once it has come; told on any thread.</summary>
+    public Action<string?>? LoginWaits { get; set; }
+
     /// <summary>True once the user allowed every signature on this connection.</summary>
     public bool AgentSigningAllowed => _shared?.AgentSigningAllowed ?? Volatile.Read(ref _agentSigningAllowed) != 0;
 
@@ -1483,7 +1494,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             DisposeConnection(client, jumpClient, jumpKeys, keyFiles);
             DisposeHops(earlierHops);
-        });
+        })
+        {
+            ForwardsAgent = AgentForwarded,
+        };
         if (_agentSignQuestion is { } ownAsker)
         {
             // The question was set before the connection existed.
@@ -1646,6 +1660,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     refusal = NoMoreShells;
                     owner.Release();
                     return null;
+                }
+
+                if (shared.AgentForwarded)
+                {
+                    owner.ForwardsAgent = true;
                 }
 
                 shared.WatchShell(shared._shell);
@@ -2862,8 +2881,20 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // SSH.NET's cancellable connect: a cancel closes the socket while it
         // connects or reads the server's identification, where Connect() kept
         // it until its own 10 s timeout (the 2026-12-14 slow-test findings,
-        // E4), and so it does during key exchange and login (fkshh.28).
-        Task connect = Task.Run(() => client.ConnectAsync(cancellationToken), CancellationToken.None);
+        // E4), and so it does during key exchange and login (fkshh.28). It has
+        // its place at the server until that has really ended (PLAN.md 3.6).
+        Task connect = Task.Run(
+            async () =>
+            {
+                using IDisposable place = await LoginTurns.TakeAsync(
+                    string.Create(CultureInfo.InvariantCulture, $"{host}:{port}"),
+                    _order,
+                    IsOnScreen,
+                    waits => LoginWaits?.Invoke(waits ? host : null),
+                    cancellationToken).ConfigureAwait(false);
+                await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            },
+            CancellationToken.None);
         try
         {
             await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -4028,7 +4059,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
                 // Switched off since the login began: not asked for, but a Duplicate may ask later (PLAN.md 3.10).
                 AgentForwardingAsked = MayForwardAgent();
-                AgentForwarded = AgentForwardingAsked && InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
+                AgentForwarded = AgentForwardingAsked &&
+                    (InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true || _shared is { ForwardsAgent: true });
             }
 
             // X11 forwarding (PLAN.md 3.11): a one-time cookie for this
@@ -4359,6 +4391,7 @@ internal sealed class SharedClient
     private readonly object _askersGate = new();
     private readonly List<Func<SignQuestion, bool>> _askers = [];
     private int _agentSigningAllowed;
+    private bool _forwardsAgent;
     private int _count = 1;
 
     public SharedClient(SshClient client, Action lastRelease)
@@ -4368,6 +4401,16 @@ internal sealed class SharedClient
     }
 
     public SshClient Client { get; }
+
+    /// <summary>
+    /// True once the server agreed to forward the agent. OpenSSH says so to the first shell that asks and no to every
+    /// later one, though the agent works in them all (PLAN.md 3.10).
+    /// </summary>
+    public bool ForwardsAgent
+    {
+        get => Volatile.Read(ref _forwardsAgent);
+        set => Volatile.Write(ref _forwardsAgent, value);
+    }
 
     /// <summary>The live tab that answers a sign question now: the newest registered, or null.</summary>
     public Func<SignQuestion, bool>? NewestAsker

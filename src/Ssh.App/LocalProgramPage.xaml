@@ -64,7 +64,7 @@
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="SaveButton"
-                    Content="Save"
+                    Content="_Save"
                     MinWidth="96"
                     Padding="18,5"
                     IsDefault="True"

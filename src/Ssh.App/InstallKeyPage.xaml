@@ -45,7 +45,7 @@
                     Click="UseKey_Click"
                     automation:AutomationProperties.AutomationId="InstallKeyUse" />
             <Button x:Name="InstallButton"
-                    Content="Install"
+                    Content="_Install"
                     MinWidth="96"
                     Padding="18,5"
                     IsDefault="True"

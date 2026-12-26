@@ -147,6 +147,7 @@ public sealed partial class CopyQueue
                     return;
                 }
 
+                NoteMade();
                 Directory.CreateDirectory(target);
             }
 
@@ -192,6 +193,7 @@ public sealed partial class CopyQueue
         bool overwriteThis = overwriteDecision ?? item.Overwrite;
         string there = fileName;
         (long Size, DateTime Changed)? old = overwriteDecision is not null && File.Exists(destination) ? SeenHere(destination) : null;
+        NoteThere(File.Exists(destination));
         if (overwriteDecision is null && File.Exists(destination))
         {
             (long sizeThere, DateTime changedThere) = SeenHere(destination);
@@ -371,7 +373,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (!batch.Filter.IsEmpty)
+            if (!batch.Filter.IsEmpty || item.Last?.Inside is not null)
             {
                 Directory.CreateDirectory(destination);
                 IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
@@ -424,6 +426,7 @@ public sealed partial class CopyQueue
         }
 
         bool destinationExists = LocalFiles.Entry(target) is not null;
+        NoteThere(destinationExists);
         (long Size, DateTime Changed)? old = null;
         bool overwriteThis = item.Overwrite;
         if (destinationExists)
@@ -846,7 +849,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (!batch.Filter.IsEmpty)
+            if (!batch.Filter.IsEmpty || item.Last?.Inside is not null)
             {
                 if (_stopped)
                 {
@@ -902,6 +905,7 @@ public sealed partial class CopyQueue
         }
 
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+        NoteThere(found is not null);
         if (found is not null)
         {
             (SftpFileAttributes there, string? written) = await BehindLinkAsync(destination, found).ConfigureAwait(false);
@@ -1027,7 +1031,7 @@ public sealed partial class CopyQueue
     {
         IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel(), askToken).ConfigureAwait(false);
         var childItems = new List<CopyItem>(children.Count);
-        foreach (FileEntry child in children)
+        foreach ((FileEntry child, LastTime? last) in ToCopy(children))
         {
             if (!batch.Filter.Takes(child.Name, child.Kind == FileKind.Folder))
             {
@@ -1035,7 +1039,7 @@ public sealed partial class CopyQueue
                 continue;
             }
 
-            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask) { JustListed = true, Within = item.Inside });
+            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask) { JustListed = true, Within = item.Inside, Last = last });
         }
 
         return await CopyAllAsync(childItems, batch, askToken).ConfigureAwait(false);
@@ -1132,6 +1136,7 @@ public sealed partial class CopyQueue
         bool created = existing is null;
         if (created)
         {
+            NoteMade();
             await CreateServerFolderAsync(destination, source).ConfigureAwait(false);
         }
 
@@ -1228,6 +1233,7 @@ public sealed partial class CopyQueue
 
         long lookedAt = Environment.TickCount64;
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+        NoteThere(found is not null);
         bool keepOriginalUnknown = false;
         string name = entry.Name;
         string? written = destination;

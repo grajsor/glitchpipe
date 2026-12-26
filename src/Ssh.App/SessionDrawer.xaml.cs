@@ -697,7 +697,7 @@ public partial class SessionDrawer : UserControl
 
             var item = new MenuItem
             {
-                Header = title,
+                Header = "_" + title,
                 IsCheckable = true,
                 IsChecked = string.Equals(current, Path.GetFileNameWithoutExtension(program), StringComparison.OrdinalIgnoreCase),
             };
@@ -708,7 +708,7 @@ public partial class SessionDrawer : UserControl
         }
 
         _ = menu.Items.Add(new Separator());
-        var edit = new MenuItem { Header = "Edit…" };
+        var edit = new MenuItem { Header = "_Edit…" };
         AutomationProperties.SetAutomationId(edit, "LaunchEdit");
         edit.Click += (_, _) => LocalEditRequested?.Invoke();
         _ = menu.Items.Add(edit);
@@ -1236,12 +1236,12 @@ public partial class SessionDrawer : UserControl
         }
 
         ShowMenuKeys(menu);
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Favourite") is { } favorite)
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "_Favourite") is { } favorite)
         {
             favorite.IsChecked = session.Favorite;
         }
 
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Colour") is { } colour)
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "_Colour") is { } colour)
         {
             // The session's own colour is ticked, not the folder's it may show.
             foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
@@ -1251,17 +1251,17 @@ public partial class SessionDrawer : UserControl
             }
         }
 
-        MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move To");
+        MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "_Move To");
         if (moveTo is null)
         {
             return;
         }
 
         moveTo.Items.Clear();
-        AddMoveItem(moveTo, "no folder", session, string.Empty);
+        AddMoveItem(moveTo, "_no folder", session, string.Empty);
         foreach (string folder in _store.Folders)
         {
-            AddMoveItem(moveTo, folder, session, folder);
+            AddMoveItem(moveTo, folder.Replace("_", "__", StringComparison.Ordinal), session, folder); // one alone marks an access key
         }
     }
 
@@ -1271,7 +1271,7 @@ public partial class SessionDrawer : UserControl
         {
             ShowMenuKeys(menu);
             if (RowOf(menu) is { Kind: SessionTreeRowKind.Folder } row &&
-                menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Header as string == "Colour") is { } colour)
+                menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Header as string == "_Colour") is { } colour)
             {
                 string current = _store.FolderColours.TryGetValue(row.Folder, out string? found) ? found : string.Empty;
                 foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
@@ -1291,8 +1291,8 @@ public partial class SessionDrawer : UserControl
         {
             item.InputGestureText = (item.Header as string) switch
             {
-                "Edit…" or "Rename…" => keys.Text(KeyCommand.DrawerEdit),
-                "Delete" => keys.Text(KeyCommand.DrawerDelete),
+                "_Edit…" or "_Rename…" => keys.Text(KeyCommand.DrawerEdit),
+                "_Delete" => keys.Text(KeyCommand.DrawerDelete),
                 _ => item.InputGestureText,
             };
         }
@@ -1302,7 +1302,7 @@ public partial class SessionDrawer : UserControl
     {
         var item = new MenuItem
         {
-            Header = header.Replace("_", "__", StringComparison.Ordinal), // one alone marks an access key
+            Header = header,
             IsEnabled = !string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase),
         };
         item.Click += (_, _) => MoveSession(session, folder);

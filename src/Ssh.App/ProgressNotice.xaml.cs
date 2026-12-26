@@ -23,6 +23,7 @@ public partial class ProgressNotice : UserControl
     private CopyProgress? _progress;
 
     private IReadOnlyList<CopyProblem> _problems = [];
+    private IReadOnlyList<CopyAgain> _notCome = [];
     private double _share;
 
     public ProgressNotice()
@@ -35,6 +36,9 @@ public partial class ProgressNotice : UserControl
 
     /// <summary>The ×: <see cref="CanStop"/> says whether it stops the work or closes the row.</summary>
     public event Action? CloseRequested;
+
+    /// <summary>Try Again was pressed, for what did not come.</summary>
+    internal event Action<IReadOnlyList<CopyAgain>>? RetryRequested;
 
     /// <summary>True while the row shows work that its × stops.</summary>
     public bool CanStop { get; private set; }
@@ -82,6 +86,8 @@ public partial class ProgressNotice : UserControl
         ArgumentNullException.ThrowIfNull(report);
         bool failed = report.Failed.Count > 0;
         ShowDone(report.Summary, [.. report.Skipped, .. report.Failed, .. report.Grew], failed);
+        _notCome = report.NotCome;
+        RetryButton.Visibility = _notCome.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!failed && (report.Stopped || report.DidNothing))
         {
             return; // stopped, all skipped or left out: neither a tick nor a failure
@@ -137,6 +143,7 @@ public partial class ProgressNotice : UserControl
     {
         _progress = null;
         _problems = [];
+        _notCome = [];
         CanStop = running;
         Say(MainText, string.Empty);
         ShowDetail(string.Empty, percent: false);
@@ -144,6 +151,7 @@ public partial class ProgressNotice : UserControl
         Mark.Visibility = Visibility.Collapsed;
         Mark.Text = string.Empty;
         MainText.ToolTip = null;
+        RetryButton.Visibility = Visibility.Collapsed;
         ShowButton.Visibility = Visibility.Collapsed;
         OpenList(false);
         Frame.ClearValue(Border.BorderBrushProperty);
@@ -247,6 +255,8 @@ public partial class ProgressNotice : UserControl
         ListArea.ScrollToTop();
         ShowButton.Content = open ? "Hide" : "Show";
     }
+
+    private void RetryButton_Click(object sender, RoutedEventArgs e) => RetryRequested?.Invoke(_notCome);
 
     private void ShowButton_Click(object sender, RoutedEventArgs e) => OpenList(ListArea.Visibility != Visibility.Visible);
 

@@ -91,7 +91,12 @@ public static class PuttyImport
             }
         }
 
-        byte[] raw = [.. bytes];
+        return Utf8OrAnsi([.. bytes]);
+    }
+
+    /// <summary>The text of <paramref name="raw"/>: UTF-8 when it is that, else Windows' ANSI code page.</summary>
+    internal static string Utf8OrAnsi(byte[] raw)
+    {
         try
         {
             return new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(raw);

@@ -301,7 +301,7 @@ and `AboutDialog`; their title and close ids are the caller's.
 The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 `≡` and by a pill's right-click or menu key, in scope order (PLAN.md 7). An
 SSH tab's items: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select
-All`, `Find…` (`Ctrl+Shift+F`); a separator; `Files (SFTP)`, `Forwards…`,
+All`, `Mark Text` (`Ctrl+Shift+M`), `Find…` (`Ctrl+Shift+F`); a separator; `Files (SFTP)`, `Forwards…`,
 `Send Command ▸`, `Install Public Key…`, `Save Password` (only while the save
 offer stands, 7.9); a separator; `Duplicate Tab`
 (`Ctrl+Shift+D`), `Reconnect`, `Edit Session…`, `Full Screen` (a connected RDP
@@ -321,6 +321,29 @@ hidden items follow DESIGNGUIDE 6, Menus.
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a
 session's and a folder's menus, `Move To`'s submenu of `no folder` and the
 folders, and `Colour`).
+
+### Access keys
+
+The rule is DESIGNGUIDE 8, what has none PLAN.md 7. The letters:
+
+| Where | Letters |
+|---|---|
+| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **N** New Window, **G** Settings…, **O** About, **X** Exit |
+| its submenus | Send Command: **E** Edit Commands…; Terminal: **L** Log to File, **U** Scroll Page Up, **D** Scroll Page Down, **R** Reset Screen and Scrollback; All Tabs: **S** Send Input to All Tabs, **L** Leave This Tab Out, **R** Reconnect All, **J** Join All Tabs, **A** Arrange Tabs…; Layouts: **S** Save Layout…; Sessions: **I** Import…, **E** Export… |
+| a session's menu | **O** Open, **T** Open in New Tab, **E** Edit…, **U** Duplicate, **F** Favourite, **C** Colour, **M** Move To (**N** no folder), **A** Sort A–Z, **Z** Sort Z–A, **D** Delete |
+| a folder's, a layout's | **R** Rename…, **C** Colour, **A** Sort A–Z, **Z** Sort Z–A, **F** Sort Folders A–Z, **D** Delete Folder; **O** Open, **R** Rename…, **D** Delete |
+| Colour | **N** none, **R** red, **A** amber, **G** green, **B** blue, **V** violet |
+| the drawer's `⋯` and `▾` | **F** New Folder…, **I** Import…, **E** Export…, **G** Settings…; **P** PowerShell, **W** Windows PowerShell, **C** Command Prompt, **E** Edit… |
+| a pane's `≡` | **F** Filter…, **S** Search…, **C** Compare With the Other Side, **Y** Synchronise…, **M** Mark by Pattern…, **U** Unmark by Pattern…, **T** Turn the Marks Around, **B** Back, **W** Forward, **A** Same Folder on Both Sides, **P** Swap the Sides, **R** Read Again |
+| a row's menu | **V** View, **E** Edit, **C** Copy…, **M** Move…, **R** Rename…, **D** Delete, **N** Copy Name, **A** Copy Path, **L** Name to Command Line, **P** Permissions…, **F** New Folder…, **I** New File… |
+| the star's, the drives', the viewer's | **A** Add, **R** Remove; each drive's letter; **C** Copy, **A** Select All |
+| the connection form | **C** Connect, **S** Save, **V** Save & Connect, **A** Show and Hide Advanced, **B** Browse…, **G** Forget Host Keys and Forget Certificate, **P** Forget Saved Password, **K** Ask Again, **L** Look Up, **F** Forget (the proxy's password), **W** Edit Forwards… |
+| the forwards card and its page | **D** Add, **S** Save to Session, **C** Close, **N** Done |
+| Settings | **A** Apply, **T** Defaults, on their pages **F** Default (delimiters), **P** Play, **B** Browse… (**R** the viewer's), **D** Add, **U** Up, **W** Down, **M** Make Active, **R** Remove, **B** Put Back Every Key |
+| import, export | **I** Import …, **B** Browse…, **D** Decrypt; **E** Export …, then **O** Open Folder |
+| rename, search | **R** Rename, **U** Undo, **S** Save, **D** Delete, **C** Close; **S** Search, **G** Go There, **V** View, **C** Close; in both **T** Stop |
+| synchronise | **S** Start; asked: **C** Copy, **D** Delete or Copy and Delete, **B** Back |
+| the other dialogs | **C** Copy or **M** Move; **M** Mark or **U** Unmark; **C** Change (permissions); **M** Make Key; **I** Install, **U** Use Key for …; **S** Save (local program); **C** Close (About), **B** Back (licences) |
 
 ### Badges
 
@@ -851,8 +874,10 @@ message                                   [Import 3 Sessions] [Cancel]
 - A sheet (section 4) over the whole content area, not light-dismissed. Its
   rows are in one section card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
   Cards); the message and the two buttons are under the card.
-- `from` is a `FormRow`: the 336 name combo, `Browse…` 8 after it (for a file
-  source), the path 8 after that.
+- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `shh export file`, `PuTTY`,
+  `SecureCRT`, `.rdp files`), `Browse…` 8 after it (for a file
+  source), the path 8 after that, or `3 files in C:\rdp` for several `.rdp` files
+  (`3 files` when their folders differ).
 - The table is section 6's, in a 1 px `Line` frame with radius 4 (not a
   card: a card is not nested in the section card): the checkbox column, then name, folder, host, port,
   user, auth and key, which share its width: 56 for the port, 80 for auth, and of the
@@ -863,7 +888,8 @@ message                                   [Import 3 Sessions] [Cancel]
   only and is off and greyed when there are none. Tab stops at it, then at one row
   and at that row's box.
 - `ImportEmpty` is the `EmptyState` sentence where the first row's name would be, while
-  there are no rows: the source's note, or `no sessions in the file`.
+  there are no rows: the source's note, `choose a file with Browse…` (`choose one or more files with Browse…`
+  for `.rdp` files), or `no sessions in the file`.
 - `ImportGlobalNotes` is a `FieldNote` at the value edge. It and `ImportProfileNotes` scroll
   when they are longer than the sheet has room for, six lines in the smallest window.
 - `ImportDecryptRow` is a `FormRow` shown only for a sealed file (version 3 or 4),
@@ -970,6 +996,9 @@ zero. A tab whose account has no shell says `connected · no shell · 192.0.2.12
 text of its own right of it, in the same style, 8 px
 away: `latency · 12 ms`, `<1 ms` or `no answer`, with the lowest in its tooltip;
 hidden until there is a figure (PLAN.md 6).
+While text is marked with the keyboard, `marking · Enter copies · Escape ends ·
+Shift+arrows mark` stands in the line's place, in `Acc`. What the line says in
+passing then stands at its right end, as beside the find bar.
 The tooltip and the UI Automation `HelpText` carry the algorithms, the full
 fingerprint, the terminal type, the grid and ` · logging to <path>`:
 `connected · 192.0.2.12 · mlkem768x25519-sha256 · … · ssh-ed25519
@@ -995,7 +1024,8 @@ Its other states share the row:
 - **Waiting for its next reconnect:** the same two and `Stop` after them, 6 px
   apart, at the right end, where `Cancel` stands while it tries. In a tab too narrow
   for them, and for an open find bar, `Edit Session…` goes first, then `Reconnect`.
-- **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`.
+- **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`; `waiting · 8 other tabs
+  are logging in to …` while the login waits for its turn (PLAN.md 3.6).
 - **Find bar:** a 220 px `BarField` (down to 80 in a narrow tab), the `Aa` match-case toggle 4 px after it
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
   `BtnDown` fill), `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and
@@ -1168,8 +1198,8 @@ moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Car
 at least 32 high, 10 px before the text and 6 after the last button, buttons
 `Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
 and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
-card's bottom edge as long as the share done; while it waits only `waiting for the server · 12 s`; done, a `✓` in `Ok` or, when a file
-failed, `!`, the words and the card's border in `Bad`, then `Show`/`Hide` when there are names. The not-saved row: the border
+card's bottom edge as long as the share done; while it waits only `waiting for the server · 12 s`; while files dropped from a mail or a zip folder are read, `reading <name> · 12 MB` in `Fg`; done, a `✓` in `Ok` or, when a file
+failed, `!`, the words and the card's border in `Bad`, then `Try Again` (`FilesProgressRetry`) when a copy or move failed, and `Show`/`Hide` when there are names. The not-saved row: the border
 in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
 line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
 `Bright`, then three spaces apart `+ 2 on one side only`, `› 1 newer` and `≠ 1 differs, same time`, each

@@ -44,20 +44,20 @@
                             automation:AutomationProperties.Name="filter, compare, marks and more">
                         <Button.ContextMenu>
                             <ContextMenu x:Name="PaneMenu" Opened="PaneMenu_Opened" Closed="PaneMenu_Closed">
-                                <MenuItem Header="Filter…" Tag="FileFilter" Click="PaneMenu_Click" />
-                                <MenuItem Header="Search…" Tag="FileSearch" Click="PaneMenu_Click" />
-                                <MenuItem Header="Compare With the Other Side" Tag="FileCompare" Click="PaneMenu_Click" />
-                                <MenuItem Header="Synchronise…" Tag="FileSynchronise" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Filter…" Tag="FileFilter" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Search…" Tag="FileSearch" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Compare With the Other Side" Tag="FileCompare" Click="PaneMenu_Click" />
+                                <MenuItem Header="S_ynchronise…" Tag="FileSynchronise" Click="PaneMenu_Click" />
                                 <Separator />
-                                <MenuItem Header="Mark by Pattern…" Tag="FileMarkPattern" Click="PaneMenu_Click" />
-                                <MenuItem Header="Unmark by Pattern…" Tag="FileUnmarkPattern" Click="PaneMenu_Click" />
-                                <MenuItem Header="Turn the Marks Around" Tag="FileInvertMarks" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Mark by Pattern…" Tag="FileMarkPattern" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Unmark by Pattern…" Tag="FileUnmarkPattern" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Turn the Marks Around" Tag="FileInvertMarks" Click="PaneMenu_Click" />
                                 <Separator />
-                                <MenuItem Header="Back" Tag="FileBack" Click="PaneMenu_Click" />
-                                <MenuItem Header="Forward" Tag="FileForward" Click="PaneMenu_Click" />
-                                <MenuItem Header="Same Folder on Both Sides" Tag="FileSameFolder" Click="PaneMenu_Click" />
-                                <MenuItem Header="Swap the Sides" Tag="FileSwapSides" Click="PaneMenu_Click" />
-                                <MenuItem Header="Read Again" Tag="FileReload" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Back" Tag="FileBack" Click="PaneMenu_Click" />
+                                <MenuItem Header="For_ward" Tag="FileForward" Click="PaneMenu_Click" />
+                                <MenuItem Header="S_ame Folder on Both Sides" Tag="FileSameFolder" Click="PaneMenu_Click" />
+                                <MenuItem Header="Swa_p the Sides" Tag="FileSwapSides" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Read Again" Tag="FileReload" Click="PaneMenu_Click" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -106,20 +106,20 @@
                             </MenuItem.Header>
                         </MenuItem>
                         <Separator x:Name="RowMenuForLine" Visibility="Collapsed" />
-                        <MenuItem x:Name="RowMenuView" Header="View" Tag="FileView" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuEdit" Header="Edit" Tag="FileEdit" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuCopy" Header="Copy…" Tag="FileCopy" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuMove" Header="Move…" Tag="FileMove" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuRename" Header="Rename…" Tag="FileRename" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuDelete" Header="Delete" Tag="FileDelete" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuView" Header="_View" Tag="FileView" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuEdit" Header="_Edit" Tag="FileEdit" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuCopy" Header="_Copy…" Tag="FileCopy" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuMove" Header="_Move…" Tag="FileMove" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuRename" Header="_Rename…" Tag="FileRename" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuDelete" Header="_Delete" Tag="FileDelete" Click="RowMenu_Click" />
                         <Separator />
-                        <MenuItem x:Name="RowMenuCopyName" Header="Copy Name" Tag="FileCopyName" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuCopyPath" Header="Copy Path" Tag="FileCopyPath" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuNameToLine" Header="Name to Command Line" Tag="FileNameToLine" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuPermissions" Header="Permissions…" Tag="FilePermissions" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuCopyName" Header="Copy _Name" Tag="FileCopyName" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuCopyPath" Header="Copy P_ath" Tag="FileCopyPath" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuNameToLine" Header="Name to Command _Line" Tag="FileNameToLine" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuPermissions" Header="_Permissions…" Tag="FilePermissions" Click="RowMenu_Click" />
                         <Separator />
-                        <MenuItem x:Name="RowMenuNewFolder" Header="New Folder…" Tag="FileNewFolder" Click="RowMenu_Click" />
-                        <MenuItem x:Name="RowMenuNewFile" Header="New File…" Tag="FileNewFile" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuNewFolder" Header="New _Folder…" Tag="FileNewFolder" Click="RowMenu_Click" />
+                        <MenuItem x:Name="RowMenuNewFile" Header="New F_ile…" Tag="FileNewFile" Click="RowMenu_Click" />
                     </ContextMenu>
                 </ListView.ContextMenu>
                 <ListView.ItemContainerStyle>

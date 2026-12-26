@@ -463,7 +463,8 @@ public partial class SettingsPage : UserControl
         }
 
         HideAgentPassphrase();
-        await ReadAgentKeysAsync($"added {AgentKeyring.CommentFor(path)}").ConfigureAwait(true);
+        string name = await Task.Run(() => AgentKeyring.CommentFor(path)).ConfigureAwait(true); // a file, maybe on a share
+        await ReadAgentKeysAsync($"added {name}").ConfigureAwait(true);
         AgentKeyField.Focus();
     }
 

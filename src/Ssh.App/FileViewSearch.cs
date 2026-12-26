@@ -73,7 +73,7 @@ public partial class FileView
             return;
         }
 
-        page.ShowViewKey(KeyButtonText(AppSettings.Current.KeyMap, KeyCommand.FileView, "View"));
+        page.ShowViewKey(KeyButtonText(AppSettings.Current.KeyMap, KeyCommand.FileView, "_View"));
 
         // The Escape that closed the viewer may still be held.
         var dialog = new ModalDialog(owner, page, "search", "SearchDialog") { SkipsHeldKey = true };

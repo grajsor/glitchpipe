@@ -43,7 +43,7 @@ public partial class CopyDialogPage : UserControl
             Title = $"{verb} {ItemsText(selected, size: false)}";
         }
 
-        StartButton.Content = move ? "Move" : "Copy";
+        StartButton.Content = move ? "_Move" : "_Copy";
         ToLabel.Text = _oneItem ? "to" : "to folder";
         FiltersRow.Visibility = _oneItem && !_hasFolder ? Visibility.Collapsed : Visibility.Visible;
         OnlyField.ToolTip = move

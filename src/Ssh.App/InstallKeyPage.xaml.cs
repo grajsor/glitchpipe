@@ -42,7 +42,7 @@ public partial class InstallKeyPage : UserControl
         _sessions = sessions;
         _install = install;
         _useKey = useKeyName is null ? null : useKey;
-        UseKeyButton.Content = useKeyName is null ? string.Empty : $"Use Key for {useKeyName.Replace("_", "__", StringComparison.Ordinal)}";
+        UseKeyButton.Content = useKeyName is null ? string.Empty : $"_Use Key for {useKeyName.Replace("_", "__", StringComparison.Ordinal)}";
         KeyField.ItemsSource = _keys;
         KeyChoices.Refresh(_keys, null, _sessions());
         KeyField.DropDownOpened += (_, _) => KeyChoices.Refresh(_keys, KeyField.SelectedItem as string, _sessions());
@@ -139,7 +139,7 @@ public partial class InstallKeyPage : UserControl
         }
 
         InstallButton.Visibility = Visibility.Collapsed;
-        CancelButton.Content = "Close";
+        CancelButton.Content = "_Close";
         CancelButton.IsDefault = true;
         if (_useKey is not null && !_usesKey(path))
         {

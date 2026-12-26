@@ -214,7 +214,7 @@
                                Visibility="Collapsed"
                                automation:AutomationProperties.AutomationId="ForwardUnsaved" />
                     <Button x:Name="ForwardSave"
-                            Content="Save to Session"
+                            Content="_Save to Session"
                             Margin="12,0,0,0"
                             Click="Save_Click"
                             Visibility="Collapsed"
@@ -223,19 +223,19 @@
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="ForwardClose"
-                            Content="Close"
+                            Content="_Close"
                             Click="Close_Click"
                             automation:AutomationProperties.Name="Close forwards"
                             automation:AutomationProperties.AutomationId="ForwardClose" />
                     <Button x:Name="ForwardDone"
-                            Content="Done"
+                            Content="Do_ne"
                             Margin="8,0,0,0"
                             Visibility="Collapsed"
                             Click="Done_Click"
                             automation:AutomationProperties.Name="Done editing forwards"
                             automation:AutomationProperties.AutomationId="ForwardDone" />
                     <Button x:Name="ForwardAdd"
-                            Content="Add"
+                            Content="A_dd"
                             Margin="8,0,0,0"
                             IsDefault="True"
                             Click="Add_Click"

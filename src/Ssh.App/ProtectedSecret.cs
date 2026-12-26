@@ -9,8 +9,11 @@ namespace Ssh.App;
 /// A typed password or passphrase, encrypted in this process's memory
 /// (PLAN.md 7): Windows' <c>CryptProtectMemory</c> with
 /// <c>CRYPTPROTECTMEMORY_SAME_PROCESS</c>, in a pinned buffer padded to its
-/// 16-byte block. The plain text exists only while <see cref="Reveal"/> builds
-/// its answer; <see cref="Dispose"/> zeroes the buffer.
+/// 16-byte block; <see cref="Dispose"/> zeroes it. It spares a tab from keeping
+/// readable text for as long as it is open. It does not promise that no
+/// readable copy is left: the text comes in and goes out as a string, as
+/// SSH.NET and WPF's password box need it, and a string stays in memory until
+/// the garbage collector has reused its place.
 /// </summary>
 public sealed class ProtectedSecret : IDisposable
 {
@@ -40,7 +43,7 @@ public sealed class ProtectedSecret : IDisposable
     /// <summary>The encrypted, padded buffer; internal so the test can prove it holds no plain text.</summary>
     internal byte[] Buffer => _buffer;
 
-    /// <summary>The plain text, for the moment it is used: a copy is unprotected, read and zeroed.</summary>
+    /// <summary>The plain text, for the moment it is used: the unprotected copy of the buffer is zeroed, the string it gives is not.</summary>
     public string Reveal()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

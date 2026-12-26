@@ -116,10 +116,21 @@ public sealed class Overlay
 
         content.PreviewKeyDown += OnContentPreviewKeyDown;
         content.KeyDown += OnContentKeyDown;
+        LettersOnlyWithAlt(content);
         _mouseHookProc = OnMouseHook;
     }
 
     public bool IsOpen => _open;
+
+    /// <summary>
+    /// The letters of the buttons in a dialog, a sheet or a card work with Alt only, and once per press (PLAN.md 7).
+    /// WPF would also take a letter without Alt that no field wanted, and press again while the keys are held.
+    /// </summary>
+    internal static void LettersOnlyWithAlt(UIElement content)
+    {
+        content.TextInput += (_, e) => e.Handled = e.Text.Length > 0; // with Alt it is in SystemText
+        content.PreviewKeyDown += (_, e) => e.Handled |= e.Key == Key.System && e.SystemKey is >= Key.A and <= Key.Z && FileView.IsHeld(e);
+    }
 
     /// <summary>A sheet's window comes forward.</summary>
     public void ComeForward() => _ = _sheetWindow?.Activate();
