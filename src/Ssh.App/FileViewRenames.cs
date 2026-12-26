@@ -17,8 +17,9 @@ public partial class FileView
     private Task _renameWork = Task.CompletedTask;
 
     /// <param name="Local">This PC's folder; the server's files are asked for each time, as a reconnect replaces them.</param>
-    /// <param name="Undo">For each Rename the files it changed, with the names they had before.</param>
-    private sealed record RenameWindow(ModalDialog Dialog, RenamePage Page, bool Local, string Folder, Stack<List<(int File, string Name)>> Undo);
+    /// <param name="Undo">For each Rename the files it changed, with the names they had before and the one a lost answer may have given them.</param>
+    private sealed record RenameWindow(
+        ModalDialog Dialog, RenamePage Page, bool Local, string Folder, Stack<List<(int File, string Name, string? MayBe)>> Undo);
 
     /// <summary>Opens the window for the pane's marked files.</summary>
     private void OpenRenames(FilePane pane)
@@ -123,10 +124,10 @@ public partial class FileView
         {
             page.Begin();
             page.ShowProgress(0, undo ? window.Undo.Peek().Count : page.Planned.Count);
-            HashSet<string> there;
+            IReadOnlyList<FileEntry> folder;
             try
             {
-                there = [.. (await side.ListAsync(window.Folder).ConfigureAwait(true)).Select(entry => entry.Name)];
+                folder = await side.ListAsync(window.Folder).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -135,14 +136,14 @@ public partial class FileView
                 return;
             }
 
+            HashSet<string> there = [.. folder.Select(entry => entry.Name)];
             if (!undo && !await page.CheckAgainAsync(there).ConfigureAwait(true))
             {
                 page.End(null, 0, window.Undo.Count > 0);
                 return;
             }
 
-            // From the name it has now: one that did not go back the last time may do so all the same.
-            List<Renaming> all = undo ? [.. window.Undo.Peek().Select(one => new Renaming(one.File, page.NameNow(one.File), one.Name))] : page.Planned;
+            List<Renaming> all = undo ? ToUndo(window.Undo.Peek(), page.FilesNow, folder) : page.Planned;
             foreach (Renaming one in all)
             {
                 // Only of an undo: the others were just looked at.
@@ -152,7 +153,7 @@ public partial class FileView
             var work = new ManyRenames(side, window.Folder, IsGone, stop.Token);
             if (!stop.IsCancellationRequested)
             {
-                List<Renaming> found = all.FindAll(one => one.Problem.Length == 0);
+                List<Renaming> found = all.FindAll(one => one.Problem.Length == 0 && one.From != one.To);
                 List<(FilePane Pane, HashSet<string> Names)> marks =
                     [.. new[] { LeftPane, RightPane }.Where(pane => pane.Shows(window.Local, window.Folder)).Select(pane => (pane, pane.MarkedNames))];
                 timer.Tick += (_, _) => page.ShowProgress(work.Done, all.Count);
@@ -205,20 +206,48 @@ public partial class FileView
     }
 
     /// <summary>
-    /// What was really changed can be undone. Of an undo stays what was not reached, and a
-    /// file it left without either name; what could not have its name back does not.
+    /// What an undo gives back, from the name each file has now: one that did not go back the last time may do so all the
+    /// same. A name asked for as the connection was lost is the file's when the one it is known by is gone, no other file
+    /// of the window is known by that one, and the folder has it with the file's own size and time.
     /// </summary>
-    internal static void KeepForUndo(Stack<List<(int File, string Name)>> kept, List<Renaming> all, bool undo)
+    internal static List<Renaming> ToUndo(
+        List<(int File, string Name, string? MayBe)> kept, IReadOnlyList<FileEntry> files, IReadOnlyList<FileEntry> folder)
     {
-        List<(int File, string Name)> next;
+        HashSet<string> known = [.. files.Select(file => file.Name)];
+        var all = new List<Renaming>(kept.Count);
+        foreach ((int at, string name, string? mayBe) in kept)
+        {
+            FileEntry file = files[at];
+            string now = file.Name;
+            if (mayBe is not null && !known.Contains(mayBe) && !folder.Any(entry => entry.Name == now && entry.Size == file.Size && entry.Changed == file.Changed) &&
+                folder.Any(entry => entry.Name == mayBe && entry.Size == file.Size && entry.Changed == file.Changed))
+            {
+                now = mayBe;
+                _ = known.Add(mayBe);
+            }
+
+            all.Add(new Renaming(at, now, name));
+        }
+
+        return all;
+    }
+
+    /// <summary>
+    /// What was really changed can be undone, and what may have been. Of an undo stays what was not reached, what lost its
+    /// answer, and a file it left without either name; what could not have its name back does not, or the Rename before
+    /// this one could never be undone.
+    /// </summary>
+    internal static void KeepForUndo(Stack<List<(int File, string Name, string? MayBe)>> kept, List<Renaming> all, bool undo)
+    {
+        List<(int File, string Name, string? MayBe)> next;
         if (undo)
         {
             _ = kept.Pop();
-            next = [.. all.Where(one => one.NotReached || (one.Now != one.From && one.Now != one.To)).Select(one => (one.File, one.To))];
+            next = [.. all.Where(one => one.NotReached || one.MayBe is not null || (one.Now != one.From && one.Now != one.To)).Select(one => (one.File, one.To, one.MayBe))];
         }
         else
         {
-            next = [.. all.Where(one => one.Now != one.From).Select(one => (one.File, one.From))];
+            next = [.. all.Where(one => one.Now != one.From || one.MayBe is not null).Select(one => (one.File, one.From, one.MayBe))];
         }
 
         if (next.Count > 0)
@@ -231,7 +260,7 @@ public partial class FileView
     internal static (string Line, int Good) RenamesResult(List<Renaming> all, bool undo, bool lost)
     {
         static string Number(int number) => number.ToString("N0", CultureInfo.InvariantCulture);
-        int done = all.Count(one => one.Now == one.To);
+        int done = all.Count(one => one.Now == one.To && one.Problem.Length == 0);
         int failed = all.Count(one => one.Problem.Length > 0);
         string line = !undo ? $"{Number(done)} renamed" : done == 1 ? "1 name given back" : $"{Number(done)} names given back";
         int good = line.Length;

@@ -432,7 +432,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
                 if (await _files.ResolveLinkAsync(folderPath + "/" + entry.Name, entry, problem => Skip(problem), Channel()).ConfigureAwait(false) is { } link)
                 {
-                    items.Add(new DragItem(name, false, link.Entry.Size, link.Entry.Changed, link.Path));
+                    AddFile(link.Entry, link.Path);
                 }
 
                 return;
@@ -466,12 +466,24 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 return;
 
             case FileKind.File:
-                items.Add(new DragItem(name, false, entry.Size, entry.Changed, _files.Join(folderPath, entry.Name)));
+                AddFile(entry, _files.Join(folderPath, entry.Name));
                 return;
 
             default:
                 Skip(name, "not a file");
                 return;
+        }
+
+        void AddFile(FileEntry file, string path)
+        {
+            if (file.Size == 0 && CopyQueue.IsMadeUp(path, 0))
+            {
+                // Explorer would be told of 0 bytes, and an empty file would arrive without a word.
+                Skip(name, CopyQueue.NoTrueSize);
+                return;
+            }
+
+            items.Add(new DragItem(name, false, file.Size, file.Changed, path));
         }
     }
 
@@ -505,10 +517,13 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         {
             DragItem item = items[i];
             IntPtr entry = handle + 4 + (EntrySize * i);
-            int flags = unchecked((int)0x80000000) | 0x4 | 0x20 | 0x4000 | (item.Folder ? 0 : 0x40);
+
+            // A server may not tell the time: then Explorer is given none, and the file has the time of the copy.
+            bool timed = item.Changed != DateTime.MinValue;
+            int flags = unchecked((int)0x80000000) | 0x4 | (timed ? 0x20 : 0) | 0x4000 | (item.Folder ? 0 : 0x40);
             Marshal.WriteInt32(entry, flags);
             Marshal.WriteInt32(entry, 36, item.Folder ? 0x10 : 0x80);
-            Marshal.WriteInt64(entry, 56, item.Changed.ToFileTimeUtc());
+            Marshal.WriteInt64(entry, 56, timed ? item.Changed.ToFileTimeUtc() : 0);
             Marshal.WriteInt32(entry, 64, (int)(item.Size >> 32));
             Marshal.WriteInt32(entry, 68, (int)(item.Size & 0xFFFFFFFF));
             // cFileName is WCHAR[260]: at most 259 and the zero the clear left.

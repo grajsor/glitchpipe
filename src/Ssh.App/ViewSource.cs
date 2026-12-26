@@ -121,6 +121,7 @@ public sealed class LocalViewSource : IViewSource
     {
         _path = path;
         _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared, bufferSize: 0); // what it holds may be written anew
+        Length = _stream.Length;
     }
 
     /// <summary>Opens it off the UI thread; a failure throws from the task.</summary>
@@ -129,9 +130,10 @@ public sealed class LocalViewSource : IViewSource
 
     public string Name => Path.GetFileName(_path);
 
-    public long Length => _stream.Length;
+    /// <summary>Kept: the stream asks Windows each time, and the window's thread reads this.</summary>
+    public long Length { get; private set; }
 
-    public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.Run(() => Length, cancellationToken);
+    public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.Run(() => Length = _stream.Length, cancellationToken);
 
     public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken)
     {

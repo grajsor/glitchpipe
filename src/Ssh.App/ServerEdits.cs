@@ -85,7 +85,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     }
 
     /// <summary>
-    /// F4 on a server file: the copy in a new folder, opened in the editor; the same copy when it is already open.
+    /// F4 on a server file: the copy in a new folder, opened in the editor; the same copy when it is already open, or a
+    /// new one when that is of no use any more (<see cref="IsPastAsync"/>).
     /// <paramref name="madeNow"/>: the file has just been made, so a copy of that name is of one that is gone.
     /// </summary>
     public async Task OpenAsync(string folder, FileEntry entry, bool madeNow = false)
@@ -101,29 +102,27 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
 
         Edit? open;
-        Edit? elsewhere = null;
+        Edit? past = null;
         lock (_edits)
         {
             _edits.TryGetValue(serverPath, out open);
         }
 
-        if (open is not null && !madeNow && await LeadsElsewhereAsync(files, open).ConfigureAwait(true))
+        if (open is not null && !madeNow && await IsPastAsync(files, open).ConfigureAwait(true))
         {
-            // The folder is a link that has moved on (a release's "current"): the row is another file now.
-            elsewhere = open;
+            past = open;
         }
 
         bool coming;
         lock (_edits)
         {
-            if (_edits.TryGetValue(serverPath, out Edit? old) && (madeNow || old == elsewhere))
+            if (_edits.TryGetValue(serverPath, out open) && (madeNow || open == past))
             {
-                // Its editor may still have it: watched on under its own name, a save of it asks first, or fails.
-                _edits.Remove(serverPath);
-                _edits[$"{serverPath}\0{old.Folder}"] = old;
+                // It keeps its place until the new one is here: when that does not come, the next F4 still finds it.
+                open = null;
             }
 
-            coming = !_edits.TryGetValue(serverPath, out open) && _pending.Contains(serverPath);
+            coming = open is null && _pending.Contains(serverPath);
             if (open is null && !coming && entry.Size < MaxBytes)
             {
                 _pending.Add(serverPath);
@@ -201,7 +200,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 Folder = editFolder,
                 Copy = copy,
                 // As it was fetched: the list it was opened from can be older, and that is no change of somebody else's.
-                Known = report.Fetched is { } fetched ? entry with { Size = fetched.Size, Changed = fetched.Changed } : entry,
+                Known = report.Fetched is { } fetched
+                    ? entry with { Size = fetched.Size, Changed = fetched.Changed, Permissions = report.FetchedPermissions ?? entry.Permissions }
+                    : entry,
                 Sent = Stamp(copy),
             };
             edit.Watcher = new FileSystemWatcher(editFolder, name)
@@ -219,6 +220,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 disposed = _disposed;
                 if (!disposed)
                 {
+                    if (_edits.Remove(serverPath, out Edit? old))
+                    {
+                        // Its editor may still have it: watched on under its own name, a save of it asks first, or fails.
+                        _edits[$"{serverPath}\0{old.Folder}"] = old;
+                    }
+
                     _edits[serverPath] = edit;
                 }
 
@@ -245,7 +252,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 return;
             }
 
-            edit.Worker = Task.Run(() => WatchAsync(edit));
+            _ = Task.Run(() => WatchAsync(edit));
             Say($"editing {Called(edit)} · each save goes back to {host}", null);
             EditorLauncher.Open(copy, EditorFailed);
         }
@@ -261,19 +268,58 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    /// <summary>Whether an open edit's folder has another real path than when it was opened; false when the server cannot be asked, or does not answer soon: the copy here opens then.</summary>
-    private static async Task<bool> LeadsElsewhereAsync(RemoteFiles files, Edit edit)
+    /// <summary>
+    /// Whether an open edit's copy is not what F4 is to open: its folder is a link that has moved on (a release's
+    /// "current"), so the row is another file now; the server's file has changed, and the copy holds nothing the user
+    /// added; or the copy is gone. False when the server cannot be asked, or does not answer soon: the copy here opens then.
+    /// </summary>
+    private async Task<bool> IsPastAsync(RemoteFiles files, Edit edit)
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        // A save that runs or waits its turn has the gate, and what it changes there is no change of somebody else's; one
+        // that has ended before this has left what it saw there in Known.
+        bool saving = edit.UploadGate.CurrentCount == 0;
+        FileEntry known = edit.Known;
+        FileEntry? there = null;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2)); // for both answers
         try
         {
-            string now = await files.RealFolderAsync(edit.ServerFolder, limit.Token).ConfigureAwait(false);
-            return !IsSameFolder(now, edit);
+            if (!IsSameFolder(await files.RealFolderAsync(edit.ServerFolder, limit.Token).ConfigureAwait(false), edit))
+            {
+                return true;
+            }
+
+            there = await files.FindAsync(edit.ServerFolder, edit.Name, limit.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
         {
+            // Nothing is known of it, then.
+        }
+
+        if (!File.Exists(edit.Copy))
+        {
+            return true;
+        }
+
+        if (there is not { Kind: FileKind.File } || saving || edit.UploadGate.CurrentCount == 0 ||
+            edit.Known.Size != known.Size || edit.Known.Changed != known.Changed)
+        {
             return false;
         }
+
+        // Its permissions can be others by now.
+        edit.Known = known with { Permissions = there.Permissions };
+        if ((there.Size == known.Size && there.Changed == known.Changed) || edit.CutThere || IsLastTry(edit, there))
+        {
+            return false;
+        }
+
+        if (!IsUnsent(edit) && !HasFailure(edit) && there.Size < MaxBytes)
+        {
+            return true;
+        }
+
+        Say($"{Called(edit)} changed on {host} meanwhile · this is your copy", "Warn");
+        return false;
     }
 
     private static bool IsSameFolder(string realFolder, Edit edit) =>
@@ -513,14 +559,13 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private static void Wake(Edit edit)
     {
         Interlocked.Exchange(ref edit.LastChangeTicks, Environment.TickCount64);
-        edit.Dirty = true;
         try
         {
             edit.Wake.Release();
         }
         catch (SemaphoreFullException)
         {
-            // A save is already waiting; it reads the flag.
+            // A save is already waiting; it reads the file as it is by then.
         }
         catch (ObjectDisposedException)
         {
@@ -572,8 +617,6 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             {
                 return;
             }
-
-            edit.Dirty = false;
 
             // A failed save must not end the watch: the copy stays, and the
             // next save tries again (PLAN.md 7.1).
@@ -701,6 +744,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 : edit.CutThere
                     ? $"the last save of {name} to {host} stopped half way · replace it with your copy?"
                     : $"{name} changed on {host} since it was opened here · replace it with your copy?";
+        if (there is not null)
+        {
+            // Its permissions can be others by now, and are what it gets when it is gone later. What was opened stays that.
+            edit.Known = question is null ? there : edit.Known with { Permissions = there.Permissions };
+        }
+
         FileEntry known = edit.Known;
         if (question is not null)
         {
@@ -720,7 +769,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 // Put is only for the name being free: a file that has come there meanwhile is asked about.
                 edit.Answered = true;
                 there = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false);
-                edit.Known = there ?? edit.Known;
+                edit.Known = there is { Kind: FileKind.File } ? there : edit.Known;
                 edit.CutThere = false;
             }
         }
@@ -737,7 +786,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
                 SayIfHeldUp(queue, $"{name} is saved");
                 report = await queue.Add(
                     [new CopyItem(CopyDirection.ToServer, edit.Folder, copy, edit.ServerFolder, Overwrite: true,
-                        Expected: there is null ? null : (there.Size, there.Changed)) { ExpectedFolder = edit.RealFolder }],
+                        Expected: there is null ? null : (there.Size, there.Changed))
+                    {
+                        ExpectedFolder = edit.RealFolder,
+                        Permissions = there is null && edit.Known.Permissions.Length > 0 ? edit.Known.Permissions : null,
+                    }],
                     CopyOptions.Edit).ConfigureAwait(true);
                 if (!report.NeverBegan || ++waits == MostAttempts || edit.Stopped || Volatile.Read(ref _disposed))
                 {
@@ -765,7 +818,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
             else if (report.Stopped)
             {
-                edit.Known = known; // the stop takes a Replace back: the next save asks again
+                edit.Known = known with { Permissions = edit.Known.Permissions }; // the stop takes a Replace back: the next save asks again
             }
 
             if (!last && !edit.Stopped && !Volatile.Read(ref _disposed))
@@ -789,17 +842,30 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         edit.Sent = sending;
         edit.CutThere = false;
+
+        // What the server says of it now, or what was sent, with the permissions it had: the copy here has none, and a file
+        // that is put back later gets them.
+        FileEntry saved = copy with { Permissions = edit.Known.Permissions };
         try
         {
-            edit.Known = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) ?? copy;
+            edit.Known = await files.FindAsync(edit.ServerFolder, edit.Name).ConfigureAwait(false) ?? saved;
         }
         catch (Exception ex) when (ex is IOException or Renci.SshNet.Common.SshException or ObjectDisposedException or InvalidOperationException)
         {
-            edit.Known = copy;
+            edit.Known = saved;
         }
 
         Settled(edit);
-        Say($"{name} saved to {host} · {DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}", "Ok");
+        string time = DateTime.Now.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        if (report.PermissionsRefused)
+        {
+            Say($"{name} saved, with the server's own permissions · {time}", "Warn");
+        }
+        else
+        {
+            Say($"{name} saved to {host} · {time}", "Ok");
+        }
+
         return true;
     }
 
@@ -844,14 +910,22 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    /// <summary>The file's name, or its whole path while another file of that name is open here too.</summary>
+    /// <summary>
+    /// The file's name, or its whole path while another file of that name is open here too. An earlier copy of a file that
+    /// was fetched again says when it was opened.
+    /// </summary>
     private string Called(Edit edit)
     {
         lock (_edits)
         {
-            return FileWords.Visible(_edits.Values.Any(other => !ReferenceEquals(other, edit) && other.Name == edit.Name)
+            string name = FileWords.Visible(_edits.Values.Any(other => !ReferenceEquals(other, edit) && other.Name == edit.Name)
                 ? edit.ServerPath
                 : edit.Name);
+
+            // Pending beside it is a newer copy that is on its way.
+            return _pending.Contains(edit.ServerPath) || (_edits.TryGetValue(edit.ServerPath, out Edit? newest) && !ReferenceEquals(newest, edit))
+                ? $"{name} (opened {edit.Opened.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)})"
+                : name;
         }
     }
 
@@ -1039,6 +1113,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         public required FileEntry Known { get; set; }
 
+        /// <summary>By the clock here, to tell two copies of one file.</summary>
+        public DateTime Opened { get; } = DateTime.Now;
+
         /// <summary>The copy's (length, last write) as last sent to the server; anything else is the user's work.</summary>
         public (long Length, DateTime LastWriteUtc) Sent { get; set; }
 
@@ -1048,8 +1125,6 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         /// <summary>One upload at a time: the watcher and Save and Close share this (T67-14).</summary>
         public SemaphoreSlim UploadGate { get; } = new(1, 1);
-
-        public volatile bool Dirty;
 
         /// <summary>When the watcher last reported a change (<see cref="Environment.TickCount64"/>).</summary>
         public long LastChangeTicks;
@@ -1076,7 +1151,5 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         /// <summary>The copy's stamp when its save was answered Cancel: the watcher leaves those bytes alone.</summary>
         public (long Length, DateTime LastWriteUtc)? Declined;
-
-        public Task Worker { get; set; } = Task.CompletedTask;
     }
 }

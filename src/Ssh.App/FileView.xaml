@@ -80,19 +80,23 @@
                             Focusable="False"
                             automation:AutomationProperties.AutomationId="FilesDelete" />
                 </local:FileKeyRow>
-                <StackPanel x:Name="NameRow" Orientation="Horizontal" Visibility="Collapsed">
+                <Grid x:Name="NameRow" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <!-- The field at most 400, and what is left of a narrower tab. -->
+                        <ColumnDefinition Width="*" MaxWidth="408" />
+                    </Grid.ColumnDefinitions>
                     <TextBlock x:Name="NameLabel"
                                Style="{StaticResource Status}"
                                MaxWidth="300"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
                     <TextBox x:Name="NameField"
+                             Grid.Column="1"
                              Style="{StaticResource BarField}"
-                             Width="400"
-                             MaxWidth="400"
                              Margin="8,0,0,0"
                              automation:AutomationProperties.AutomationId="FilesName" />
-                </StackPanel>
+                </Grid>
             </Grid>
         </Grid>
 
@@ -181,6 +185,7 @@
                    Margin="12,0"
                    VerticalAlignment="Center"
                    Style="{StaticResource Status}"
+                   automation:AutomationProperties.LiveSetting="Polite"
                    automation:AutomationProperties.AutomationId="StatusLine" />
     </Grid>
 </UserControl>

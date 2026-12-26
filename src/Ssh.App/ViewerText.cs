@@ -537,25 +537,6 @@ public static class ViewerText
             .Replace('\r', '\n')
             .Replace("\n", "\r\n", StringComparison.Ordinal);
 
-    public static long LineStart(ReadOnlySpan<byte> before, long offset, ViewerEncoding encoding)
-    {
-        int perChar = encoding is ViewerEncoding.Utf16Le or ViewerEncoding.Utf16Be ? 2 : 1;
-        ReadOnlySpan<byte> tail = before.Length > LookBack ? before[^LookBack..] : before;
-        long baseOffset = offset - tail.Length;
-        for (int i = tail.Length - perChar; i >= 0; i -= perChar)
-        {
-            char character = perChar == 2
-                ? (char)(encoding == ViewerEncoding.Utf16Le ? tail[i] | (tail[i + 1] << 8) : (tail[i] << 8) | tail[i + 1])
-                : (char)tail[i];
-            if (character is '\n' or '\r')
-            {
-                return baseOffset + i + perChar;
-            }
-        }
-
-        return baseOffset == 0 ? 0 : baseOffset;
-    }
-
     /// <param name="part">The file has more than this, and only so much of it is here.</param>
     public static string Status(string name, long size, long shownEnd, ViewerEncoding encoding, bool wrap, bool part = false)
     {

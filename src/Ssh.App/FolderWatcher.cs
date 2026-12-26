@@ -61,6 +61,9 @@ internal sealed class FolderWatcher : IDisposable
 
     public string Path { get; }
 
+    /// <summary>It ended because Windows cannot watch this folder at all.</summary>
+    public bool Refused { get; private set; }
+
     /// <summary>
     /// No watcher of the app holds one of these folders, or one inside it, until the answer is disposed. Not for the
     /// window's thread: a share can take long to answer.
@@ -128,7 +131,12 @@ internal sealed class FolderWatcher : IDisposable
         watcher.Deleted += (_, _) => _changed();
         watcher.Changed += (_, _) => _changed();
         watcher.Renamed += (_, _) => _changed();
-        watcher.Error += (_, _) => _ended(this);
+        watcher.Error += (_, e) =>
+        {
+            // ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED: the drive or share has no notices, and will not have any later.
+            Refused = e.GetException() is System.ComponentModel.Win32Exception { NativeErrorCode: 1 or 50 };
+            _ended(this);
+        };
         try
         {
             watcher.EnableRaisingEvents = true;

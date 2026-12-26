@@ -7,7 +7,8 @@ namespace Ssh.App;
 /// <summary>
 /// Deletes a name on the server. A link is removed, never followed, at any depth. A folder of a
 /// synchronise (<c>seen</c>) goes only as its list showed it: each one inside is looked at once
-/// more, right before what is in it goes.
+/// more, right before what is in it goes. What fails in a folder is told with the folders before it.
+/// A folder can take long: <c>answered</c> hears of every answer inside it.
 /// </summary>
 internal static class RemoteDelete
 {
@@ -19,7 +20,8 @@ internal static class RemoteDelete
         Func<Exception, bool> gone,
         Action<string, Exception> failed,
         CancellationToken stop,
-        SeenFolder? seen = null)
+        SeenFolder? seen = null,
+        Action? answered = null)
     {
         try
         {
@@ -66,6 +68,8 @@ internal static class RemoteDelete
                 }
             }
 
+            answered?.Invoke();
+
             // In the listing's order, as before: a run of plain files goes up to
             // CopyQueue.Lanes at a time (each is one round trip, vetting F-5), a
             // folder waits for the run before it and is walked depth first, and
@@ -76,7 +80,7 @@ internal static class RemoteDelete
                 stop.ThrowIfCancellationRequested();
                 if (children[at].Folder)
                 {
-                    await RunAsync(channel, children[at].Path, children[at].Name, folder: true, gone, failed, stop, seen?.Folders[children[at].Name]).ConfigureAwait(false);
+                    await RunAsync(channel, children[at].Path, $"{name}/{children[at].Name}", folder: true, gone, failed, stop, seen?.Folders[children[at].Name], answered).ConfigureAwait(false);
                     at++;
                     continue;
                 }
@@ -87,7 +91,7 @@ internal static class RemoteDelete
                     end++;
                 }
 
-                await DeleteFilesAsync(channel, children, at, end, gone, failed, stop).ConfigureAwait(false);
+                await DeleteFilesAsync(channel, name, children, at, end, gone, failed, answered, stop).ConfigureAwait(false);
                 at = end;
             }
 
@@ -116,11 +120,13 @@ internal static class RemoteDelete
     /// </summary>
     private static async Task DeleteFilesAsync(
         SftpClient channel,
+        string folder,
         List<Child> children,
         int from,
         int to,
         Func<Exception, bool> gone,
         Action<string, Exception> failed,
+        Action? answered,
         CancellationToken stop)
     {
         var failures = new Exception?[to - from];
@@ -144,6 +150,8 @@ internal static class RemoteDelete
                     Volatile.Write(ref quit, 1);
                     throw;
                 }
+
+                answered?.Invoke();
             }
         }
 
@@ -159,7 +167,7 @@ internal static class RemoteDelete
         {
             if (failures[i] is { } ex)
             {
-                failed(children[from + i].Name, ex);
+                failed($"{folder}/{children[from + i].Name}", ex);
             }
         }
     }

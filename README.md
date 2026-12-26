@@ -258,6 +258,9 @@ cd shh
 - Servers that only offer old algorithms can't be reached: `ssh-rsa` (SHA-1) or
   DSA keys, classic Diffie-Hellman key exchange, CBC or CTR ciphers.
 - No FIDO2 security keys and no SSH host certificates.
+- A server file that is replaced or saved from an editor keeps its owner, group
+  and permissions, but not extra access rules (ACLs), so its group may then have
+  more access, nor its other names (hard links).
 - Remote Desktop has no RD Gateway and no multi-monitor mode.
 - No telnet, serial or scripting. Windows x64 only.
 

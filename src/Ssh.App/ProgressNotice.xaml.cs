@@ -95,6 +95,16 @@ public partial class ProgressNotice : UserControl
     /// <summary>A drag's skipped names. No mark: Explorer made the copy, and this says only what was left out of it.</summary>
     public void ShowSkipped(string text, IReadOnlyList<CopyProblem> problems) => ShowDone(text, problems, failed: false);
 
+    /// <summary>
+    /// Says how the work ended to a screen reader, also in the words of the last time. Not whenever the row
+    /// shows it: after an edit's transfer it shows the same result again.
+    /// </summary>
+    public void Announce()
+    {
+        Live.Announce(MainText, routine: true);
+        Live.Announce(MainText);
+    }
+
     /// <summary>Nothing to say: the row goes, and nothing of it is left to be read.</summary>
     public void Clear()
     {

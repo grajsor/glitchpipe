@@ -2750,7 +2750,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `localProgram` | (empty) | the local program (3.15), edited in the drawer's `local program` box: a command line, 0–1024 characters without control characters (`local program must be 0–1024 characters and contain no control characters`); empty is `pwsh.exe`, else `powershell.exe`, else `cmd.exe`; `%VAR%` is expanded |
 | `localFont` | (empty) | a local tab's terminal font (3.15), edited in the `local program` box: one monospace family; empty is `terminalFont` |
 | `localFontSize` | 0 | a local tab's font size in points, 6–36 (`font size must be 6–36`); 0 is `terminalFontSize` |
-| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run, a script for an interpreter (`.sh`, `.py`, `.jar`, `.ps1`, …) or one that connects or installs something (`.rdp`, `.msix`, …) is edited (its `edit` action, else Notepad), never run (7.1) |
+| `editor` | (empty) | the program a server file opens in with `F4 Edit`; empty opens it in Windows' app for its type, and in Notepad when there is none; a type Windows would run, a script for an interpreter (`.sh`, `.py`, `.jar`, `.ps1`, …) or one that connects or installs something (`.rdp`, `.msix`, …) is edited (its `edit` action, else Notepad), never run, and a web page, `.svg` or `.xml` that would open in a browser opens in Notepad (7.1) |
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `highlightKeywords` | false | colour the keywords in every terminal's output (6); the `highlight` card on the Terminal page |
@@ -3406,7 +3406,7 @@ the defaults; a bad one, as above.
   regions (`AutomationProperties.LiveSetting`); one helper raises
   `LiveRegionChanged` when a tab enters `asks`, `failed`, `closed` or
   `retrying`, and when a question appears, only for a changed announcement.
-  Never per output chunk; there is no setting to turn it off.
+  Never per output chunk; there is no setting to turn it off. In the file tab the lists and path fields are named by their side, and the end of a copy, a refusal, a failure and the loss of the connection are said once each, the copy dialog's refusal too.
 - **The bars** are slim, and the window's bottom-right corner has a resize grip
   (none while maximized), so the window is easy to resize without hitting its
   thin edge; their sizes and look are in SCREENS.md, "Window".
@@ -3535,7 +3535,7 @@ window `owner` and `group` between `size` and `changed`; `owner` and `group`
 go first as the window narrows, then `permissions`. Folders come
 first, then the column, ties by name. `..` is the first row except at the top;
 a folder ends with `\` here (a drive is `C:\`) and `/` on the server, a link with ` →`; a name's
-control characters and direction marks are shown as `\xNN` and `\uXXXX`, never
+control characters, direction marks and five characters nobody sees (such as U+200B) are shown as `\xNN` and `\uXXXX`, never
 obeyed, wherever a name or a server's message is shown (the lists, the progress
 line and its tooltip, the status line, the command line); the path field keeps
 the path as it is. Hidden names are dimmed (not on a selected row), and a folder's name is in `Acc`.
@@ -3711,7 +3711,7 @@ so two windows or two builds see each other's; one that cannot be read is kept a
 `favourites.json.bad`, the menu starts empty and the status says so. It is not in an export (5).
 
 **Compare the panes:** Shift+F2 compares the two folders shown, by name, size and
-changed time, without opening the folders in them. In each list a sign stands before
+changed time, without opening the folders in them. Both folders are read again first, `comparing…` in the status line meanwhile; when one cannot be read, another folder is opened, the panes are swapped or a row is held meanwhile, nothing is compared. In each list a sign stands before
 the name: `+` in `Ok`, only on this side; `›` in `Warn`, newer than the other one; `≠`
 in `Bad`, the same time and another size, on both sides. The older of two gets no sign; what is
 the same is in `Dim`. Times within 2 s are the same (as `overwrite older` has it).
@@ -3758,7 +3758,7 @@ then `as a number`, a field that follows the boxes and they it, and after it
   the folder before what is in it when it gains `read` or `run` for its owner, after it when it loses them.
   The status says `changing permissions · 120 done` and at the end `permissions of
   <name> changed` or `permissions of 340 names changed`, with ` · 2 failed: <name>:
-  <reason>` in `Bad` for the first; the pane then reads its folder again. A second Alt+Enter meanwhile
+  <reason>` in `Bad` for the first (inside a folder with the folders before it); the pane then reads its folder again. A second Alt+Enter meanwhile
   says `permissions are still being changed`. Escape in a list stops it when no copy runs, which it would stop first, and the status says so meanwhile, `changing permissions · 120 done · Esc stops` (` · stopping` then, until the names under way are done), and
   after it `stopped · permissions of 120 names changed`; what is changed stays so. Closing the tab stops it too. In the dialog `Cancel` and Escape change nothing.
 
@@ -3802,7 +3802,7 @@ with more than one marked opens a window `rename 4 files in <folder>` (`3 files 
   the others go on; nothing is ever replaced, and none is left with the name in between. Then the line says `4 renamed`, the window stays, the list has the new names as the old ones, and
   `Rename` stays off until something in the window is changed, so that a second press does not do it twice.
 - **Undo** gives the names back that the last `Rename` changed, as far as they are still there and the old names free, and says what it could not; again for the one before, to the names
-  the window opened with. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names, unless the window was closed
+  the window opened with. After a lost connection the folder is read first, so that a name the server changed without its answer arriving is known by the name it has, when size and time are the ones the window shows; what was not reached stays for the next Undo. `Close`, Escape or `×` closes, a rename that runs is stopped after the name it is at. The panes are read again and the marks follow to the new names, unless the window was closed
   meanwhile. When the app closes, a renaming is stopped the same way, and waited for, 5 s at most. There is no undo once it is closed.
 - **Saved:** `Save…` asks a name in the place of the list of saved ones: Enter keeps all the fields under it, one of the same name is replaced, Escape leaves it. Picking one fills the
   fields, `none` puts them back as at first, `Delete` takes the picked one away. They are in `settings.json` (`renames`), at most 50, and travel with the settings (4.4).
@@ -3858,9 +3858,10 @@ The panes notice changes on their own: this PC's folder is watched, and a
 file another program writes, renames or deletes there shows within about a
 second, read again at most every 500 ms, or every 2 s while this tab
 copies into the folder (the copy shows its `.shh-part` growing); a change waits
-while a folder is opening, a row is pressed or dragged, the path or a name is
-being typed, and while the tab is hidden (it is read when the tab is shown). The
-drives list and a folder Windows cannot watch are read only by Ctrl+R. The
+while a folder is opening, a row is pressed or dragged, the row menu is open, the path or a name is
+being typed, and while the tab is hidden (it is read when the tab is shown). What is read again for another reason (the tab is shown, a copy or a command has ended), on the server's side too,
+also leaves the rows alone while one is pressed or its menu is open, and is read once more after that (not when a name waits to be selected, after F2 or F7). A double click opens a name only when both presses were on it. The
+drives list and a folder Windows cannot watch are read again only by Ctrl+R and after a copy or a command. The
 server's folder is read again each time the file tab is shown, while it is
 connected.
 
@@ -3914,7 +3915,11 @@ skips it `not newer`.
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes, while a folder, a link or a bigger file waits for them
-and keeps its place. Reads from the server are 64 KiB each. From a server, a small file
+and keeps its place; a file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one as big there took less than a second (some servers copy the file for it), but steps
+aside when it turns out that it has to be copied. Together the files going up have no more sent and not yet confirmed than one big file has, so typing in
+the terminal stays quick. How much that is follows the server's answers: less when they come more than 100 ms later than the fastest, and when it is
+already the least and they stay slow for 2 s, the line has become slower and their time is the new normal. A new run, and one after a
+reconnect, measures afresh. Reads from the server are 64 KiB each. From a server, a small file
 starts beside others only while what they ask for comes within 15 s at the line's present speed: on a line of a few KB/s they go one or two at a time (more when they are tiny: 128 KiB in all may always be asked for), or each
 would wait behind the others for longer than an answer is waited for. A small file
 that meets one already there steps aside: when the small files in flight are
@@ -3927,13 +3932,14 @@ left`, along the bottom edge an `Acc` line as long as the share done, and a `×`
 that stops it (Escape in a list also stops it). Where the tab is too narrow for
 all of it the parts go in this order: the speed, the route, the sizes, the file
 count, the folder, the time left; the name (cut with `…` at the end), the
-percentage and the `×` always stay. While it waits for a server that did not answer the last one, the right says only `waiting for the server · 12 s`. When done the row says
+percentage and the `×` always stay. After Stop the right says `stopping · 5 s` until the copy has ended. While it waits for a server that did not answer the last one, the right says only `waiting for the server · 12 s`. When done the row says
 `CopyReport.Summary` after a `✓` in `Ok`, or after a `!` in `Bad` with the
 row's border and the words in `Bad` when a file failed (no mark when it was
 stopped or nothing was copied, moved or deleted); it stays until its `×`
 or the next copy. The skipped, the failed and then the grown names are in its
 tooltip, at most 20, and under the row after `Show` (`Hide` closes the list
-again). While the share is known the tab's badge says it: `copying 61 %`. A
+again): one inside a copied, moved or deleted folder with the folders from the marked one on before it, as its
+side writes them (`site/a/index.html`, `site\a\index.html`). While the share is known the tab's badge says it: `copying 61 %`. A
 batch of files counts the whole batch: `<name> → <folder>`, `37 % · file 12 of
 340 · 1.2 of 4 GB · 11.0 MB/s · 3 min left`. A batch with a folder in it walks
 the whole tree alongside the copy (the copy starts at once) and, once the
@@ -3951,9 +3957,10 @@ one-file copy keeps the line above. A new file is `<name>.shh-part` until it is
 whole, then renamed into place; a replaced server file is written to the part
 file too, which has the old file's permissions from the moment it is made (and
 owner and group, where the server allows; the permissions are set again after
-the upload, since an owner change and the writes clear setuid and setgid), and
+the upload, since an owner change and the writes clear setuid and setgid; when more than a second has passed since the old file was looked at they are asked for again first,
+and what was taken away meanwhile stays away; with another owner or group by then, only what both sets allow), and
 renamed over the old one, so a failed or stopped copy leaves the old file
-whole. On this PC the same: the part file has the old file's access rules before its
+whole. It is a new file: extra access rules (ACLs), which SFTP cannot tell, and other names of the same file (hard links) are not kept, and the file's group may then have more access than those rules gave it. On this PC the same: the part file has the old file's access rules before its
 first byte, those a file brought along from another folder too, so a private file
 stays private; for a link
 they are those of the file it leads to, when its drive has such rules. Where they cannot be kept (the user may not
@@ -3988,8 +3995,14 @@ When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same
 place continues from the part's length when the source's size and time are what
 they were and the part's first and last 64 KiB are the source's own (files unpacked from one archive all have one
-time); otherwise, also when the server does not let the part be read back, it starts again and replaces the part. Stop, Cancel and a
-failure on this PC's side (a full disk, a locked file) still remove the part. A
+time); otherwise, also when the server does not let the part be read back, it starts again and replaces the part. For an upload the source's own change time, which
+Windows keeps and no program puts back, must be the same too, the part must have the owner, length, changed and access time it was left with, and it goes on 1 MiB before the last byte the server confirmed (up to 4 MiB on a
+line that lets so much be on the way; with less confirmed it starts again); over a file already there the part must
+also have that file's owner, group and permissions as they are now, and the drive here must keep a change time. A move starts over, in both directions, as its original is deleted after it; so do an edit's save and a file reached through a
+link on the server. Stop, Cancel and a
+failure on this PC's side (a full disk) still remove the part. A file here that is read-only is refused before its first byte comes, `it is read-only`. When another program holds the
+new part, or the old file here, as the part is put in place, it is tried again for up to a second (once in vain, the rest of the copy no longer waits); then the item fails as `it is open in
+another program`, or as `changed meanwhile` when that program has saved the old file by then, and a downloaded part of more than 1 MiB stays, complete, so that the next copy only puts it in place (not for a move). A
 download's part is marked with the source's time when it is kept, so it
 continues after a restart too; an upload's part is remembered by its file tab, so
 it continues in the same run of the app, a reconnect included, when the part is
@@ -4033,13 +4046,16 @@ the same way; the same time with another size is skipped. Size and time of both
 are asked for right then, for the question too: the pane's list may be old (on
 the server, what is in a copied folder was listed just before, and is not asked again). An existing folder is
 continued into. A name Windows cannot hold is skipped with its
-reason, for a copy, a move and a delete alike; a selected link is followed to a
+reason, for a copy, a move and a delete alike; one that is refused because the part's ending makes it too long (more than 246 bytes on a server, 246 characters here; a folder 255) says so, `the name is too long: 246 bytes at most`, and one the server lists and then does not find, as it is not UTF-8,
+`the server does not find it by the name shown, which may not be its real one`; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
-folder are skipped `a link`, and a device or pipe is `not a file`. A file the server does not answer for
+folder are skipped `a link`, and a device or pipe is `not a file`. A plain copy to this PC of a file under `/proc` or `/sys` that states a size of 0, of 256 bytes or of one page takes what comes until its end, 16 MiB at most (else `it does not end`), and its time may change meanwhile, unless exactly the stated size came; F4, when what came is not of the size the server gives, says `the server gives no true size for it · F3 shows it`, a move the same without the last part, and a drag out leaves those of 0 bytes out with these words. A link here at the place of the copy is replaced, and the
+question and `Overwrite Older` go by the size and time of the file it leads to. A file the server does not answer for
 within a minute fails, and so may those that go beside it on the same channel when nothing of them moves either; the next ones go on over a new channel (a big upload, which goes alone, waits as long as the server needs). A server that
 leaves three in a row without an answer or a channel, while nothing moves and no other file is answered for in between, ends the copy: its row says `stopped`, and the last
-failed name is the first one left, with its folder, `left, and all after it: the server does not answer` (and each that still waited for its question, `left: the server does not answer`). The changed
-time is kept; a download stamps it on the open file before closing it, one round
+failed name is the first one left, with its folder, `left, and all after it: the server does not answer` (and each that still waited for its question, `left: the server does not answer`). A connection that goes ends it the same way, with `connection lost`; when only the file channel went, the reason the server gave stays. The changed
+time is kept (on a server within what it can hold, 1970 to 2106). A server that refuses to set it gets the file all the same, and the result says ` · the changed time could not be kept`. One that tells no time is copied from by size alone:
+the copy here has the time it was made, `Overwrite Older` skips what it cannot compare, comparing and synchronising take the same size for the same file, and a change of the same length is not noticed. A download stamps it on the open file before closing it, one round
 trip less a file on a slow share (a stamp by path cost 23 ms a file on Z: over
 VPN). On the server, a copy goes from one folder to another of the same server:
 when the server offers `copy-data` (OpenSSH 9.0 and newer) the server copies the
@@ -4078,7 +4094,9 @@ kept: it could be the same file`. Paths on the server are resolved first for
 `OnServer` items: both folders equal skips `the same folder` only when the new
 name equals the old one ignoring case; with another name a copy or move in the
 same folder works. A target equal to the item's own path or under it (at `/`
-boundaries) skips `into itself`. The
+boundaries) skips `into itself`; so does a folder copied or moved into itself between this PC and the server, when a folder of the server is open here as a network drive: a folder on the way to the target that has the
+source's name, and here also the top of a network drive, is asked, before anything is made, whether it is that one (from the server to here only when the rest of the way is in the source folder too, or it is the target itself). When the server refuses to say it, the
+copy goes on, but for a folder on a network drive; when it does not answer, the folder fails. The
 move-over-existing part probe is for equal names, ignoring case; with another
 name nothing can tell whether the two are one file (a Windows server's short
 names), so where the server has no posix rename the file there is written in
@@ -4096,7 +4114,7 @@ copy-allowed: a same-drive move is one rename, and when the rename refuses
 another drive (error 17) the item is copied child by child, the source checked
 against the copy, and the original deleted; a read-only original on another
 drive stays, with the copy kept and `copied, but the original could not be
-removed: …`. A non-empty filter makes a folder move on this PC walk matching
+removed: …`; a read-only mark on a folder, which Windows sets for those with an icon of their own, does not keep the empty folder. A non-empty filter makes a folder move on this PC walk matching
 children in the same way instead of one rename; each child is moved on its
 own so left-out files stay in place and keep their folders. Before a move that has to copy over a file already there, it opens
 the original for reading and closes it, holds the file there open with
@@ -4124,7 +4142,7 @@ PC-to-PC batches carry on untouched; no server batch starts between the stop and
 the swap, and a batch's gone only stops others while its server is still the
 current one. After each queue both panes reload; nothing is selected in the
 receiving
-pane. While copying the pill says `copying`, closing the tab asks `stop the copy
+pane. While something of a copy, move or delete has moved in the last two minutes the PC does not go to sleep by itself, on battery as Windows allows it; the screen may go dark, and the lid, the power button and Sleep do what they always do. While copying the pill says `copying`, closing the tab asks `stop the copy
 and close <title>?`, and the window's close question counts running copies, unsent edits and
 terminal tabs. The local pane works throughout. A copy's folder names from the server are
 checked before they are joined to a path here, a refused write ends its copy, a
@@ -4145,7 +4163,7 @@ connect, install or set something: `.rdp`, `.searchconnector-ms`, `.diagcab`, ap
 packages, themes, …; decided 2026-12-24) is never opened that way, here or in the local pane: its `edit` action is used, or
 Notepad when it has none. A name without an extension as Windows sees it (none,
 or one with a space in it: `README`, `release 1.2 notes`) opens in Notepad, since
-Windows would run a `README.cmd` beside it — and says
+Windows would run a `README.cmd` beside it; so does a web page, a drawing or an `.xml` (`.html`, `.htm`, `.xhtml`, `.shtml`, `.mht`, `.mhtml`, `.svg`, `.xml`) that Windows would open in a browser — and says
 `editing <name> · each save goes back to <host>`. Every save is uploaded back
 through the tab's copy queue, with the safe replace above, half a second after the
 copy goes quiet; one upload at a time, and a save during one starts one more, so
@@ -4154,12 +4172,12 @@ again in any way while a save goes up: that save starts anew with the new bytes,
 runs, F4 says `<name> opens when the running copy is done` and a save `<name> is saved when the running copy is done`; stopping the copy does not stop them, and stopping the save itself takes a Replace back. Before uploading, a server file that changed since it was
 opened (as it was when it was fetched, not as an older list showed it) or last uploaded (size or changed time) asks `<name> changed on <host>
 since it was opened here · replace it with your copy?`, and one that is gone
-asks `<name> is no longer on <host> · put your copy there?`. It is looked at once more right before it is
+asks `<name> is no longer on <host> · put your copy there?`; it gets the permissions it had when the app last saw it, from before its first byte (a server that refuses them gets the file all the same, and the line says `saved, with the server's own permissions`). It is looked at once more right before it is
 replaced: changed while the save was on its way, it asks then, but once a save: a file that changes again after the answer is a failure. What the app's own last save left there is no change of
 somebody else's: when that was cut, or its answer never came, the next one asks nothing if the file is as that save
 left it; if the app could not see how it left it, it asks `the last save of <name> to <host> stopped half way · replace it with your copy?`,
-and Cancel there keeps the row below. Two files of one name open at once are called by their whole path in every line and question,
-and questions of one tab's saves come one after the other. One that is a
+and Cancel there keeps the row below. Two files of one name open at once are called by their whole path in every line and question; of two copies of one file (fetched again since it had changed there) the earlier one also
+says when it was opened, `/etc/app.conf (opened 14:02)`. Questions of one tab's saves come one after the other. One that is a
 link now, or no file any more, is not written: the save fails as `it is a link
 now` or `it is not a file any more`, and when its folder, with every link
 followed, is another one than when it was opened, as `its folder leads
@@ -4182,7 +4200,8 @@ tab's pill shows a `Bad` `!` (a question's `Warn` one goes first) and its
 button flashes until it is, whatever the bell setting. The next save, or `Try
 Again`, tries again; a copy the editor still holds is tried every 500 ms for up to 10 s, then
 the line says `the file is in use`. F4 on a file already being edited opens the
-same copy again and downloads nothing; F4 in this PC's pane opens that file
+same copy again and downloads nothing, unless the server's file has changed since (asked, 2 s at most in all; without an answer the copy opens). Then, with nothing unsent in the copy and no save of it under way or failed, the
+file is fetched afresh into a folder of its own, and the old copy stays watched and asks before a save from it; with something unsent the copy opens and the line says `<name> changed on <host> meanwhile · this is your copy`. A copy that is no longer here is fetched again; F4 in this PC's pane opens that file
 where it is, copying and watching nothing. A link to a file is edited as the
 file it points to, under that file's name, so a save leaves the link a link; a
 folder, a link to anything else or `..` says `only a file can be edited` in

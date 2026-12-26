@@ -14,11 +14,14 @@ internal sealed class Renaming(int file, string from, string to)
     /// <summary>The name the file has now, whatever happened.</summary>
     public string Now { get; set; } = from;
 
+    /// <summary>The name it was asked to get when the connection was lost: it may have it, only the answer never came. Else null.</summary>
+    public string? MayBe { get; set; }
+
     /// <summary>Why it does not have its new name; empty when it has, and when it was not reached.</summary>
     public string Problem { get; set; } = string.Empty;
 
-    /// <summary>Neither renamed nor refused: the renaming was stopped before it.</summary>
-    public bool NotReached => Now == From && Problem.Length == 0;
+    /// <summary>Neither renamed nor refused: the renaming was stopped before it. Not one that had its name already.</summary>
+    public bool NotReached => Now == From && Now != To && Problem.Length == 0;
 }
 
 /// <summary>
@@ -174,13 +177,20 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
         {
             await side.RenameAsync(folder, one.Now, name).ConfigureAwait(false);
             one.Now = name;
+            one.MayBe = null;
             one.Problem = string.Empty;
             return true;
         }
         catch (Exception ex)
         {
             // Whatever it is, it is this name's, and the others go on.
-            Lost |= isGone(ex);
+            if (isGone(ex))
+            {
+                // The first name without an answer counts: had the server given it, whatever was asked after that was for a name no longer there.
+                Lost = true;
+                one.MayBe ??= name;
+            }
+
             one.Problem = Lost ? $"connection lost, it may be called {name} now" : ex.Message;
             return false;
         }

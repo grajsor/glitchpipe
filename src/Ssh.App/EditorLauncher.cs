@@ -15,7 +15,7 @@ public enum EditorAction
     /// <summary>The type's own <c>edit</c> action: a type Windows would otherwise run.</summary>
     Edit,
 
-    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action, or a name without an extension.</summary>
+    /// <summary>Notepad: a type Windows would run, with no <c>edit</c> action, a name without an extension, or a page that would open in a browser.</summary>
     Notepad,
 }
 
@@ -23,7 +23,8 @@ public enum EditorAction
 /// Starts the editor a server file opens in (PLAN.md 5, 7.1): the program from
 /// Settings, else Windows' app for the type, and Notepad when Windows has none.
 /// A type Windows would run (a script, a program, a shortcut) is never opened
-/// that way: its <c>edit</c> action is used, or Notepad. With
+/// that way: its <c>edit</c> action is used, or Notepad, and a web page is not
+/// shown in a browser. With
 /// <c>SSH_OPEN_EDITOR</c> set the call is written to that file instead and
 /// nothing starts, so a test sees exactly what the app asked for.
 /// </summary>
@@ -121,7 +122,8 @@ public static class EditorLauncher
     }
 
     /// <summary>How <paramref name="path"/> opens with no editor set, on this PC.</summary>
-    public static EditorAction ActionFor(string path) => ActionFor(path, Runs, HasEditVerb);
+    public static EditorAction ActionFor(string path) =>
+        OpensInBrowser(path) ? EditorAction.Notepad : ActionFor(path, Runs, HasEditVerb);
 
     /// <summary>
     /// The rule itself: a type Windows runs is edited, never opened; a name
@@ -187,6 +189,42 @@ public static class EditorLauncher
             InterpreterScripts.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
             ActsWhenOpened.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
             AssocIsDangerous(extension);
+    }
+
+    /// <summary>Types a browser shows, and nobody can edit there.</summary>
+    private static readonly string[] Pages = [".html", ".htm", ".xhtml", ".shtml", ".mht", ".mhtml", ".svg", ".xml"];
+
+    /// <summary>What can have one of <see cref="Pages"/> though another program is the default for the web.</summary>
+    private static readonly string[] Browsers =
+        ["msedge.exe", "chrome.exe", "firefox.exe", "iexplore.exe", "brave.exe", "opera.exe", "vivaldi.exe"];
+
+    /// <summary>
+    /// A web page, drawing or .xml that Windows opens in a browser; an editor somebody chose for the type stays. Its <c>edit</c>
+    /// action is not asked for: that can be a word processor's, which writes the page anew in its own way.
+    /// </summary>
+    private static bool OpensInBrowser(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return Pages.Contains(extension, StringComparer.OrdinalIgnoreCase) &&
+            ProgramFor(extension) is { } program &&
+            (string.Equals(program, ProgramFor("http"), StringComparison.OrdinalIgnoreCase) ||
+                Browsers.Contains(Path.GetFileName(program), StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The program Windows opens a type or a link with, or for an app of the Store its id; null when there is none.</summary>
+    private static string? ProgramFor(string association)
+    {
+        foreach (int what in new[] { AssociatedProgram, AssociatedApp })
+        {
+            char[] found = new char[1024];
+            int length = found.Length;
+            if (AssocQueryStringW(0, what, association, null, found, ref length) == 0 && length > 1)
+            {
+                return new string(found, 0, length - 1);
+            }
+        }
+
+        return null;
     }
 
     private static bool HasEditVerb(string path)
@@ -272,4 +310,11 @@ public static class EditorLauncher
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AssocIsDangerous(string association);
+
+    /// <summary>ASSOCSTR_EXECUTABLE and ASSOCSTR_APPID.</summary>
+    private const int AssociatedProgram = 2;
+    private const int AssociatedApp = 21;
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int AssocQueryStringW(uint flags, int what, string association, string? verb, [Out] char[] found, ref int length);
 }

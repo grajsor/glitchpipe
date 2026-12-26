@@ -73,6 +73,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private DispatcherTimer? _youngEditPaint;
 
+    /// <summary>Says the work on the row once more, with why it does not go on.</summary>
+    private Action<string>? _workWaits;
+
+    /// <summary>Shows the work that was asked for while the one before it was stopping, once that has ended.</summary>
+    private Action? _workNext;
+
     /// <summary>The row shows an edit's transfer: when that ends the row goes, or shows <see cref="_result"/> again.</summary>
     private bool _editRow;
 
@@ -214,7 +220,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // bar wider than the tab is laid out at its own width, so the row
         // would never go on two rows once its keys made it wide.
         SizeChanged += (_, e) =>
-            KeyRow.Width = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+        {
+            KeyRow.Width = NameRow.Width = Math.Max(0, e.NewSize.Width - KeyBar.Margin.Left - KeyBar.Margin.Right);
+
+            // Beside a long name there is still room to type the new one.
+            NameLabel.MaxWidth = Math.Min(300, NameRow.Width / 2);
+        };
         NameField.KeyDown += NameField_KeyDown;
         NameField.LostKeyboardFocus += NameField_LostKeyboardFocus;
 
@@ -1425,6 +1436,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _readingRow = false;
         RaiseCopyState();
         CopyRow.ShowText(text, canStop: true);
+        Action<string> waiting = waits => CopyRow.ShowText($"{text} · {waits}", canStop: true);
+        _workNext = null;
+        if (_queue?.StoppingFor is null)
+        {
+            _workWaits = waiting;
+        }
+        else
+        {
+            // It begins once the one before has ended, and that one is what stops.
+            _workNext = () =>
+            {
+                _workWaits = waiting;
+                CopyRow.ShowText(text, canStop: true);
+            };
+        }
     }
 
     private void DropRows(
@@ -1590,8 +1616,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         var question = new Question
         {
             Text = $"{FileWords.Visible(existing.Name)} is already in {FileWords.Visible(existing.Folder)}\n" +
-                $"there: {FileText.Size(existing.SizeThere)} · {existing.ChangedThere.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}\n" +
-                $"new: {FileText.Size(existing.Size)} · {existing.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}",
+                $"there: {SizeAndTime(existing.SizeThere, existing.ChangedThere)}\n" +
+                $"new: {SizeAndTime(existing.Size, existing.Changed)}",
             Action = "Overwrite",
             Tab = this,
             Source = QuestionSource.App,
@@ -1634,6 +1660,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         });
         return await answer.Task.ConfigureAwait(false);
     }
+
+    /// <summary>A server may not tell the time.</summary>
+    private static string SizeAndTime(long size, DateTime changed) => changed == DateTime.MinValue
+        ? FileText.Size(size)
+        : $"{FileText.Size(size)} · {changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
 
     private void SetAsks(bool on) => Dispatcher.Invoke(() =>
     {
@@ -1733,6 +1764,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _result = null;
         }
 
+        _workWaits = waits => ShowWork(progress with { Waits = waits });
+        ShowWork(StoppingWords() is { } words ? progress with { Waits = words } : progress);
+    }
+
+    private void ShowWork(CopyProgress progress)
+    {
         if (progress.Work == FileWork.Delete)
         {
             CopyRow.ShowText($"deleting {FileWords.Visible(progress.Name)}{(progress.Waits is { } waits ? $" · {waits}" : string.Empty)}", canStop: true);
@@ -1741,6 +1778,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         CopyRow.ShowProgress(progress);
     }
+
+    /// <summary>What was stopped can take some seconds to end, on a server that is slow or silent: null until it does.</summary>
+    private string? StoppingWords() =>
+        (int?)_queue?.StoppingFor?.TotalSeconds is > 0 and int seconds ? $"stopping · {seconds} s" : null;
 
     /// <summary>
     /// True when an edit's transfer has not run long enough to show. How long it
@@ -1899,6 +1940,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             // Else it shows when the edit's transfer is done.
             ShowLastResult();
+            CopyRow.Announce();
         }
     }
 
@@ -1936,6 +1978,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (!_copying)
         {
             _copyTargetFolder = null;
+            _workNext = null;
         }
 
         _percent = null;
@@ -1944,6 +1987,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             _result = () => CopyRow.ShowResult(report);
             ShowLastResult();
+            CopyRow.Announce();
         }
         else if (_editRow)
         {
@@ -1989,6 +2033,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (CopyRow.CanStop && _queue?.IsRunning == true)
         {
             _queue.Stop();
+            if (_workNext is not null)
+            {
+                // It was stopped before it began: then nothing is left to show but that.
+                _workNext = () => CopyRow.ShowText("stopped", canStop: false);
+            }
+
             return;
         }
 
@@ -2093,6 +2143,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _searchPage?.SayChangedTimes(now);
         }
 
+        if (CopyRow.CanStop && StoppingWords() is { } words)
+        {
+            // Asked for here, on the window's thread: said by the queue it could come after the summary, and stay.
+            _workWaits?.Invoke(words);
+        }
+        else if (CopyRow.CanStop && _workNext is { } next && _queue?.StoppingFor is null)
+        {
+            _workNext = null;
+            next();
+        }
+
         FilesState state = FilesConnection.Next(
             _files.IsConnected,
             _terminalClosed,
@@ -2160,9 +2221,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         if (_lost?.Words != words)
         {
+            bool news = _lost is null;
             _lost = (words, brush);
             _editStatus = null;
             UpdateStatus();
+            if (news)
+            {
+                // Once for a loss: what comes of it can be read there.
+                Live.Announce(StatusLine);
+            }
         }
     }
 
@@ -2568,7 +2635,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         if (_viewerOpen)
         {
-            ShowStatus(Viewer.StatusText, Viewer.HasFailed ? "Bad" : "Dim");
+            WriteStatus(Viewer.StatusText, Viewer.HasFailed ? "Bad" : "Dim");
 
             // Their names for a screen reader too.
             ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
@@ -2790,7 +2857,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if ((_activePane.LateFolder ?? OtherPane(_activePane).LateFolder) is { } late)
         {
             // Until it is there, whatever else could be said; the pane in use's first.
-            ShowStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
+            WriteStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
             _selectionStatus = StatusLine.Text;
             return;
         }
@@ -2805,13 +2872,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // not the connected line a reload of the panes would put back.
         if (_edits is { AnyOpen: true } && _editStatus is { Text.Length: > 0 } edit)
         {
-            ShowStatus(edit.Text, edit.Brush);
+            WriteStatus(edit.Text, edit.Brush);
             return;
         }
 
         (string words, string brush) = _lost ??
             (_files.IsConnected ? ($"connected · {_files.Name}", "Dim") : ($"connection lost · {_files.WhyEnded}", "Warn"));
-        ShowStatus(words + SelectionWords(_activePane), brush);
+        WriteStatus(words + SelectionWords(_activePane), brush);
         _selectionStatus = StatusLine.Text;
     }
 
@@ -2825,12 +2892,30 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The line still says what a pane could not do.</summary>
     private bool ShowsFailed => _failedStatus.Length > 0 && StatusLine.Text == _failedStatus;
 
+    /// <summary>What a command, a pane or an edit has to say; a screen reader hears what was refused or failed.</summary>
     private void ShowStatus(string text, string brush)
+    {
+        WriteStatus(text, brush);
+        if (brush is "Warn" or "Bad")
+        {
+            Live.Announce(StatusLine);
+        }
+    }
+
+    /// <summary>The line without a word to a screen reader: the usual one and the viewer's are written anew with every row the keyboard passes.</summary>
+    private void WriteStatus(string text, string brush)
     {
         // Newer than the clipboard's word, which does not come back over it.
         _heldTimer.Stop();
         _underHeld = null;
-        StatusLine.Text = FileWords.Visible(text);
+        string line = FileWords.Visible(text);
+        if (StatusLine.Text != line)
+        {
+            // What was said last is gone from the line: once more there, it is said once more.
+            Live.Announce(StatusLine, routine: true);
+        }
+
+        StatusLine.Text = line;
         StatusLine.Foreground = (Brush)(TryFindResource(brush) ?? Brushes.Gray);
         ShowWholeLine();
     }
@@ -2977,7 +3062,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 OpenFavourites(_activePane);
                 return;
             case KeyCommand.FileCompare:
-                Compare();
+                _ = CompareAsync();
                 return;
         }
     }

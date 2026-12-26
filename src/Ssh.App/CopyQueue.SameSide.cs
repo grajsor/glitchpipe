@@ -190,13 +190,15 @@ public sealed partial class CopyQueue
         (long Size, DateTime Changed)? before = LocalSource(sourcePath);
         bool overwriteThis = overwriteDecision ?? item.Overwrite;
         string there = fileName;
+        (long Size, DateTime Changed)? old = overwriteDecision is not null && File.Exists(destination) ? SeenHere(destination) : null;
         if (overwriteDecision is null && File.Exists(destination))
         {
+            (long sizeThere, DateTime changedThere) = SeenHere(destination);
             ExistingDecision existing = await DecideExistingAsync(
                 fileName,
                 item.ToFolder,
-                new FileInfo(destination).Length,
-                File.GetLastWriteTimeUtc(destination),
+                sizeThere,
+                changedThere,
                 pathThere: null,
                 entry,
                 () => Task.FromResult(before),
@@ -218,6 +220,12 @@ public sealed partial class CopyQueue
 
             overwriteThis = existing.Overwrite;
             there = existing.Name;
+            old = (sizeThere, changedThere);
+        }
+
+        if (overwriteThis)
+        {
+            RefuseReadOnly(destination, there);
         }
 
         string part = destination + ".shh-part";
@@ -274,20 +282,22 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if (moveByCopy && !keepOriginal)
+            // On the disk before the original is removed (PLAN.md 7.1).
+            if (!await PutInPlaceAsync(part, destination, overwriteThis, there, mayStay: false, flush: moveByCopy && !keepOriginal, item.Seen, old, batch, askToken).ConfigureAwait(false))
             {
-                // On the disk before the original is removed (PLAN.md 7.1).
-                LocalCopy.FlushToDisk(part);
+                DeleteLocalPart(part);
+                return;
             }
 
-            FailsAs(overwriteThis ? there : null);
-            File.Move(part, destination, overwriteThis);
-            FailsAs(null);
             batch.Written.Add(destination);
             if (!rulesKept)
             {
                 batch.Failed.Add(new CopyProblem(there, RulesNotKept));
             }
+        }
+        catch (PartStaysException)
+        {
+            throw;
         }
         catch
         {
@@ -416,11 +426,12 @@ public sealed partial class CopyQueue
         bool overwriteThis = item.Overwrite;
         if (destinationExists)
         {
+            (long sizeThere, DateTime changedThere) = SeenHere(target);
             ExistingDecision decision = await DecideExistingAsync(
                 fileName,
                 item.ToFolder,
-                new FileInfo(target).Length,
-                File.GetLastWriteTimeUtc(target),
+                sizeThere,
+                changedThere,
                 pathThere: null,
                 entry,
                 () => Task.FromResult(LocalSource(sourcePath)),
@@ -577,6 +588,103 @@ public sealed partial class CopyQueue
         catch (Exception ex)
         {
             batch.Failed.Add(new CopyProblem(entry.Name, $"copied, but the original could not be removed: {OneLine(ex.Message)}"));
+            return false;
+        }
+    }
+
+    /// <summary>Windows replaces no file that is read-only: said before the first byte comes, not after the last.</summary>
+    private static void RefuseReadOnly(string destination, string there)
+    {
+        if (SafeFile.IsReadOnly(destination))
+        {
+            FailsAs(there);
+            throw new IOException("it is read-only");
+        }
+    }
+
+    /// <summary>A part was not put in place, and is not to be removed: it is whole, and the next copy only gives it its name, or it is another copy's.</summary>
+    private sealed class PartStaysException(string message) : IOException(message);
+
+    /// <summary>
+    /// Gives a finished part the file's name here. Another program can have the part open at that moment, or the old file (a
+    /// virus scanner, a sync tool, an editor): that often passes soon, so it is tried again for up to a second. After one
+    /// file that waited in vain the rest of the batch does not wait, or a folder full of them would take a second each.
+    /// Any other refusal is final, and so is a file that came where none was.
+    /// </summary>
+    /// <param name="there">The old file's name, for what fails.</param>
+    /// <param name="mayStay">Whether the part is of use to the next copy: it is left there when it waited in vain (PLAN.md 7.1).</param>
+    /// <param name="flush">The bytes are written to the disk first.</param>
+    /// <param name="old">Size and time of the old file when it was decided to replace it; null when there was none.</param>
+    /// <returns>False when it was stopped while it waited: the part is still there.</returns>
+    private async Task<bool> PutInPlaceAsync(string part, string destination, bool overwrite, string there, bool mayStay, bool flush, SeenThere? seen, (long Size, DateTime Changed)? old, Batch batch, CancellationToken askToken)
+    {
+        FailsAs(overwrite ? there : null);
+        var waited = Stopwatch.StartNew();
+        (long Size, DateTime Changed)? whole = null;
+        bool atOnce = false;
+        while (true)
+        {
+            bool held = true;
+            try
+            {
+                if (flush)
+                {
+                    LocalCopy.FlushToDisk(part);
+                }
+
+                File.Move(part, destination, overwrite);
+                FailsAs(null);
+                return true;
+            }
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) == ErrorSharingViolation)
+            {
+            }
+            catch (UnauthorizedAccessException) when (overwrite && ((held = LocalCopy.IsOpenElsewhere(destination)) || !atOnce))
+            {
+                // Who had it open can have closed it between the two: then once more, without a wait.
+            }
+
+            atOnce = !held;
+            if (held)
+            {
+                if (batch.HeldInVain || waited.Elapsed >= SafeFile.HeldFileWait)
+                {
+                    batch.HeldInVain = true;
+                    throw mayStay ? new PartStaysException(OpenElsewhere) : new IOException(OpenElsewhere);
+                }
+
+                whole ??= LocalSource(part);
+                await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+                if (LocalSource(part) != whole)
+                {
+                    // Another tab copies to this name too, and has begun its own part meanwhile.
+                    throw new PartStaysException(ChangedMeanwhile);
+                }
+
+                if (_stopped)
+                {
+                    return false;
+                }
+            }
+
+            // Who had it open can have saved it: it was decided about the file before.
+            await EnsureAsSeenAsync(seen, remote: false, destination, askToken).ConfigureAwait(false);
+            if (old is { } decided && HasChanged(destination, decided))
+            {
+                throw mayStay ? new PartStaysException(ChangedMeanwhile) : new IOException(ChangedMeanwhile);
+            }
+        }
+    }
+
+    /// <summary>One that is gone has not: nothing is lost when the new one takes its place.</summary>
+    private static bool HasChanged(string file, (long Size, DateTime Changed) seen)
+    {
+        try
+        {
+            return File.Exists(file) && SeenHere(file) != seen;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
             return false;
         }
     }
@@ -804,9 +912,14 @@ public sealed partial class CopyQueue
             return;
         }
 
+        long asked = Environment.TickCount64;
         try
         {
             await Channel().RenameFileAsync(sourcePath, destination, CancellationToken.None).ConfigureAwait(false);
+            if (item.Entry.Size > SmallFile)
+            {
+                Interlocked.Exchange(ref _quickRename, Environment.TickCount64 - asked < 1000 ? Math.Max(item.Entry.Size, Interlocked.Read(ref _quickRename)) : 0);
+            }
         }
         catch (SftpPermissionDeniedException first)
         {
@@ -873,7 +986,7 @@ public sealed partial class CopyQueue
                 continue;
             }
 
-            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask) { JustListed = true });
+            childItems.Add(new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask) { JustListed = true, Within = item.Inside });
         }
 
         return await CopyAllAsync(childItems, batch, askToken).ConfigureAwait(false);
@@ -902,6 +1015,12 @@ public sealed partial class CopyQueue
 
     private async Task CopyOnServerAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
+        if (InLane.Value && item.Entry.Size > SmallFile)
+        {
+            // The server would not rename it, and nothing has changed: it is copied alone, after the small ones.
+            throw new AskInOrderException();
+        }
+
         bool moveByCopy = item.Work == FileWork.Move && item.ByCopy;
         string sourcePath = _server.Join(item.FromFolder, item.Entry.Name);
         FileEntry entry = item.Entry;
@@ -1005,8 +1124,24 @@ public sealed partial class CopyQueue
     private async Task FinishServerFolderAsync(string destination, SftpFileAttributes source, Batch batch)
     {
         SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
+        int mode = ModeOf(source) % PermissionMask;
         Stamp(made, source.LastWriteTimeUtc);
-        SetFolder(destination, made, ModeOf(source) % PermissionMask);
+        try
+        {
+            SetFolder(destination, made, mode);
+        }
+        catch (SftpException ex) when (IsRefusal(ex))
+        {
+            // The time was refused, or the permissions: these it must have (FinishPartAsync).
+            made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
+            if (ModeOf(made) % PermissionMask != mode)
+            {
+                SetFolder(destination, made, mode);
+            }
+
+            batch.NoteTime(source.LastWriteTimeUtc == DateTime.MinValue);
+        }
+
         batch.ServerWritten.Add(destination);
     }
 
@@ -1035,6 +1170,7 @@ public sealed partial class CopyQueue
         }
 
         SftpFileAttributes source = await Channel().GetAttributesAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
+        long lookedAt = Environment.TickCount64;
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
         bool keepOriginalUnknown = false;
         string name = entry.Name;
@@ -1129,7 +1265,7 @@ public sealed partial class CopyQueue
             bool copied = found is null || there is null
                 ? await CopyServerNewFileAsync(item, entry, sourcePath, source, destination, batch).ConfigureAwait(false)
                 : await TellIfEmptiedAsync(
-                    () => CopyServerExistingFileAsync(item, entry, sourcePath, source, destination, written, found, there, keepOriginalUnknown, batch),
+                    () => CopyServerExistingFileAsync(item, entry, sourcePath, source, destination, written, found, lookedAt, there, keepOriginalUnknown, batch),
                     written,
                     there,
                     batch).ConfigureAwait(false);
@@ -1188,10 +1324,11 @@ public sealed partial class CopyQueue
             }
 
             SftpFileAttributes filled = await FilledAsync(sourcePath, source, target).ConfigureAwait(false);
-            await SetAttributesAsync(target, filled, (short)(ModeOf(source) % PermissionMask), source.LastWriteTimeUtc).ConfigureAwait(false);
+            bool timeKept = await FinishPartAsync(target, filled, (short)(ModeOf(source) % PermissionMask), source.LastWriteTimeUtc).ConfigureAwait(false);
             await target.CloseAsync().ConfigureAwait(false);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
+            batch.NoteTime(timeKept);
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
@@ -1212,6 +1349,7 @@ public sealed partial class CopyQueue
         string destination,
         string? written,
         SftpFileAttributes found,
+        long lookedAt,
         SftpFileAttributes there,
         bool keepOriginalUnknown,
         Batch batch)
@@ -1221,6 +1359,7 @@ public sealed partial class CopyQueue
         bool byPart = !keepOriginalUnknown && !found.IsSymbolicLink;
         if (byPart)
         {
+            (found, lookedAt) = await OldFileNowAsync(destination, found, lookedAt).ConfigureAwait(false);
             await DeleteRemoteFileAsync(part).ConfigureAwait(false);
         }
 
@@ -1266,7 +1405,7 @@ public sealed partial class CopyQueue
             }
 
             SftpFileAttributes filled = await FilledAsync(sourcePath, source, target).ConfigureAwait(false);
-            await SetAttributesAsync(target, filled, ModeOf(found), source.LastWriteTimeUtc).ConfigureAwait(false);
+            bool timeKept = await FinishPartAsync(target, filled, await ModeNowAsync(destination, found, lookedAt).ConfigureAwait(false), source.LastWriteTimeUtc).ConfigureAwait(false);
             await target.CloseAsync().ConfigureAwait(false);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             try
@@ -1280,6 +1419,7 @@ public sealed partial class CopyQueue
                 return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
             }
 
+            batch.NoteTime(timeKept);
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;
         }
@@ -1346,9 +1486,9 @@ public sealed partial class CopyQueue
             throw;
         }
 
-        SftpException? refused = await StampAndCloseAsync(target, source.LastWriteTimeUtc).ConfigureAwait(false);
+        batch.NoteTime(await StampAndCloseAsync(target, source.LastWriteTimeUtc).ConfigureAwait(false));
         _continued.MarkLike(await RealPathAsync(sourcePath, batch).ConfigureAwait(false), real);
-        return refused is null ? true : throw refused;
+        return true;
     }
 
     /// <summary>

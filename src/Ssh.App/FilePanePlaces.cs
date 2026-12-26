@@ -50,6 +50,12 @@ public partial class FilePane
     public bool HoldsRow =>
         _drag is not null || _markRow is not null || List.IsMouseCaptured || (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed);
 
+    /// <summary>The rows stay as they are, whatever is read: one is held, or its menu is open.</summary>
+    internal bool KeepsRows => HoldsRow || RowMenu.IsOpen;
+
+    /// <summary>The folder was found changed when the rows had to stay: they are read once more after that.</summary>
+    internal bool HasOldRows { get; private set; }
+
     /// <summary>
     /// Everything that goes along when the panes swap. What belongs to the rows or
     /// their folder is here, in <see cref="TakeShown"/> and in <see cref="PutShown"/>.
