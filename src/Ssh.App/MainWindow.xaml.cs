@@ -1805,9 +1805,9 @@ public partial class MainWindow : Window, ITabDragSink
             await start;
         }
 
-        if (copy.IsConnected || copy.IsConnecting)
+        if (copy.HasConnected || copy.IsConnecting || copy.IsFormShown || copy.RecordTyped is not null || copy.RecordSessionName.Length > 0)
         {
-            return; // the user did not wait and connected this tab
+            return; // the user did not wait: this tab is theirs, connected or with what they typed
         }
 
         try
@@ -2788,7 +2788,7 @@ public partial class MainWindow : Window, ITabDragSink
             (int)Math.Round(monitor.Top),
             (int)Math.Round(monitor.Width),
             (int)Math.Round(monitor.Height),
-            SwpNoZOrder | SwpFrameChanged);
+            SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
     }
 
     internal void LeaveFullScreen()
@@ -3021,6 +3021,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
     private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
     private const uint SwpFrameChanged = 0x0020;
 
     [DllImport("user32.dll")]

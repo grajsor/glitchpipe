@@ -106,7 +106,7 @@ public sealed record WindowPlacement(
     internal static bool IsOnScreens(WindowPlacement placement)
     {
         (List<Rect> areas, List<double> scales) = Monitors();
-        return areas.Zip(scales, (area, scale) => Shared(placement.At(scale), area) / (placement.Width * placement.Height * scale * scale)).Sum() >= 0.5;
+        return areas.Zip(scales, placement.ShareOn).Sum() >= 0.5;
     }
 
     /// <summary>Puts a window, shown or not yet, on its place, maximised there if it was.</summary>
@@ -149,8 +149,8 @@ public sealed record WindowPlacement(
     }
 
     /// <summary>
-    /// With monitors of different scaling Left and Top mean another place on each. The first call brings the window to its
-    /// monitor, as small as it can be, and WPF scales it to that; the second gives it its place and size there.
+    /// With monitors of different scaling Left and Top mean another place on each. A window that comes from one with another
+    /// scaling is first brought to its monitor, as small as it can be, and WPF scales it to that; then it gets its place and size.
     /// </summary>
     private static void PutOnPixels(Window window, WindowPlacement placement)
     {
@@ -158,7 +158,11 @@ public sealed record WindowPlacement(
         (List<Rect> areas, List<double> scales) = Monitors();
         (Rect work, double scale) = placement.MostlyOn(areas, scales);
         Rect place = placement.At(scale);
-        Move(new Rect(work.Left, work.Top, 0, 0));
+        if (Math.Abs(VisualTreeHelper.GetDpi(window).DpiScaleX - (scale * SystemScale)) > 0.001)
+        {
+            Move(new Rect(work.Left, work.Top, 0, 0));
+        }
+
         Move(place);
 
         void Move(Rect to) => _ = SetWindowPos(
@@ -180,6 +184,9 @@ public sealed record WindowPlacement(
     /// <summary>The rectangle in the system's units, on a monitor whose scaling against the system's is <paramref name="scale"/>.</summary>
     private Rect At(double scale) => new(Left, Top, Width * scale, Height * scale);
 
+    /// <summary>How much of it, 0 to 1, is on a monitor: not the area, as it is bigger on one with a bigger scaling.</summary>
+    private double ShareOn(Rect area, double scale) => Shared(At(scale), area) / (Width * Height * scale * scale);
+
     /// <summary>The monitor that most of it is on, or the first one.</summary>
     private (Rect Work, double Scale) MostlyOn(IReadOnlyList<Rect> areas, IReadOnlyList<double>? scales)
     {
@@ -187,10 +194,10 @@ public sealed record WindowPlacement(
         double most = 0;
         for (int i = 0; i < areas.Count; i++)
         {
-            double shared = Shared(At(ScaleAt(i)), areas[i]);
-            if (shared > most)
+            double share = ShareOn(areas[i], ScaleAt(i));
+            if (share > most)
             {
-                (most, best) = (shared, (areas[i], ScaleAt(i)));
+                (most, best) = (share, (areas[i], ScaleAt(i)));
             }
         }
 

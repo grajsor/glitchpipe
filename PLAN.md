@@ -4431,8 +4431,9 @@ to the right of what the start opens itself, each once, and only tabs that can
 open (a saved session that still exists, or a typed target) are counted.
 Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a test
 seam that fails on purpose one second after the window appears. Crash and fault
-reports older than 30 days are moved to the Recycle Bin at start, after the
+reports older than 30 days, and marks as old whose program is gone, are moved to the Recycle Bin at start, after the
 crash notice has read them.
+
 **An end without a report.** A crash inside the terminal or the remote desktop control, Task Manager or a power cut ends the app
 before it can write anything. So `%LOCALAPPDATA%\ssh\running-<instance>.txt` stands while the app runs (its process, when it started, how
 many runs in a row ended like this) and goes when it ends properly, a Windows logoff included. A start that finds one whose process is gone

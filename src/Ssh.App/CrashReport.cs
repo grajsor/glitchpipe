@@ -90,18 +90,22 @@ public static class RunMark
     private static void Write(string path, int process, long started) =>
         File.WriteAllText(path, string.Create(CultureInfo.InvariantCulture, $"{process} {started} {Ended}"));
 
-    private static int EndedBefore(string mark)
-    {
-        if (mark.Split(' ') is not [var id, var started, var ended] ||
-            !int.TryParse(id, CultureInfo.InvariantCulture, out int process) ||
-            !long.TryParse(started, CultureInfo.InvariantCulture, out long start) ||
-            !int.TryParse(ended, CultureInfo.InvariantCulture, out int before) || before is < 0 or > 1000)
-        {
-            return 1; // half written: that run ended at once
-        }
+    private static int EndedBefore(string mark) =>
+        Read(mark) is not { } read ? 1 // half written: that run ended at once
+        : read.Process == 0 ? read.Ended
+        : IsRunning(read.Process, read.Started) ? 0
+        : read.Ended + 1;
 
-        return process == 0 ? before : IsRunning(process, start) ? 0 : before + 1;
-    }
+    /// <summary>Whether the program that a mark stands for still runs.</summary>
+    internal static bool IsOfRunning(string path) => Read(File.ReadAllText(path)) is { } read && IsRunning(read.Process, read.Started);
+
+    private static (int Process, long Started, int Ended)? Read(string mark) =>
+        mark.Split(' ') is [var id, var started, var ended] &&
+        int.TryParse(id, CultureInfo.InvariantCulture, out int process) &&
+        long.TryParse(started, CultureInfo.InvariantCulture, out long start) &&
+        int.TryParse(ended, CultureInfo.InvariantCulture, out int before) && before is >= 0 and <= 1000
+            ? (process, start, before)
+            : null;
 
     private static bool IsRunning(int id, long start)
     {
@@ -207,7 +211,7 @@ public static class CrashReport
                 {
                     try
                     {
-                        if (File.GetLastWriteTimeUtc(path) < cutoff)
+                        if (File.GetLastWriteTimeUtc(path) < cutoff && !RunMark.IsOfRunning(path))
                         {
                             RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
                         }
