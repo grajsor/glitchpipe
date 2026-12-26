@@ -142,28 +142,28 @@ public static class UnsentEditStore
         return $"{text}: {string.Join(", ", names)}{(edits.Count > 3 ? $" and {edits.Count - 3} more" : string.Empty)}";
     }
 
-    /// <summary>
-    /// What <c>Open Folder</c> selects: the one copy, or a list of them all, as their folders' names say nothing. The list
-    /// is made anew each time, and goes with the old copies (<see cref="ServerEdits.CleanOld"/>).
-    /// </summary>
+    /// <summary>What <c>Open Folder</c> selects: the one copy, or the list of them all, as their folders' names say nothing.</summary>
     public static string FileToShow(IReadOnlyList<UnsentEdit> edits)
     {
-        if (edits.Count > 1)
-        {
-            string list = Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList);
-            try
-            {
-                SafeFile.WriteAllText(list, string.Concat(edits.Select(edit =>
-                    $"{FileWords.Visible($"{edit.Host}:{edit.ServerPath}")}{Environment.NewLine}    {edit.Copy}{Environment.NewLine}{Environment.NewLine}")));
-                return list;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
-            {
-                // Then the first copy.
-            }
-        }
+        string list = Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList);
+        return edits.Count > 1 && File.Exists(list) ? list : edits[0].Copy;
+    }
 
-        return edits[0].Copy;
+    /// <summary>
+    /// For the user to read, also after the notice is gone: each edit's place on its server and its copy here. It goes with
+    /// the old copies (<see cref="ServerEdits.CleanOld"/>).
+    /// </summary>
+    private static void WriteForUser(IEnumerable<UnsentEdit> edits)
+    {
+        try
+        {
+            SafeFile.WriteAllText(Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList), string.Concat(edits.Select(edit =>
+                $"{FileWords.Visible($"{edit.Host}:{edit.ServerPath}")}{Environment.NewLine}    {edit.Copy}{Environment.NewLine}{Environment.NewLine}")));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            // The copies are there all the same.
+        }
     }
 
     private static bool IsCopy(UnsentEdit listed, string copy) => string.Equals(listed.Copy, copy, StringComparison.OrdinalIgnoreCase);
@@ -219,6 +219,7 @@ public static class UnsentEditStore
     {
         ArgumentNullException.ThrowIfNull(edits);
         UnsentEdit[] told = [.. edits];
+        WriteForUser(told);
         foreach (UnsentEdit edit in told)
         {
             try

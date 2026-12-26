@@ -161,7 +161,7 @@ public partial class SessionDrawer : UserControl
         _error = result.Error;
         ShowRows(selectFirst: true);
         Visibility shown = _error is null ? Visibility.Visible : Visibility.Collapsed;
-        DrawerNewSession.Visibility = shown;
+        DrawerNewSession.Visibility = Visibility.Visible; // it connects without the saved sessions; the form says why it cannot save
         DrawerNewFolder.Visibility = shown;
         DrawerImport.Visibility = Visibility.Visible;
         DrawerExport.Visibility = Visibility.Visible;
@@ -1675,12 +1675,11 @@ public partial class SessionDrawer : UserControl
     {
         try
         {
-            _store.UseBackup();
+            string done = _store.UseBackup();
             Reload();
-            const string InUse = "backup in use · the unreadable file is kept as sessions.json.bad";
             List<string> failed = SavedPasswords.FollowReturnedJumpHosts(_sessions).Failed;
             SetMessage(
-                failed.Count == 0 ? InUse : $"{InUse} · the password for {string.Join(", ", failed)} could not be saved",
+                failed.Count == 0 ? done : $"{done} · the password for {string.Join(", ", failed)} could not be saved",
                 failed.Count == 0 ? "Dim" : "Warn");
             BackupUsed?.Invoke();
         }

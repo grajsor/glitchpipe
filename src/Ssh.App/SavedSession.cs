@@ -1094,27 +1094,69 @@ public sealed class SavedSessionStore
     /// The file is not there, and the sessions that were in it are in the backup: something took it away. Taken for an
     /// empty list, its next two saves would replace the backup too (PLAN.md 4.1).
     /// </summary>
-    private bool IsGone() =>
-        !File.Exists(FilePath) && File.Exists(BackupFilePath) &&
-        new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
-
-    /// <summary>Keeps the unreadable file as .bad and makes the backup the file (PLAN.md 4.1).</summary>
-    public void UseBackup()
+    private bool IsGone()
     {
+        if (File.Exists(FilePath) || !File.Exists(BackupFilePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var held = new FileStream(BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // whoever took the file has the backup too: what is in it nobody knows yet
+        }
+
+        return new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
+    }
+
+    /// <summary>
+    /// Makes the backup the file (PLAN.md 4.1), keeping an unreadable one as .bad. Not when the file can be read by now:
+    /// another window or copy of the app may have used the backup and saved since. Returns what to say.
+    /// </summary>
+    public string UseBackup()
+    {
+        string done;
         using (SafeFile.Lock(FilePath))
         {
-            if (File.Exists(FilePath))
+            bool there = File.Exists(FilePath);
+            if (there && new SavedSessionStore(FilePath).Load().Error is null)
             {
-                MakeWritable(BadFilePath);
-                File.Copy(FilePath, BadFilePath, overwrite: true);
-                MakeWritable(FilePath);
+                done = "sessions.json can be read again";
             }
+            else
+            {
+                string backup = File.ReadAllText(BackupFilePath, Encoding.UTF8);
+                if (there)
+                {
+                    KeepBad();
+                }
 
-            SafeFile.WriteAllText(FilePath, File.ReadAllText(BackupFilePath, Encoding.UTF8));
+                SafeFile.WriteAllText(FilePath, backup);
+                done = there ? "backup in use · the unreadable file is kept as sessions.json.bad" : "backup in use";
+            }
         }
 
         Load();
         JumpListBuilder.RequestRefresh();
+        return done;
+    }
+
+    private void KeepBad()
+    {
+        MakeWritable(BadFilePath);
+        try
+        {
+            File.Copy(FilePath, BadFilePath, overwrite: true);
+            MakeWritable(FilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            File.Move(FilePath, BadFilePath, overwrite: true); // it may be moved, though not read
+        }
     }
 
     /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
@@ -1230,32 +1272,11 @@ public sealed class SavedSessionStore
         // The stamp is taken before the read and is what this load records: a
         // save by another window between the two is then a change this window
         // sees, instead of an old file under a new stamp (V19).
-        WaitWhileHeld();
-        FileStamp before = Stamp();
-        if (!before.Exists)
+        (FileStamp before, string? text, string? unread) = ReadText();
+        if (text is null)
         {
-            string? gone = IsGone() ? $"{FileName} is gone · its backup is still there" : null;
-            ResetState(before, gone);
-            return new SavedSessionLoadResult([], gone, FileExists: false);
-        }
-
-        string text;
-        try
-        {
-            if (new FileInfo(FilePath).Length > MaxFileBytes)
-            {
-                string tooLarge = $"{FileName} is too large (over 8 MiB)";
-                ResetState(before, tooLarge);
-                return new SavedSessionLoadResult([], tooLarge, FileExists: true);
-            }
-
-            text = File.ReadAllText(FilePath, Encoding.UTF8);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            string message = $"could not read {FileName}: {ex.Message}";
-            ResetState(before, message);
-            return new SavedSessionLoadResult([], message, FileExists: true);
+            ResetState(before, unread);
+            return new SavedSessionLoadResult([], unread, FileExists: before.Exists);
         }
 
         _loaded = before;
@@ -1358,48 +1379,53 @@ public sealed class SavedSessionStore
         return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours, Unknown = file.Unknown };
     }
 
-    /// <summary>When a wait for a held file was in vain: whoever reads next does not wait again at once.</summary>
-    private static long s_heldInVain = -HeldInVainMs;
-
-    private const long HeldInVainMs = 5000;
+    /// <summary>The files whose last read failed: who waited for one in vain does not wait again before it was read once.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> s_unread = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Another program (a backup, a sync client) may hold the file for a moment, or put a new one in its place by taking
-    /// the old one away first.
+    /// The file's text with the stamp from before the read; neither text nor error: there is none. Another program (a
+    /// backup, a sync client) may hold it for a moment, or put a new one in its place by taking the old one away first:
+    /// that is waited for, up to a second.
     /// </summary>
-    private void WaitWhileHeld()
+    private (FileStamp Stamp, string? Text, string? Error) ReadText()
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (IsHeld())
+        while (true)
         {
-            if (watch.Elapsed >= SafeFile.HeldFileWait || Environment.TickCount64 - Interlocked.Read(ref s_heldInVain) < HeldInVainMs)
-            {
-                Interlocked.Exchange(ref s_heldInVain, Environment.TickCount64);
-                return;
-            }
-
-            Thread.Sleep(50);
-        }
-
-        bool IsHeld()
-        {
+            FileStamp before = Stamp();
+            string error;
             try
             {
-                using var file = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                return false;
+                if (new FileInfo(FilePath).Length > MaxFileBytes)
+                {
+                    return (before, null, $"{FileName} is too large (over 8 MiB)");
+                }
+
+                string text = File.ReadAllText(FilePath, Encoding.UTF8);
+                _ = s_unread.TryRemove(FilePath, out _);
+                return (before, text, null);
             }
-            catch (FileNotFoundException)
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
-                return IsGone();
-            }
-            catch (DirectoryNotFoundException)
-            {
-                return false;
+                if (!IsGone())
+                {
+                    return (before, null, null);
+                }
+
+                error = $"{FileName} is gone · its backup is still there";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return true;
+                error = $"could not read {FileName}: {ex.Message}";
             }
+
+            if (watch.Elapsed >= SafeFile.HeldFileWait || s_unread.ContainsKey(FilePath))
+            {
+                s_unread[FilePath] = true;
+                return (before, null, error);
+            }
+
+            Thread.Sleep(50);
         }
     }
 

@@ -1002,6 +1002,7 @@ public partial class MainWindow : Window, ITabDragSink
         SavedSessionLoadResult loadedSessions = SavedSessionStore.Shared.Read();
         bool waits = loadedSessions.Error is not null && recorded.NamesSessions;
         s_toReopen = waits || AnyOpenable(recorded, loadedSessions.Sessions) ? recorded : null;
+        _startWaitsForSessions = loadedSessions.Error is not null;
         if (_commandTargets.Count > 0)
         {
             await WaitForNoticesAsync();
@@ -1011,6 +1012,11 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 IAppTab? asked = _active;
                 await RestoreWindowsAsync(tabs.Without(OpenRecords()), loadedSessions.Sessions, [], front: asked);
+            }
+
+            if (_startWaitsForSessions)
+            {
+                OpenLauncherOrDialog(); // a session's name means nothing now: this says why
             }
 
             return;
@@ -1041,7 +1047,6 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
-        _startWaitsForSessions = loadedSessions.Error is not null;
         if (waits || (startup.Count == 0 && s_toReopen is null))
         {
             await WaitForNoticesAsync();
@@ -1070,7 +1075,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         _startWaitsForSessions = false;
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
-        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
+        bool asked = _commandTargets.Count > 0 || StartupCommand is { NewConnection: true } or { OpenDrawer: true };
+        List<SavedSession> startup = asked ? [] : [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
         LastWindowsFile recorded = (s_toReopen ?? LastWindowsFile.Empty).Without(OpenRecords());
         if (startup.Count > 0 || AnyOpenable(recorded, loaded.Sessions))
         {

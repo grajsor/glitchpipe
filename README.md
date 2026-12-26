@@ -300,6 +300,8 @@ cd shh
 | What | Where |
 |---|---|
 | saved sessions, settings, recent targets | `%APPDATA%\ssh\sessions.json`, `settings.json`, `recent.json` |
+| the saved sessions before the last change | `%APPDATA%\ssh\sessions.json.bak`; to begin anew, delete both |
+| server files changed in an editor and not saved to the server yet | `%LOCALAPPDATA%\ssh\edit`, for a week after the app told you |
 | every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` |
 | saved layouts, favourite folders | `%APPDATA%\ssh\layouts.json`, `favourites.json` |
 | sessions' own-window places | `%APPDATA%\ssh\session-windows.json` |

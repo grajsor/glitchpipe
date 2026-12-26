@@ -297,12 +297,6 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
 
             DateTime cutoff = DateTime.UtcNow - age;
-            string list = Path.Combine(root, NotSavedList);
-            if (File.Exists(list) && File.GetLastWriteTimeUtc(list) < cutoff)
-            {
-                File.Delete(list);
-            }
-
             foreach (string folder in Directory.EnumerateDirectories(root))
             {
                 try
@@ -335,6 +329,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // No edit folder to clean is not a failure.
+        }
+
+        try
+        {
+            string list = Path.Combine(root, NotSavedList);
+            if (File.Exists(list) && File.GetLastWriteTimeUtc(list) < DateTime.UtcNow - age)
+            {
+                File.Delete(list);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Somebody has it open: the next start.
         }
     }
 
