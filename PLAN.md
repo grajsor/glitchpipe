@@ -688,10 +688,11 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   form's list: no state and no `Open in browser`, no `Save to session` and no
   unsaved note. `Add` applies the live rules with no connection (one forward
   per Add, a parse error in the editor, at most 32, the duplicate refusal).
-  `Add` empties the fields it took the forward from (the line goes before the
-  port and target, which stay for the next Add). `Done` first adds what is typed in them and not
-  added yet, by the same rules; when that is refused the page stays open with
-  the reason. Then it copies the working list into the form — the list and the exposure
+  `Add` empties the fields it took the forward from. The line goes before the
+  port and target, which then stay for the next Add, unless they name the same
+  forward. `Done` first adds what is typed in them and not added yet, by the
+  same rules; when that is refused the page stays open with the reason. Then it
+  copies the working list into the form — the list and the exposure
   warning follow, and nothing is written until the form's `Save`; `Cancel` or
   Escape returns to the form with the list unchanged, and Escape on the page
   never closes the dialog. The keyboard starts on the port field and comes back
