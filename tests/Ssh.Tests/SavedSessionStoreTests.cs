@@ -1062,7 +1062,7 @@ public sealed class SavedSessionStoreTests
         })
         {
             Assert.IsFalse(SavedSession.TryValidate(Session() with { Commands = bad }, out string commandsError), bad);
-            Assert.AreEqual(SavedCommands.Rule, commandsError);
+            StringAssert.StartsWith(commandsError, "commands");
         }
         SavedSession a = Session(name: "a") with { Jump = "b" };
         SavedSession b = Session(name: "b") with { Jump = "a" };
@@ -1171,7 +1171,7 @@ public sealed class SavedSessionStoreTests
         SavedSessionLoadResult result = Store.Load();
 
         Assert.IsNotNull(result.Error);
-        StringAssert.Contains(result.Error, "unsupported version");
+        StringAssert.Contains(result.Error, "written by a newer GlitchPipe");
     }
 
     [TestMethod]

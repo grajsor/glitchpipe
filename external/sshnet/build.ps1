@@ -6,14 +6,15 @@
 # The source is upstream's 2026.0.1 tag, fetched by commit so it cannot move.
 # Changing fkshh.patch means a new $Version (here, in version.json inside the
 # patch and in Ssh.App.csproj): NuGet caches a package by id and version.
-# The cache is purged only on the paths that pack; a matching stamp returns
-# without asking NuGet where its cache is.
+# The cache is purged on the paths that pack, and in CI when it holds another
+# checkout's build of this version; a matching stamp otherwise returns without
+# asking NuGet where its cache is.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Version = '2026.0.1-fkshh.34'
+$Version = '2026.0.1-fkshh.36'
 $Commit = 'eaa52dba9555ca1ce57972557277c46733987dc5'   # tag 2026.0.1
 $packages = Join-Path $PSScriptRoot 'packages'
 $package = Join-Path $packages "SSH.NET.$Version.nupkg"
@@ -50,7 +51,20 @@ function Remove-CachedPackage {
 
 if (Test-Path $package) {
     if (Test-Path $stamp) {
-        if ((Get-Content $stamp -Raw).Trim() -eq $patchHash) { return }
+        if ((Get-Content $stamp -Raw).Trim() -eq $patchHash) {
+            # Another checkout of the same user may have packed this version from
+            # another patch, and NuGet would take that one. In CI only: elsewhere
+            # two checkouts would throw out each other's copy at every build.
+            if ($env:SSH_PHASE_STATUS) {
+                $cachedHash = Join-Path (Get-GlobalPackages) "ssh.net/$Version/ssh.net.$Version.nupkg.sha512"
+                $own = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($package)))
+                if ((Test-Path $cachedHash) -and (Get-Content $cachedHash -Raw).Trim() -ne $own) {
+                    Write-Host "NuGet's cache has another build of SSH.NET ${Version}: removed, this checkout's is used"
+                    Remove-CachedPackage
+                }
+            }
+            return
+        }
         throw "fkshh.patch changed since SSH.NET.$Version.nupkg was built: give the patch a new version (build.ps1 `$Version, version.json in the patch, Ssh.App.csproj)"
     }
 

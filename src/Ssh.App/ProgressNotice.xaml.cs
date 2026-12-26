@@ -149,6 +149,7 @@ public partial class ProgressNotice : UserControl
         Frame.ClearValue(Border.BorderBrushProperty);
         CloseButton.Visibility = canClose ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(CloseButton, running ? "Stop" : "Close");
+        CloseButton.ToolTip = running ? "stops it; what is done stays" : "hides this row";
     }
 
     private void Fit()

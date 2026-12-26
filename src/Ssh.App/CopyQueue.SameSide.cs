@@ -16,6 +16,7 @@ public sealed partial class CopyQueue
     private const int PrivateFileMode = 600;
     private const int PermissionMask = 1000;
     private const int SetGidBit = 2000;
+    private const int ErrorAccessDenied = 5;
     private const int ErrorSharingViolation = 32;
     private const string ShortWriteMessage = "the server wrote less than it was asked to";
 
@@ -423,6 +424,7 @@ public sealed partial class CopyQueue
         }
 
         bool destinationExists = LocalFiles.Entry(target) is not null;
+        (long Size, DateTime Changed)? old = null;
         bool overwriteThis = item.Overwrite;
         if (destinationExists)
         {
@@ -452,6 +454,7 @@ public sealed partial class CopyQueue
             }
 
             overwriteThis = decision.Overwrite;
+            old = (sizeThere, changedThere);
             FailsAs(decision.Name);
         }
 
@@ -462,7 +465,12 @@ public sealed partial class CopyQueue
 
         try
         {
-            if (LocalCopy.TryMove(sourcePath, target, overwriteThis))
+            if (await MoveInPlaceAsync(sourcePath, target, overwriteThis, old, batch).ConfigureAwait(false) is not { } renamed)
+            {
+                return;
+            }
+
+            if (renamed)
             {
                 batch.Written.Add(target);
                 batch.AddMoved();
@@ -676,6 +684,44 @@ public sealed partial class CopyQueue
         }
     }
 
+    /// <summary>
+    /// <see cref="LocalCopy.TryMove"/>, tried again as <see cref="PutInPlaceAsync"/> does while another program has the old
+    /// file open; null when it was stopped while it waited.
+    /// </summary>
+    /// <param name="old">Size and time of the old file when it was decided to replace it; null when there was none.</param>
+    private async Task<bool?> MoveInPlaceAsync(string source, string target, bool overwrite, (long Size, DateTime Changed)? old, Batch batch)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return LocalCopy.TryMove(source, target, overwrite);
+            }
+            catch (IOException ex) when (overwrite && old is not null && (ex.HResult & 0xFFFF) == ErrorAccessDenied &&
+                LocalCopy.MayGo(source) && LocalCopy.IsOpenElsewhere(target))
+            {
+                if (batch.HeldInVain || waited.Elapsed >= SafeFile.HeldFileWait)
+                {
+                    batch.HeldInVain = true;
+                    throw new IOException(OpenElsewhere);
+                }
+            }
+
+            await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+            if (_stopped)
+            {
+                return null;
+            }
+
+            // Who had it open can have saved it: it was decided about the file before.
+            if (old is { } decided && HasChanged(target, decided))
+            {
+                throw new IOException(ChangedMeanwhile);
+            }
+        }
+    }
+
     /// <summary>One that is gone has not: nothing is lost when the new one takes its place.</summary>
     private static bool HasChanged(string file, (long Size, DateTime Changed) seen)
     {
@@ -739,6 +785,9 @@ public sealed partial class CopyQueue
         path.Length > 2 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':'
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
+
+    /// <summary>Whether two names that differ only in case are one name in this folder: here, and on a Windows server.</summary>
+    internal static bool IgnoresCase(bool local, string folder) => local || ServerPathCase(folder) == StringComparison.OrdinalIgnoreCase;
 
     private async Task<bool> GuardOnServerAsync(CopyItem item, Batch batch)
     {
@@ -1170,6 +1219,13 @@ public sealed partial class CopyQueue
         }
 
         SftpFileAttributes source = await Channel().GetAttributesAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
+        if (source.Size == 0 && IsMadeUp(sourcePath, 0))
+        {
+            // The server would copy its 0 bytes: an empty file, and no word of it.
+            batch.Failed.Add(new CopyProblem(entry.Name, NoTrueSize));
+            return;
+        }
+
         long lookedAt = Environment.TickCount64;
         SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
         bool keepOriginalUnknown = false;
@@ -1276,7 +1332,7 @@ public sealed partial class CopyQueue
         }
         catch (ServerCopyChangedException)
         {
-            batch.Failed.Add(new CopyProblem(entry.Name, "it changed during the copy"));
+            batch.Failed.Add(new CopyProblem(entry.Name, IsMadeUp(sourcePath, source.Size) ? NoTrueSize : "it changed during the copy"));
             return;
         }
 
@@ -1551,9 +1607,9 @@ public sealed partial class CopyQueue
             catch (SshException ex) when (ex is SftpException { StatusCode: StatusCode.Eof } ||
                 (ex.GetType() == typeof(SshException) && ex.Message == ShortWriteMessage))
             {
-                // A source that got shorter ends a block with "end of file", or leaves it short.
+                // A source that got shorter ends a block with "end of file", or leaves it short, and so does one the kernel makes.
                 SftpFileAttributes? now = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
-                if (now is null || now.Size != source.Size || now.LastWriteTimeUtc != source.LastWriteTimeUtc)
+                if (now is null || now.Size != source.Size || now.LastWriteTimeUtc != source.LastWriteTimeUtc || IsMadeUp(sourcePath, length))
                 {
                     throw new ServerCopyChangedException();
                 }

@@ -52,6 +52,9 @@ to this file first.
   and connects again. An RDP tab's jump host keeps the hard failure.
 - Key types `known_hosts` already holds for a host are asked for first.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
+- When a server renews the keys of an open connection, the host key it began with goes on
+  without a question, also when its entry is gone or changed by then; another key, or one
+  that is `@revoked` by then, ends the connection.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
   not 22, plain appends, existing lines never reordered, and rewritten only
   when the user replaces or forgets a host's keys (2.1, 4.2): then only that
@@ -64,6 +67,10 @@ to this file first.
   when that file changes, and written there, so the link stays. A link whose file is not
   there refuses the connect, `cannot read known_hosts: it is a link to <file>, which is not
   there`, and makes nothing: else a changed or revoked key would pass for an unknown one.
+- A `known_hosts` in UTF-16 (Windows PowerShell's `>` makes one) is read but not written.
+  The question for an unknown key says so and ends in `Accept? (y/n): ` (**Accept** in the RDP
+  dialog): the key counts for that connection only, and the next one asks again. Replace and
+  Forget are refused with `it is UTF-16, which ssh cannot read · save it as UTF-8`.
 - A file that another program has open is tried again for up to a second before a connect
   is refused, by every tab for itself. The window never waits for it: the form's row of
   known keys stays hidden then, and Replace and Forget write in the background.
@@ -119,7 +126,8 @@ The form's authentication `method` is one of:
   `aes256-ctr` under `bcrypt` with 16 rounds, as `ssh-keygen` does) and its
   `.pub` beside it, comment `<Windows user>@<computer>`, the key file readable
   by the Windows user alone; it never writes over a file (`<name> exists`),
-  refuses a name with a path in it, and two passphrases that differ say
+  refuses a name with a path in it, one that ends in a dot and ssh's own `config`,
+  `known_hosts` and `authorized_keys`, and two passphrases that differ say
   `the passphrases differ`. Cancel, Escape or × while the key is being made
   make no key (one already written is deleted; if it cannot be, the next
   `new key` box says so); a key that cannot be written says why in the box and
@@ -299,7 +307,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.34`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.36`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -366,8 +374,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   height minus 48 and never past it, and its actions
   (`Connect`, `Save`, `Save & Connect`, `Cancel`) stay pinned. The main window
   takes no input while it is open. While a connection form is open (shown or
-  stepped aside for a question), Settings and a second start's new connection do
-  nothing; the form is brought forward only when it is shown (a form stepped
+  stepped aside for a question), Settings and a second start's new connection or drawer do
+  nothing (its drawer under any other dialog neither); the form is brought forward only when it is shown (a form stepped
   aside stays aside, and its question keeps the keyboard). Escape, Cancel or ×
   closes it; closing the owner closes it too and exits the app.
 - **The form:** every option of the connection, in section cards (SCREENS.md
@@ -459,7 +467,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   is, since a refused key goes on to it (2.4).
 - The host row says which keys `known_hosts` holds for the host and port:
   `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
-  entry for that host at once (not on Save). No entries, no row. For a remote
+  entry for that host at once (not on Save). A line with a pattern (`*.lan`) stays, for
+  other hosts use it: `a pattern in known_hosts still names this host · remove it in the
+  file`. No entries, no row. For a remote
   desktop with a jump host it is the certificate pinned for the two (3.13):
   `certificate known` with `Forget certificate`.
 - **Save & Connect** saves, closes the dialog at once, then connects with what
@@ -484,7 +494,8 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
   Enter tries again. A refused password is selected, so typing replaces it; a key
   picked after `key is encrypted` is the one used. Save & Connect's failure is the tab's: `failed`, the
-  reason on the status line, `Reconnect` and `Edit Session`; so is an
+  reason on the status line and in the terminal (`[reason · press r to retry]`, and `r`
+  does), `Reconnect` and `Edit Session`; so is an
   unexpected RDP end or giving up a reconnect. A filled target box is not
   focused by a failure.
 - **Cancel while connecting:** the dialog stays while a connect runs. Its
@@ -507,7 +518,7 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   window exits without waiting for the last teardown.
 - A connected tab is terminal and status line only. Tab and Shift+Tab go to
   the server (completion; HT and `ESC [ Z`), never to the window's focus
-  navigation. So do the arrow keys, Home, End, Page Up and Page Down, plain
+  navigation; Ctrl+I sends HT too. So do the arrow keys, Home, End, Page Up and Page Down, plain
   or with `Ctrl` and `Shift`, dispatched to the terminal itself so its
   encoding is kept (`ESC O A` in application cursor mode), and WPF's own
   arrow-key focus navigation never runs. `exit` or logout keeps the terminal
@@ -584,7 +595,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 |---|---|
 | `L [bind:]port:host:hostport` | local: this machine's port → `host:hostport` reached from the server |
 | `R [bind:]port:host:hostport` | remote: the server's port → `host:hostport` reached from here |
-| `D [bind:]port` | dynamic: a SOCKS4/5 proxy on this machine |
+| `D [bind:]port` | dynamic: a SOCKS4/4a/5 proxy on this machine (CONNECT only, as ssh(1)) |
 
 - Every forward listens on 127.0.0.1 (this machine's for `L` and `D`, the
   server's for `R`) unless a bind address is typed; `*` is every IPv4
@@ -656,7 +667,9 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   the server's reason, so it sets again at once. No timer. Behind a remote
   forward the server is told too (`connect failed`, never the address or the
   reason), so the program there does not wait; the same for a connection whose
-  forward is not, or no longer, there.
+  forward is not, or no longer, there. The program behind a `D` gets the SOCKS
+  answer for a failure. A target that takes long to answer is waited for as long
+  as the server tries, as with ssh(1).
 - **A side that has finished sending still gets its answer.** When a program,
   here or there, ends its sending side (`nc -N`, a tool that streams up and
   waits for "ok"), the other side is told and everything it still sends comes
@@ -800,8 +813,8 @@ connect-at-startup session that is
 in the record opens in its recorded place and one that is not is added at the
 end of the keyboard group). A session recorded in any window is not added
 again. Each later window with at least one openable
-entry opens as its own window at its recorded placement (clamped, else
-cascaded) with its tabs, layout and keyboard tab; a later window left with no
+entry opens as its own window at its recorded placement (clamped, else, its monitor gone too,
+cascaded, maximised if it was) with its tabs, layout and keyboard tab; a later window left with no
 tab closes, and the window recorded active is brought forward last. Each
 window's build phase finishes before the next starts, and only then do all the
 connections start, together. A restored window shows no start notice of its
@@ -897,8 +910,8 @@ refusal should decide (7.1).
   or waiting between automatic attempts) does what its `Reconnect` does, at
   once: after sleep or a network change, one click instead of one a tab. A
   local program's tab is left alone (its `Restart` starts a program, not a
-  connection), and so are tabs connected or connecting. Greyed when no tab
-  shows `Reconnect`.
+  connection), and so are tabs connected, connecting or waiting with their RDP login.
+  Greyed when no tab shows `Reconnect`.
 - **When the values apply:** each loss reads them from the saved settings; a
   tab already retrying keeps the schedule it started with. The tests'
   `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` seconds replace every
@@ -961,7 +974,7 @@ moves bytes, and `known_hosts` gets the target's name.
 
 ### 3.9 Jump host
 
-`jump host` under `Show Advanced`: `none` or another saved session. The jump
+`jump host` under `Show Advanced`: `none` or another saved ssh session. The jump
 session is connected first, with its own host-key check and login (through
 the proxy, if there is one); the target is then dialled through a local
 forward on it and checked under its **own** name, so `known_hosts` gets the
@@ -1134,7 +1147,7 @@ agent.
 
 `X11 display` under `Show Advanced`: empty is off; `localhost:0` is the X
 server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
-`ssh -X`.
+`ssh -Y`: the server's programs can see and use every window of that X server.
 
 - **A one-time cookie.** The `x11-req` request (before the shell) carries a
   fresh random `MIT-MAGIC-COOKIE-1`; sshd hands it to the server's programs
@@ -1147,13 +1160,13 @@ server on this PC (VcXsrv, X410), reached at TCP port 6000 + the number, as
   cookie alone is not the gate.
 - **Off the connection's own thread.** The X server is dialled and written to
   off the connection's own thread: an X server that is not running, or slow,
-  never holds up the terminal or the file tab. More than 16 MiB waiting for the
-  X server closes that X connection.
+  never holds up the terminal or the file tab. What it does not take waits here,
+  some 3 MiB at most, and then the server's program waits, as with ssh(1).
 - At most **16** open X11 channels per session. The 17th factory call gets a
   stream that ends at once, closing that channel without touching the
   display; a slot is released when the channel stream is disposed. This is the
   same `ForwardedChannelBudget` class as agent forwarding, with the same
-  bounded reads and own-thread rule. The first refusal is traced, not shown.
+  bounded reads and own-thread rule. A refusal is not shown.
 - The local X server must accept local clients without its own cookie
   (VcXsrv with access control off, X410 as installed).
 - The status line says `X11 to localhost:0`, in `Warn`, or `X11 forwarding
@@ -1746,7 +1759,8 @@ every part of the app (drawer, each tab, the import and export sheets) shares
 that result, and a save hands what it wrote to the others, so nothing reads the
 file back after the app's own write. Each part keeps its own view all the same:
 a save refuses a file that changed since that part read it (`sessions.json
-changed outside this window · reload to see it`). A tab refills its session
+changed outside this window · try again`); the drawer shows the file as it is
+now before it says so, or says why it cannot be read by now. A tab refills its session
 lists only when the file changed.
 
 Before every save the file as it was is copied to `sessions.json.bak`, inside
@@ -1867,16 +1881,19 @@ restart) waits until every log has its last text and last line, 2 s at most for 
 - A session's `folder` must be empty or listed in `folders`, and no folder may
   be listed twice; a file where either breaks is refused like a malformed one.
 - A malformed file or an unknown version shows one `Bad` sentence and saving
-  stays off until it is fixed; the file is never overwritten.
+  stays off until it is fixed; the file is never overwritten. One with a higher
+  version than this build's, whatever else it holds, says `sessions.json was written by a newer GlitchPipe ·
+  update this one`, and `Use Backup` is not offered for it.
 - Writes are atomic (a unique temporary file in the target folder, a flush
   to disk, then replace), only on an explicit action. Windows refuses the
   replace while another program has the file open (a virus scanner, a sync or
   backup tool), so the replace is retried for up to a second before the save
   fails; a read-only file fails at once. A failed write leaves the old file
-  intact and no temporary file behind. A named mutex per file serializes two
+  intact and no temporary file behind. A file that is a symbolic link stays one: the
+  file it stands for is written, and its changes are seen. A named mutex per file serializes two
   app instances; every write then checks that the file is unchanged since it
   was loaded, and the loser says `sessions.json changed outside this window ·
-  reload to see it`.
+  try again`.
 - A file larger than 8 MiB is refused before it is read
   (`sessions.json is too large (over 8 MiB)`), and a save or an import that
   would make it larger is refused before the file or its backup is touched
@@ -2008,15 +2025,15 @@ HelpText, where a test's timeout names it.
   New Connection or Import…`.
 - **The filter:** case-insensitive words, each matching name, folder, host or
   user. A folder without matches hides and a collapsed folder with
-  one opens while filtering; clearing the filter restores the collapse state.
+  one opens while filtering, and stays open; clearing the filter restores the collapse state.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
 - **A session row:** a 2 × 14 mark after its name when the session has a
   colour on screen (its own or its folder's), so every name keeps its left
-  edge; Enter or a double-click opens it. A session's menu has `Colour`
+  edge; its tooltip is its whole name and, under it, its target; Enter or a double-click opens it. A session's menu has `Colour`
   after `Favorite`, and a folder's menu has it after `Rename`: `none` and
   the five names, the row's own one ticked; choosing one writes at once. A
   session set to `none` shows its folder's colour, if that has one. A
-  coloured folder row shows the same 2 × 14 mark between its name and its
+  coloured folder row shows the same 2 × 14 mark at its right end, after its
   count. Right-click, the Menu key
   or `Shift+F10` give `Open`, `Open in New Tab`, `Edit`, `Duplicate`,
   `Favorite`, `Colour`, `Move to`, `Sort A–Z`, `Sort Z–A`, `Delete`;
@@ -2051,20 +2068,22 @@ HelpText, where a test's timeout names it.
   - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
     selects it.
   - **Delete** asks in the drawer's message line: `delete nas?` with `Delete`
-    and `Cancel`, Cancel the default (Escape too). A session another one uses
+    and `Cancel`, Cancel the default (Escape too). The session after it is
+    selected then, or the one before when it was the last. A session another one uses
     as its jump host says `delete hop? inner uses it as jump host`
     (`N sessions use it` for more), and deleting it leaves those sessions'
     `jump` as it is (3.9).
 - **A folder header:** a click (or Enter) toggles it; right-click gives
   `Rename` (`F2` too), `Colour`, `Sort A–Z`, `Sort Z–A`, `Sort Folders A–Z` and
   `Delete Folder`. `Rename` turns the name into a field
-  in the row: Enter saves, Escape cancels; a name that exists merges into that
+  in the row: Enter saves, Escape cancels; the folder keeps its place, open or
+  closed as it was; a name that exists merges into that
   folder. `Delete Folder` moves its sessions to no folder and
   removes the folder, in one write, without a question; the message line says
   `work removed · 5 sessions moved to the top level` (`1 session` and
   `no sessions` for one and none).
 - **New Folder** adds a name field at the top of the tree: Enter creates the
-  folder (empty, and it persists), Escape cancels. A name that exists
+  folder (empty, and it persists) and clears the filter, which would hide it; Escape cancels. A name that exists
   (ignoring case) selects that folder instead; a name that breaks the folder
   rules (1–40 characters, no control characters) says so in the message line
   and keeps the field.
@@ -2075,7 +2094,8 @@ HelpText, where a test's timeout names it.
   stays. The row keeps the selection and the keyboard. While the filter has
   text, a move is refused with `clear the filter to move sessions`.
 - **Sorting on demand:** a session's menu sorts its folder (or the top level)
-  by name, ignoring case: `Sort A–Z` and `Sort Z–A`. A folder's menu sorts its
+  by name, ignoring case, numbers by their value (`web-2` before `web-10`) and
+  accented letters beside their plain ones: `Sort A–Z` and `Sort Z–A`. A folder's menu sorts its
   sessions the same way, and `Sort Folders A–Z` sorts the folder list; the
   other rows keep their places.
 - **Dragging:** a session row pressed and moved past Windows' drag distance
@@ -2107,7 +2127,7 @@ HelpText, where a test's timeout names it.
   edge). One write per move. A collapsed folder under a drag opens after 0.7 s.
   The gesture is the app's own (preview mouse events and mouse capture, as the
   tab strip's), not OLE drag and drop.
-- **The keyboard:** Up/Down move through rows and headers, Left/Right collapse
+- **The keyboard:** Up/Down move through rows and headers, typing the start of a name goes to it, Left/Right collapse
   and expand a folder, F2 renames a folder, Shift+Tab from the filter reaches the actions.
 - **Questions** are asked in the drawer's message line, never in the header bar
   (a click there would close the drawer). **Errors:** a `sessions.json` that
@@ -2143,8 +2163,8 @@ moves or resizes and hides while the window is minimized; one that ends
   meanwhile stays closed. After it closes, a
 finished import shows its result as a message (the information icon, the
 heading `imported N session(s)`, with ` · 1 replaced` when one took the file's
-settings, and what else changed, one line each, and
-`OK`); OK, Escape or × reloads the drawer and opens it. A cancelled one just
+settings, and what else changed, one line each, with at most ten names and
+`and N more` in a line, and `OK`); OK, Escape or × reloads the drawer and opens it. A cancelled one just
 reopens the drawer.
 
 Every source is only read, never written, and nothing in it is executed.
@@ -2403,7 +2423,8 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   Empty `commands`, `keys` and `renames` are not written into an export, and
   change nothing when an older file has them. The layouts are named as added,
   replaced or skipped at 50, more than three by the first two (`layouts: adds work,
-  home and 48 more`). `Import Profile`
+  home and 48 more`), and with them the addresses typed into their tabs, which no row of the table
+  has, and what those share (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
   applies only the ticked parts, at once as a Settings save does, in this
   order: sessions (`SavedSessionStore.Save`, merging exactly as a session
   import does, with the file's colour for each imported folder that has none
@@ -2580,7 +2601,7 @@ others: a password saved while the sheet is open does not go along.
 | never | `known_hosts`, `rdp_known_hosts` | a host key is checked on the PC that connects (PLAN.md 2.1) |
 | never | key files and the agent's keys | key material (PLAN.md 2.4) |
 | never | `localProgram`, `editor`, `viewer`, `wakeProgram` | programs the app runs: paths on this PC, and a file from elsewhere must never choose what the app runs |
-| never | `logFolder`, `effectiveLogFolder` | a folder on this PC |
+| never | `logFolder` | a folder on this PC |
 | never | `neverOfferSave` | about this PC's Credential Manager |
 | never | `tabs.json`, `window.json`, `session-windows.json` | what was open, and where on this PC's screens; a layout is the portable form |
 | never | `recent.json`, `recent-sessions.json` | history, not choices |
@@ -2787,7 +2808,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `bellToneHertz` | 800 | the pitch of the bell's tone, 200–4000 Hz |
 | `bellToneMilliseconds` | 120 | its length, 20–1000 ms; a bell rings at most once per 500 ms or once per tone, whichever is longer |
-| `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; a character Windows cannot use is refused on save |
+| `logFolder` | (empty) | where session logs are written; empty is `Documents\GlitchPipe logs`, made at the first log; a wrong-typed value reads as empty and the rest of the file is kept; `~` and `%VAR%` are filled in; a character Windows cannot use is refused on save, and so is a path that is then not whole: `log folder: give the whole path, such as D:\logs` |
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `logKeepDays` | 0 | 0–3650; logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all; only `.log` files whose first line (within its first 8 KiB) is the app's own log header, and only in a folder on a local fixed disk: elsewhere (a network share, a removable disk) there is no Recycle Bin, so nothing is removed |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
@@ -2805,7 +2826,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `viewer` | (empty) | the program a file opens in with `F3 View`; empty shows it in the app's own viewer (7.1) |
 | `wordDelimiters` | SecureCRT's: every printable ASCII character but letters, digits and `_` | at most 100 printable characters; whitespace always ends a word |
 | `highlightKeywords` | false | colour the keywords in every terminal's output (6); the `highlight` card on the Terminal page |
-| `highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan` | `error failed fatal`, `warning timeout`, empty, empty | words per bright colour, split by spaces: whole words (case ignored) or `/…/` regexes; a regex .NET cannot parse is refused on save as `highlight <colour>: /<pattern>/ is not a valid regex (<message>)`; a bad line in the file reads as its default and the rest of the file is kept |
+| `highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan` | `error failed fatal`, `warning timeout`, empty, empty | words per bright colour, split by spaces: whole words (case ignored) or `/…/` regexes; a regex .NET cannot parse is refused on save as `highlight <colour>: /<pattern>/ is not a valid regex (<message>)`, and one the terminal's own library (ICU) cannot, with highlighting on, as `highlight <colour>: /<pattern>/ is not a regex the terminal can read`; a bad line in the file reads as its default and the rest of the file is kept |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break opens the paste box first |
@@ -2860,7 +2881,7 @@ choice. Every kept place is in DIP at the system DPI and every kept size in DIP 
 monitors of different scaling it comes back on the same pixels, and as large as before when a scaling was changed meanwhile.
 A maximised window that is minimised counts as maximised. They are written on close through `SafeFile` and read at start; a
 rectangle mostly off every monitor falls back to the centred 1280 × 840
-default on the primary work area, and a size below 900 × 520 is raised to it.
+default on the primary work area, maximised if it was, and a size below 900 × 520 is raised to it.
 A rectangle bigger than the work area of the monitor it is mostly on is shrunk
 to fit it (not below 900 × 520) and kept inside it, and the default is shrunk
 the same way on a smaller primary work area (a 1280 × 752 desktop, 1920 × 1200
@@ -2880,7 +2901,8 @@ next connection. `Apply` stays open; `OK` does the same and closes the dialog.
 `Defaults` fills the built-in values without writing them; Apply or OK then
 saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
 closing the main window; a click in the main window cannot, since the modal
-disables it. The keyboard starts on the first field of the page that shows and
+disables it. The keyboard starts on the first field of the page that shows (on the
+Keyboard page on the list itself, as a box there would take the next press) and
 goes back to the active terminal when the dialog closes. A missing file means
 the defaults; a bad one, as above.
 
@@ -2919,8 +2941,8 @@ the defaults; a bad one, as above.
   server's text unchanged; a plain hit wins over an overlapping regex hit. Off
   by default, with the starter words `error failed fatal` (red) and
   `warning timeout` (yellow).
-- **Keys:** every key goes to the remote, `Esc`, `Ctrl+C` and `Alt+…`
-  included, except the app's own, the Keyboard page's everywhere keys (5):
+- **Keys:** every key goes to the remote, `Esc` (which also takes the mark off
+  marked text), `Ctrl+C` and `Alt+…` included, except the app's own, the Keyboard page's everywhere keys (5):
   copy and paste below, find (`Ctrl+Shift+F`), the tab keys (7), new window
   (`Ctrl+Shift+N`), zoom and the drawer's key (`Shift+Tab` by default, 4.2), which opens and
   closes the drawer from a terminal too, so with the default Shift+Tab never
@@ -2973,7 +2995,7 @@ the defaults; a bad one, as above.
   same output path, under one show lock, so a reset never lands inside a chunk
   being shown. The history is empty, the character set and modes are back to
   their defaults, the cursor to the settings' one, the connection stays up, and
-  nothing is sent to the server; the status line says `screen reset`. The shell
+  nothing is sent to the server; the status line says `screen reset` for a few seconds, then what it said before. The shell
   redraws its prompt on its next output.
 - **Nothing a program switched on outlives its connection.** When a connection or a
   local program ends, the terminal keeps its text, its history and the cursor's
@@ -2998,7 +3020,8 @@ the defaults; a bad one, as above.
   link in that row; on another of its rows it starts again. It never lies over
   the link's row, and none opens while a button is held. A link that cannot
   open (`file:`, `mailto:` and the rest above) is underlined but gets no hand
-  and no tip. The underline and the tip go when the pointer leaves, a key other
+  and no tip. The address is the one that opens, its marks and foreign letters written
+  as `%E2…`, a host's as `xn--…`; one of more than 300 characters is cut with `…`, and its host's end always stays. The underline and the tip go when the pointer leaves, a key other
   than a modifier is pressed, the view scrolls, or the tab changes. The
   detected links are found again only when the screen changed (new output, a
   scroll, also one that moves nothing, the other screen), so moving the pointer over a still screen costs
@@ -3126,7 +3149,8 @@ the defaults; a bad one, as above.
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
   fingerprint, terminal type and grid size, then the refusal reasons; the
   visible line stays one row. What a copy or a paste could not do (above) stands
-  there for five seconds, in `Warn`; a copy or a paste that works, or anything new the line has to
+  there for five seconds, in `Warn`, and so do `screen reset`, in `Ok`, and
+  `cannot open the link`, in `Bad`; a copy or a paste that works, or anything new the line has to
   say, ends it sooner, and the line says again what it said before. While the find bar
   is open it stands at the right of the row, over the bar in a narrow tab. While a log runs the visible line gains
   ` · logging` and the tooltip ` · logging to <path>`; a log that cannot be
@@ -3168,7 +3192,8 @@ the defaults; a bad one, as above.
   hop. A shell's channel window is 1 MiB and is reopened only as the terminal
   reads, so a slow terminal slows the server's output to that shell, holds at
   most 1 MiB unread, and leaves the connection's other channels (the file tab,
-  forwards, other shells) running. stderr a server sends apart from the terminal
+  forwards, other shells) running. A server that sends more than twice that all the
+  same loses the connection: `the server sends more than it was allowed to`. stderr a server sends apart from the terminal
   output does not use up that window. Closing a tab that still prints holds up
   none of them either. The reader owns one
   32 KiB buffer and lends a `ReadOnlySpan<byte>` to the handler for the call;
@@ -3188,7 +3213,9 @@ the defaults; a bad one, as above.
   skipped to its final byte without being buffered, and a private sequence's
   parameters are capped at `VtModes.MaxParameterLength` (1024 characters);
   an over-long sequence is ignored whole, never parsed as a prefix. A server
-  cannot grow the parser's memory with an endless parameter run.
+  cannot grow the parser's memory with an endless parameter run. The control keeps a
+  sequence (a title, a link) until its end, so one of more than 16 million characters
+  is cancelled with CAN.
 
 ## 7. Tabs and questions
 
@@ -3373,7 +3400,9 @@ the defaults; a bad one, as above.
   while it is on, what the user types or pastes into a connected SSH tab that
   is not left out also goes to every other connected SSH tab not left out —
   keys as that tab's terminal encoded them, a paste through each receiving
-  tab's own filter. A left-out tab is neither a source nor a receiver; the
+  tab's own filter. A Windows server's shell asks for its keys as Windows key
+  records, which mean nothing to a shell that did not ask for them: such a tab gets
+  only the pastes and saved commands from a tab that sends records, which itself receives as any other. A left-out tab is neither a source nor a receiver; the
   menu's tab toggles it with `Leave This Tab Out` (right under `Send Input to
   All Tabs`), which acts on that tab without switching to it. While sending is
   on, every tab that can take part shows the input mark on its pill: blue
@@ -3517,7 +3546,7 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   exe's path, or `SSH_INSTANCE_NAME` when set (tests). A named mutex
   `Local\shh-<name>` decides the first copy, and a second start of the same
   exe sends its arguments over the pipe `shh-<session>-<name>` (current user
-  only) and exits 0. A start whose handoff finds no listener opens its own
+  only) and exits 0. A start whose handoff finds no listener, or an app whose last window has closed, opens its own
   window and takes over the lock and the pipe once the copy holding them ends.
   The running window opens them (a saved name or a target,
   `--new` for the connection dialog, `--drawer` for the drawer), selects the
@@ -3547,8 +3576,8 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   before the user can reach Settings. Any other notice holds only the drawer,
   the connection dialog and a session named on the command line, which come after
   it; the startup tabs, the last tabs and a second start's open beside it, and the open tabs are recorded for the next
-  start meanwhile. They are recorded too when the window of an unanswered crash
-  notice is closed and another one stays, once that one has a tab.
+  start meanwhile. A tab opened while the crash notice is unanswered is recorded
+  too, before the last tabs, also when the notice's window is closed and another one stays.
 
 ### 7.1 The file tab
 
@@ -3766,7 +3795,7 @@ changed time, without opening the folders in them. Both folders are read again f
 the name: `+` in `Ok`, only on this side; `›` in `Warn`, newer than the other one; `≠`
 in `Bad`, the same time and another size, on both sides. The older of two gets no sign; what is
 the same is in `Dim`. Times within 2 s are the same (as `overwrite older` has it).
-Names are matched ignoring case when one of the sides is this PC. Two links of one time are
+Names are matched ignoring case when one of the sides is this PC or a Windows server (`/C:/…`). Two links of one time are
 the same only when both targets are known; else `≠`, as nothing says they are. A folder
 on both sides is neither the same nor different and gets no sign; one on a single side gets
 `+`. What has a sign is marked in its pane, in place of the marks there were, ready for F5. The files here are asked in the
@@ -3866,7 +3895,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   `make <left> exactly like <right>`; the names are the sides', or `the left side` and `the right side` when they are the same. Both ways: the
   newer replaces the older, and what is on one side goes to the other. Only to a side: the same, but nothing goes the other way, and what is newer
   there is left alone. Exactly like: whatever differs is replaced, also by an older one, and what the other does not have is deleted there.
-- **What differs** is decided as compare does (2 s, sizes, names ignoring case when a side is this PC), by names in the same folder
+- **What differs** is decided as compare does (2 s, sizes, names ignoring case when a side is this PC or a Windows server), by names in the same folder
   on both sides at every depth. A folder that only one side has is one line, `img\ · 12 files`, and goes with everything in it; it is read to the
   bottom all the same. A file here that has a partner is asked for its size and time itself: Windows' list of a folder is behind for a file a program
   still has open, or one changed through another hard link. Compare does the same. Names that differ only in case keep the spelling of the side that is written to. Links are left out and counted
@@ -3966,7 +3995,7 @@ skips it `not newer`.
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes, while a folder, a link or a bigger file waits for them
-and keeps its place; a file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one as big there took less than a second (some servers copy the file for it), but steps
+and keeps its place; a file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
 aside when it turns out that it has to be copied. Together the files going up have no more sent and not yet confirmed than one big file has, so typing in
 the terminal stays quick. How much that is follows the server's answers: less when they come more than 100 ms later than the fastest, and when it is
 already the least and they stay slow for 2 s, the line has become slower and their time is the new normal. A new run, and one after a
@@ -3980,7 +4009,7 @@ done, those are asked about one at a time, in the order of the files, and an
 shows in a row of its own between the panes and the keys (2026-12-23): on the
 left `<name> → <folder>`, on the right `61 % · 1.9 of 3.2 GB · 11.0 MB/s · 2 min
 left`, along the bottom edge an `Acc` line as long as the share done, and a `×`
-that stops it (Escape in a list also stops it). Where the tab is too narrow for
+that stops it, as its tooltip says (Escape in a list also stops it). Where the tab is too narrow for
 all of it the parts go in this order: the speed, the route, the sizes, the file
 count, the folder, the time left; the name (cut with `…` at the end), the
 percentage and the `×` always stay. After Stop the right says `stopping · 5 s` until the copy has ended. While it waits for a server that did not answer the last one, the right says only `waiting for the server · 12 s`. When done the row says
@@ -4053,7 +4082,7 @@ also have that file's owner, group and permissions as they are now, and the driv
 link on the server. Stop, Cancel and a
 failure on this PC's side (a full disk) still remove the part. So does the end of the app (the last window, Exit, `Restart Now`, a sign-out): it stops
 its copies and waits until their parts are removed, 5 s at most for all of them and a renaming together, 3 s at a sign-out. A file here that is read-only is refused before its first byte comes, `it is read-only`. When another program holds the
-new part, or the old file here, as the part is put in place, it is tried again for up to a second (once in vain, the rest of the copy no longer waits); then the item fails as `it is open in
+new part, or the old file here, as the part is put in place or a file is moved over it on one drive, it is tried again for up to a second (once in vain, the rest of the copy no longer waits); then the item fails as `it is open in
 another program`, or as `changed meanwhile` when that program has saved the old file by then, and a downloaded part of more than 1 MiB stays, complete, so that the next copy only puts it in place (not for a move). A
 download's part is marked with the source's time when it is kept, so it
 continues after a restart too; an upload's part is remembered by its file tab, so
@@ -4091,7 +4120,8 @@ are alike: with the same content it is skipped `the same file`. A folder
 moved into one that was there is removed only when the two are known to be two.
 An existing file asks first, by the name it has there, on a server by the name it is asked by (F5, F6 and drags; typed copies
 overwrite), with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`,
-`Overwrite Older` and `Cancel`. `Overwrite Older` holds for the rest of the
+`Overwrite Older` and `Cancel`. It gives the size and changed time of both, with seconds when the minute is the same, and ends the
+new one's with `newer`, `older` or `same time` (within 2 s). `Overwrite Older` holds for the rest of the
 copy: a file there is replaced only when the one being copied is more than 2 s
 newer, else skipped as `not newer`; the file the question was about is decided
 the same way; the same time with another size is skipped. Size and time of both
@@ -4101,7 +4131,7 @@ continued into. A name Windows cannot hold is skipped with its
 reason, for a copy, a move and a delete alike; one that is refused because the part's ending makes it too long (more than 246 bytes on a server, 246 characters here; a folder 255) says so, `the name is too long: 246 bytes at most`, and one the server lists and then does not find, as it is not UTF-8,
 `the server does not find it by the name shown, which may not be its real one`; a selected link is followed to a
 file (a link to a folder is skipped `a link to a folder`), links inside a copied
-folder are skipped `a link`, and a device or pipe is `not a file`. A plain copy to this PC of a file under `/proc` or `/sys` that states a size of 0, of 256 bytes or of one page takes what comes until its end, 16 MiB at most (else `it does not end`), and its time may change meanwhile, unless exactly the stated size came; F4, when what came is not of the size the server gives, says `the server gives no true size for it · F3 shows it`, a move the same without the last part, and a drag out leaves those of 0 bytes out with these words. A link here at the place of the copy is replaced, and the
+folder are skipped `a link`, and a device or pipe is `not a file`. A plain copy to this PC of a file under `/proc` or `/sys` that states a size of 0, of 256 bytes or of one page takes what comes until its end, 16 MiB at most (else `it does not end`), and its time may change meanwhile, unless exactly the stated size came; F4, when what came is not of the size the server gives, says `the server gives no true size for it · F3 shows it`, a move, and a copy to another folder of the server, the same without the last part, and a drag out leaves those of 0 bytes out with these words. A link here at the place of the copy is replaced, and the
 question and `Overwrite Older` go by the size and time of the file it leads to. A file the server does not answer for
 within a minute fails, and so may those that go beside it on the same channel when nothing of them moves either; the next ones go on over a new channel (a big upload, which goes alone, waits as long as the server needs). A server that
 leaves three in a row without an answer or a channel, while nothing moves and no other file is answered for in between, ends the copy: its row says `stopped`, and the last
@@ -4371,7 +4401,8 @@ wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels (not to the field's own menu, another program or a question of the app's: the name stays, and the keyboard comes back to it), and the pane reloads with the keyboard on the new name, which is selected;
 with files marked the marks stay instead, so that F7 can make the folder they go to (a marked file that is renamed stays marked).
-A refused name says `<name>: <reason>` in `Bad`, and a rename that failed for another reason `<old> to <new>: <reason>`. The other pane goes along when it shows the renamed folder or one inside it, or is on its way there. With more than one marked, F2 opens the window of Rename many (above).
+A refused name says `<name>: <reason>` in `Bad`, and a rename that failed for another reason `<old> to <new>: <reason>`; the field comes back
+with what was typed, unless the keyboard, the folder or the row to rename is another one by then. An empty name says `the name is empty` and the field stays. The other pane goes along when it shows the renamed folder or one inside it, or is on its way there. With more than one marked, F2 opens the window of Rename many (above).
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
 on the server `delete <name> from <host>? it cannot be undone` (a folder:
@@ -4640,7 +4671,8 @@ segments.
 
 Settings is **one dialog for the app**; opening it from any window brings that
 dialog to the window it is opened from, and its Save and `SessionsChanged`
-reach every window's tabs and drawers. The update pill shows in every window (a
+reach every window's tabs and drawers. Its Save writes only what was changed in it, so a profile imported in
+another window meanwhile stays. The update pill shows in every window (a
 window opened later shows it on its first render); the card opens in the window
 whose pill or About was used; `Later` hides it everywhere.
 
@@ -4663,7 +4695,8 @@ release, so that a lost or stolen key can be replaced by a spare that every inst
 Forgejo's releases 30 s after the window is shown (the setting
 `checkForUpdates`, default on), and while it runs every hour, every 12 hours,
 every day (the default), every week or never (`updateInterval`), counted from the
-app's start or the last of these checks. A changed interval counts at once.
+app's start or the last of these checks. A changed interval counts at once. After one
+of these that failed the next comes within an hour, unless the interval is never or an update is ready.
 A development build never checks, and an empty key means no network call at
 all. Instead, a development build with a build time (`BuildTime`, set by
 `build.ps1`) shows in every window, where the update pill would be, how long
@@ -4709,13 +4742,16 @@ under the pill, their right edges lined up: title
 have <current> · your tabs reconnect after the restart`, and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
 Escape, a click outside or `Later` closes the card; `Later` hides the pill in
-every window until the next start. When the exe's folder is not writable (tried by
+every window until the next start. An update once ready stays offered when a later
+check fails or finds a release without a good signature; only the answer that this
+version is the latest takes the pill and the card away. When the exe's folder is not writable (tried by
 creating and deleting a file there when the card opens), the detail says
 `can't replace <exe path>: no write access · download it from the releases
 page`, and only `What's New` and `Later` show.
 
 `Restart Now` (disabled while it runs) writes the tabs record as a close does.
-Then, off the window's thread, it copies the downloaded exe to `<exe>.new`,
+Then, off the window's thread, it copies the downloaded exe to `<exe>.new`
+(always a new file; one already there is deleted first),
 hashing exactly the bytes it writes, and checks that hash against the
 release's signature again. A copy that does not verify is deleted, and the
 card shows `the update's signature does not verify` in `Bad`. Only then does
@@ -4724,6 +4760,7 @@ it delete an older `<exe>.old`, rename the running exe to `<exe>.old` and
 every window without the close question. Until the renames, `<exe>` is never touched. A
 failed step puts the old exe back (trying for 5 s while another program, such as a virus scanner, holds one of the files), and the card shows the error in `Bad`. When it
 cannot be put back the card says so, `the app is now <exe>.old: rename it back`, and the next `Restart Now` begins with putting it back.
+While a copy of the app still runs from an older `<exe>.old` (another login's, say), the card says `<exe>.old is still in use · close every GlitchPipe and start it again`.
 The windows close only once the new copy says that it runs: it says so (an event named after its process) as soon as it waits for the old
 one to go. Until then the pill says `starting <tag>`, the card `starting <tag> · this copy closes once that one runs`. A new copy that ends before that is taken away again, the old exe is put back, and the
 card, opened again if it was closed (without the keyboard, which may be in a terminal), says `<tag> ended as it started (code <n>) · the app is as it was`. One that has said nothing for 10 minutes and has no
@@ -4844,7 +4881,7 @@ that cannot be read.
 The next start shows once, in the header bar,
 `the last session ended with an error · report in <path>` with action
 `Open Folder`; the report name is remembered in `window.json` as
-`crashNoticed`. With `reopenTabs` off and tabs recorded in `tabs.json` (read
+`crashNoticed`, and only a later report is told of again. With `reopenTabs` off and tabs recorded in `tabs.json` (read
 before the window records its own), the notice says
 `the last session ended with an error · 6 tabs were open · report in <path>`
 (`1 tab was open` for one) and offers `Reopen 6 Tabs` (`Reopen 1 Tab`) and
@@ -4854,7 +4891,7 @@ open (a saved session that still exists, or a typed target) are counted.
 Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a test
 seam that fails on purpose one second after the window appears. Crash and fault
 reports older than 30 days, and marks as old whose program is gone, are moved to the Recycle Bin at start, after the
-crash notice has read them.
+crash notice has read them; the report it tells of stays until the next start.
 
 **An end without a report.** A crash inside the terminal or the remote desktop control, Task Manager or a power cut ends the app
 before it can write anything. So `%LOCALAPPDATA%\ssh\running-<instance>.txt` stands while the app runs (its process, when it started, how

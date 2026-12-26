@@ -67,11 +67,22 @@ public sealed class VtModes
 
     public bool BracketedPaste { get; private set; }
 
+    /// <summary>Keys go out as Windows key records (9001), as a Windows server's shell asks: a shell that did not ask cannot read them.</summary>
+    public bool Win32Keys { get; private set; }
+
     /// <summary>On the alternate screen (1049; the control has no 47 and 1047): vim, less, top.</summary>
     public bool AlternateScreen { get; private set; }
 
     /// <summary>How many parameter characters a CSI may carry before it is ignored whole.</summary>
     public const int MaxParameterLength = 1024;
+
+    /// <summary>How many characters one sequence may have before the bridge cancels it: the control keeps them all until its end.</summary>
+    public const int MaxSequenceLength = 16 * 1024 * 1024;
+
+    private int _sequenceLength;
+
+    /// <summary>The sequence that is open now has more than <see cref="MaxSequenceLength"/> characters.</summary>
+    public bool Endless => _sequenceLength > MaxSequenceLength;
 
     /// <summary>The parameter buffer's current length; for tests and diagnostics.</summary>
     public int ParameterLength => _parameters.Length;
@@ -120,6 +131,7 @@ public sealed class VtModes
         lock (_gate)
         {
             ReadOnlySpan<char> rest = text;
+            int open = rest.Length; // how much of the text belongs to the sequence open at its end
             while (!rest.IsEmpty)
             {
                 // In Ground only ESC changes state (C0, C1 and printable text
@@ -139,12 +151,14 @@ public sealed class VtModes
                         PrintedOnNormalScreen = true;
                     }
 
+                    _sequenceLength = 0;
                     if (escape < 0)
                     {
                         return;
                     }
 
                     rest = rest[escape..];
+                    open = rest.Length;
                 }
 
                 // A CSI that cannot change a mode is skipped to its final byte
@@ -155,7 +169,7 @@ public sealed class VtModes
                     int stop = rest.IndexOfAny(CsiSkipStops);
                     if (stop < 0)
                     {
-                        return;
+                        break;
                     }
 
                     rest = rest[stop..];
@@ -164,6 +178,8 @@ public sealed class VtModes
                 Step(rest[0]);
                 rest = rest[1..];
             }
+
+            _sequenceLength = _state == State.Ground ? 0 : _sequenceLength + open;
         }
     }
 
@@ -338,6 +354,7 @@ public sealed class VtModes
                 Mouse = MouseTracking.None;
                 SgrMouse = false;
                 BracketedPaste = false;
+                Win32Keys = false;
                 AlternateScreen = false;
                 CursorToDefault = true;
                 CursorStyle = 0;
@@ -599,6 +616,9 @@ public sealed class VtModes
             case 1049:
                 AlternateScreen = on;
                 break;
+            case 9001:
+                Win32Keys = on;
+                break;
         }
     }
 
@@ -608,42 +628,6 @@ public sealed class VtModes
         _private = false;
         _intermediate = false;
         _subParameter = false;
-    }
-}
-
-/// <summary>The word a double-click or Shift+click picks out of a terminal row.</summary>
-public static class WordPicker
-{
-    /// <summary>
-    /// The run of non-delimiters around <paramref name="column"/>; empty on a
-    /// delimiter or past the text. Whitespace always delimits.
-    /// </summary>
-    public static string At(string row, int column, string delimiters)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        ArgumentNullException.ThrowIfNull(delimiters);
-
-        // ponytail: the column is taken as the string index; a wide character
-        // (two cells) earlier on the row shifts the pick left by one per character.
-        bool Ends(char c) => char.IsWhiteSpace(c) || delimiters.Contains(c, StringComparison.Ordinal);
-        if (column < 0 || column >= row.Length || Ends(row[column]))
-        {
-            return string.Empty;
-        }
-
-        int start = column;
-        while (start > 0 && !Ends(row[start - 1]))
-        {
-            start--;
-        }
-
-        int end = column + 1;
-        while (end < row.Length && !Ends(row[end]))
-        {
-            end++;
-        }
-
-        return row[start..end];
     }
 }
 
@@ -1086,6 +1070,12 @@ public sealed class TerminalBridge : ITerminalConnection
     private void ShowCore(string text)
     {
         Modes.Feed(text);
+        if (Modes.Endless)
+        {
+            text += "\u0018"; // CAN: the control lets go of it
+            Modes.Feed("\u0018");
+        }
+
         _showing++;
         try
         {

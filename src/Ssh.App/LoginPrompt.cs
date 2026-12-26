@@ -346,6 +346,9 @@ public sealed class LoginPrompt
         }
 
         ShowHeld();
-        _ = _completion!.TrySetResult(_answer);
+        (TaskCompletionSource<string?> asked, string? answer) = (_completion!, _answer);
+        _completion = null;
+        _answer = null;
+        _ = asked.TrySetResult(answer);
     }
 }

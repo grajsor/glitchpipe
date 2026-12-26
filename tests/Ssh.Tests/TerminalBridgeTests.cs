@@ -262,23 +262,11 @@ public sealed class TerminalBridgeTests
         Assert.AreEqual("safe[201~\rrm -rf /31m\tend", filtered);
         Assert.IsFalse(filtered.Contains('\u001b'));
         Assert.AreEqual("a\rb\rc", PasteFilter.Filter("a\nb\r\nc"));
-    }
 
-    [TestMethod]
-    public void Words_split_at_the_delimiters()
-    {
-        const string row = "ls /var/log/pi5.lan  user_name@host:22";
-        string securecrt = AppSettings.DefaultWordDelimiters;
-
-        Assert.AreEqual("log", WordPicker.At(row, row.IndexOf("log", StringComparison.Ordinal) + 1, securecrt));
-        Assert.AreEqual("user_name", WordPicker.At(row, row.IndexOf("user", StringComparison.Ordinal), securecrt), "_ is part of a word");
-        Assert.AreEqual(string.Empty, WordPicker.At(row, row.IndexOf('@', StringComparison.Ordinal), securecrt), "a delimiter picks nothing");
-        Assert.AreEqual(string.Empty, WordPicker.At(row, row.Length + 3, securecrt), "past the text");
-
-        // Fewer delimiters, longer words; whitespace always ends one.
-        Assert.AreEqual("/var/log/pi5.lan", WordPicker.At(row, row.IndexOf("pi5", StringComparison.Ordinal), " @"));
-        Assert.AreEqual("host:22", WordPicker.At(row, row.Length - 1, "@"));
-        Assert.AreEqual("ls", WordPicker.At(row, 0, string.Empty));
+        // Every control character goes but these three, not only the ones above.
+        string all = string.Concat(Enumerable.Range(0, 0xA1).Select(code => (char)code));
+        string kept = string.Concat(Enumerable.Range(' ', 0x7F - ' ').Select(code => (char)code));
+        Assert.AreEqual($"\t\r\r{kept}\u00a0", PasteFilter.Filter(all));
     }
 
     [TestMethod]

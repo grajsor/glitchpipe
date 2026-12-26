@@ -105,7 +105,8 @@ try {
     }
 
     Set-Location $repo
-    git fetch -q --tags --force origin 2>&1 | Out-Null
+    # --prune: a deleted branch 'files' would otherwise block 'files/copy' for good.
+    git fetch -q --prune --tags --force origin 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
     # The runner names the exact id it works for. Without one (a request written
     # by hand) a version is a tag, a branch is origin's tip, a commit itself.
@@ -149,7 +150,7 @@ try {
 }
 catch {
     # One line: the runner reads the verdict from the last line alone.
-    $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ')
+    $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ' | Hide-Private)
 }
 finally {
     Write-Status "gate done $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $outcome"

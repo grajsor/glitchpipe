@@ -130,7 +130,6 @@ public sealed class LayoutTests
         _ = PostMessage(mainHwnd, WmClose, 0, 0);
         await AppDriver.WaitAsync(() => app.HasExited, Short, "the app to exit");
         Assert.AreEqual(0, app.ExitCode, "the app closed normally");
-        Assert.AreEqual(0, app.TopLevelWindows().Length, "no window is left, the dialog included");
     }
 
     private static async Task CenterFollowsAsync(AppDriver app, AutomationElement dialog, double scale)

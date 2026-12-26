@@ -497,9 +497,6 @@ internal sealed class AppDriver : IAsyncDisposable
         return second.ExitCode;
     }
 
-    /// <summary>Host-key prompts ConnectAsync answered with Yes.</summary>
-    public int HostKeyPrompts { get; private set; }
-
     public static async Task<AppDriver> StartAsync(
         string exe,
         string directory,
@@ -1810,7 +1807,8 @@ internal sealed class AppDriver : IAsyncDisposable
 
     /// <summary>
     /// The whole primary screen as a PNG in the temp folder, named after
-    /// <paramref name="what"/>; returns the path, or a note when the capture
+    /// <paramref name="what"/> (small letters and dashes: the sweep of old
+    /// leftovers knows it by its name); returns the path, or a note when the capture
     /// fails. For a failure no trace explains: what was on screen where the test
     /// clicked. Never in <c>SSH_KEY_TRACE_DIR</c>: that goes into the run's zip,
     /// which anyone can download, and this is somebody's desktop.
@@ -1819,7 +1817,7 @@ internal sealed class AppDriver : IAsyncDisposable
     {
         try
         {
-            string path = Path.Combine(Path.GetTempPath(), $"screen-{what}-{DateTime.Now:HHmmss.fff}.png");
+            string path = Path.Combine(Path.GetTempPath(), $"ssh-screen-{what}-{Guid.NewGuid():N}.png");
             System.Drawing.Rectangle bounds = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
             using var bitmap = new System.Drawing.Bitmap(bounds.Width, bounds.Height);
             using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
@@ -2264,8 +2262,7 @@ internal sealed class AppDriver : IAsyncDisposable
     private int CardRowCount() => CardRows().Length;
 
     /// <summary>
-    /// Fills the connect row, presses Connect and answers a host-key prompt
-    /// with Yes if one appears. Returns the status line once it settles.
+    /// Fills the connect row and presses Connect. Returns the status line once it settles.
     /// </summary>
     public async Task<string> ConnectAsync(string target, string? password = null, string? keyPath = null, bool expectConnected = true)
     {
@@ -2617,8 +2614,7 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// Presses Connect, answers a host-key prompt with Yes, and waits until the
-    /// tab is connected or shows a new message.
+    /// Presses Connect and waits until the tab is connected or shows a new message.
     /// </summary>
     public async Task<string> PressConnectAsync(bool expectConnected = true, string target = "")
     {
@@ -2630,17 +2626,6 @@ internal sealed class AppDriver : IAsyncDisposable
             var watch = Stopwatch.StartNew();
             while (watch.Elapsed < TimeSpan.FromSeconds(20))
             {
-                // Only an ordinary first-connection prompt is accepted here. Any
-                // other dialog (e.g. a new key type for a known host) is left for
-                // the test to read and answer.
-                if (Dialog() is { } dialog && DialogText(dialog).Contains("first connection to", StringComparison.Ordinal))
-                {
-                    Click(DialogButton(dialog, "Yes"));
-                    HostKeyPrompts++;
-                    await Task.Delay(200);
-                    continue;
-                }
-
                 Query();
                 AutomationElement[] hits =
                 [

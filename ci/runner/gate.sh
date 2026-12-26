@@ -112,9 +112,27 @@ release_text() {
     return $rc
 }
 
+# Release $1 is out: whether it is whole. Its exe and .sha256 are attached
+# after it is made, so an upload that failed leaves one without them, and the
+# server has taken it for the latest release. Only a person deletes a release.
+check_whole() {
+    page=$(curl -fsS -m 30 "$SERVER/api/v1/repos/$REPO/releases/tags/$1") || die "release $1 could not be read"
+    printf '%s' "$page" | jq -e --arg e "Ssh.App-$1.exe" \
+        '[.assets[].name] as $names | all($e, $e + ".sha256"; . as $n | any($names[]; . == $n))' >/dev/null \
+        || die "release $1 is out without its exe or its .sha256: delete the release (not the tag) in Forgejo, then run this again"
+}
+
 resolve() {
     event=${GITHUB_EVENT_NAME:-workflow_dispatch}
     mode=full; release=false; skip=false
+    # Once a night: the installed scripts against master's (vm-gate.ps1 does the
+    # same for the build machine's).
+    if [ "$event" = schedule ]; then
+        for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
+            curl -fsS -m 30 "$SERVER/$REPO/raw/branch/master/ci/runner/$script" 2>/dev/null | cmp -s - "$(dirname "$0")/$script" \
+                || echo "::warning::the CI box's $script is not master's: install it again (TOOLING.md \"Changing it\")"
+        done
+    fi
     case $event in
         # The nightly is the full gate plus the dormant real-Windows RDP
         # tests (build.ps1 -WindowsRdp), which run nowhere else. It runs every
@@ -130,7 +148,8 @@ resolve() {
         *) die "unexpected trigger '$event'" ;;
     esac
     case $mode in full|build-only|nightly) ;; *) die "mode must be full, build-only or nightly, not '$mode'" ;; esac
-    printf '%s' "$ref" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad ref '$ref'"
+    # The whole value, line breaks included: grep would pass it for one good line.
+    case $ref in ''|*[!A-Za-z0-9._/-]*) die "bad ref '$ref'" ;; esac
 
     version=
     if is_release_tag "$ref"; then version=$ref; fi
@@ -144,7 +163,7 @@ resolve() {
         # is out already is only tested again (publish).
         code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER/api/v1/repos/$REPO/releases/tags/$version")
         case $code in
-            200) echo "release $version is already out: its text is not checked" ;;
+            200) check_whole "$version"; echo "release $version is already out: its text is not checked" ;;
             404) release_text "$version" || die "release $version has no complete text (above; TOOLING.md \"To publish a release\")" ;;
             *) die "cannot tell whether release $version exists (HTTP $code)" ;;
         esac
@@ -204,6 +223,10 @@ EOF
     esac
 }
 
+# curl with the release token, given on its input: a command line can be read by
+# every user of the container.
+forgejo() { printf 'header = "Authorization: token %s"\n' "$RELEASE_TOKEN" | curl -K - "$@"; }
+
 publish() {
     : "${ID:?}" "${SHA:?}" "${VERSION:?}" "${RELEASE_TOKEN:?RELEASE_TOKEN is not set}"
     status | grep -qx "$ID at $SHA" \
@@ -215,15 +238,15 @@ publish() {
     hash=$(vm "(Get-FileHash -Algorithm SHA256 '$REPO_DIR\\artifacts\\publish\\Ssh.App.exe').Hash.ToLowerInvariant()" | tr -d '\r\n')
     [ "$(sha256sum "$exe" | cut -d' ' -f1)" = "$hash" ] || die "the exe that arrived is not the build VM's (${hash:-it gave no SHA-256})"
     api="$SERVER/api/v1/repos/$REPO"
-    auth="Authorization: token $RELEASE_TOKEN"
-    code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/tags/$VERSION")
+    code=$(forgejo -s -o /dev/null -w '%{http_code}' "$api/tags/$VERSION")
     [ "$code" = 200 ] || die "tag $VERSION is not on the server (HTTP $code)"
-    code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth" "$api/releases/tags/$VERSION")
+    code=$(forgejo -s -o /dev/null -w '%{http_code}' "$api/releases/tags/$VERSION")
     if [ "$code" = 200 ]; then
         # An untested release went out first: this run (the tag push's release
         # gate) is its check, not its publish. Never overwrite.
+        check_whole "$VERSION"
         echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
-        out_there=$(curl -fsS -H "$auth" "$api/releases/tags/$VERSION") || return 0
+        out_there=$(forgejo -fsS "$api/releases/tags/$VERSION") || return 0
         printf '%s' "$out_there" | jq -e --arg s "Ssh.App-$VERSION.exe.sig" 'any(.assets[]; .name == $s)' >/dev/null \
             || echo "::warning::$VERSION is out but not signed: the log of the run that made it has its exe's sha256 (TOOLING.md \"Signing a release\")"
         return 0
@@ -240,19 +263,19 @@ publish() {
     body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     body=$(printf '%s\n\n%s' "$text" "$body")
-    answer=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+    answer=$(forgejo -fsS -H 'Content-Type: application/json' \
         -d "$(jq -n --arg t "$VERSION" --arg b "$body" '{tag_name: $t, name: $t, body: $b, draft: false, prerelease: false}')" \
         "$api/releases") || die "the release could not be created"
     id=$(printf '%s' "$answer" | jq -r .id) || die "the release answer did not parse: $answer"
     [ -n "$id" ] && [ "$id" != null ] || die "the release answer has no id: $answer"
-    attached=$(curl -fsS -H "$auth" -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe") \
+    attached=$(forgejo -fsS -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe") \
         || die "the exe upload failed"
     printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
         || die "the exe upload answer did not parse: $attached"
     # The exe's SHA-256 beside it, in sha256sum's own format, so a download
     # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
     printf '%s  %s\n' "$hash" "Ssh.App-$VERSION.exe" > "$exe.sha256" || die "no checksum"
-    attached=$(curl -fsS -H "$auth" -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256") \
+    attached=$(forgejo -fsS -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256") \
         || die "the checksum upload failed"
     printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
         || die "the checksum upload answer did not parse: $attached"

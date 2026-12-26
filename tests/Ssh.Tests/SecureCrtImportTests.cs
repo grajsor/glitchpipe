@@ -280,7 +280,7 @@ public sealed class SecureCrtImportTests
     [TestMethod]
     public void SecureCRT_skips_an_oversized_file()
     {
-        string root = Path.Combine(Path.GetTempPath(), "crt-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ssh-crt-" + Guid.NewGuid().ToString("N"));
         string sessions = Path.Combine(root, "Sessions");
         Directory.CreateDirectory(sessions);
         try

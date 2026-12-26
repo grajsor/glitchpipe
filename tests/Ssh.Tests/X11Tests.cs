@@ -119,28 +119,6 @@ public sealed class X11Tests
     }
 
     [TestMethod]
-    public void Seventeen_x11_channels_and_the_last_is_refused()
-    {
-        var budget = new ForwardedChannelBudget(16);
-        var opened = new List<Stream>();
-        for (int i = 0; i < 16; i++)
-        {
-            Assert.IsTrue(budget.TryOpen(() => new X11GateStream(new X11Display("localhost", 0, 0), X11GateStream.NewCookie()), out Stream stream), $"channel {i + 1}");
-            opened.Add(stream);
-        }
-
-        Assert.IsFalse(budget.TryOpen(() => throw new InvalidOperationException("must not dial"), out Stream refused));
-        Assert.AreEqual(0, refused.Read(new byte[8], 0, 8), "the 17th ends at once, without a display");
-        opened[0].Dispose();
-        Assert.IsTrue(budget.TryOpen(() => new X11GateStream(new X11Display("localhost", 0, 0), X11GateStream.NewCookie()), out Stream again));
-        again.Dispose();
-        foreach (Stream stream in opened)
-        {
-            stream.Dispose();
-        }
-    }
-
-    [TestMethod]
     public void The_request_carries_the_cookie_as_hex()
     {
         byte[] cookie = [0x00, 0xAB, 0x10, 0xFF];

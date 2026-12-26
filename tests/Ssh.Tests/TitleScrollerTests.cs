@@ -89,6 +89,7 @@ public sealed class TitleScrollerTests
                 Left = -3000,
                 Top = -3000,
                 ShowActivated = false,
+                ShowInTaskbar = false,
                 UseLayoutRounding = true,
             };
             TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);

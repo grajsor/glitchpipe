@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace Ssh.App;
@@ -311,6 +312,62 @@ public static class KeywordHighlight
 
         return null;
     }
+
+    /// <summary>
+    /// The first regex that .NET reads and the terminal's own regex library
+    /// (Windows' icu.dll) does not, as Settings refuses it; null when there is
+    /// none or highlighting is off. The terminal leaves such a one out without
+    /// a word. Not a rule for the file: a line there keeps its other words.
+    /// </summary>
+    public static string? NotForTerminal(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.HighlightKeywords)
+        {
+            return null;
+        }
+
+        foreach ((string name, string line, _) in Lines(settings))
+        {
+            foreach ((string text, bool regex) in Parse(line))
+            {
+                if (regex && !TerminalReads(text))
+                {
+                    return $"highlight {name}: /{text}/ is not a regex the terminal can read";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TerminalReads(string pattern)
+    {
+        try
+        {
+            int status = 0;
+            IntPtr regex = uregex_open(pattern, pattern.Length, IcuCaseInsensitive, IntPtr.Zero, ref status);
+            if (regex != IntPtr.Zero)
+            {
+                uregex_close(regex);
+            }
+
+            return status <= 0; // above 0 is an error, below a warning
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return true; // nothing to ask: the terminal decides
+        }
+    }
+
+    /// <summary>The flag the control opens its regexes with.</summary>
+    private const uint IcuCaseInsensitive = 2;
+
+    [DllImport("icu.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr uregex_open(string pattern, int length, uint flags, IntPtr parseError, ref int status);
+
+    [DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void uregex_close(IntPtr regex);
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 }

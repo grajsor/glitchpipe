@@ -57,6 +57,18 @@ public static class KeyMaker
             return "a name, not a path";
         }
 
+        // As a key file it would stop ssh.exe for every host.
+        if (trimmed.ToUpperInvariant() is "CONFIG" or "KNOWN_HOSTS" or "AUTHORIZED_KEYS")
+        {
+            return $"{trimmed} is a file of ssh's own";
+        }
+
+        // Windows drops the dot from the key's name and keeps it in the .pub's.
+        if (trimmed.EndsWith('.'))
+        {
+            return "the name ends in a dot";
+        }
+
         return trimmed.EndsWith(".pub", StringComparison.OrdinalIgnoreCase) ? "the name ends in .pub" : null;
     }
 

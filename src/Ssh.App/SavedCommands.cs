@@ -11,14 +11,16 @@ public static class SavedCommands
     public const int MaxLines = 20;
     public const int MaxName = 40;
     public const int MaxText = 400;
-    public const string Rule = "commands: at most 20 lines of name = text, names up to 40 and text up to 400 characters, no control characters";
 
+    /// <summary>False with an <paramref name="error"/> that names the line, counted as the box shows it, and what is wrong with it.</summary>
     public static bool TryParse(string text, out IReadOnlyList<SavedCommand> commands, out string error)
     {
         var parsed = new List<SavedCommand>();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        int number = 0;
         foreach (string raw in (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
         {
+            number++;
             string line = raw.Trim();
             if (line.Length == 0)
             {
@@ -26,30 +28,30 @@ public static class SavedCommands
             }
 
             int split = line.IndexOf('=', StringComparison.Ordinal);
-            if (split < 0)
-            {
-                error = Rule;
-                commands = [];
-                return false;
-            }
-
-            string name = line[..split].Trim();
+            string name = split < 0 ? string.Empty : line[..split].Trim();
             string body = line[(split + 1)..].Trim();
-            if (name.Length is < 1 or > MaxName || name.Contains('=', StringComparison.Ordinal) ||
-                body.Length is < 1 or > MaxText || line.Any(char.IsControl) ||
-                !names.Add(name))
+            string? fault = split < 0 ? "no = between name and text"
+                : name.Length == 0 ? "no name before ="
+                : name.Length > MaxName ? $"the name has more than {MaxName} characters"
+                : body.Length == 0 ? "no text after ="
+                : body.Length > MaxText ? $"the text has more than {MaxText} characters"
+                : line.Any(char.IsControl) ? "a tab or another control character"
+                : names.TryGetValue(name, out int first) ? $"{name} is already used in line {first}"
+                : null;
+            if (fault is not null)
             {
-                error = Rule;
+                error = $"commands, line {number}: {fault}";
                 commands = [];
                 return false;
             }
 
+            names.Add(name, number);
             parsed.Add(new SavedCommand(name, body));
         }
 
         if (parsed.Count > MaxLines)
         {
-            error = Rule;
+            error = $"commands: at most {MaxLines} lines";
             commands = [];
             return false;
         }

@@ -693,8 +693,8 @@ public sealed partial class LiveTests
             // A cut whose source changed on the server starts over and replaces the part.
             File.Delete(whole);
             CopyReport cut = await CutAsync(
-                new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 5000000, DateTime.UtcNow, false), target),
-                at: 2_000_000,
+                new CopyItem(CopyDirection.ToHere, remote, new FileEntry("big.bin", FileKind.File, 2500000, DateTime.UtcNow, false), target),
+                at: 1_000_000,
                 new ContinuedUploads());
             Assert.AreEqual(1, cut.Failed.Count, cut.Summary);
             string[] cutParts = Directory.GetFiles(target, "*.shh-part", SearchOption.AllDirectories);
@@ -1930,25 +1930,7 @@ public sealed partial class LiveTests
                     Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/link-pack/pack' && echo here || echo gone").Trim(), "the folder is gone");
                     Assert.AreEqual("keep", RemoteRun($"cat '{remote}/link-pack/kept/keep.txt'").Trim(), "the link's target stays");
 
-                    var start = new ProcessStartInfo("cmd.exe")
-                    {
-                        CreateNoWindow = true,
-                        UseShellExecute = false,
-                        RedirectStandardError = true,
-                        RedirectStandardOutput = true,
-                    };
-                    start.ArgumentList.Add("/c");
-                    start.ArgumentList.Add("mklink");
-                    start.ArgumentList.Add("/J");
-                    start.ArgumentList.Add(junction);
-                    start.ArgumentList.Add(kept);
-                    using (Process? process = Process.Start(start))
-                    {
-                        Assert.IsNotNull(process);
-                        process.WaitForExit();
-                        Assert.AreEqual(0, process.ExitCode, process.StandardError.ReadToEnd());
-                    }
-
+                    LocalFilesTests.MakeJunction(junction, kept);
                     CopyReport junctionMoved = await RunCopyAsync(
                         queue,
                         [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("junction", FileKind.Folder, 0, DateTime.UtcNow, false), $"{remote}/to-server", Work: FileWork.Move)],
@@ -2022,6 +2004,15 @@ public sealed partial class LiveTests
         finally
         {
             RemoteRun($"rm -rf '{remote}'");
+            foreach (string name in new[] { "bar", "baz" })
+            {
+                string deleted = Path.Combine(_directory, name);
+                if (!File.Exists(deleted))
+                {
+                    LocalFilesTests.DeleteRecycled(await LocalFilesTests.FindRecycledAsync(deleted));
+                }
+            }
+
             if (File.Exists(@"\\?\" + dot))
             {
                 File.Delete(@"\\?\" + dot);
@@ -2810,10 +2801,10 @@ public sealed partial class LiveTests
                     Assert.IsNotNull(quotedFolder);
                     Assert.AreEqual("get \"sp dir/file.txt\" ", Apply(line, quotedFolder));
 
-                    line = "put C:\\Win";
+                    line = "put C:\\Windows\\System3"; // C:\Win would also find a Windows.old
                     Completion? localRoot = await commands.CompleteAsync(line, line.Length);
                     Assert.IsNotNull(localRoot);
-                    Assert.AreEqual("put C:\\Windows\\", Apply(line, localRoot));
+                    Assert.AreEqual("put C:\\Windows\\System32\\", Apply(line, localRoot));
 
                     line = "get sub/my";
                     Completion? spaced = await commands.CompleteAsync(line, line.Length);

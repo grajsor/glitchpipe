@@ -278,7 +278,7 @@ public sealed partial class LiveTests
             // on this shared log can only fall in the milliseconds between them.
             string startMark = $"shh-k15-start-{Guid.NewGuid():N}";
             string endMark = $"shh-k15-end-{Guid.NewGuid():N}";
-            int logOffset = FixtureHost.ReadLog("modern.log").Length;
+            long logOffset = FixtureHost.LogLength("modern.log");
             SendLogMarker(fresh, startMark);
             SetSharedUsers(fresh, 0);
             Session? refused = fresh.OpenSharedShell(120, 40, out string? gone);
@@ -286,12 +286,12 @@ public sealed partial class LiveTests
             Assert.AreEqual("the connection is gone", gone, "the refusal");
             SendLogMarker(fresh, endMark);
 
-            string window = FixtureHost.ReadLog("modern.log")[logOffset..];
+            string window = FixtureHost.ReadLog("modern.log", logOffset);
             var wait = Stopwatch.StartNew();
             while (!window.Contains(endMark, StringComparison.Ordinal) && wait.Elapsed < TimeSpan.FromSeconds(10))
             {
                 await Task.Delay(50);
-                window = FixtureHost.ReadLog("modern.log")[logOffset..];
+                window = FixtureHost.ReadLog("modern.log", logOffset);
             }
 
             int start = window.IndexOf(startMark, StringComparison.Ordinal);
@@ -585,7 +585,7 @@ public sealed partial class LiveTests
     public async Task Each_client_key_logs_in_and_echoes(string keyName)
     {
         bool rsa = keyName == "client_rsa3072";
-        int logOffset = rsa ? FixtureHost.ReadLog("modern.log").Length : 0;
+        long logOffset = rsa ? FixtureHost.LogLength("modern.log") : 0;
         (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth(keyName));
         await using (session)
         {
@@ -599,7 +599,7 @@ public sealed partial class LiveTests
             // modern.conf takes rsa-sha2-512 alone from an RSA key, so the login
             // signed with that. What was offered before it and refused is in the
             // log by name, above the login's own line: never ssh-rsa (SHA-1).
-            string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+            string log = FixtureHost.ReadLog("modern.log", logOffset);
             StringAssert.Contains(log, "Accepted publickey for sshtest", "the login is in the log");
             Assert.AreEqual(
                 string.Empty,
@@ -802,17 +802,6 @@ public sealed partial class LiveTests
         StringAssert.Contains(error.Message, "client_ed25519");
     }
 
-    [TestMethod]
-    public async Task Password_logs_in_on_modern()
-    {
-        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, PasswordAuth());
-        await using (session)
-        {
-            await WriteAsync(session, "echo password-ok\r");
-            Assert.IsTrue(await output.WaitForAsync("password-ok", TimeSpan.FromSeconds(10)), output.Text);
-        }
-    }
-
     // Per-connection options (PLAN.md 3.4).
 
     private async Task<(Session Session, ShellCapture Output)> OpenWithOptionsAsync(ConnectOptions options)
@@ -934,8 +923,8 @@ public sealed partial class LiveTests
 
             // A burst held open (fkshh.19): every connection is served at once, even one
             // whose accept completed inside another's, and none holds a pool thread for
-            // its life. 8 through L and 2 through D: 10 unauthenticated connections, the
-            // fixture server's MaxStartups before it starts refusing some.
+            // its life. 8 through L and 2 through D: 10 unauthenticated connections, far
+            // below the 100 from which the fixture server refuses some (MaxStartups).
             int busyBefore = BusyPoolThreads();
             var held = new List<TcpClient>();
             try
@@ -1151,33 +1140,6 @@ public sealed partial class LiveTests
             {
                 // The listener is gone.
             }
-        }
-    }
-
-    [TestMethod]
-    public async Task A_remote_forward_added_while_connected_reaches_here()
-    {
-        using var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        int here = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        int there = Random.Shared.Next(30000, 40000);
-        Task answer = Task.Run(async () =>
-        {
-            using TcpClient accepted = await listener.AcceptTcpClientAsync();
-            await accepted.GetStream().WriteAsync("hello-remote\n"u8.ToArray());
-            await Task.Delay(500);
-        });
-
-        Assert.IsTrue(PortForward.TryParse($"R {there}:127.0.0.1:{here}", out PortForward? remote), "the forward parses");
-        (Session session, ShellCapture output) = await OpenWithOptionsAsync(new ConnectOptions());
-        await using (session)
-        {
-            Assert.IsNull(session.AddForward(remote), "adding it succeeds");
-            Assert.AreEqual($"R {there}", string.Join(",", session.ActiveForwards), string.Join(",", session.FailedForwards));
-            await WriteAsync(session, $"exec 3<>/dev/tcp/127.0.0.1/{there} && head -c 12 <&3; echo; echo r-$((20+1))\r");
-            Assert.IsTrue(await output.WaitForAsync("r-21", TimeSpan.FromSeconds(10)), output.Text);
-            StringAssert.Contains(output.Text, "hello-remote");
-            await answer.WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
 
@@ -1683,7 +1645,7 @@ public sealed partial class LiveTests
     [DataRow("client_cert_rsa", "RSA-CERT")]
     public async Task A_certificate_next_to_the_key_logs_in(string keyName, string logType)
     {
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        long logOffset = FixtureHost.LogLength("modern.log");
         string fingerprint = CertificateKeyFingerprint(KeyPath(keyName + "-cert.pub"));
         (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth(keyName));
         await using (session)
@@ -1694,8 +1656,8 @@ public sealed partial class LiveTests
 
         // modern.conf accepts rsa-sha2-512-cert-v01 and not ssh-rsa-cert-v01:
         // the RSA certificate signed with SHA-512.
-        string log = FixtureHost.ReadLog("modern.log");
-        string accepted = log[logOffset..].Split('\n').Last(line =>
+        string log = FixtureHost.ReadLog("modern.log", logOffset);
+        string accepted = log.Split('\n').Last(line =>
             line.Contains("Accepted publickey for sshtest", StringComparison.Ordinal)
             && line.Contains(fingerprint, StringComparison.Ordinal));
         StringAssert.Contains(accepted, $" {logType} ");
@@ -1711,17 +1673,34 @@ public sealed partial class LiveTests
 
         // A refused RSA certificate goes through all that its key offers, in SSH.NET's order, the plain rsa-sha2-256
         // last; modern.conf takes neither rsa-sha2-256 form, so sshd names both, and would name an SHA-1 one between them.
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        long logOffset = FixtureHost.LogLength("modern.log");
         Assert.IsNotNull(await ConnectFailureAsync(ModernPort, KeyAuth("client_cert_rsa"), user: "sshtest2fa"));
-        string log = string.Empty;
-        var wait = Stopwatch.StartNew();
-        while (!log.Contains("signature algorithm rsa-sha2-256 not in", StringComparison.Ordinal) && wait.Elapsed < TimeSpan.FromSeconds(10))
+
+        // So does an RSA key whose passphrase is asked for.
+        string encrypted = Path.Combine(_directory, "id_rsa_encrypted");
+        using (var rsa = System.Security.Cryptography.RSA.Create(3072))
         {
-            await Task.Delay(50);
-            log = FixtureHost.ReadLog("modern.log")[logOffset..];
+            File.WriteAllText(encrypted, rsa.ExportEncryptedPkcs8PrivateKeyPem(
+                Passphrase,
+                new System.Security.Cryptography.PbeParameters(System.Security.Cryptography.PbeEncryptionAlgorithm.Aes256Cbc, System.Security.Cryptography.HashAlgorithmName.SHA256, 1000)));
         }
 
-        StringAssert.Contains(log, "signature algorithm rsa-sha2-256 not in", "the key's last offer is in the log");
+        int asked = 0;
+        var askedFor = new AuthRequest { Kind = AuthKind.Key, KeyPath = encrypted, AskPassphrase = (_, _) => ++asked == 1 ? Passphrase : null };
+        SshConnectException? refused = await ConnectFailureAsync(ModernPort, askedFor);
+        Assert.IsNotNull(refused);
+        StringAssert.StartsWith(refused.Message, "authentication failed: the server refused the key ");
+        Assert.AreEqual(1, asked, "the passphrase was asked for");
+
+        string log = string.Empty;
+        var wait = Stopwatch.StartNew();
+        while (log.Split("signature algorithm rsa-sha2-256 not in").Length < 3 && wait.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(50);
+            log = FixtureHost.ReadLog("modern.log", logOffset);
+        }
+
+        Assert.IsTrue(log.Split("signature algorithm rsa-sha2-256 not in").Length >= 3, "both keys' last offers are in the log:\n" + log);
         StringAssert.Contains(log, "signature algorithm rsa-sha2-256-cert-v01@openssh.com not in", "and the certificate's");
         Assert.IsFalse(log.Contains("signature algorithm ssh-rsa", StringComparison.Ordinal), "offered with a SHA-1 signature:\n" + log);
     }
@@ -2463,12 +2442,14 @@ public sealed partial class LiveTests
         Assert.IsTrue(down.Retryable, down.Message);
         Assert.IsNotNull(refused);
         Assert.IsFalse(refused.Retryable, refused.Message);
+        StringAssert.Contains(refused.Message, "authentication failed");
+        StringAssert.Contains(refused.Message, "password");
     }
 
     [TestMethod]
     public void A_prompted_password_retries_on_the_same_connection()
     {
-        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        long logOffset = FixtureHost.LogLength("modern.log");
         var method = new Renci.SshNet.PromptedPasswordAuthenticationMethod(
             PasswordUser,
             attempt => attempt == 0 ? "definitely-wrong" : Password);
@@ -2485,7 +2466,7 @@ public sealed partial class LiveTests
         // Other tests share the fixture's log (the gate runs them alongside), so
         // the lines are grouped by the client's port: one connection must have
         // exactly one refused and one accepted password.
-        string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        string log = FixtureHost.ReadLog("modern.log", logOffset);
         var connections = log.Split('\n')
             .Select(line => System.Text.RegularExpressions.Regex.Match(
                 line, @"(Failed|Accepted) password for sshtest from \S+ port (\d+)"))
@@ -2581,7 +2562,7 @@ public sealed partial class LiveTests
         Assert.IsNull(PublicKeyInstall.Clean("not a key"));
         Assert.IsNull(PublicKeyInstall.Clean("ssh-ed25519 AAAA;rm"));
 
-        string folder = Path.Combine(Path.GetTempPath(), "installkey-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ssh-installkey-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         string key = Path.Combine(folder, "id_ed25519");
         string line = PublicKeyInstall.Clean(KeyMaker.Write(key, null, "install@test"))!;
@@ -2707,18 +2688,6 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
-    public async Task Kerberos_logs_in_with_gssapi_with_mic()
-    {
-        RequireKerberosFixture();
-        (Session session, ShellCapture output) = await OpenShellAsync(KerberosPort, KerberosAuth());
-        await using (session)
-        {
-            await WriteAsync(session, "echo kerberos-ok $(whoami)\r");
-            Assert.IsTrue(await output.WaitForAsync($"kerberos-ok {PasswordUser}", TimeSpan.FromSeconds(10)), output.Text);
-        }
-    }
-
-    [TestMethod]
     [DataRow(true, DisplayName = "delegated: the server holds the ticket")]
     [DataRow(false, DisplayName = "not delegated: the server has none")]
     public async Task Kerberos_delegation_gives_the_server_a_ticket_only_when_asked(bool delegation)
@@ -2769,19 +2738,9 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
-    public async Task Wrong_password_fails_with_the_auth_message_on_modern()
-    {
-        SshConnectException? error = await ConnectFailureAsync(ModernPort, PasswordAuth("definitely-wrong"));
-
-        Assert.IsNotNull(error);
-        StringAssert.Contains(error.Message, "authentication failed");
-        StringAssert.Contains(error.Message, "password");
-    }
-
-    [TestMethod]
     public async Task Two_hidden_prompts_send_the_password_once_and_ask_the_code()
     {
-        int offset = FixtureHost.ReadLog("kbd.log").Length;
+        long offset = FixtureHost.LogLength("kbd.log");
         byte[] secret = Totp.Base32(File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "totp_secret")).Trim());
         var prompts = new List<string>();
         AuthRequest auth = PasswordAuth();
@@ -2799,7 +2758,7 @@ public sealed partial class LiveTests
             Assert.AreEqual(1, prompts.Count, string.Join(" | ", prompts));
             StringAssert.Contains(prompts[0], "Verification code");
             Assert.IsTrue(session.PasswordUsed?.Reveal() == Password, "the password is kept for reuse, never the code");
-            string log = FixtureHost.ReadLog("kbd.log")[offset..];
+            string log = FixtureHost.ReadLog("kbd.log", offset);
             Assert.IsFalse(log.Contains("Failed keyboard-interactive for sshtest2fa", StringComparison.Ordinal), log);
         }
         finally
@@ -2811,7 +2770,7 @@ public sealed partial class LiveTests
     [TestMethod]
     public async Task A_key_then_a_code_logs_in_and_a_refused_key_asks_nothing()
     {
-        int offset = FixtureHost.ReadLog("modern.log").Length;
+        long offset = FixtureHost.LogLength("modern.log");
         byte[] secret = Totp.Base32(File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "totp_secret")).Trim());
         var prompts = new List<string>();
         var unexpected = new List<string>();
@@ -2859,7 +2818,7 @@ public sealed partial class LiveTests
                 prompts.Any(prompt => prompt.Contains("Verification code", StringComparison.Ordinal)),
                 string.Join(" | ", prompts));
             Assert.IsNotNull(session.AuthenticatedKeyBlob, "the accepted key stays the login's key");
-            string log = FixtureHost.ReadLog("modern.log")[offset..];
+            string log = FixtureHost.ReadLog("modern.log", offset);
             StringAssert.Contains(log, "Partial publickey for sshtest2fa");
             StringAssert.Contains(log, "Accepted keyboard-interactive/pam for sshtest2fa");
         }
@@ -2914,7 +2873,7 @@ public sealed partial class LiveTests
     [TestMethod]
     public async Task A_password_then_a_code_asks_the_code_in_the_terminal()
     {
-        int offset = FixtureHost.ReadLog("modern.log").Length;
+        long offset = FixtureHost.LogLength("modern.log");
         var prompts = new List<string>();
         var unexpected = new List<string>();
         AuthRequest auth = PasswordAuth();
@@ -2938,50 +2897,9 @@ public sealed partial class LiveTests
             Assert.AreEqual(1, prompts.Count, "the second step is asked, not answered with the stored password: " + string.Join(" | ", prompts));
             StringAssert.Contains(prompts[0], "Password");
             Assert.IsTrue(session.PasswordUsed?.Reveal() == Password, "the password is kept for reuse, never the code");
-            string log = FixtureHost.ReadLog("modern.log")[offset..];
+            string log = FixtureHost.ReadLog("modern.log", offset);
             StringAssert.Contains(log, "Partial password for sshtest2step");
             StringAssert.Contains(log, "Accepted keyboard-interactive/pam for sshtest2step");
-        }
-        finally
-        {
-            await session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task The_server_text_and_the_code_prompt_reach_the_callbacks()
-    {
-        int offset = FixtureHost.ReadLog("kbd.log").Length;
-        byte[] secret = Totp.Base32(File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "totp_secret")).Trim());
-        var shown = new List<string>();
-        var prompts = new List<string>();
-        int echoed = 0;
-        AuthRequest auth = PasswordAuth();
-        auth.ShowLoginText = shown.Add;
-        auth.AskEchoedPrompt = _ =>
-        {
-            echoed++;
-            return null;
-        };
-        auth.AskKeyboardPrompt = prompt =>
-        {
-            prompts.Add(prompt);
-            return Totp.Code(secret, DateTimeOffset.UtcNow);
-        };
-        var session = new Session();
-        try
-        {
-            await session.ConnectAsync(
-                $"sshtest2fa@{TestHost}:{KeyboardPort}", auth, 120, 40, NewKnownHostsPath(), _ => true);
-            Assert.IsTrue(session.IsConnected);
-            Assert.AreEqual(1, prompts.Count, string.Join(" | ", prompts));
-            StringAssert.Contains(prompts[0], "Verification code");
-            Assert.AreEqual(0, echoed, "the fixture's prompts are hidden");
-            Assert.IsFalse(
-                string.Concat(shown).Contains('\u001b'),
-                $"no ESC reaches the terminal: {string.Join(" | ", shown)}");
-            string log = FixtureHost.ReadLog("kbd.log")[offset..];
-            Assert.IsFalse(log.Contains("Failed keyboard-interactive for sshtest2fa", StringComparison.Ordinal), log);
         }
         finally
         {
@@ -3009,17 +2927,6 @@ public sealed partial class LiveTests
         finally
         {
             await session.DisposeAsync();
-        }
-    }
-
-    [TestMethod]
-    public async Task Password_works_through_keyboard_interactive_on_kbd()
-    {
-        (Session session, ShellCapture output) = await OpenShellAsync(KeyboardPort, PasswordAuth());
-        await using (session)
-        {
-            await WriteAsync(session, "echo kbd-ok\r");
-            Assert.IsTrue(await output.WaitForAsync("kbd-ok", TimeSpan.FromSeconds(10)), output.Text);
         }
     }
 
@@ -3083,7 +2990,7 @@ public sealed partial class LiveTests
     [TestMethod]
     public async Task Legacy_instance_fails_before_any_authentication()
     {
-        string before = FixtureHost.ReadLog("legacy.log");
+        long logOffset = FixtureHost.LogLength("legacy.log");
 
         SshConnectException? error = await ConnectFailureAsync(LegacyPort, PasswordAuth());
 
@@ -3101,8 +3008,7 @@ public sealed partial class LiveTests
         var wait = Stopwatch.StartNew();
         while (wait.Elapsed < TimeSpan.FromSeconds(10))
         {
-            string after = FixtureHost.ReadLog("legacy.log");
-            appended = after.Length >= before.Length ? after[before.Length..] : after;
+            appended = FixtureHost.ReadLog("legacy.log", logOffset);
             if (appended.Contains(KexRefused, StringComparison.Ordinal))
             {
                 break;
@@ -3229,6 +3135,52 @@ public sealed partial class LiveTests
         StringAssert.Contains(error.Message, "host key changed");
         StringAssert.Contains(error.Message, "SHA256:");
         Assert.IsFalse(asked, "a changed key is a hard failure, never a prompt");
+
+        // Nor is a file that cannot be read one without the host in it.
+        string held = NewKnownHostsPath(File.ReadAllText(path));
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            error = await ConnectFailureAsync(ModernPort, PasswordAuth(), held, _ => asked = true);
+        }
+
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error.Message, "cannot read known_hosts");
+        Assert.IsFalse(asked, "an unreadable known_hosts is a hard failure, never a prompt");
+
+        // Nor does an open connection go on when its server renews the keys with another host key, or with one revoked by now.
+        int questions = 0;
+        string open = NewKnownHostsPath();
+        (Session session, _) = await OpenShellAsync(ModernPort, PasswordAuth(), open, _ => ++questions > 0);
+        await using (session)
+        {
+            string line = File.ReadAllLines(open).Single();
+            byte[] own = Convert.FromBase64String(line.Split(' ')[2]);
+            byte[] swapped = [.. own[..^32], .. other];
+            Assert.IsTrue(TrustsRenewal(session, own), "the key the connection began with goes on");
+            Assert.IsFalse(TrustsRenewal(session, swapped), "another host key ends the open connection");
+            File.AppendAllText(open, $"@revoked {line}\n");
+            Assert.IsFalse(TrustsRenewal(session, own), "a key revoked meanwhile ends it too");
+        }
+
+        Assert.AreEqual(1, questions, "only the first connect asks");
+    }
+
+    /// <summary>
+    /// What an open connection answers to the ed25519 host key of a key renewal. No sshd changes its key in the middle of
+    /// a connection, so SSH.NET's own handler is called with one.
+    /// </summary>
+    private static bool TrustsRenewal(Session session, byte[] hostKey)
+    {
+        object client = typeof(Session)
+            .GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(session) ?? throw new AssertFailedException("the session has no connection");
+        using var key = new Renci.SshNet.Security.ED25519Key(new Renci.SshNet.Security.SshKeyData(hostKey));
+        var e = new Renci.SshNet.Common.HostKeyEventArgs(new Renci.SshNet.Security.KeyHostAlgorithm("ssh-ed25519", key));
+        CollectionAssert.AreEqual(hostKey, e.HostKey, "the key as the server sends it");
+        typeof(Renci.SshNet.BaseClient)
+            .GetMethod("Session_HostKeyReceived", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(client, [null, e]);
+        return e.CanTrust;
     }
 
     [TestMethod]

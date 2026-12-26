@@ -13,16 +13,25 @@ public static class LinkOpener
         Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed) &&
         (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps);
 
-    /// <summary>Opens off the UI thread, without waiting.</summary>
-    public static bool Open(string uri)
+    /// <summary>
+    /// An openable link as a tip says it: the address that is opened, in ASCII, so
+    /// that no mark can turn the text around and no foreign letter in the host
+    /// passes for a Latin one. A long one is cut, but its host's end stays.
+    /// </summary>
+    public static string Shown(string uri)
     {
-        if (!IsOpenable(uri))
+        var parsed = new Uri(uri);
+        string host = parsed.HostNameType == UriHostNameType.Dns ? parsed.IdnHost : parsed.Host;
+        host += parsed.IsDefaultPort ? string.Empty : $":{parsed.Port}";
+        string rest = parsed.PathAndQuery + parsed.Fragment;
+        string whole = $"{parsed.Scheme}://{(parsed.UserInfo.Length > 0 ? parsed.UserInfo + "@" : string.Empty)}{host}{rest}";
+        if (whole.Length <= 300)
         {
-            return false;
+            return whole;
         }
 
-        _ = OpenAsync(uri);
-        return true;
+        return $"{parsed.Scheme}://{(parsed.UserInfo.Length > 0 ? "…@" : string.Empty)}{(host.Length > 260 ? "…" + host[^260..] : host)}" +
+            (rest.Length > 200 ? rest[..200] + "…" : rest);
     }
 
     /// <summary>Opens off the UI thread; false when the shell refused, so the caller can say so (review F107).</summary>

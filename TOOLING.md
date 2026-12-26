@@ -132,7 +132,9 @@ removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
   (key login) that reaches the VM and serves as an SSH jump host or an ad-hoc
   server. The Pi has a different address on each machine's network
   (`SIGNER_HOST` from the workstation); its host key is the same. Never run
-  `tests/sshd/up.sh` on the Pi: it disables the system's sshd.
+  `tests/sshd/up.sh` on the Pi's own system (its test server runs in a
+  container): it changes the PAM rules for sshd and turns off a packaged xrdp
+  and Kerberos server.
 
 ## Infra
 
@@ -149,7 +151,9 @@ the line, so spaces and backslashes stay. Its keys are `FIXTURE_HOST`,
 `RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER` (the Windows host tests' VM),
 `SIGNER_HOST`, `SIGNER_TRIGGER_USER`, `SIGNER_HOSTKEY` (the signing Pi), and
 `TOKEN_FILE` (the release token file). Never put a value in a tracked file, a
-report or a log.
+report or a log. A CI run's log and zip are public: `Hide-Private` in `ci/infra.ps1`
+takes the fixture's and the Windows host's address, the computer's name and the user's
+folder out of them (not out of dumps and pictures).
 
 The loaders are `ci/infra.ps1` (dot-sourced; `Get-Infra [-Path]` and
 `Get-InfraValue <name>`) and `ci/runner/infra.sh` (sourced by the runner
@@ -163,7 +167,8 @@ to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
 - **PowerShell 7 (`pwsh`)** for Windows work: `build.ps1`, `icacls`,
   UI Automation, processes. **Git Bash** for Unix-style work (`grep`, `sed`,
   `python`).
-- The **.NET 11 SDK** (`11.0.101`), `git`, and network access the first time
+- The **.NET 11 SDK** (`11.0.101`; `global.json` takes the newest installed 11,
+  never a preview, and `build.ps1` prints which one publishes), `git`, and network access the first time
   (SSH.NET is fetched and built with its patch). **WSL with Ubuntu**, or SSH
   to the fixture container, for the fixture.
 - `dotnet-dump` for a hung or stuck app: see [Hangs](#hangs). It is a global
@@ -178,7 +183,7 @@ to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
   a round, before creating or pulling that round's worktree**; merges happen
   elsewhere, so a branch only looks merged after a fetch: run `git fetch`
   first, the script does not. `-WhatIf` lists the plan first; dirty, unmerged,
-  detached and locked worktrees are kept and the reason is printed. Exit 1
+  detached and locked worktrees, and those with nothing committed on their branch yet, are kept and the reason is printed. Exit 1
   means something could not be removed, including `partly removed … delete
   the folder by hand once that is closed` (a file in it was in use); a kept
   worktree is not an error.
@@ -206,19 +211,21 @@ Release`), runs the unit/live tests when `-Acceptance` is not given (before
 publishing, so a failing test stops the build before an exe is made),
 publishes the single-file exe, checks the publish folder holds
 exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
-(gitignored), sets it to Medium integrity and prints its size. With
-`-Acceptance` it next checks the fixture (a port probe; `up.sh` only when a
-port is closed), then runs `TerminalNativeTests` first and alone (their native
+(gitignored), sets it to Medium integrity and prints its size. When that
+`Ssh.App.exe` is running, it stays, and the new build is the one in
+`artifacts\publish`, as the script says. With
+`-Acceptance` it next starts the fixture (`up.sh`, which leaves alone what
+already runs right), then runs `TerminalNativeTests` first and alone (their native
 terminal windows disturbed the RDP size tests: with them in the background
 the two tests failed `no stable rdp size`, with `TitleScrollerTests`' plain
 window they never did), then the rest of the unit/live suite
-(`TestCategory!=Acceptance&FullyQualifiedName!~TerminalNativeTests`; the live
+(`TestCategory!=Acceptance&TestCategory!=WindowsRdp&FullyQualifiedName!~TerminalNativeTests`; the live
 tests never stop the fixture) in the background while the acceptance suite
 runs in the foreground. With `-Full`, the tests that stop and restart the
 fixture (the five-tab and lost connection tests, and the two
 reconnect-secret tests) then run in their own `dotnet test` process, so the
 live tests never see the fixture down. The dependency report runs in the
-background once the exe is published and is printed at the end. A table of
+background beside the tests (with `-NoTest`, once the exe is published) and is printed at the end. A table of
 phase wall times is printed last, also when a phase fails (`SSH_TRX` writes
 TRX files; see [Tests](#tests)). Every `dotnet test` it runs has a 10-minute
 hang limit (`--blame-hang-timeout`): a test that runs that long (none does)
@@ -247,14 +254,15 @@ ssh.slnx -c Release` works too.
   LF endings. A later run with the same nupkg and a different patch throws
   rather than rebuild under the old version (NuGet's cache would keep it); a
   package without a stamp is deleted with its cache copy and rebuilt once. The
-  cache is purged only when the script packs: a matching stamp returns before
-  it asks NuGet where its cache is. Everything else comes from nuget.org at an
+  cache is purged when the script packs, and in CI when it holds another
+  checkout's build of the same version. Everything else comes from nuget.org at an
   exact version (MSTest), except the terminal control below.
 - **The terminal control** (`external/terminal`) is not a package. Both DLLs,
   the managed `Microsoft.Terminal.Wpf.dll` and the native
   `Microsoft.Terminal.Control.dll`, are built from microsoft/terminal at a
   pinned stable release with `fkshh.patch` and **committed** in
-  `external/terminal/bin` with `SHA256SUMS`; `external/terminal/terminal.props`
+  `external/terminal/bin` with `SHA256SUMS` and `BUILT-FROM` (the commit and the
+  patch they were built from: `build.ps1` stops when either has changed since); `external/terminal/terminal.props`
   references them from `Ssh.App` and `Ssh.Tests`. The same build makes ConPTY's
   `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; of the
   patch OpenConsole has the limits of one write, see
@@ -332,9 +340,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   native `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
   `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB
   each, and .NET never deletes old ones. Each start of the app deletes the
-  copies no one has started for a day (`UnpackedCopies`), and on the build
-  machine each gate and focus run clears the folder first (`ci\vm-gate.ps1`,
-  `ci\vm-focus.ps1`). The SDK warns (`NETSDK1244`); that is expected. If the
+  copies no one has started for a day (`UnpackedCopies`), on the build machine
+  too. The SDK warns (`NETSDK1244`); that is expected. If the
   bug is fixed in a runtime pack update, drop the property and republish,
   keeping in mind that the cheap manifest fix would leave two or three DLLs
   beside the exe.
@@ -370,7 +377,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   green run, with the exe attached as `Ssh.App-<tag>.exe` and its SHA-256
   as `Ssh.App-<tag>.exe.sha256` (sha256sum's format), through
   `ci\publish-release.ps1`. It needs `FORGEJO_TOKEN`, a token that may write
-  this repository's releases. The tag must already be pushed and carry the
+  this repository's releases, and the tag's own commit checked out with
+  nothing changed. The tag must already be pushed and carry the
   release's text ("To publish a release", [CI](#ci)), and an existing release
   is never overwritten. Normally a release is published from CI
   instead (see [CI](#ci)).
@@ -450,8 +458,8 @@ note only, and a decision. The runner's own download is held to `SHA256` in
 the installed SDK, restores into `obj/`, and changes nothing else. A
 vulnerable package is an `[update]` line naming its version, advisory severity
 and URL; a clean graph is `[ok] no vulnerable packages (transitive included)`.
-A failed query is `[unknown] could not check vulnerable packages` rather than
-a false clean line. SSH.NET is left out of the package list on purpose: the
+A failed query is `[unknown] could not check vulnerable packages` (or `for package
+updates`) rather than a false clean line. SSH.NET is left out of the package list on purpose: the
 local `fkshh` build always sorts below upstream's plain `x.y.z`, so it would
 look outdated on every run.
 
@@ -473,7 +481,7 @@ that one by hand. A new patch version adds its row here.
 |---|---|---|---|---|
 | fkshh.1 | Kerberos login (`gssapi-with-mic`), with the tickets from the app's `IGssapiContext` | **new:** `GssapiWithMicAuthenticationMethod`, `IGssapiContext`, `Messages/Authentication/Gssapi*`, `RequestMessageGssapi`; `Session`, `SshMessageFactory` | `Kerberos_*` (LiveTests) | upstream has `gssapi-with-mic` |
 | fkshh.1 | agent and X11 forwarding (`SshClient.ForwardAgent`, `ForwardX11`): a channel the server opens, bound to a stream | **new:** `Channels/ChannelStreamForwarding`, `AgentChannelOpenInfo`, `AgentForwardingRequestInfo`; `ChannelSession`, `ChannelTypes`, `ChannelOpenMessage`, `ISession`, `Session`, `SshClient` | `A_forwarded_agent_signs_for_the_server`, `X11_reaches_the_local_x_server_only_with_the_sessions_cookie` | upstream has both, with a stream per channel and fkshh.2's and .4's limits |
-| fkshh.2 | such a channel is refused until the server has accepted the forwarding request | **new:** `ForwardingGate`, `ForwardingGates`; `ChannelSession`, `ChannelStreamForwarding`, `SshClient` | `A_forwarding_gate_starts_closed_and_opens`, `Refused_channels_send_the_open_failure` | with fkshh.1's forwarding |
+| fkshh.2 | such a channel is refused until the server has accepted the forwarding request | **new:** `ForwardingGate`, `ForwardingGates`; `ChannelSession`, `ChannelStreamForwarding`, `SshClient` | `Refused_channels_send_the_open_failure` (it reads the patch) | with fkshh.1's forwarding |
 | fkshh.3 | a dynamic forward holds the server's first bytes until the SOCKS reply is sent | `ChannelDirectTcpip`, `IChannelDirectTcpip`, `ForwardedPortDynamic` | no test for the order; `Local_and_dynamic_forwards_reach_the_server_side` covers SOCKS | upstream keeps that order |
 | fkshh.4 | forwarded channels read at most 32 KiB, whatever packet size the server names; packet size 0 is refused; agent and X11 channels run on their own threads | **new:** `ChannelLimits`; `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `SshClient` | `Forwarded_reads_are_bounded`, `No_channel_reads_into_a_server_sized_buffer`, `Forwarded_agent_channels_are_bounded_and_off_the_pool` | upstream bounds the read buffer (the threads go with fkshh.1) |
 | fkshh.5, .8 | a refused forward target raises the server's reason, with the reason code in words (`administratively prohibited: …`) | `ChannelDirectTcpip` | `A_refused_target_is_named_and_cleared_by_a_good_connection`, `An_rdp_tab_asks_its_jump_hosts_first` (part 3) | upstream's `Open` throws with the reason |
@@ -499,6 +507,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.31 | every address of a name is tried, the next one 250 ms after the one before or at once when one fails (`HostSocket.ConnectAsync`, which the app's port check uses too); `ReceivedWhileWaiting` and `GiveUp`: whether an answer is due while nothing comes, and ending such a connection as a loss for all its users; a round-trip request that a long key exchange held back is asked again; what a port says instead of an SSH identification is kept (`SshConnectionException.ReceivedText`); a refused forward is reported before its program's connection closes; a proxy that is still trying when the time is up ends as a time-out, one that hangs up says so, one that answers without a reason phrase is understood, its user and password go as UTF-8, and an IPv6 target has its brackets in `CONNECT`; a request whose channel the server closes in place of an answer is refused at once, not after the timeout; what is sent on a connection that is over fails with the reason the server gave, which `EndedWith` tells too, a key that was taken as the connection ended counts as taken; a SOCKS5 login that is hung up on or answered with another version byte is judged by its second byte alone, a name SOCKS4 cannot be given is the target's, an HTTP proxy's lines are bounded (8 KiB), and the page it may send first is read away in pieces | **new:** `HostSocket`; `PrivateKeyAuthenticationMethod`, `Channels/ChannelSession`, `Connection/ConnectorBase`, `ProxyConnector`, `HttpConnector`, `Socks4Connector`, `Socks5Connector`, `ProtocolVersionExchange`, `Common/SshConnectionException`, `BaseClient`, `Session`, `ForwardedPortLocal` | `A_target_the_jump_host_cannot_reach_is_named_and_retryable` (the jump host's reason); the rest tried by hand on 2026-12-24 against servers on this PC | upstream tries addresses side by side, counts unanswered keepalives, and says what a port sent |
 | fkshh.32 | a file channel that is closed here tells whoever still waits for an answer on it at once (`ObjectDisposedException`), not after the time limit; a read ahead that fails after its stream was closed leaves no fault that nobody looks at; a folder list whose client is closed meanwhile ends as any other request | `SubsystemSession` (`Disconnect`), `Sftp/SftpFileReader` (`Dispose`), `SftpClient` (`ListDirectoryAsync`) | tried by hand on 2026-12-25 against a server on this PC that hangs and cuts | upstream signals its waits when a session is disposed, and watches the reads it leaves behind |
 | fkshh.34 | a remote forward's target may be a name: it is looked up at each connection and its addresses are tried until one answers (`HostSocket`), so a name that is not found fails that connection and not the forward, and connections that arrive during a lookup share it; the server is asked for `localhost` by that name; a reply to a global request goes to the request it answers, in the order they were sent, so that two remote forwards which start or stop together do not take each other's; `ForwardedPortRemote.IsRefused` tells the server's refusal from a time-out or a lost connection, and a start whose answer comes after the time limit gives the port back; a forward that did not start no longer reports the connection's end | `ForwardedPortRemote`, `ForwardedPort`, `HostSocket`, `Channels/ChannelForwardedTcpip`, `Channels/IChannelForwardedTcpip`, `Session`, `Messages/Connection/GlobalRequestMessage` | tried by hand on 2026-12-26 against a server on this PC and a real sshd | upstream looks the target up at each connection, and matches its replies to their requests |
+| fkshh.36 | a dynamic forward answers a program whose target is refused with the SOCKS failure, knows SOCKS4a, refuses other commands than CONNECT, and gives on what a target said before the server closed the connection at once; a forwarded connection waits for its target as long as the server tries (a jump tunnel keeps the time limit), and one that is given up before the server has answered is closed when the answer comes; a shell whose server sends more than twice its window ends the connection; a refused session channel says the server's reason; a remote forward that was given up gives its port back after a long key exchange too | `ForwardedPortDynamic`, `ForwardedPortRemote` (`GiveBack`), `Channels/ChannelDirectTcpip`, `Channels/ClientChannel`, `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` | tried by hand on 2026-12-26 against a server on this PC | upstream answers and waits so, and holds a shell to its window |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -806,7 +815,8 @@ reason the restart and kill tests may stop sessions or the daemons: no other run
 is using them. Kill scripts name their own connection (`ssh_kill.sh
 <client-port>`) and tests use per-test `/tmp` names and tmux sockets, so even
 within one run the checks stay apart. `up.sh` adopts a daemon already on a port
-only when it runs this checkout's config (`out/<name>.conf`). A daemon another
+only when it runs this checkout's config (`out/<name>.conf`) as it is now; one
+from before a change of it is started again. A daemon another
 checkout's `up.sh` started (its config, `KRB5_CONFIG` or log is in some
 `tests/sshd/out/`) is stopped, with its sessions, and this checkout's is
 started: a finished or deleted worktree's fixture no longer blocks the next
@@ -911,6 +921,8 @@ marker, and whether the key reached the app.
   chord marker; each terminal key/char message's decision (`handled-…`,
   `pass`, `other-window`) with the control's `ScrolledBack` before and after;
   each WPF key handler decision; each paste's decision and payload length.
+  Keys typed into a password box or at a hidden login question are left out; a
+  password typed at a program's own prompt on the server (`sudo`) is in it.
 - **The focus trace**, which says whether the question card's focus step was
   reached at all: `focus queue` (the card opened, before the step is queued),
   `focus question-callback` (the queued Input-priority step starting, with
@@ -1373,7 +1385,9 @@ drawer's edit, row menu and filter, the in-place passphrase, the session drag,
 | by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` (every test; the release set on a `YYMMDD.N` tag), `nightly` (what the nightly runs: every test plus the Windows RDP tests; when it is green on `master`, the scheduled nightly skips that commit) or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked and a `YYMMDD.N` tag as the ref; with `mode` `build-only` it is an **untested release** |
 
 There is no `pull_request` trigger, and there must never be one: the
-repository is public, and the runner reaches the VM and the fixture.
+repository is public, and the runner reaches the VM and the fixture. A pull
+request from a fork can bring a workflow file of its own, which Forgejo runs only
+after somebody with write access approves it: **never approve one**.
 
 **To publish a release:** write its text, make the tag with it, push the tag.
 The text sums up **every change since the last release**: it is the release
@@ -1389,7 +1403,8 @@ the app. In Git Bash, on `master`:
    plans, build scripts) share one last line. The brackets stay: the check goes
    by them, and the page leaves them out.
 3. `sh ci/runner/release-notes.sh tag 261201.2 artifacts/release-261201.2.md`
-   refuses a text that leaves out a change, then makes the tag.
+   refuses a text that leaves out a change, a commit that is not built on the
+   last release and a number that is not higher than its, then makes the tag.
 4. The user reads the text. Then `git push origin 261201.2`.
 
 A plain `git tag` has no text: its run fails in its first step, before anything
@@ -1400,7 +1415,9 @@ with `tag <tag> moved since this run started`, or cancel it.
 The pushed tag's one run gates the tag and, if green, creates the release with
 the text and `Ssh.App-<tag>.exe` attached. To retry a release whose run failed (a flaky
 test), Run workflow with the tag as `ref` and **publish** ticked: it gates the
-tag again and publishes if green. An existing release is never overwritten. The
+tag again and publishes if green. An existing release is never overwritten. One
+whose upload failed stands there without its exe or `.sha256`, and the retry says
+so in its first step: delete that release (not the tag) in Forgejo, then retry. The
 nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
@@ -1462,14 +1479,15 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
    tests, Windows host tests) prints the VM's `gate.log` every few seconds as it grows,
-   ends when its phase's line comes, and fails when the phase fails.
+   ends when its phase's line comes. When the phase fails, the step fails
+   once the run has ended, so that the results are there for `collect`.
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
    - `wait` (Finish) prints the rest until the verdict.
    - The whole run has at most 80 minutes (a nightly took about 37 on the old
      VM and 26 on the laptop; `build.ps1` may first wait up to 20 for the
-     fixture lock), counted from the first step that follows it; then the task
-     is stopped.
+     fixture lock), counted from the first step that follows it; then the runner
+     sends no more heartbeats, and the run is stopped like a cancelled one (below).
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
    - The shared code is `ci/runner/follow.sh`: each look at the VM is one login for
@@ -1486,7 +1504,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      started by `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
-   - each failed test with its message (not folded);
+   - each failed test with its message, and each skipped one with its reason
+     (not folded; the benchmarks, which always skip, are left out);
    - the phases beside the last green full gate's (kept on the VM in
      `<home>\gate-last-green.json`, written only by a green full gate);
    - the 25 slowest tests and the time per test class.
@@ -1497,21 +1516,27 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 6. `publish` (only when asked) copies the exe back, checks it against its SHA-256 on the VM and that the tag has not moved, creates the release with
    the exe and its `.sha256` using the repository secret `RELEASE_TOKEN`, and
    tells the signer the tag and that SHA-256. The token stays on the
-   container and never reaches the VM.
+   container and never reaches the VM. The fixture's scripts run on the same
+   container as root, though, so whoever may have a branch run there is trusted with it.
 
 **Changing it.**
 - `ci/runner/*` → on the development machine: `scp ci/runner/*
   root@FIXTURE_HOST:/root/shh-ci/`, then `ssh root@FIXTURE_HOST sh
-  /root/shh-ci/install.sh` (idempotent). Copy the files, not the folder:
+  /root/shh-ci/install.sh` (idempotent; it restarts the runner only when that is
+  needed, and says so when a job is in the way). Copy the files, not the folder:
   `scp -r ci/runner …:/root/shh-ci` lands in `/root/shh-ci/runner/` once the
-  folder exists, and install.sh then installs the old copy. The runner uses only the installed
-  copy, so a branch's workflow file can't change what the gateway does.
+  folder exists, and install.sh then installs the old copy. The workflows' steps call only the
+  installed copy; what a workflow file itself says is run as it stands, so pushing
+  one, or approving a run, is a matter of trust.
 - `ci/vm-bootstrap.ps1` → `<home>\gate.ps1` on the VM, `ci/infra.ps1` → `<home>\infra.ps1` (it reads that one, not the checkout's, which is still
   the last run's): `.\ci\focus.ps1 -Install`. `gate.sh` and `gate.ps1` go together: `publish` stops when the VM does not name the id it built.
 - **When several of them change, in this order:** the VM (`.\ci\focus.ps1 -Install`), the CI box, then the signing Pi. A new Pi with an old `gate.sh` is
   the one mix that fails quietly: the run is green and the release stays unsigned.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
+- **A forgotten install shows in the nightly:** a warning names each installed script,
+  on the CI box or the build machine, that is not `master`'s. Not looked at: `probe.ps1`
+  and the old VM's copies, which are copied by hand.
 - The workflow file a run uses is its ref's (a dispatch) or `master`'s (the
   nightly). Its steps must exist in the installed `gate.sh`, so keep old
   subcommands (`wait`) working when adding new ones.
@@ -1716,7 +1741,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.34` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.36` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

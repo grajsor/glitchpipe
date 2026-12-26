@@ -79,9 +79,6 @@ public sealed partial class RdpView : UserControl, IDisposable
         Host.MessageHook += PassKeyboardOn;
     }
 
-    /// <summary>The size the remote desktop was last set to.</summary>
-    public RdpFit CurrentFit => _currentFit;
-
     /// <summary>The session's <c>keys</c> setting.</summary>
     public RdpKeys Keys => _keys;
 

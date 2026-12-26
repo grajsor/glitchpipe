@@ -170,6 +170,10 @@ sudo grep -qF "$NODELAY_MARK" /etc/pam.d/sshd ||
 
 say "sshtest keyboard-interactive is unchanged (the PAM rule excludes it)"
 
+# What a killed test run left: each test removes its own folder at its end.
+# Only a day-old one goes, so a run in progress keeps its files.
+sudo find /tmp /dev/shm -maxdepth 1 -name 'shh-files-*' -mmin +1440 -exec rm -rf {} +
+
 # The fixture's shell must be UTF-8: vim, printf's \u escapes and the
 # wide-character terminal test all depend on it. The containers have no
 # LANG by default; WSL supplied one.
@@ -365,13 +369,18 @@ fixture_out_of() { # fixture_out_of <pid>
 # it up, holding files in that worktree): stop it so this checkout's starts.
 # Fails, and stops nothing, for a daemon that is not a fixture's or is this one's.
 take_over() { # take_over <pid> <what>
-  local other _
+  local other
   other=$(fixture_out_of "$1") || return 1
   [[ $other != "$OUT" ]] || return 1
   say "stopping $2 (pid $1), left running by $other"
+  stop_daemon "$1"
+}
+
+stop_daemon() { # stop_daemon <pid>: a fixture's, with its children, and wait until it is gone
+  local _
   kill_tree "$1"
   for _ in $(seq 1 50); do
-    sudo kill -0 "$1" 2>/dev/null || break
+    sudo kill -0 "$1" 2>/dev/null || return 0
     sleep 0.1
   done
   sudo kill -9 "$1" 2>/dev/null || true
@@ -407,6 +416,10 @@ fix_out_modes
 start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   local name=$1 port=$2 conf=$3 pidfile="$OUT/$1.pid"
   shift 3
+  # The committed configs keep relative out/ paths; sudo resets the working
+  # directory, so make an absolute-path copy under out/ and run that.
+  local runconf="$OUT/$name.conf" wanted
+  wanted="$(sed -e "s|^HostKey out/|HostKey $OUT/|" -e "s|^TrustedUserCAKeys out/|TrustedUserCAKeys $OUT/|" "$conf")"
   # The port, not the pid file: a stale pid reused by another process used to
   # say "already running" with nothing listening, and a missing pid file with
   # the daemon still listening used to delete the log it was writing (vetting
@@ -415,26 +428,29 @@ start_instance() { # start_instance <name> <port> <config> [VAR=value ...]
   # when it runs this checkout's config ($OUT/<name>.conf, which sshd keeps
   # in its command line, also in its "[listener]" title): another checkout's
   # sshd would log to that checkout's out/, and this one's log would stay
-  # empty (vetting V12-15; the KDC below is told apart the same way).
+  # empty (vetting V12-15; the KDC below is told apart the same way). One
+  # started before the config was changed is this checkout's to start again.
   if listening "$port"; then
     local running cmdline
     running="$(sudo ss -ltnpH "sport = :$port" 2>/dev/null |
       sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
     [[ -n $running ]] || die "something listens on $port, but ss names no process for it"
     cmdline="$(sudo cat "/proc/$running/cmdline" 2>/dev/null | tr '\0' ' ' || true)"
-    if [[ $cmdline == *"$OUT/$name.conf"* ]]; then
-      echo "$running" >"$pidfile"
-      say "$name already running (pid $running) on $port"
-      return 0
+    if [[ $cmdline == *"$runconf"* ]]; then
+      if [[ $(cat "$runconf" 2>/dev/null) == "$wanted" ]]; then
+        echo "$running" >"$pidfile"
+        say "$name already running (pid $running) on $port"
+        return 0
+      fi
+      say "$name.conf changed: starting $name again (pid $running)"
+      stop_daemon "$running"
+    else
+      take_over "$running" "the $name listener on $port" ||
+        die "the listener on $port (pid $running: ${cmdline:-no command line}) is not a fixture's $name sshd; stop it first"
     fi
-    take_over "$running" "the $name listener on $port" ||
-      die "the listener on $port (pid $running: ${cmdline:-no command line}) is not a fixture's $name sshd; stop it first"
   fi
   rm -f "$pidfile" "$OUT/$name.log"
-  # The committed configs keep relative out/ paths; sudo resets the working
-  # directory, so make an absolute-path copy under out/ and run that.
-  local runconf="$OUT/$name.conf"
-  sed -e "s|^HostKey out/|HostKey $OUT/|" -e "s|^TrustedUserCAKeys out/|TrustedUserCAKeys $OUT/|" "$conf" >"$runconf"
+  printf '%s\n' "$wanted" >"$runconf"
   # Validate first: a rejected algorithm must fail loudly, not silently.
   sudo env "$@" "$SSHD" -t -f "$runconf"
   sudo env "$@" "$SSHD" -D -e -f "$runconf" >"$OUT/$name.log" 2>&1 &
@@ -507,7 +523,16 @@ start_xrdp_process() { # start_xrdp_process <name> <wait-port|""> <command...>
   local name=$1 port=$2 pidfile="$OUT/$1.pid"
   shift 2
   local running
-  if running=$(running_pid "$name" "$port") && ! take_over "$running" "$name"; then
+  if [[ -n $port ]] && ! listening "$port"; then
+    # xrdp serves each connection in a child of the same name, which can outlive
+    # the listener: such a leftover is no server to adopt.
+    for running in $(sudo pgrep -x "$name" 2>/dev/null || true); do
+      if fixture_out_of "$running" >/dev/null; then
+        say "stopping $name (pid $running), which no longer listens on $port"
+        stop_daemon "$running"
+      fi
+    done
+  elif running=$(running_pid "$name" "$port") && ! take_over "$running" "$name"; then
     echo "$running" >"$pidfile"
     if [[ -n $port ]]; then
       say "$name already running (pid $running) on $port"

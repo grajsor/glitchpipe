@@ -1,7 +1,8 @@
 # The full gate on the build VM (TOOLING.md "CI"). The runner on the CI
 # container only drives the VM over SSH; the steps are its own installed copy
-# of ci/runner/gate.sh. Never add a pull_request trigger: the repository is
-# public and the runner reaches the VM and the test fixture.
+# of ci/runner/gate.sh. Never add a pull_request trigger, and never approve a
+# run for a pull request from a fork, which brings its own workflow files: the
+# repository is public and the runner reaches the VM and the test fixture.
 name: gate
 
 on:

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Ssh.App;
@@ -159,9 +158,8 @@ public static class CrashReport
             path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}-{copy}.txt");
         }
 
-        string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
         string text =
-            $"version: {version}\n" +
+            $"version: {AppVersion.Current()}\n" +
             $"os: {RuntimeInformation.OSDescription}\n" +
             $"utc: {DateTime.UtcNow:O}\n" +
             $"exception: {Describe(exception)}\n";
@@ -187,10 +185,11 @@ public static class CrashReport
 
     /// <summary>
     /// Moves every report older than <paramref name="age"/> to the Recycle Bin
-    /// (PLAN.md 7); one that cannot be moved is left for the next start. Never
+    /// (PLAN.md 7), but not <paramref name="told"/>, which the start's notice
+    /// names; one that cannot be moved is left for the next start. Never
     /// throws: the start schedules it off the caller's thread.
     /// </summary>
-    public static void RemoveOld(TimeSpan age)
+    public static void RemoveOld(TimeSpan age, string? told = null)
     {
         if (age <= TimeSpan.Zero)
         {
@@ -211,7 +210,7 @@ public static class CrashReport
                 {
                     try
                     {
-                        if (File.GetLastWriteTimeUtc(path) < cutoff && !RunMark.IsOfRunning(path))
+                        if (path != told && File.GetLastWriteTimeUtc(path) < cutoff && !RunMark.IsOfRunning(path))
                         {
                             RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
                         }

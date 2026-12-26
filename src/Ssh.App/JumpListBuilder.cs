@@ -155,15 +155,23 @@ public static class JumpListBuilder
         return changed ? updated : null;
     }
 
-    /// <summary>Rebuilds the list from the store and the recent file, on the running app.</summary>
-    public static void Refresh()
+    /// <summary>
+    /// Rebuilds the list from the store and the recent file, on the running app. False when another program has the
+    /// recent file: Windows then keeps the list it has.
+    /// </summary>
+    public static bool Refresh()
     {
         if (Application.Current is null)
         {
-            return;
+            return true;
         }
 
         RecentSessions recent = RecentSessions.Load();
+        if (recent.Unread)
+        {
+            return false;
+        }
+
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         if (loaded.Error is null &&
             !AppWindows.All.Any(window => window.DrawerIsOpen) &&
@@ -179,7 +187,7 @@ public static class JumpListBuilder
                 {
                     store.Save(cleaned);
                     Apply(recent, cleaned, store.Folders);
-                    return;
+                    return true;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
@@ -189,6 +197,7 @@ public static class JumpListBuilder
         }
 
         Apply(recent, loaded.Sessions, loaded.Folders);
+        return true;
     }
 
     /// <summary>
@@ -267,13 +276,19 @@ public static class JumpListBuilder
         }
 
         // Windows reports a removal only when the list is next written; collect
-        // it before the user's newer action is recorded.
-        if (names.Length > 0)
+        // it before the user's newer action is recorded. Each read of a file that
+        // another program has waits for it, on the window's thread: one is enough.
+        if (names.Length > 0 && !Refresh())
         {
-            Refresh();
+            return;
         }
 
         var recent = new RecentSessions();
+        if (recent.Unread)
+        {
+            return;
+        }
+
         foreach (string name in names)
         {
             recent.Connected(name);

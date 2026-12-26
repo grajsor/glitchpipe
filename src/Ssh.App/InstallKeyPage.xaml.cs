@@ -42,18 +42,21 @@ public partial class InstallKeyPage : UserControl
         _sessions = sessions;
         _install = install;
         _useKey = useKeyName is null ? null : useKey;
-        UseKeyButton.Content = useKeyName is null ? string.Empty : $"Use key for {useKeyName}";
+        UseKeyButton.Content = useKeyName is null ? string.Empty : $"Use key for {useKeyName.Replace("_", "__", StringComparison.Ordinal)}";
         KeyField.ItemsSource = _keys;
         KeyChoices.Refresh(_keys, null, _sessions());
         KeyField.DropDownOpened += (_, _) => KeyChoices.Refresh(_keys, KeyField.SelectedItem as string, _sessions());
         KeyChoices.WatchNewKey(KeyField, () => NewKeyRequested?.Invoke());
+        KeyField.SelectionChanged += (_, _) => OfferInstall();
         string first = startKey.Length > 0 && startKey != KeyChoices.Default
             ? startKey
             : _keys.FirstOrDefault(key => key.StartsWith("~/.ssh/", StringComparison.Ordinal)) ?? KeyChoices.Default;
         SessionView.ChooseKey(KeyField, _keys, first);
-        Say($"adds the key's .pub to {where}'s ~/.ssh/authorized_keys", "Dim");
+        Say(About, "Dim");
         Loaded += (_, _) => KeyField.Focus();
     }
+
+    private string About => $"adds the key's .pub to {_where}'s ~/.ssh/authorized_keys";
 
     /// <summary>New key… was picked; the owner shows the new key box.</summary>
     public event Action? NewKeyRequested;
@@ -68,6 +71,24 @@ public partial class InstallKeyPage : UserControl
         KeyChoices.Refresh(_keys, KeyField.SelectedItem as string, _sessions());
         SessionView.ChooseKey(KeyField, _keys, Session.DisplayKey(path));
         KeyField.Focus();
+    }
+
+    /// <summary>Another key was picked after an install: it can be installed too.</summary>
+    private void OfferInstall()
+    {
+        string chosen = SessionView.ChosenKey(KeyField);
+        if (_installed.Length == 0 || (chosen.Length > 0 && Session.ResolveKeyPath(chosen) == _installed))
+        {
+            return;
+        }
+
+        _installed = string.Empty;
+        Say(About, "Dim");
+        UseKeyButton.Visibility = Visibility.Collapsed;
+        UseKeyButton.IsDefault = false;
+        InstallButton.Visibility = Visibility.Visible;
+        InstallButton.IsDefault = true;
+        CancelButton.IsDefault = false;
     }
 
     private async void Install_Click(object sender, RoutedEventArgs e)
@@ -111,6 +132,12 @@ public partial class InstallKeyPage : UserControl
 
         _installed = path;
         Say(added.Value ? $"added to {_where}'s authorized_keys" : $"already in {_where}'s authorized_keys", "Ok");
+        if (SessionView.ChosenKey(KeyField) != chosen)
+        {
+            _installed = string.Empty; // another key was picked while this one was on its way: Install stays for it
+            return;
+        }
+
         InstallButton.Visibility = Visibility.Collapsed;
         CancelButton.Content = "Close";
         CancelButton.IsDefault = true;

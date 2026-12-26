@@ -40,7 +40,6 @@ public sealed record AppSettings
     public const int DefaultBellToneMilliseconds = 120;
     public const int MinBellToneMilliseconds = 20;
     public const int MaxBellToneMilliseconds = 1000;
-    public const int DefaultLogKeepDays = 0;
     public const int MaxLogKeepDays = 3650;
 
     /// <summary>SecureCRT's: every printable ASCII character but letters, digits and <c>_</c>.</summary>
@@ -105,7 +104,6 @@ public sealed record AppSettings
         "viewer",
         "wakeProgram",
         "logFolder",
-        "effectiveLogFolder",
         "neverOfferSave",
     ];
 
@@ -217,6 +215,26 @@ public sealed record AppSettings
         changed = [.. order.Where(name => !JsonNode.DeepEquals(currentJson[name], resultObject[name]))];
         notRead = [.. considered.Where(name => !counted.Contains(name))];
         return result;
+    }
+
+    /// <summary>
+    /// <paramref name="now"/> with what the user changed in a form: the values of <paramref name="form"/> that are
+    /// others than those it was <paramref name="filled"/> with. An import may have changed the rest meanwhile.
+    /// </summary>
+    internal static AppSettings WithForm(AppSettings now, AppSettings filled, AppSettings form)
+    {
+        JsonObject result = now.ToJsonObject();
+        JsonObject was = filled.ToJsonObject();
+        foreach ((string name, JsonNode? value) in form.ToJsonObject())
+        {
+            // One never chosen (updateInterval) is chosen by the first save.
+            if (result[name] is null || !JsonNode.DeepEquals(was[name], value))
+            {
+                result[name] = value?.DeepClone();
+            }
+        }
+
+        return result.Deserialize<AppSettings>(JsonOptions)!;
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -390,8 +408,9 @@ public sealed record AppSettings
     public static string DefaultLogFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GlitchPipe logs");
 
-    /// <summary>The folder a log is written in.</summary>
-    public string EffectiveLogFolder => LogFolder.Trim().Length > 0 ? LogFolder.Trim() : DefaultLogFolder;
+    /// <summary>The folder a log is written in, with <c>~</c> and <c>%…%</c> filled in.</summary>
+    [JsonIgnore]
+    public string EffectiveLogFolder => Session.ExpandPath(LogFolder) is { Length: > 0 } folder ? folder : DefaultLogFolder;
 
     /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
     public bool ReopenTabs { get; init; }
@@ -666,7 +685,7 @@ public sealed record AppSettings
         read = Fix(!Enum.IsDefined(read.DrawerPlacement), "drawerPlacement", s => s with { DrawerPlacement = defaults.DrawerPlacement });
         read = Fix(read.UpdateInterval is { } every && !Enum.IsDefined(every), "updateInterval", s => s with { UpdateInterval = defaults.UpdateInterval });
         read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
-        read = Fix(read.LogFolder is null || !IsLogFolderUsable(read.LogFolder), "logFolder", s => s with { LogFolder = defaults.LogFolder });
+        read = Fix(read.LogFolder is null || LogFolderProblem(read.LogFolder) is not null, "logFolder", s => s with { LogFolder = defaults.LogFolder });
         read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
         read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
         // An unknown command or an unreadable key drops that one entry, not every
@@ -1047,9 +1066,9 @@ public sealed record AppSettings
             return false;
         }
 
-        if (!IsLogFolderUsable(settings.LogFolder))
+        if (LogFolderProblem(settings.LogFolder) is { } folderProblem)
         {
-            error = "log folder: contains a character Windows cannot use";
+            error = $"log folder: {folderProblem}";
             return false;
         }
 
@@ -1095,13 +1114,15 @@ public sealed record AppSettings
     }
 
     /// <summary>
-    /// True for a folder a Windows path can take: an optional drive prefix
-    /// (<c>X:\</c> or <c>X:/</c>) or UNC prefix (<c>\\</c>), then no
-    /// <c>&lt; &gt; " | ? * :</c> and no control character.
+    /// Null for no folder and for one a Windows path can take, with <c>~</c>
+    /// and <c>%…%</c> filled in: a drive prefix (<c>X:\</c> or <c>X:/</c>) or
+    /// UNC prefix (<c>\\</c>), then no <c>&lt; &gt; " | ? * :</c> and no control
+    /// character. Else what is wrong: without the prefix the logs would go
+    /// below whatever folder the app was started in.
     /// </summary>
-    public static bool IsLogFolderUsable(string folder)
+    private static string? LogFolderProblem(string folder)
     {
-        ArgumentNullException.ThrowIfNull(folder);
+        folder = Session.ExpandPath(folder);
         string rest = folder;
         if (rest.Length >= 3 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && rest[2] is '\\' or '/')
         {
@@ -1112,7 +1133,11 @@ public sealed record AppSettings
             rest = rest[2..];
         }
 
-        return rest.All(character => !char.IsControl(character) && "<>\"|?*:".IndexOf(character) < 0);
+        return rest.Any(character => char.IsControl(character) || "<>\"|?*:".Contains(character))
+            ? "contains a character Windows cannot use"
+            : folder.Length > 0 && !Path.IsPathFullyQualified(folder)
+                ? @"give the whole path, such as D:\logs"
+                : null;
     }
 
     public static bool IsFontName(string name) =>

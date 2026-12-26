@@ -4,7 +4,8 @@
 # build VM. The summary file holds Forgejo workflow commands (::group::), so
 # the runner prints it as folded sections:
 #   - the result lines of each dotnet test run, then every failed test with its
-#     message (not folded: a failure should be seen without a click);
+#     message, and each skipped one with its reason (not folded: a failure
+#     should be seen without a click);
 #   - the phase table, beside the last green run's when -Baseline names one;
 #   - the slowest tests and the time per test class.
 # -Csv writes every test: suite, class, test, outcome and seconds.
@@ -84,6 +85,14 @@ foreach ($test in $failed) {
     $test.Message -split '\r?\n' | Select-Object -First 15 | ForEach-Object { Add "    $_" }
 }
 if ($failed) { Add '' }
+
+# A skipped test (Inconclusive is NotExecuted in a TRX) leaves the run green.
+# The benchmarks always skip here.
+$skipped = @($tests | Where-Object { $_.Outcome -eq 'NotExecuted' -and $_.Message -notmatch 'SSH_BENCH=1' })
+foreach ($test in $skipped) {
+    Add "skipped $($test.Test) ($($test.Suite)): $(($test.Message -split '\r?\n')[0])"
+}
+if ($skipped) { Add '' }
 
 # --- phases -------------------------------------------------------------------
 $phases = [System.Collections.Generic.List[object]]::new()

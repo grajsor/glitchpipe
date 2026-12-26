@@ -191,7 +191,7 @@
                     <TextBlock DockPanel.Dock="Left" Text="filter" VerticalAlignment="Center" Style="{StaticResource Status}" />
                     <Button x:Name="FilterClose" DockPanel.Dock="Right" Margin="8,0,0,0" Content="×"
                             VerticalAlignment="Center" Style="{StaticResource Button.Bar}"
-                            Focusable="False" IsTabStop="False"
+                            Focusable="False" IsTabStop="False" ToolTip="close · Escape"
                             automation:AutomationProperties.Name="Close filter" />
                     <TextBlock x:Name="FilterCount" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
                                Style="{StaticResource Status}" />

@@ -180,8 +180,9 @@ shade and for light:
 
 Light also: `Ok` 5.13, `Warn` 4.99, `Bad` 4.81, `Violet` 4.68 on `Panel`;
 `Violet` 5.08 on `Bg`; `Thumb` 3.13 on `Panel`. Below AA in light: `Warn`,
-`Bad`, `Violet` on `RowSel` (4.39, 4.22, 4.11) — no state text is drawn on a
-selected row, and a colour mark's stripe is non-text (3:1 needed).
+`Bad`, `Violet` on `RowSel` (4.39, 4.22, 4.11), and `Bad` in dark
+(4.43): on a selected row only short marks and a rename's reason are drawn in
+them, and a colour mark's stripe is non-text (3:1 needed).
 Non-text below 3:1 in both themes: `Line` and `BtnLine` (structure lines, quiet
 by design: light 1.45 and 1.88, dark 1.35 and 1.80), dark's `Thumb` (1.81) and
 dark's check (2.42); light's `Thumb` meets 3:1.
@@ -209,11 +210,11 @@ of Windows' five system colours (`GetSysColor`):
 
 **What is off:** the `windowColours` shades (high contrast ignores them), every
 hover fill (`BtnHover` and `RowHover` are Window, so nothing changes under the
-pointer; keyboard focus (`Acc`) and selection (Highlight) still show), the
+pointer; keyboard focus (`Acc`, on a selected row `SelFg`) and selection (Highlight) still show), the
 colour marks' hues (an item's stripe draws in WindowText, a blue one in
 HotTrack; the colour name is still in the editor), and the active pill's fill
 cue (`Bg` and `Panel` are both Window; the active pill gets a 1 px `Acc`
-outline on its three sides instead).
+outline on its three sides instead, a group's front tab without the keyboard one in `Line`).
 
 **Text on a Highlight fill:** WindowText or HotTrack on Highlight is unreadable
 in Windows' contrast themes (Aquatic 1.46:1 and 1.03:1, Desert 1.44:1 and
@@ -550,7 +551,7 @@ The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 ### Tooltips
 
 `Panel` fill, 1 px `BtnLine`, radius 4, padding `8,4`, 12 px `Fg`, one or two
-lines, no shadow. Every icon-only control has a tooltip and an accessible name.
+lines (a longer one wraps at 600 px), no shadow. Every icon-only control has a tooltip and an accessible name.
 
 ### Scroll bars
 

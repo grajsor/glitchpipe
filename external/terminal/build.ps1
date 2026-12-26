@@ -250,6 +250,9 @@ $sums = foreach ($name in 'Microsoft.Terminal.Control.dll', 'Microsoft.Terminal.
     '{0}  {1}' -f (Get-FileHash (Join-Path $bin $name) -Algorithm SHA256).Hash.ToLowerInvariant(), $name
 }
 Set-Content -LiteralPath (Join-Path $bin 'SHA256SUMS') -Value ($sums -join "`n") -Encoding ascii
+# And what they were built from: the repository's build.ps1 compares it with $Commit and the patch.
+$patchHash = (Get-FileHash (Join-Path $PSScriptRoot 'fkshh.patch') -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath (Join-Path $bin 'BUILT-FROM') -Value "$Commit  microsoft/terminal`n$patchHash  fkshh.patch" -Encoding ascii
 Write-Output "built microsoft/terminal $Tag with fkshh.patch into $bin"
 $sums | ForEach-Object { Write-Output "  $_" }
 

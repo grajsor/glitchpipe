@@ -70,6 +70,9 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     private long? _anchor;
     private long? _caret;
     private bool _selecting;
+
+    /// <summary>How far the wheel has turned since the last whole row.</summary>
+    private int _wheel;
     private readonly System.Windows.Threading.DispatcherTimer _dragTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "Copy", InputGestureText = "Ctrl+C" };
     private readonly System.Windows.Controls.MenuItem _selectAllItem = new() { Header = "Select All", InputGestureText = "Ctrl+A" };
@@ -655,7 +658,17 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        Queue(e.Delta > 0 ? -3 : 3);
+
+        // Three rows a notch; a touchpad and a fine wheel send parts of one, which add up.
+        const int RowDelta = Mouse.MouseWheelDeltaForOneLine / 3;
+        _wheel += e.Delta;
+        int rows = _wheel / RowDelta;
+        _wheel -= rows * RowDelta;
+        if (rows != 0)
+        {
+            Queue(-rows);
+        }
+
         e.Handled = true;
     }
 

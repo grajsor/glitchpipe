@@ -492,8 +492,9 @@ public sealed class TabLayout<TTab> where TTab : class
 
     /// <summary>
     /// Move one divider by <paramref name="delta"/> pixels, stopping at the
-    /// group minimum either side; returns how far it moved. A side already under
-    /// the minimum (a window made smaller) may only grow.
+    /// group minimum either side, of every group there when the side is split
+    /// itself; returns how far it moved. A side already under the minimum (a
+    /// window made smaller) may only grow.
     /// </summary>
     public double DragDivider(LayoutDivider divider, double delta, Size area)
     {
@@ -511,16 +512,28 @@ public sealed class TabLayout<TTab> where TTab : class
             return 0;
         }
 
-        double minimum = split.Direction == SplitDirection.Columns ? MinGroupWidth : MinGroupHeight;
         int index = divider.Index;
         double first = split.Sizes[index] * usable;
         double second = split.Sizes[index + 1] * usable;
-        double lowest = Math.Min(0, -(first - minimum));
-        double highest = Math.Max(0, second - minimum);
+        double lowest = Math.Min(0, Least(split.Children[index], split.Direction) - first);
+        double highest = Math.Max(0, second - Least(split.Children[index + 1], split.Direction));
         double moved = Math.Clamp(delta, lowest, highest);
         split.Sizes[index] = (first + moved) / usable;
         split.Sizes[index + 1] = (second - moved) / usable;
         return moved;
+    }
+
+    /// <summary>The least a node may measure along <paramref name="direction"/> with every group in it at the minimum or more; the shares in it stay.</summary>
+    private static double Least(Node node, SplitDirection direction)
+    {
+        if (node is not SplitNode split)
+        {
+            return direction == SplitDirection.Columns ? MinGroupWidth : MinGroupHeight;
+        }
+
+        return split.Direction == direction
+            ? split.Children.Select((child, i) => Least(child, direction) / split.Sizes[i]).Max() + (Gap * (split.Children.Count - 1))
+            : split.Children.Max(child => Least(child, direction));
     }
 
     /// <summary>Make the two sides of <paramref name="divider"/> equal.</summary>

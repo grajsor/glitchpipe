@@ -71,7 +71,7 @@ public partial class MainWindow : Window, ITabDragSink
     private SessionView? _pendingView;
     private SessionView? _ownTab;
     private bool _ownWindow;
-    private bool _filesOpening;
+    private static readonly HashSet<SessionView> s_filesOpening = [];
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
     private bool _closeConfirmed;
@@ -86,6 +86,9 @@ public partial class MainWindow : Window, ITabDragSink
 
     /// <summary>The start's notice offered the last tabs: only its answer brings them back.</summary>
     private bool _askedToReopen;
+
+    /// <summary>Counts what makes a running build of recorded tabs stop: a layout opened in its place, or the window's end.</summary>
+    private int _tabsBuild;
 
     /// <summary>
     /// What the last run left and this one has not opened: a notice is still up, or the saved sessions cannot be read. It
@@ -103,6 +106,9 @@ public partial class MainWindow : Window, ITabDragSink
     private static Action? s_crashTold;
     private static bool s_tabsRecordable;
     private static bool s_startGone;
+
+    /// <summary>The start waits for the answer to the crash notice.</summary>
+    private static bool s_startHeld;
     private bool _openingOverlay;
     private IInputElement? _focusBeforeAsk;
     private long _confirmShownAt;
@@ -300,6 +306,11 @@ public partial class MainWindow : Window, ITabDragSink
         StartUpdateTimer();
         ShowCrashNotice();
         Question? crash = _questions.Current;
+        s_startHeld = crash is not null;
+
+        // Only now, or a report the notice tells of could be gone before it is read (PLAN.md 7).
+        string? told = crash is null ? null : CrashReport.Newest();
+        _ = Task.Run(() => CrashReport.RemoveOld(TimeSpan.FromDays(30), told));
         if (_updateFailed is { } failed)
         {
             AskNotice(failed, "OK", () => { }); // the old version, back after an update: it would look like the new one
@@ -310,6 +321,7 @@ public partial class MainWindow : Window, ITabDragSink
         ShowImportOffer();
         StartupTrace.Mark("crash-notice-done");
         await WaitForAsync(() => crash is not null && (ReferenceEquals(_questions.Current, crash) || _questions.Waiting.Contains(crash)));
+        s_startHeld = false;
         StartupTrace.Mark("questions-waited");
         Task tabs = OpenStartupTabsAsync();
         _ = Dispatcher.BeginInvoke(
@@ -354,9 +366,9 @@ public partial class MainWindow : Window, ITabDragSink
                 return;
             }
 
-            // Keys typed at a hidden login question are secret: the trace
-            // records them only when no hidden question is open.
-            if (LoginPrompt.HiddenOpen > 0)
+            // Keys typed at a hidden login question or into a password box are
+            // secret: the trace leaves them out.
+            if (LoginPrompt.HiddenOpen > 0 || Keyboard.FocusedElement is PasswordBox)
             {
                 return;
             }
@@ -389,7 +401,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static string NewTabTip() => WithKey("new tab", AppSettings.Current.KeyMap.Text(KeyCommand.NewTab));
 
     /// <summary><c>what · key</c>, or just <c>what</c> when the key is none.</summary>
-    private static string WithKey(string what, string key) => key.Length > 0 ? $"{what} · {key}" : what;
+    internal static string WithKey(string what, string key) => key.Length > 0 ? $"{what} · {key}" : what;
 
     /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
@@ -1013,7 +1025,7 @@ public partial class MainWindow : Window, ITabDragSink
     private async Task OpenStartupTabsCoreAsync()
     {
         LastWindowsFile recorded = _reopenAfterCrash ??
-            (AppSettings.Current.ReopenTabs && !_askedToReopen ? LastTabs.ReadAll() : LastWindowsFile.Empty);
+            (AppSettings.Current.ReopenTabs && !_askedToReopen ? s_toReopen ?? LastTabs.ReadAll() : LastWindowsFile.Empty);
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         bool waits = loaded.Error is not null && recorded.NamesSessions;
         s_toReopen = waits || AnyOpenable(recorded, loaded.Sessions) ? recorded : null;
@@ -1238,7 +1250,14 @@ public partial class MainWindow : Window, ITabDragSink
                     continue;
                 }
 
-                MainWindow window = OpenWindow(WindowPlacement.OnScreens(windowRecord.Placement ?? firstBounds.Beside(index)), launcher: false);
+                WindowPlacement place = firstBounds.Beside(index);
+                if (windowRecord.Placement is { } kept)
+                {
+                    // Those of a monitor that is gone would all open centred, one exactly over the other.
+                    place = WindowPlacement.IsOnScreens(kept) ? kept : place with { Maximized = kept.Maximized };
+                }
+
+                MainWindow window = OpenWindow(WindowPlacement.OnScreens(place), launcher: false);
                 RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
                 Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
                 openings.Add(opening);
@@ -1411,6 +1430,7 @@ public partial class MainWindow : Window, ITabDragSink
         bool fromLayout,
         RestoreShare share)
     {
+        int build = _tabsBuild;
         List<(LastTab Record, SavedSession? Session)> opens = [];
         foreach (LastTab record in recorded.Tabs)
         {
@@ -1452,6 +1472,11 @@ public partial class MainWindow : Window, ITabDragSink
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
         {
+            if (build != _tabsBuild)
+            {
+                return 0;
+            }
+
             if (record.Session.Length == 0 && string.Equals(record.Protocol, "local", StringComparison.Ordinal))
             {
                 // A local tab comes back started: there is nothing to ask (PLAN.md 3.15).
@@ -1566,6 +1591,11 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 view.ShowStartupError($"terminal could not start: {ex.Message}");
             }
+        }
+
+        if (build != _tabsBuild)
+        {
+            return 0; // the tabs here now are the other layout's
         }
 
         if (tabsByIndex.Count == 0 && Tabs.Count == created)
@@ -1779,6 +1809,7 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        int build = ++_tabsBuild;
         foreach (IAppTab tab in Tabs.ToArray())
         {
             RemoveTab(tab);
@@ -1790,7 +1821,7 @@ public partial class MainWindow : Window, ITabDragSink
             saved.Sessions,
             [],
             fromLayout: true);
-        if (created == 0)
+        if (created == 0 && build == _tabsBuild)
         {
             _drawerContent.Reload();
             OpenDrawer();
@@ -1844,6 +1875,13 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 await shared.DisposeAsync();
                 copy.ShowSharedFailure(ex.Message);
+                original.RefreshSharedStatus();
+                return;
+            }
+
+            if (copy.IsClosed)
+            {
+                await shared.DisposeAsync();
                 original.RefreshSharedStatus();
                 return;
             }
@@ -1935,7 +1973,12 @@ public partial class MainWindow : Window, ITabDragSink
 
             if (command.OpenDrawer)
             {
-                OpenLauncherOrDialog();
+                // Never over a dialog, which has come forward: New Session there would empty a half filled form.
+                if (IsEnabled && CanOpenDialog())
+                {
+                    OpenLauncherOrDialog();
+                }
+
                 return;
             }
 
@@ -2215,7 +2258,7 @@ public partial class MainWindow : Window, ITabDragSink
         removals.Add(() => view.PropertyChanged -= targets);
         if (view is SessionView terminal)
         {
-            Action<string, bool> typed = (text, paste) => RelayUserInput(terminal, text, paste);
+            Action<string, InputKind> typed = (text, kind) => RelayUserInput(terminal, text, kind);
             terminal.UserTyped += typed;
             removals.Add(() => terminal.UserTyped -= typed);
             Action record = RecordTabs;
@@ -2274,7 +2317,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Relays one tab's typed input to the other connected SSH tabs not left out.</summary>
-    private void RelayUserInput(SessionView source, string text, bool paste)
+    private void RelayUserInput(SessionView source, string text, InputKind kind)
     {
         if (!_sendToAll || source.LeftOut || !source.HasShell || source.IsLocal)
         {
@@ -2286,7 +2329,7 @@ public partial class MainWindow : Window, ITabDragSink
             if (tab is SessionView target && !ReferenceEquals(target, source) &&
                 target.HasShell && !target.IsLocal && !target.LeftOut)
             {
-                target.ReceiveOtherInput(text, paste);
+                target.ReceiveOtherInput(text, kind);
             }
         }
     }
@@ -2324,8 +2367,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
 
-        // The start went with its unanswered crash notice: a tab replaces what was recorded, an empty window does not.
-        s_tabsRecordable |= s_startGone && included.Any(window => window.Tabs.Count > 0);
+        // The start waits for the crash notice, or went with it unanswered: a tab is recorded, before what the last run left; an empty window is not.
+        s_tabsRecordable |= (s_startGone || s_startHeld) && included.Any(window => window.Tabs.Count > 0);
         if (!s_tabsRecordable)
         {
             return;
@@ -2511,7 +2554,6 @@ public partial class MainWindow : Window, ITabDragSink
                 DropHooks(view);
             }
 
-            RefreshColours();
             ShowEmptyState();
         };
         view.SavedPending += saved;
@@ -2689,8 +2731,6 @@ public partial class MainWindow : Window, ITabDragSink
 
         return false;
     }
-
-    internal bool IsFullScreen => _fullScreen;
 
     internal bool DrawerIsOpen => _drawer.IsOpen;
 
@@ -4112,9 +4152,9 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void TabMenuExport_Click(object sender, RoutedEventArgs e) => OpenExport();
 
-    /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in strip order.</summary>
+    /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in strip order; one that waits with its rdp login goes on with that.</summary>
     private IEnumerable<SessionView> ReconnectableTabs() =>
-        TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect);
+        TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect && !view.AsksRdpLogin);
 
     /// <summary>Reconnect All (PLAN.md 3.7): each such tab does what its own Reconnect does.</summary>
     private void TabMenuReconnectAll_Click(object sender, RoutedEventArgs e)
@@ -5422,7 +5462,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>The saved sessions changed: every tab of every window takes its session's colour and title from them.</summary>
-    private static void RefreshColours()
+    internal static void RefreshColours()
     {
         // One read for every tab: the shared reader hands the drawer's own parse on (H-1).
         SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
@@ -5511,7 +5551,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         string? report = CrashReport.Newest();
         string name = Path.GetFileName(report) ?? string.Empty;
-        if (string.Equals(name, _crashNoticed, StringComparison.Ordinal))
+        // The names are times: one before the report last told of is no news, also when that one was deleted.
+        if (string.CompareOrdinal(name, _crashNoticed) <= 0)
         {
             report = null;
         }
@@ -5523,6 +5564,11 @@ public partial class MainWindow : Window, ITabDragSink
         {
             RunMark.Told();
             return;
+        }
+
+        if (comeBack && (_reopenAfterCrash ?? LastTabs.ReadAll()) is { Windows.Count: > 0 } left)
+        {
+            s_toReopen = left; // they come after the answer, and stay in the record until then
         }
 
         LastWindowsFile recorded = comeBack ? LastWindowsFile.Empty : LastTabs.ReadAll();
@@ -6007,6 +6053,7 @@ public partial class MainWindow : Window, ITabDragSink
             if (check)
             {
                 await RunUpdateCheckAsync();
+                ScheduleUpdateCheck();
             }
         };
         _updateTimer.Start();
@@ -6031,6 +6078,11 @@ public partial class MainWindow : Window, ITabDragSink
         };
         if (every is { } interval)
         {
+            if (_updateResult is UpdateResult.Failed && interval > TimeSpan.FromHours(1))
+            {
+                interval = TimeSpan.FromHours(1); // the network may not have been up yet
+            }
+
             double left = interval.TotalMilliseconds - (Environment.TickCount64 - _updateCountedFrom);
             _updateTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1000, left));
             _updateTimer.Start();
@@ -6062,9 +6114,11 @@ public partial class MainWindow : Window, ITabDragSink
 
     private static void ApplyUpdateResult(UpdateResult result)
     {
-        // A later check that fails withdraws nothing: the downloaded, verified
-        // update stays offered (review F084).
-        if (result is UpdateResult.Failed && _updateReady is { } keptReady)
+        // Only an answer that this version is the latest withdraws the
+        // downloaded, verified update; a check that fails or finds a release
+        // without a good signature does not (review F084).
+        if (result is UpdateResult.Failed or UpdateResult.NotOffered { Kind: not NotOfferedKind.UpToDate } &&
+            _updateReady is { } keptReady)
         {
             SetAboutVersionNote(keptReady, checking: false);
             return;
@@ -6086,6 +6140,7 @@ public partial class MainWindow : Window, ITabDragSink
                 _updateReady = null;
                 foreach (MainWindow window in AppWindows.All)
                 {
+                    window._updateCard?.Close(); // its Restart Now has nothing left to start
                     window.ShowUpdatePill();
                 }
 
@@ -6327,6 +6382,7 @@ public partial class MainWindow : Window, ITabDragSink
             _updateFailed = ex.Message;
             SetUpdating(false, ready);
             OpenUpdateCard(focus: _updateCard?.HasKeyboard == true);
+            Live.Announce(UpdateCardBad);
             return;
         }
         finally
@@ -6364,11 +6420,12 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void UpdateNews_Click(object sender, RoutedEventArgs e)
+    private async void UpdateNews_Click(object sender, RoutedEventArgs e)
     {
-        if (_updateReady?.PageUrl is { Length: > 0 } page)
+        if (_updateReady?.PageUrl is { Length: > 0 } page && !await LinkOpener.OpenAsync(page))
         {
-            _ = LinkOpener.Open(page);
+            UpdateCardBad.Text = "cannot open the link";
+            UpdateCardBad.Visibility = Visibility.Visible;
         }
     }
 
@@ -6963,14 +7020,14 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>Files for a terminal: its tab menu's item and its key (PLAN.md 5).</summary>
-    private async void OpenFiles(SessionView terminal) => await OpenFilesAsync(terminal);
+    private static async void OpenFiles(SessionView terminal) => await OpenFilesAsync(terminal);
 
     /// <summary>
     /// Opens the file tab beside a connected terminal (PLAN.md 7.1): the
     /// terminal's connection, no second login. A refusal opens no tab and says
     /// so under the terminal's pill.
     /// </summary>
-    private async Task OpenFilesAsync(SessionView terminal)
+    private static async Task OpenFilesAsync(SessionView terminal)
     {
         foreach (MainWindow window in AppWindows.All)
         {
@@ -6982,17 +7039,16 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
-        if (_filesOpening)
+        if (!s_filesOpening.Add(terminal))
         {
             return;
         }
 
-        _filesOpening = true;
         try
         {
             string? refusal = null;
             RemoteFiles? files = await Task.Run(() => terminal.OpenFiles(out refusal));
-            if (!Tabs.Contains(terminal))
+            if (AppWindows.Holding(terminal) is not { } holder) // another window's by now, perhaps
             {
                 // The tab was closed while Files opened: no file tab for a gone terminal.
                 if (files is not null)
@@ -7005,17 +7061,17 @@ public partial class MainWindow : Window, ITabDragSink
 
             if (files is null)
             {
-                AskNotice($"{terminal.TabTitle}: {refusal}", "OK", () => { }, near: terminal);
+                holder.AskNotice($"{terminal.TabTitle}: {refusal}", "OK", () => { }, near: terminal);
                 return;
             }
 
             var view = new FileView(terminal, files);
-            RegisterTab(view);
+            holder.RegisterTab(view);
             terminal.RefreshSharedStatus();
         }
         finally
         {
-            _filesOpening = false;
+            _ = s_filesOpening.Remove(terminal);
         }
     }
 
@@ -7087,6 +7143,13 @@ public partial class MainWindow : Window, ITabDragSink
                     // outlives every tab only if it is forgotten (V14).
                     await shared.DisposeAsync();
                     copy.ShowSharedFailure(ex.Message);
+                    view.RefreshSharedStatus();
+                    return;
+                }
+
+                if (copy.IsClosed)
+                {
+                    await shared.DisposeAsync();
                     view.RefreshSharedStatus();
                     return;
                 }
@@ -7268,7 +7331,11 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (_active is not null && keys.Matches(KeyCommand.CloseTab, e))
         {
-            CloseTab(_active);
+            if (!e.IsRepeat)
+            {
+                CloseTab(_active);
+            }
+
             e.Handled = true;
             return true;
         }
@@ -7379,7 +7446,7 @@ public partial class MainWindow : Window, ITabDragSink
         IReadOnlyList<SavedCommand> all = view is null ? app : SavedCommands.Merge(view.SavedCommandList, app);
         foreach (SavedCommand command in all)
         {
-            var item = new MenuItem { Header = command.Name, Tag = (view, command.Text) };
+            var item = new MenuItem { Header = command.Name.Replace("_", "__", StringComparison.Ordinal), Tag = (view, command.Text) };
             item.Click += SendCommandMenu_Click;
             _ = parent.Items.Add(item);
         }
@@ -7745,8 +7812,8 @@ public partial class MainWindow : Window, ITabDragSink
                 : first.NormalPlacement;
             WindowPlacement.Save(placement with
             {
-                CrashNoticed = _crashNoticed,
-                // Another build's window may have shown it meanwhile.
+                // Another build's window may have shown a later one, or the other notice, meanwhile.
+                CrashNoticed = string.CompareOrdinal(current?.CrashNoticed, _crashNoticed) > 0 ? current?.CrashNoticed : _crashNoticed,
                 RdpClipboardNoticed = _rdpClipboardNoticed || current?.RdpClipboardNoticed == true,
                 ForgetAtStart = current?.ForgetAtStart,
                 RdpStripPinned = current?.RdpStripPinned ?? false,
@@ -7821,7 +7888,7 @@ public partial class MainWindow : Window, ITabDragSink
                 BringForward(); // closed from the taskbar: the question hides with the window
             }
 
-            bool asked = Ask(new Question
+            Ask(new Question
             {
                 Text = question.Text,
                 Action = question.Action,
@@ -7846,13 +7913,6 @@ public partial class MainWindow : Window, ITabDragSink
                     ? [new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving)]
                     : [],
             });
-            if (!asked && QuestionPopup.IsOpen && _questions.Current is { } standing)
-            {
-                // Asked already: a dialog may have come above the card since.
-                BringQuestionCardToTop();
-                TakeQuestionFocus(standing, "asked again");
-            }
-
             return;
         }
 
@@ -7906,6 +7966,7 @@ public partial class MainWindow : Window, ITabDragSink
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        _tabsBuild++;
         AppWindows.Unregister(this, _hwnd);
     }
 

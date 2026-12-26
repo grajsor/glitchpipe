@@ -376,8 +376,15 @@ public static class SessionExchange
                 ?? throw new InvalidDataException(mismatch);
 
             // Half a character, written as \ud83d alone: JSON takes it and .NET
-            // does not. Every text is read once here, so that none throws below.
-            _ = root.ToJsonString();
+            // does not. Every text is read once here, so that none throws below;
+            // a session's by CandidateOf, which refuses that session alone.
+            foreach ((string name, JsonNode? node) in root)
+            {
+                if (name != "sessions")
+                {
+                    _ = node?.ToJsonString();
+                }
+            }
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {

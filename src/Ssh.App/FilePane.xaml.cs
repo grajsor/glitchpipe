@@ -60,6 +60,9 @@ public partial class FilePane : UserControl
     private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private FolderWatcher? _watcher;
 
+    /// <summary>When the newest listing began.</summary>
+    private DateTime _listedFrom;
+
     /// <summary>The folder shown, when Windows has said that it cannot watch it.</summary>
     private string? _unwatched;
 
@@ -425,6 +428,9 @@ public partial class FilePane : UserControl
     {
         EndListing();
         _listStop = new CancellationTokenSource();
+
+        // A second early, as a file system's clock is coarser.
+        _listedFrom = DateTime.UtcNow.AddSeconds(-1);
         return _listStop.Token;
     }
 
@@ -527,39 +533,92 @@ public partial class FilePane : UserControl
             return;
         }
 
+        var watchedBy = new StrongBox<FilePane>(this);
+        string folder = Folder;
+        DateTime listedFrom = _listedFrom;
+        _watchedBy = watchedBy;
+        _ = Task.Run(() => StartWatching(folder, listedFrom, watchedBy));
+    }
+
+    /// <summary>Not on the window's thread: on a share that has gone it takes long.</summary>
+    private void StartWatching(string folder, DateTime listedFrom, StrongBox<FilePane> watchedBy)
+    {
+        int told = 0;
+        FolderWatcher watcher;
         try
         {
-            var watchedBy = new StrongBox<FilePane>(this);
-
-            // Too many changes at once, or the folder went away: read it all
-            // again, with a new watcher, since this one has stopped (review F097).
-            _watcher = new FolderWatcher(Folder, () => Changed(watchedBy), ended => Dispatcher.InvokeAsync(() =>
-            {
-                FilePane pane = watchedBy.Value!;
-                if (ReferenceEquals(pane._watcher, ended))
-                {
-                    pane._watcher = null;
-                    ended.Dispose();
-                    if (ended.Refused)
-                    {
-                        // Nothing has changed there, and the next watcher would end the same way.
-                        pane._unwatched = ended.Path;
-                        return;
-                    }
-                }
-
-                pane.StartChanged();
-            }));
-            _watchedBy = watchedBy;
+            watcher = new FolderWatcher(folder, Changed, ended => Dispatcher.InvokeAsync(() => EndWatching(ended, watchedBy)));
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             // Ctrl+R still reads it.
+            return;
+        }
+
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            // The panes may have swapped meanwhile, or the pane may show another folder.
+            FilePane pane = watchedBy.Value!;
+            if (pane._stopped || !ReferenceEquals(pane._watchedBy, watchedBy) || pane.Side is not LocalFiles ||
+                !string.Equals(pane.Folder, folder, StringComparison.OrdinalIgnoreCase))
+            {
+                watcher.Dispose();
+                return;
+            }
+
+            pane._watcher = watcher;
+        });
+
+        try
+        {
+            if (Directory.GetLastWriteTimeUtc(folder) >= listedFrom)
+            {
+                // A name came or went since the listing began, and nobody watched yet.
+                Changed();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It is watched from here on all the same.
+        }
+
+        // On another thread: the first change of a burst starts the 500 ms timer, and the others are
+        // not told one by one, as a thousand files would hold up the keys.
+        void Changed()
+        {
+            if (Interlocked.Exchange(ref told, 1) == 0)
+            {
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    Volatile.Write(ref told, 0);
+                    watchedBy.Value!.StartChanged();
+                });
+            }
         }
     }
 
-    /// <summary>On another thread, the watcher's mostly: the first change of a burst starts the 500 ms timer.</summary>
-    private void Changed(StrongBox<FilePane> watchedBy) => Dispatcher.InvokeAsync(() => watchedBy.Value!.StartChanged());
+    /// <summary>
+    /// Too many changes at once, or the folder went away: it is read all again,
+    /// with a new watcher, since this one has stopped (review F097).
+    /// </summary>
+    private static void EndWatching(FolderWatcher ended, StrongBox<FilePane> watchedBy)
+    {
+        FilePane pane = watchedBy.Value!;
+        if (ReferenceEquals(pane._watchedBy, watchedBy))
+        {
+            pane._watcher = null;
+            pane._watchedBy = null;
+            ended.Dispose();
+            if (ended.Refused)
+            {
+                // Nothing has changed there, and the next watcher would end the same way.
+                pane._unwatched = ended.Path;
+                return;
+            }
+        }
+
+        pane.StartChanged();
+    }
 
     private void StartChanged()
     {

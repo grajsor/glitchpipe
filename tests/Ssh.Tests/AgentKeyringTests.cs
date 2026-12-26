@@ -14,7 +14,17 @@ namespace Ssh.Tests;
 [DoNotParallelize]
 public sealed class AgentKeyringTests
 {
-    private static string Out(string name) => Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "out", name);
+    /// <summary>One of the test server's keys, which a fresh clone does not have until up.sh made them.</summary>
+    private static string Out(string name)
+    {
+        string path = Path.Combine(FixtureHost.RepoRoot, "tests", "sshd", "out", name);
+        if (!File.Exists(path))
+        {
+            Assert.Inconclusive($"no {name} in tests/sshd/out. Run: wsl.exe -e bash tests/sshd/up.sh");
+        }
+
+        return path;
+    }
 
     /// <summary>
     /// ssh-add sends a key as OpenSSH serialises it in its own key file, so the

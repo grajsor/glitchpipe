@@ -2,7 +2,10 @@
 # install.sh - the Forgejo runner on the CI container (the CI box), as root.
 # Idempotent: run it again after changing anything in ci/runner/.
 #
-#   scp -r ci/runner root@<the CI box>:/root/shh-ci && ssh root@<the CI box> sh /root/shh-ci/install.sh
+#   scp ci/runner/* root@<the CI box>:/root/shh-ci/ && ssh root@<the CI box> sh /root/shh-ci/install.sh
+#
+# The files, not the folder: scp -r puts it inside a /root/shh-ci that is there,
+# and the old scripts would be installed again.
 #
 # The runner is only an SSH gateway to the build VM: jobs run as the
 # unprivileged user "runner" on this container (host executor, label
@@ -14,6 +17,10 @@
 #   /etc/forgejo-runner/token   (the token; root only, mode 600)
 # and run this script again. systemd hands the token to the service as a
 # credential; it is never in the runner's own files.
+#
+# A change of the scripts alone needs no restart, as every step reads its script
+# anew. The runner is restarted only for a new program, configuration, unit or
+# token, and never while a job runs: that would end it.
 set -eu
 
 VERSION=13.3.0
@@ -99,8 +106,9 @@ chmod 644 "$HOME_DIR/.ssh/known_hosts"
 chown runner:runner "$HOME_DIR/.ssh/config"
 chmod 600 "$HOME_DIR/.ssh/config"
 
-# The job's steps run this copy, not one from the repository, so a branch's
-# workflow file cannot change what the gateway does.
+# The job's steps run this copy, not one from the repository, so a branch under
+# test brings no steps of its own. Its workflow file could: only who may push, or
+# approve a run, starts one (TOOLING.md "CI").
 install -d -m 755 "$LIB"
 for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
     if [ -f "$HERE/$script" ]; then
@@ -108,7 +116,8 @@ for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
     fi
 done
 
-install -m 644 "$HERE/forgejo-runner.service" /etc/systemd/system/forgejo-runner.service
+UNIT=/etc/systemd/system/forgejo-runner.service
+install -m 644 "$HERE/forgejo-runner.service" "$UNIT"
 systemctl daemon-reload
 if [ -s "$ETC/uuid" ] && [ -s "$ETC/token" ]; then
     chmod 600 "$ETC/token"
@@ -116,8 +125,18 @@ if [ -s "$ETC/uuid" ] && [ -s "$ETC/token" ]; then
     chown runner:runner "$HOME_DIR/config.yml"
     chmod 644 "$HOME_DIR/config.yml"
     systemctl enable forgejo-runner >/dev/null 2>&1
-    systemctl restart forgejo-runner
-    echo "runner: $(systemctl is-active forgejo-runner)"
+    # What the running one was started with; a job is a child process of it.
+    now=$(sha256sum "$BIN" "$HOME_DIR/config.yml" "$UNIT" "$ETC/token" | sha256sum)
+    pid=$(systemctl show -p MainPID --value forgejo-runner)
+    if [ "${pid:-0}" != 0 ] && [ "$(cat "$ETC/started-with" 2>/dev/null)" = "$now" ]; then
+        echo "runner: active, nothing that needs a restart"
+    elif [ "${pid:-0}" != 0 ] && [ -n "$(cat "/proc/$pid/task/"*/children 2>/dev/null)" ]; then
+        echo "runner: a job is running, so it was NOT restarted: run this again when the job has ended"
+    else
+        systemctl restart forgejo-runner
+        printf '%s\n' "$now" > "$ETC/started-with"
+        echo "runner: $(systemctl is-active forgejo-runner)"
+    fi
 else
     echo "no runner identity yet: put the UUID in $ETC/uuid and the token in $ETC/token, then run this again."
 fi

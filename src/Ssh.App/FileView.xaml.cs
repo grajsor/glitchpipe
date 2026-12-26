@@ -1635,12 +1635,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return ExistingAnswer.Stop;
         }
 
+        // Both times within one minute would read the same without their seconds.
+        bool seconds = Minute(existing.Changed) == Minute(existing.ChangedThere);
         var answer = new TaskCompletionSource<ExistingAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         var question = new Question
         {
             Text = $"{FileWords.Visible(existing.Name)} is already in {FileWords.Visible(existing.Folder)}\n" +
-                $"there: {SizeAndTime(existing.SizeThere, existing.ChangedThere)}\n" +
-                $"new: {SizeAndTime(existing.Size, existing.Changed)}",
+                $"there: {SizeAndTime(existing.SizeThere, existing.ChangedThere, seconds)}\n" +
+                $"new: {SizeAndTime(existing.Size, existing.Changed, seconds)}{Age(existing)}",
             Action = "Overwrite",
             Tab = this,
             Source = QuestionSource.App,
@@ -1686,9 +1688,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>A server may not tell the time.</summary>
-    private static string SizeAndTime(long size, DateTime changed) => changed == DateTime.MinValue
+    private static string SizeAndTime(long size, DateTime changed, bool seconds) => changed == DateTime.MinValue
         ? FileText.Size(size)
-        : $"{FileText.Size(size)} · {changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
+        : $"{FileText.Size(size)} · {Minute(changed)}{(seconds ? changed.ToLocalTime().ToString(":ss", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)}";
+
+    private static string Minute(DateTime changed) =>
+        changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>What the new file is to the one there, by the rule of Overwrite Older; nothing when a time is not known.</summary>
+    private static string Age(ExistingFile existing) =>
+        existing.Changed == DateTime.MinValue || existing.ChangedThere == DateTime.MinValue ? string.Empty
+        : CopyQueue.IsNewer(existing.Changed, existing.ChangedThere) ? " · newer"
+        : CopyQueue.IsNewer(existing.ChangedThere, existing.Changed) ? " · older"
+        : " · same time";
 
     /// <summary>Not Invoke, as for the question itself.</summary>
     private void SetAsks(bool on) => _ = Dispatcher.InvokeAsync(() =>
@@ -3231,6 +3243,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         FilePane pane = _namePane!;
         string folder = _nameFolder;
         string newName = NameField.Text;
+        if (newName.Length == 0)
+        {
+            ShowStatus("the name is empty", "Warn");
+            return;
+        }
+
         NameMode mode = _nameMode;
         FileEntry? entry = _nameEntry;
 
@@ -3268,6 +3286,25 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             string reason = OneLine(ex.Message);
             string about = mode == NameMode.Rename && reason != "already there" ? $"{entry!.Name} to {newName}" : newName;
             ShowStatus($"{about}: {reason}", "Bad");
+            NameAgain(pane, side, folder, mode, entry, newName);
+        }
+    }
+
+    /// <summary>A refused name is back in its field, unless the user has gone on to something else meanwhile.</summary>
+    private void NameAgain(FilePane pane, IFileSide side, string folder, NameMode mode, FileEntry? entry, string name)
+    {
+        if (_disposed || _naming || _viewerOpen || !ReferenceEquals(_activePane, pane) || !pane.List.IsKeyboardFocusWithin ||
+            !pane.Shows(side is LocalFiles, folder) ||
+            (entry is not null && !(pane.Selected is [var selected] && string.Equals(selected.Name, entry.Name, StringComparison.Ordinal))))
+        {
+            return;
+        }
+
+        BeginName(mode);
+        if (_naming)
+        {
+            NameField.Text = name;
+            NameField.CaretIndex = name.Length;
         }
     }
 

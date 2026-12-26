@@ -770,7 +770,4 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern uint SearchPathW(string? path, string fileName, string? extension, uint bufferLength, nint buffer, out nint filePart);
 }

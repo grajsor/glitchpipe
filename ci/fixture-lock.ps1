@@ -28,7 +28,9 @@ param(
 $script:fixtureLockJob = 'shh-fixture-lock'
 
 # The ssh options for the container: the checkout's own .fixture-host key,
-# else the main checkout's (a git worktree has none of its own).
+# else the main checkout's (a git worktree has none of its own). -n: no input.
+# Windows' ssh.exe has waited on the scheduled task's input after the command had
+# finished (focus 696), as in tests/sshd/sync.ps1; a dead connection ends in a minute.
 function Get-FixtureSshArgs {
     param([string]$Root)
     $fixture = Join-Path $Root '.fixture-host'
@@ -40,12 +42,15 @@ function Get-FixtureSshArgs {
     }
 
     return @(
+        '-n',
         '-i', (Join-Path $fixture 'id_ed25519'),
         '-o', 'IdentitiesOnly=yes',
         '-o', "UserKnownHostsFile=$(Join-Path $fixture 'known_hosts')",
         '-o', 'StrictHostKeyChecking=accept-new',
         '-o', 'BatchMode=yes',
-        '-o', 'ConnectTimeout=15'
+        '-o', 'ConnectTimeout=15',
+        '-o', 'ServerAliveInterval=15',
+        '-o', 'ServerAliveCountMax=4'
     )
 }
 
@@ -134,10 +139,14 @@ function Enter-FixtureLock {
     while ($true) {
         $answer = Invoke-FixtureLockSsh $Remote $SshArgs $take
         $text = $answer.Lines -join ' / '
-        if ($answer.Code -eq 255) { throw "the fixture container $Remote cannot be reached to take its lock: $text" }
-        if ($answer.Code -ne 0) { throw "the fixture lock on $Remote could not be taken (exit $($answer.Code)): $text" }
-
+        # The answer counts, also from an ssh that had to be stopped after it: a
+        # lock that was taken and then given up here would block the next run.
         $line = [string](@($answer.Lines | Where-Object { $_ -match '^lock-(taken|taken-stale|held)( |$)' }) | Select-Object -Last 1)
+        if (-not $line) {
+            if ($answer.Code -eq 255) { throw "the fixture container $Remote cannot be reached to take its lock: $text" }
+            if ($answer.Code -ne 0) { throw "the fixture lock on $Remote could not be taken (exit $($answer.Code)): $text" }
+        }
+
         if ($line -match '^lock-taken-stale (.*)$') {
             Write-Host "fixture lock: the stale lock of $($Matches[1]) (untouched for 10 minutes) was taken over"
         }

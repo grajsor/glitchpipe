@@ -45,6 +45,9 @@ public partial class ViewerFindBar : UserControl
     public void Open()
     {
         bool opened = !IsOpen;
+        KeyMap keys = AppSettings.Current.KeyMap;
+        PreviousButton.ToolTip = MainWindow.WithKey("previous match", keys.Text(KeyCommand.FindPrevious));
+        NextButton.ToolTip = MainWindow.WithKey("next match", keys.Text(KeyCommand.FindNext));
         IsOpen = true;
         Visibility = Visibility.Visible;
         if (opened)
@@ -185,7 +188,7 @@ public partial class ViewerFindBar : UserControl
 }
 
 /// <summary>
-/// The bar's row: the field first and the result fifth, the rest at their own
+/// The bar's row, the terminal's find bar's too: the field first and the result fifth, the rest at their own
 /// width. In a narrow tab the field shrinks to 80 px, then the result is cut,
 /// so × is always there; a StackPanel would push it out.
 /// </summary>

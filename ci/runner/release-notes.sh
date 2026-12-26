@@ -41,6 +41,16 @@ draft() {
     for c in $(changes "$1"); do git log -1 --format="- ? %s [$c]" "$c"; done
 }
 
+# A release holds everything the last one had, and the app offers only a higher
+# number: tag $1 on commit $2.
+follows_last() {
+    git merge-base --is-ancestor "refs/tags/$LAST_RELEASE" "$2" \
+        || fail "$(git rev-parse --short=8 "$2") is not built on the last release, $LAST_RELEASE: a release is made on master"
+    day=${1%%.*}; last_day=${LAST_RELEASE%%.*}
+    [ "$day" -gt "$last_day" ] || { [ "$day" -eq "$last_day" ] && [ "${1#*.}" -gt "${LAST_RELEASE#*.}" ]; } \
+        || fail "$1 is not a higher number than the last release, $LAST_RELEASE"
+}
+
 # The text in file $1 names every change up to commit $2, and nothing else.
 check() {
     all=$(changes "$2" | tr '\n' ' ')
@@ -64,6 +74,7 @@ check() {
 make_tag() {
     [ -f "$2" ] || fail "no file $2"
     last_release
+    follows_last "$1" "$3"
     check "$2" "$3"
     # whitespace: git would otherwise drop every line that starts with #.
     git tag -a --cleanup=whitespace -F "$2" "$1" "$3"
@@ -74,6 +85,7 @@ page() {
     kind=$(git cat-file -t "refs/tags/$1" 2>/dev/null) || fail "there is no tag $1"
     [ "$kind" = tag ] || fail "tag $1 has no text: make it with ci/runner/release-notes.sh tag"
     last_release
+    follows_last "$1" "$1^{commit}"
     text=$(mktemp)
     trap 'rm -f "$text"' EXIT
     git for-each-ref --format='%(contents)' "refs/tags/$1" | tr -d '\r' > "$text"

@@ -253,7 +253,7 @@ public partial class FileView
     private (PaneSign[] Left, PaneSign[] Right, FolderCounts Counts) WorkOut(
         ComparedRows rows, (string Left, string Right) real, Func<string, FileEntry, FileEntry> ask, CancellationToken stop)
     {
-        bool ignoreCase = rows.Left.Local || rows.Right.Local;
+        bool ignoreCase = CopyQueue.IgnoresCase(rows.Left.Local, rows.Left.Folder) || CopyQueue.IgnoresCase(rows.Right.Local, rows.Right.Folder);
         (IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right) = FolderCompare.Asked(
             FolderCompare.Pairs(rows.LeftEntries, rows.RightEntries, ignoreCase),
             rows.LeftEntries,

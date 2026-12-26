@@ -28,23 +28,15 @@ public sealed class SshNetPatchTests
         Assert.IsFalse(
             section.Contains("            SendMessage(new ChannelOpenFailureMessage", StringComparison.Ordinal),
             "the channel is not open yet, so the inherited SendMessage would drop the refusal");
-    }
 
-    [TestMethod]
-    public void The_prompted_password_method_asks_during_the_logon()
-    {
-        string patch = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "external", "sshnet", "fkshh.patch"));
-        int start = patch.IndexOf("class PromptedPasswordAuthenticationMethod", StringComparison.Ordinal);
-        Assert.IsTrue(start >= 0, "the patch has no PromptedPasswordAuthenticationMethod");
-        int end = patch.IndexOf("\ndiff --git ", start + 1, StringComparison.Ordinal);
-        string section = end < 0 ? patch[start..] : patch[start..end];
-        StringAssert.Contains(section, "public bool Cancelled");
-        StringAssert.Contains(section, "public int Attempts");
-        StringAssert.Contains(section, "public bool Accepted\n");
-        StringAssert.Contains(patch, "\"version\": \"2026.0.1-fkshh.34\"");
-        StringAssert.Contains(patch, "keepalive@openssh.com"); // the round-trip request
-        StringAssert.Contains(patch, "LowestRoundTrip"); // its fastest answer
-        StringAssert.Contains(patch, "UnreadableMessage = \"the server sent a message that cannot be read\""); // ends the connection, not the app
+        // The server is not trusted to wait: a channel it opens before it accepted the forwarding is refused.
+        // OpenSSH never does it, so only the condition itself can be looked at.
+        string[] added = [.. patch.Split('\n').Where(line => line.StartsWith('+')).Select(line => line[1..].Trim()).Where(line => line.Length > 0)];
+        int bind = Array.IndexOf(added, "channel.Bind(open);");
+        Assert.IsTrue(bind >= 2, "the patch binds no channel to its stream");
+        Assert.AreEqual(bind, Array.LastIndexOf(added, "channel.Bind(open);"), "a channel is bound in one place");
+        Assert.AreEqual("if (gate.IsOpen) {", string.Join(' ', added[(bind - 2)..bind]), "only behind the open gate");
+        Assert.AreEqual("} else { channel.Refuse(ChannelOpenFailureMessage.AdministrativelyProhibited);", string.Join(' ', added[(bind + 1)..(bind + 5)]), "and refused otherwise");
     }
 
     [TestMethod]

@@ -88,17 +88,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            // On the fixture's host: the terminal tab is closed by now, and a
-            // command typed into it removed nothing (the 2026-12-14 slow-test
-            // findings, B). A cleanup that fails must not hide the test's failure.
-            try
-            {
-                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{folder}' 2>/dev/null || rm -rf '{folder}'");
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-            {
-                Trace.WriteLine($"cleanup of {folder} failed: {ex.Message}");
-            }
+            await RemoveOnFixtureAsync(folder);
         }
     }
 
@@ -168,14 +158,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            try
-            {
-                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{folder}' 2>/dev/null || rm -rf '{folder}'");
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-            {
-                Trace.WriteLine($"cleanup of {folder} failed: {ex.Message}");
-            }
+            await RemoveOnFixtureAsync(folder);
         }
     }
 
@@ -320,7 +303,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            await page2.RunAsync($"rm -rf '{remote2}'");
+            await RemoveOnFixtureAsync(remote2);
         }
 
         // Part 3: The_arrows_go_on_from_the_row
@@ -481,7 +464,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            await page.RunAsync($"rm -rf '{remote}'");
+            await RemoveOnFixtureAsync(remote);
         }
 
         // Part 4: A_server_without_sftp_gets_a_notice
@@ -632,7 +615,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            await page.RunAsync($"rm -rf '{remote}'");
+            await RemoveOnFixtureAsync(remote);
         }
     }
 
@@ -1171,7 +1154,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            await page.RunAsync($"rm -rf '{remote}'");
+            await RemoveOnFixtureAsync(remote);
         }
     }
 
@@ -1550,16 +1533,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            // Through the fixture's host: the LXC container, or WSL without it
-            // (F6-10); a cleanup that fails must not hide the test's failure.
-            try
-            {
-                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{remote}' 2>/dev/null || rm -rf '{remote}'");
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-            {
-                Trace.WriteLine($"cleanup of {remote} failed: {ex.Message}");
-            }
+            await RemoveOnFixtureAsync(remote);
         }
 
         // The card shows this text: a wait for the card alone can return on the
@@ -1602,6 +1576,7 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedAsync("modern");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
+        HashSet<int> othersCopies = [.. CopyWindows().Select(window => window.Current.NativeWindowHandle)];
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
         string pick = $"{remote}-pick";
         // Both wait for the shell's own marker: the pane must not list a folder the
@@ -1803,11 +1778,11 @@ public sealed partial class AcceptanceTests
             await WaitExplorerAtAsync(explorerHandle, toExplorerOverRemote);
             RealInput.BringToForeground(window);
             await RealInput.DragAsync(Row(app, "LocalFiles", "two.txt"), toExplorerOverRemote, window);
-            await AppDriver.WaitAsync(() => SkipButton() is not null, TimeSpan.FromSeconds(15), "Explorer's replace question");
+            await AppDriver.WaitAsync(() => SkipButton(othersCopies) is not null, TimeSpan.FromSeconds(15), "Explorer's replace question");
             SelectRow(app, "LocalFiles", "one.txt");
             Assert.IsTrue(IsSelected(app, "LocalFiles", "one.txt"), "shh answers while Explorer asks");
-            ((InvokePattern)SkipButton()!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            await AppDriver.WaitAsync(() => CopyWindow() is null, TimeSpan.FromSeconds(20), "Explorer is done after Skip");
+            ((InvokePattern)SkipButton(othersCopies)!.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            await AppDriver.WaitAsync(() => CopyWindow(othersCopies) is null, TimeSpan.FromSeconds(20), "Explorer is done after Skip");
             Assert.AreEqual("other", File.ReadAllText(Path.Combine(dragged, "two.txt")), "the skipped file is untouched");
 
             // While Explorer still reads, the tab counts as copying.
@@ -1842,7 +1817,7 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            if (SkipButton() is { } skip)
+            if (SkipButton(othersCopies) is { } skip)
             {
                 ((InvokePattern)skip.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             }
@@ -1859,24 +1834,19 @@ public sealed partial class AcceptanceTests
                 }
             }
 
-            // On the fixture's host, through sudo where it has it: the folders are
-            // sshtest's, 770, and a command typed into the tab is lost once it fails.
-            try
-            {
-                _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf '{remote}' '{pick}' 2>/dev/null || rm -rf '{remote}' '{pick}'");
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-            {
-                Note($"cleanup failed: {ex.Message}");
-            }
+            await RemoveOnFixtureAsync(remote, pick);
         }
     }
 
-    /// <summary>Explorer's copy window: the desktop's process owns it, not the Explorer window's.</summary>
-    private static AutomationElement? CopyWindow() => AutomationElement.RootElement.FindFirst(
-        TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "OperationStatusWindow"));
+    /// <summary>Explorer's copy windows: the desktop's process owns them, not the Explorer window's.</summary>
+    private static IEnumerable<AutomationElement> CopyWindows() => AutomationElement.RootElement.FindAll(
+        TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "OperationStatusWindow")).Cast<AutomationElement>();
 
-    private static AutomationElement? SkipButton() => CopyWindow()?.FindFirst(
+    /// <summary>The test's own copy window: not one of <paramref name="others"/>, which were there before it.</summary>
+    private static AutomationElement? CopyWindow(HashSet<int> others) =>
+        CopyWindows().FirstOrDefault(window => !others.Contains(window.Current.NativeWindowHandle));
+
+    private static AutomationElement? SkipButton(HashSet<int> others) => CopyWindow(others)?.FindFirst(
         TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "IdTileKeepDest"));
 
     private const int HwndTopmost = -1;
@@ -2013,10 +1983,28 @@ public sealed partial class AcceptanceTests
         }
         finally
         {
-            await page.RunAsync($"rm -rf '{remote}'");
+            await RemoveOnFixtureAsync(remote);
         }
     }
 
+
+    /// <summary>
+    /// Removes what a test made on the server, on the fixture's own host: a command typed into the app's
+    /// terminal is lost when the app has ended or its tab is closed. Through sudo where it has it, as the
+    /// folders are sshtest's. A cleanup that fails does not hide the test's failure.
+    /// </summary>
+    private async Task RemoveOnFixtureAsync(params string[] paths)
+    {
+        string all = string.Join(' ', paths.Select(path => $"'{path}'"));
+        try
+        {
+            _ = await FixtureHost.RunBashAsync($"sudo -n rm -rf {all} 2>/dev/null || rm -rf {all}");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or TimeoutException or IOException)
+        {
+            Note($"cleanup of {all} failed: {ex.Message}");
+        }
+    }
 
     /// <summary>A file with its text, made while a part needs it.</summary>
     private static void Write(string folder, string name, string text) => File.WriteAllText(Path.Combine(folder, name), text);

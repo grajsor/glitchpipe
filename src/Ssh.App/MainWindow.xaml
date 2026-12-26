@@ -32,7 +32,6 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <local:BoolToOnOffConverter x:Key="OnOff" />
         <local:BoolToVisibilityConverter x:Key="BoolToVis" />
 
         <!-- The window's one tab menu (spec 5): ▾ opens it for the active tab and a
@@ -583,6 +582,7 @@
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource CaptionButton}"
                             Click="Minimize_Click"
+                            ToolTip="Minimize"
                             automation:AutomationProperties.Name="Minimize"
                             automation:AutomationProperties.AutomationId="MinimizeButton"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
@@ -603,6 +603,7 @@
                     </Button>
                     <Button Style="{StaticResource CaptionButtonClose}"
                             Click="CloseCaption_Click"
+                            ToolTip="Close"
                             automation:AutomationProperties.Name="Close"
                             automation:AutomationProperties.AutomationId="CloseButton"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
@@ -700,6 +701,7 @@
                            Foreground="{StaticResource Bad}"
                            TextWrapping="Wrap"
                            Visibility="Collapsed"
+                           automation:AutomationProperties.LiveSetting="Polite"
                            automation:AutomationProperties.AutomationId="UpdateCardBad" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                     <Button x:Name="UpdateNewsButton"

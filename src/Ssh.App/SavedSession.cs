@@ -863,6 +863,9 @@ public sealed class SavedSessionStore
     /// <summary>Why a save is refused while the file it could not read is still there.</summary>
     public const string LoadFailedRefusal = "sessions.json could not be read · fix it or use the backup";
 
+    /// <summary>Why a save is refused when another program or window has saved since this one read the file.</summary>
+    public const string ChangedOutside = "sessions.json changed outside this window · try again";
+
     /// <summary>Larger than 2,000 sessions can need; a corrupt or synced file is refused before it is read.</summary>
     public const long MaxFileBytes = 8 * 1024 * 1024;
 
@@ -1097,8 +1100,11 @@ public sealed class SavedSessionStore
     /// <summary>Where a file that did not load is kept when the backup replaces it.</summary>
     public string BadFilePath => FilePath + ".bad";
 
-    /// <summary>True when the backup loads with no error.</summary>
-    public bool HasUsableBackup() => File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
+    /// <summary>Why a file a newer version has written does not load. Nothing is wrong with it, so its backup is not offered.</summary>
+    private string NewerVersion => $"{FileName} was written by a newer GlitchPipe · update this one";
+
+    /// <summary>True when the backup loads with no error and the file needs it.</summary>
+    public bool HasUsableBackup() => _loadError != NewerVersion && File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
 
     /// <summary>
     /// The file is not there, and the sessions that were in it are in the backup: something took it away. Taken for an
@@ -1277,6 +1283,19 @@ public sealed class SavedSessionStore
         return result;
     }
 
+    /// <summary>The version a file states, whatever else it holds; 0 when it is no JSON or states none.</summary>
+    private static int VersionOf(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<VersionOnly>(text, JsonOptions)?.Version ?? 0;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+    }
+
     private SavedSessionLoadResult LoadFile()
     {
         // The stamp is taken before the read and is what this load records: a
@@ -1297,8 +1316,9 @@ public sealed class SavedSessionStore
         }
         catch (JsonException ex)
         {
-            string message = $"{FileName} is not valid saved-session JSON";
-            if (ex.LineNumber is { } line)
+            bool newer = VersionOf(text) > CurrentVersion; // what it holds need not have the form known here
+            string message = newer ? NewerVersion : $"{FileName} is not valid saved-session JSON";
+            if (!newer && ex.LineNumber is { } line)
             {
                 message += $" · line {line + 1}";
             }
@@ -1309,7 +1329,7 @@ public sealed class SavedSessionStore
 
         if (file is null || file.Version is not (1 or 2 or 3 or 4 or 5) || file.Sessions is null)
         {
-            string message = $"{FileName} has an unsupported version";
+            string message = file?.Version > CurrentVersion ? NewerVersion : $"{FileName} has an unsupported version";
             ResetState(_loaded, message);
             return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
@@ -1470,7 +1490,7 @@ public sealed class SavedSessionStore
             // The file did not load: writing here would replace every session
             // it still holds with the ones in hand (vetting H-8). Restore and
             // Use Backup write on purpose and do not come through Save.
-            throw new InvalidOperationException(LoadFailedRefusal);
+            throw new InvalidOperationException(_loadError == NewerVersion ? _loadError : LoadFailedRefusal);
         }
 
         if (!TryPrepare(sessions, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
@@ -1671,9 +1691,10 @@ public sealed class SavedSessionStore
                 ? session with { Folder = target }
                 : session)
             .ToList();
-        var folders = _folders
-            .Where(known => !string.Equals(known, old, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        // The new name takes the old one's place in the list; a folder merged into keeps its own.
+        List<string> folders = FindFolder(target) is { } there && !string.Equals(there, old, StringComparison.OrdinalIgnoreCase)
+            ? [.. _folders.Where(known => !string.Equals(known, old, StringComparison.OrdinalIgnoreCase))]
+            : [.. _folders.Select(known => string.Equals(known, old, StringComparison.OrdinalIgnoreCase) ? target : known)];
         if (!folders.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
             folders.Add(target);
@@ -1740,14 +1761,14 @@ public sealed class SavedSessionStore
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
-            if (File.Exists(FilePath) &&
+            if (Stamp().Exists && // a link to a file that is not there yet has nothing to keep
                 _loadError is null &&
                 (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
             {
-                // The copy takes a read-only mark along, and with it no later save could replace it.
+                // Written as the file itself is: a program that holds the backup for a moment is waited for, and no
+                // mark of the file (read-only, hidden) comes along, with which no later save could replace it.
                 MakeWritable(BackupFilePath);
-                File.Copy(FilePath, BackupFilePath, overwrite: true);
-                MakeWritable(BackupFilePath);
+                SafeFile.WriteAllText(BackupFilePath, File.ReadAllText(FilePath, Encoding.UTF8));
             }
 
             BackupOnce();
@@ -1981,6 +2002,10 @@ public sealed class SavedSessionStore
         return list;
     }
 
+    /// <summary>Names as people sort them: web-2 before web-10, and Ä beside A.</summary>
+    private static readonly StringComparer ByName =
+        StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+
     /// <summary>Sorts one folder's sessions by name, ignoring case; the other rows keep their places.</summary>
     public static IReadOnlyList<SavedSession> SortFolder(IReadOnlyList<SavedSession> all, string folder, bool descending)
     {
@@ -1989,7 +2014,7 @@ public sealed class SavedSessionStore
         var folderRows = all.Select((session, position) => (session, position))
             .Where(item => string.Equals(item.session.Folder, folder, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        List<SavedSession> sorted = [.. folderRows.Select(item => item.session).OrderBy(session => session.Name, StringComparer.OrdinalIgnoreCase)];
+        List<SavedSession> sorted = [.. folderRows.Select(item => item.session).OrderBy(session => session.Name, ByName)];
         if (descending)
         {
             sorted.Reverse();
@@ -2008,7 +2033,7 @@ public sealed class SavedSessionStore
     public static IReadOnlyList<string> SortFolders(IReadOnlyList<string> folders)
     {
         ArgumentNullException.ThrowIfNull(folders);
-        return [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
+        return [.. folders.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(folder => folder, ByName)];
     }
 
     private static int IndexOfName(IReadOnlyList<SavedSession> all, string name)
@@ -2055,19 +2080,24 @@ public sealed class SavedSessionStore
     {
         if (_loaded is { } expected && Stamp() != expected)
         {
-            throw new InvalidOperationException("sessions.json changed outside this window · reload to see it");
+            throw new InvalidOperationException(ChangedOutside);
         }
     }
 
     private FileStamp Stamp()
     {
-        if (!File.Exists(FilePath))
+        // One look at the disk: another program may take the file away at any moment.
+        var info = new FileInfo(FilePath);
+        try
         {
-            return new FileStamp(false, 0, default);
+            info = new FileInfo(SafeFile.BehindLink(info));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // What the link stands for cannot be reached: the read says why.
         }
 
-        var info = new FileInfo(FilePath);
-        return new FileStamp(true, info.Length, info.LastWriteTimeUtc);
+        return info.Exists ? new FileStamp(true, info.Length, info.LastWriteTimeUtc) : new FileStamp(false, 0, default);
     }
 
     internal static bool TryFromJson(SessionJson json, int version, out SavedSession? session, out string? error)
@@ -2316,6 +2346,11 @@ public sealed class SavedSessionStore
     private string FileName => Path.GetFileName(FilePath);
 
     private readonly record struct FileStamp(bool Exists, long Length, DateTime LastWriteTimeUtc);
+
+    private sealed class VersionOnly
+    {
+        public int Version { get; init; }
+    }
 
     private sealed class SessionFile
     {

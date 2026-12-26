@@ -102,9 +102,11 @@ if ($last -notmatch "^$id focus done") { throw "no verdict for $id after 50 minu
 
 if (-not $Out) {
     $Out = Join-Path $repo "artifacts\focus-$id"
+    # Made first: a fresh worktree has no artifacts folder to look through.
+    New-Item -ItemType Directory -Force $Out | Out-Null
     # The newest ten stay, this one included; a folder given with -Out is left alone.
     Get-ChildItem (Join-Path $repo 'artifacts') -Directory -Filter 'focus-f*' |
-        Where-Object Name -match '^focus-f\d{14}$' | Sort-Object Name -Descending | Select-Object -Skip 9 |
+        Where-Object Name -match '^focus-f\d{14}$' | Sort-Object Name -Descending | Select-Object -Skip 10 |
         Remove-Item -Recurse -Force -ErrorAction Continue
 }
 New-Item -ItemType Directory -Force $Out | Out-Null
