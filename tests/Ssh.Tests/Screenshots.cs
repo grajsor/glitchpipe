@@ -1,4 +1,6 @@
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -9,7 +11,8 @@ namespace Ssh.Tests;
 
 /// <summary>
 /// The README's screenshots, taken from the real exe against the fixture with
-/// made-up saved sessions (no real hosts): three connected tabs, htop, input
+/// made-up saved sessions (no real hosts: the connected ones are *.localhost names
+/// on this PC, passed on to the fixture): three connected tabs, htop, input
 /// sent to every tab, the drawer, the file tab, the Forwards card, the session
 /// form, Settings' keyword highlighting, highlighted output, a local PowerShell
 /// tab, two windows and the update card (a second start that is offered the real latest
@@ -24,6 +27,11 @@ public sealed class Screenshots
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
 
     private static readonly string[] Folders = ["prod", "ci", "home"];
+
+    /// <summary>The names the pictures show for the fixture, and the port on this PC they lead through.</summary>
+    private static readonly string[] DemoHosts = ["web-01.localhost", "db-primary.localhost", "build.localhost"];
+
+    private const int DemoPort = 22022;
 
     [TestMethod]
     public async Task Readme_screenshots()
@@ -47,12 +55,20 @@ public sealed class Screenshots
 
         // The fixture's host key, trusted up front so no question shows.
         string[] hostKey = File.ReadAllText(Path.Combine(fixtureOut, "host_ed25519.pub")).Split(' ');
-        File.WriteAllText(Path.Combine(directory, "known_hosts"), $"[{FixtureHost.Address}]:2222 {hostKey[0]} {hostKey[1]}\n");
+        File.WriteAllText(
+            Path.Combine(directory, "known_hosts"),
+            string.Concat(DemoHosts.Select(host => $"[{host}]:{DemoPort} {hostKey[0]} {hostKey[1]}\n")));
+        using var relay = new TcpListener(IPAddress.Loopback, DemoPort);
+        relay.Start();
+        _ = RelayAsync(relay);
 
         object Live(string name, string folder, int order, string forwards = "") => new
         {
-            name, folder, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = key,
+            name, folder, host = DemoHosts[order - 1], port = DemoPort, user = "sshtest", auth = "key", keyPath = key,
             terminal = "xterm-256color", startup = true, startupOrder = order, forwards,
+            // The prompt names the tab, not the fixture. Wait for "sshtest@<name>:" before
+            // typing: the clear at its end would wipe what was typed before it.
+            loginCommands = $$"""PS1='\[\e[1;32m\]sshtest@{{name}}\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '; clear""",
         };
         object Saved(string name, string folder, string host, string user, string auth, int port = 22) => new
         {
@@ -98,7 +114,7 @@ public sealed class Screenshots
         try
         {
             // A release's title bar: a version set here hides a dev build's "built … ago".
-            var releaseEnv = new Dictionary<string, string> { ["SSH_UPDATE_VERSION"] = "261222.1" };
+            var releaseEnv = new Dictionary<string, string> { ["SSH_UPDATE_VERSION"] = "261226.1" };
             await using (AppDriver app = await AppDriver.StartAsync(exe, directory, releaseEnv))
             {
                 ResizeScaled(app);
@@ -115,7 +131,7 @@ public sealed class Screenshots
                 AppDriver.Click(app.Pills()[2]);
                 await AppDriver.WaitAsync(() => app.Pills()[2].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "build-runner in front");
                 Term term = await app.ActiveTerminalAsync();
-                await term.WaitForAsync("sshtest@");
+                await term.WaitForAsync("sshtest@build-runner:");
                 await term.ClickAsync(5, 2);
                 await term.RunAsync("mkdir -p ~/site/assets ~/site/logs ~/site/conf && cd ~/site && printf 'hello' > index.html && printf '#!/bin/sh' > deploy.sh && chmod +x deploy.sh && head -c 4200 /dev/zero > conf/nginx.conf && head -c 2300000 /dev/zero > logs/access.log && head -c 840000 /dev/zero > assets/app.js && printf '# site' > README.md && cd ~ && clear");
 
@@ -140,7 +156,7 @@ public sealed class Screenshots
                 // 2. Input sent to every tab: the pills' marks and the status line.
                 await MenuAsync(app, "Send Input to All Tabs");
                 await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("input to 3 tabs", StringComparison.Ordinal), Wait, "input to 3 tabs");
-                await term.RunAsync("uname -srm && uptime && df -h / | tail -1");
+                await term.RunAsync("uname -sm && uptime && df -h / | tail -1");
                 await term.WaitForAsync("load average");
                 await Task.Delay(500);
                 Catalogue.CatalogueShot(app, Path.Combine(images, "send-to-all.png"));
@@ -199,7 +215,7 @@ public sealed class Screenshots
                 AppDriver.Click(app.Pills()[1]);
                 await AppDriver.WaitAsync(() => app.Pills()[1].Current.ItemStatus.StartsWith("on", StringComparison.Ordinal), Wait, "db-primary in front");
                 Term db = await app.ActiveTerminalAsync();
-                await db.WaitForAsync("sshtest@");
+                await db.WaitForAsync("sshtest@db-primary:");
                 await db.RunAsync("clear; printf '%s\\n' "
                     + "'22:41:02 replica 10.0.4.17 connected, lag 0.2 s' "
                     + "'22:41:05 checkpoint passed in 1.8 s' "
@@ -242,19 +258,19 @@ public sealed class Screenshots
                 await second.OpenSavedInNewTabAsync("db-primary");
                 await AppDriver.WaitAsync(() => second.Pills().Length == 1 && Connected(second.Pills()[0].Current.ItemStatus), Wait, "db-primary connected in the second window");
                 Term moved = await second.ActiveTerminalAsync();
-                await moved.WaitForAsync("sshtest@");
+                await moved.WaitForAsync("sshtest@db-primary:");
                 await moved.RunAsync("clear; ls -l --color=always ~/site");
                 await moved.WaitForAsync("index.html");
                 await Task.Delay(700);
                 Catalogue.CatalogueShot(app, Path.Combine(images, "windows.png"), all: true);
             }
 
-            // 10. The update card: a second start that says it is 261215.1, so
+            // 10. The update card: a second start that says it is 261225.2, so
             // the release server's latest signed release is offered.
             var updateEnv = new Dictionary<string, string>
             {
                 ["SSH_UPDATE_URL"] = "https://scm.safehex.se/api/v1/repos/bmr/shh",
-                ["SSH_UPDATE_VERSION"] = "261215.1",
+                ["SSH_UPDATE_VERSION"] = "261225.2",
                 ["SSH_UPDATE_DELAY_MS"] = "500",
             };
             await using (AppDriver again = await AppDriver.StartAsync(exe, directory, updateEnv))
@@ -267,7 +283,7 @@ public sealed class Screenshots
                     "the startup tabs connected again");
                 // A clean screen under the card (the login banner names this machine's address).
                 Term runner = await again.ActiveTerminalAsync();
-                await runner.WaitForAsync("sshtest@");
+                await runner.WaitForAsync("sshtest@build-runner:");
                 await runner.RunAsync("clear");
                 await Task.Delay(500);
                 AppDriver.Click(again.Get("UpdatePill"));
@@ -284,6 +300,33 @@ public sealed class Screenshots
             {
                 Directory.Delete(home, recursive: true);
             }
+        }
+    }
+
+    /// <summary>Passes what comes in on this PC's demo port on to the fixture, until the listener stops.</summary>
+    private static async Task RelayAsync(TcpListener listener)
+    {
+        while (true)
+        {
+            TcpClient near;
+            try
+            {
+                near = await listener.AcceptTcpClientAsync();
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or InvalidOperationException)
+            {
+                return;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                using (near)
+                using (var far = new TcpClient())
+                {
+                    await far.ConnectAsync(FixtureHost.Address, 2222);
+                    await Task.WhenAny(near.GetStream().CopyToAsync(far.GetStream()), far.GetStream().CopyToAsync(near.GetStream()));
+                }
+            });
         }
     }
 
