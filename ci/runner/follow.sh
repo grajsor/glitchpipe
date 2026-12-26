@@ -1,19 +1,91 @@
-# follow.sh - sourced by gate.sh and focus.sh: follow a run on the build VM
-# from the job's steps, printing its log as it grows (installed beside them).
+# follow.sh - sourced by gate.sh and focus.sh: start a run on the build VM and
+# follow it from the job's steps, printing its log as it grows (installed
+# beside them).
 #
 # The caller defines vmps, die and status (all its run's status lines), and
 # sets ID (the run id), TASK (the VM's scheduled task), KIND (gate or focus),
-# LOG (the run's log on the VM) and WAIT_MINUTES.
+# STATUS and LOG (the run's status file and log on the VM), REQUEST and
+# HEARTBEAT (the task's request and heartbeat files there), WAIT_MINUTES and
+# BUSY_MINUTES.
 #
 # build.ps1 writes "<id> phase start|done <s>|failed <s> <name>" lines to the
 # status file (TOOLING.md "CI"), so a step can wait for one phase: the
 # workflow shows each phase as a step of its own, with its time.
 
 FOLLOW_STATE=out/.follow
-POLL_SECONDS=10   # every poll writes the heartbeat (vmps): the VM stops a run after 30 s without one
+# Between two looks at the VM. A look is one login and one PowerShell there,
+# beside the window tests, and writes the heartbeat (vmps): the VM stops a run
+# after 30 s without one.
+POLL_SECONDS=4
 
-# Called by start: a job's steps share the workspace, never an older job's state.
+# PowerShell for the VM's scheduled tasks: State <name> is 4 while the task runs
+# and 0 when there is none. Get-ScheduledTask says the same, but loading its
+# module takes the laptop 4 s of every login (2026-12-26).
+TASKS='$service = New-Object -ComObject Schedule.Service; $service.Connect(); $folder = $service.GetFolder("\")
+function State($name) { try { [int]$folder.GetTask($name).State } catch { 0 } }'
+
+# Called at the start: a job's steps share the workspace, never an older job's state.
 follow_reset() { rm -rf "$FOLLOW_STATE"; mkdir -p "$FOLLOW_STATE"; }
+
+# start_run <request>: write the request (a PowerShell hashtable), start TASK
+# and print the run's first lines, in one login. While the VM is busy with any
+# of its three tasks (a run started there by hand; Forgejo queues its own) it
+# waits, at most BUSY_MINUTES, so a stuck task ends the job instead of hanging
+# it. The heartbeat begins with the run and not before: a wait for the VM to be
+# free must not keep a cancelled run's watchdog quiet. The status file goes
+# first: a login lost on its way back may have started this id once already.
+start_run() {
+    rm -f "$FOLLOW_STATE/beat"
+    free_by=$(( $(date +%s) + BUSY_MINUTES * 60 ))
+    waiting=
+    lost=0
+    while :; do
+        if got=$(vmps <<EOF
+$TASKS
+if (-not (State '$TASK')) { 'missing'; return }
+if (4 -in (State 'shh-gate'), (State 'shh-focus'), (State 'shh-probe')) { 'busy'; return }
+Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o)
+$1 | ConvertTo-Json | Set-Content '$REQUEST'
+Remove-Item '$STATUS' -ErrorAction SilentlyContinue
+[void]\$folder.GetTask('$TASK').Run(\$null)
+'sent'
+for (\$i = 0; \$i -lt 80; \$i++) {
+    \$mine = @(Get-Content '$STATUS' -ErrorAction SilentlyContinue | Where-Object { \$_.StartsWith('$ID ') })
+    if (\$mine.Count) { \$mine; return }
+    Start-Sleep -Milliseconds 250
+}
+EOF
+        ); then
+            lost=0
+            got=$(printf '%s\n' "$got" | tr -d '\r')
+            answer=$(printf '%s\n' "$got" | head -n1)
+        else
+            [ -n "$waiting" ] || die "the build VM ($VM) is unreachable"
+            lost=$((lost + 1))
+            [ $lost -lt 4 ] || die "lost the build VM while waiting for it to be free"
+            answer=busy
+        fi
+        case $answer in
+            sent) break ;;
+            busy) ;;
+            missing) die "the build VM has no $TASK task" ;;
+            *) die "the build VM did not say whether $TASK started" ;;
+        esac
+        [ -n "$waiting" ] || echo "the build VM is busy (a gate, probe or focus run); waiting up to $BUSY_MINUTES minutes"
+        waiting=yes
+        [ "$(date +%s)" -lt "$free_by" ] || die "the build VM stayed busy for $BUSY_MINUTES minutes"
+        sleep 15
+    done
+    follow_reset
+    touch "$FOLLOW_STATE/beat"
+    i=0
+    while ! printf '%s\n' "$got" | grep "^$ID "; do
+        [ $i -lt 12 ] || die "$TASK did not start the run within 60 s"
+        i=$((i + 1))
+        sleep 2
+        got=$(status) || got=
+    done
+}
 
 # The whole run's deadline, fixed by the first step that follows it.
 follow_deadline() {
@@ -23,31 +95,45 @@ follow_deadline() {
     cat "$f"
 }
 
-# Print the log's lines not printed yet. The last line may be half written, so
-# it waits for the next call, unless $1 is "all" (the run has ended).
-stream_log() {
+# look: one login for the task's state, the run's status lines and the log's
+# lines not printed yet. Read in this order: a task that has ended has written
+# its verdict, and with the verdict the log is whole. Sets state, mine and
+# shown, and leaves the log's length and its new lines in $FOLLOW_STATE/new.
+# Fails when the VM can't be asked, so a lost VM is told from a quiet one.
+look() {
     mkdir -p "$FOLLOW_STATE"
     shown=$(cat "$FOLLOW_STATE/shown" 2>/dev/null || echo 0)
-    got=$(vmps <<EOF
+    vmps > "$FOLLOW_STATE/raw" 2>/dev/null <<EOF || return 1
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$TASKS
+"state \$(State '$TASK')"
+Get-Content '$STATUS' -ErrorAction SilentlyContinue | Where-Object { \$_.StartsWith('$ID ') }
 \$l = @(Get-Content '$LOG' -ErrorAction SilentlyContinue)
-\$l.Count
+"log \$(\$l.Count)"
 \$l | Select-Object -Skip $shown
 EOF
-) || return 0
-    got=$(printf '%s\n' "$got" | tr -d '\r')
-    total=$(printf '%s\n' "$got" | head -n1)
-    case $total in ''|*[!0-9]*) return 0 ;; esac
+    tr -d '\r' < "$FOLLOW_STATE/raw" > "$FOLLOW_STATE/got"
+    state=$(sed -n '1s/^state //p' "$FOLLOW_STATE/got")
+    # Up to the first "log" line; the log itself may hold lines like these.
+    mine=$(sed '/^log [0-9][0-9]*$/,$d' "$FOLLOW_STATE/got" | grep "^$ID " || true)
+    sed -n '/^log [0-9][0-9]*$/,$p' "$FOLLOW_STATE/got" | sed '1s/^log //' > "$FOLLOW_STATE/new"
+    [ -s "$FOLLOW_STATE/new" ]
+}
+
+# Print what the last look brought. The log's last line may be half written, so
+# it waits for the next look, unless $1 is "all" (the run has ended).
+print_log() {
+    total=$(head -n1 "$FOLLOW_STATE/new")
     if [ "$total" -lt "$shown" ]; then
         echo 0 > "$FOLLOW_STATE/shown"   # a new log: start it again
         return 0
     fi
     [ "$total" -gt "$shown" ] || return 0
     if [ "${1:-}" = all ]; then
-        printf '%s\n' "$got" | tail -n +2
+        tail -n +2 "$FOLLOW_STATE/new"
         echo "$total" > "$FOLLOW_STATE/shown"
     else
-        printf '%s\n' "$got" | tail -n +2 | sed '$d'
+        tail -n +2 "$FOLLOW_STATE/new" | sed '$d'
         echo $((total - 1)) > "$FOLLOW_STATE/shown"
     fi
 }
@@ -66,13 +152,13 @@ phase_seconds() {
 follow() {
     want=${1:-}
     end=$(follow_deadline)
-    quiet=0
+    heard=$(date +%s)
+    stopped=0
     while [ "$(date +%s)" -lt "$end" ]; do
-        if s=$(status 2>/dev/null); then
-            quiet=0
-            mine=$(printf '%s\n' "$s" | grep "^$ID " || true)
+        if look; then
+            heard=$(date +%s)
             if verdict=$(printf '%s\n' "$mine" | grep "^$ID $KIND done" | tail -n1) && [ -n "$verdict" ]; then
-                stream_log all
+                print_log all
                 [ -n "$want" ] || return 0
                 if seconds=$(phase_seconds done "$mine" "$want") && [ -n "$seconds" ]; then
                     echo "$want: done in $seconds s"; return 0
@@ -88,7 +174,7 @@ follow() {
                     *) die "the run ended before $want: ${verdict#"$ID "}" ;;
                 esac
             fi
-            stream_log
+            print_log
             if [ -n "$want" ]; then
                 if seconds=$(phase_seconds done "$mine" "$want") && [ -n "$seconds" ]; then
                     echo "$want: done in $seconds s"; return 0
@@ -97,22 +183,22 @@ follow() {
                     die "$want failed after $seconds s"
                 fi
             fi
-            if state=$(vmps <<EOF 2>/dev/null
-(Get-ScheduledTask -TaskName $TASK).State
-EOF
-) && [ "$(printf '%s' "$state" | tr -d '\r\n')" != Running ]; then
-                sleep 10
-                status 2>/dev/null | grep -q "^$ID $KIND done" && continue
-                stream_log all
-                die "$TASK stopped without a verdict for $ID"
+            # Three looks in a row, some 12 s: the task may be about to write its verdict.
+            if [ "${state:-4}" != 4 ]; then
+                stopped=$((stopped + 1))
+                if [ $stopped -ge 3 ]; then
+                    print_log all
+                    die "$TASK stopped without a verdict for $ID"
+                fi
+            else
+                stopped=0
             fi
-        else
-            quiet=$((quiet + 1))
-            [ $quiet -ge 20 ] && die "lost the build VM for 5 minutes"
+        elif [ $(( $(date +%s) - heard )) -ge 300 ]; then
+            die "lost the build VM for 5 minutes"
         fi
-        sleep $POLL_SECONDS
+        sleep "$POLL_SECONDS"
     done
-    stream_log all
+    if look; then print_log all; fi
     vmps >/dev/null 2>&1 <<EOF || true
 Stop-ScheduledTask -TaskName $TASK
 EOF

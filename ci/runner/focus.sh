@@ -40,6 +40,7 @@ STATUS="$REPO_DIR\\artifacts\\focus.status"
 LOG="$REPO_DIR\\artifacts\\focus\\focus.log"
 SUMMARY="$REPO_DIR\\artifacts\\focus\\focus-summary.txt"
 HEARTBEAT="$VM_HOME\\focus-heartbeat.txt"
+REQUEST="$VM_HOME\\focus-request.json"
 TASK=shh-focus
 KIND=focus
 SERVER=https://scm.safehex.se
@@ -73,7 +74,7 @@ vmps() {
 }
 vm() { printf '%s\n' "$1" | vmps; }
 
-# follow, follow_reset and stream_log: the run's log and phases as it runs.
+# start_run and follow: the run's start, and its log and phases as it runs.
 . "$(dirname "$0")/follow.sh"
 
 resolve() {
@@ -90,6 +91,8 @@ resolve() {
     # leave the JSON string it is written into on the VM.
     printf '%s' "$filter" | grep -Eq '^[A-Za-z0-9_.~=!&|(), -]+$' \
         || die "the filter may only hold letters, digits and _ . ~ = ! & | ( ) , - and spaces"
+    # It goes to the VM on a command line, which Windows ends at 8191 characters.
+    [ ${#filter} -le 2000 ] || die "the filter has ${#filter} characters, at most 2000 go: name the tests by a shorter part (Name~...) or make two runs"
     case $catalogue in true|false) ;; *) die "catalogue must be true or false" ;; esac
     case $windows_rdp in true|false) ;; *) die "windows_rdp must be true or false" ;; esac
 
@@ -102,45 +105,11 @@ resolve() {
     out ref "$ref"; out filter "$filter"; out catalogue "$catalogue"; out windows_rdp "$windows_rdp"; out id "$id"
 }
 
-busy() {
-    s=$(vm "@('shh-gate','shh-focus','shh-probe') | ForEach-Object { (Get-ScheduledTask -TaskName \$_ -ErrorAction SilentlyContinue).State }") \
-        || return 2
-    printf '%s' "$s" | tr -d '\r' | grep -qx Running
-}
-
 start() {
     : "${ID:?}" "${REF:?}" "${FILTER:?}" "${CATALOGUE:?}"
-    # No heartbeat while this job only waits for the VM: an older job's
-    # marker in the shared workspace goes first (vmps).
-    rm -f "$FOLLOW_STATE/beat"
-    vm '(Get-ScheduledTask -TaskName shh-focus).State' >/dev/null 2>&1 \
-        || die "the build VM ($VM) is unreachable or has no shh-focus task"
-
-    if busy; then
-        echo "the build VM is busy (a gate, probe or focus run); waiting up to $BUSY_MINUTES minutes"
-        deadline=$(( $(date +%s) + BUSY_MINUTES * 60 ))
-        while busy; do
-            [ "$(date +%s)" -lt "$deadline" ] || die "the build VM stayed busy for $BUSY_MINUTES minutes"
-            sleep 30
-        done
-        echo "the build VM is free"
-    fi
-
     [ "$CATALOGUE" = true ] && cat=true || cat=false
     if [ "${WINDOWS_RDP:-false}" = true ]; then rdp=true; else rdp=false; fi
-    follow_reset
-    touch "$FOLLOW_STATE/beat"
-    vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; windowsRdp = \$$rdp; heartbeat = \$true } | ConvertTo-Json | Set-Content '$VM_HOME\\focus-request.json'
-Start-ScheduledTask -TaskName shh-focus
-EOF
-    i=0
-    while [ $i -lt 12 ]; do
-        sleep 5
-        if status | grep -q "^$ID focus started"; then status | grep "^$ID "; return 0; fi
-        i=$((i + 1))
-    done
-    die "shh-focus did not start the run within 60 s"
+    start_run "@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; windowsRdp = \$$rdp; heartbeat = \$true }"
 }
 
 # The run's status lines; like every VM call, it writes the heartbeat too
