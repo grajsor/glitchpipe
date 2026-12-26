@@ -6608,6 +6608,11 @@ public sealed partial class AcceptanceTests
         question = await app.WaitConfirmAsync("the question again after Reconnect");
         StringAssert.EndsWith(question, "· replace the stored key?");
         app.ConfirmYes();
+        // The Cancel before it forgot the typed password (PLAN.md 2.4).
+        Term replaced = await app.ActiveTerminalAsync();
+        await replaced.WaitForAsync("Password:", Short);
+        await replaced.TypeAsync(Password);
+        await replaced.EnterAsync();
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Replace connects again");
         string[] lines4 = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines4.Length, "one line for the host");
