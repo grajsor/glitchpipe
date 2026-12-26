@@ -40,7 +40,9 @@
 ### Files, without logging in again
 
 **Files (SFTP)** opens two panes, this PC and the server, over the connection
-your tab already has. If you know Total Commander, most keys will be familiar.
+your tab already has. If you know Total Commander, most keys will be familiar:
+`Alt+F1` and `Alt+F2` choose the drive, or the server, for the left and the right
+pane.
 
 <p align="center">
   <img src="documentation/images/files.png" width="900" alt="The file tab: a folder on this PC beside a folder on the server, with a command line underneath">
@@ -241,15 +243,15 @@ cd shh
 |---|---|
 | saved sessions, settings, recent targets | `%APPDATA%\ssh\sessions.json`, `settings.json`, `recent.json`, `recent-sessions.json` |
 | the saved sessions before the last change | `%APPDATA%\ssh\sessions.json.bak`; to begin anew, delete both |
-| every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` |
+| every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` and, for each copy of the app, a `tabs-exe-….json` |
 | saved layouts, favourite folders | `%APPDATA%\ssh\layouts.json`, `favourites.json` |
 | sessions' own-window places | `%APPDATA%\ssh\session-windows.json` |
 | pinned RDP certificates | `%APPDATA%\ssh\rdp_known_hosts` |
 | saved passwords | Windows Credential Manager (`ssh:…`, remote desktops `ssh:rdp:…`, proxies `ssh:proxy:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
 | session logs | `Documents\GlitchPipe logs` (a setting) |
-| copies of server files opened in an editor or viewer | `%LOCALAPPDATA%\ssh\edit` and `view`, cleared after about a week; edits that never reached the server are kept longer |
-| downloaded updates, crash reports | `%LOCALAPPDATA%\ssh\updates`, `crash-<time>.txt` (the exception only) |
+| copies of server files opened in an editor or viewer | `%LOCALAPPDATA%\ssh\edit` and `view`, deleted when the file tab closes; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
+| downloaded updates, crash reports | `%LOCALAPPDATA%\ssh\updates`, `crash-<time>-exe-….txt` (the exception only) |
 
 </details>
 

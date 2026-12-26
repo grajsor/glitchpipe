@@ -162,6 +162,12 @@ public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Acti
 {
     public static LastWindowsFile Empty { get; } = new([], 0);
 
+    /// <summary>The exe that wrote it; null from an older version.</summary>
+    public string? Exe { get; init; }
+
+    /// <summary>The PC it ran on: the settings folder may travel with a roaming profile.</summary>
+    public string? Pc { get; init; }
+
     /// <summary>Whether a tab of a saved session is in it, which only the saved sessions can open.</summary>
     public bool NamesSessions => Windows.Any(window => window.Tabs.Tabs.Any(tab => tab.Session.Length > 0));
 
@@ -193,7 +199,7 @@ public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Acti
 
 /// <summary>
 /// The windows, their tabs, layout and keyboard tab in <c>tabs.json</c> beside
-/// settings.json (PLAN.md 3.6, 7.2). A file tab is not recorded.
+/// settings.json and in this exe's own record (PLAN.md 3.6, 7.2). A file tab is not recorded.
 /// </summary>
 public static class LastTabs
 {
@@ -212,18 +218,34 @@ public static class LastTabs
     public static string FilePath =>
         Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "tabs.json");
 
-    /// <summary>The recorded windows; a missing or unreadable file is nothing.</summary>
+    /// <summary>This exe's own record: another copy of the app, a test build say, writes <see cref="FilePath"/> too, but never this one.</summary>
+    private static string OwnPath =>
+        Path.Combine(Path.GetDirectoryName(FilePath)!, $"tabs-{SingleInstance.ThisExe}.json");
+
+    /// <summary>
+    /// The recorded windows: this exe's own record, or <c>tabs.json</c> when there is no own one to read, or when it is newer
+    /// and not another copy's. It then holds the same, or what only it got: an older version, which names no exe, writes no
+    /// other, and the own one may have been held. Missing or unreadable files are nothing.
+    /// </summary>
     public static LastWindowsFile ReadAll()
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        (LastWindowsFile own, DateTime ownWritten) = Read(OwnPath, watch);
+        (LastWindowsFile shared, DateTime sharedWritten) = Read(FilePath, watch);
+        bool ours = shared.Exe is null || string.Equals(shared.Exe, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
+        return own.Windows.Count == 0 || (shared.Windows.Count > 0 && ours && sharedWritten > ownWritten) ? shared : own;
+    }
+
+    private static (LastWindowsFile File, DateTime Written) Read(string path, System.Diagnostics.Stopwatch watch)
+    {
         while (true)
         {
             try
             {
                 // Far more than the app writes: a hundred typed remote desktops take 64 KB.
-                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= 1024 * 1024
-                    ? Parse(File.ReadAllText(FilePath))
-                    : LastWindowsFile.Empty;
+                return File.Exists(path) && new FileInfo(path).Length <= 1024 * 1024
+                    ? (Parse(File.ReadAllText(path)), File.GetLastWriteTimeUtc(SafeFile.BehindLink(new FileInfo(path))))
+                    : (LastWindowsFile.Empty, default);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.Elapsed < SafeFile.HeldFileWait)
             {
@@ -232,10 +254,41 @@ public static class LastTabs
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                return LastWindowsFile.Empty;
+                return (LastWindowsFile.Empty, default);
             }
         }
     }
+
+    /// <summary>
+    /// Moves the own records of copies that are gone to the Recycle Bin once they were not written for <paramref name="age"/>.
+    /// Never throws: the start schedules it off the caller's thread.
+    /// </summary>
+    public static void RemoveGone(TimeSpan age)
+    {
+        try
+        {
+            DateTime cutoff = DateTime.UtcNow - age;
+            foreach (string path in Directory.EnumerateFiles(Path.GetDirectoryName(FilePath)!, "tabs-exe-*.json"))
+            {
+                if (File.GetLastWriteTimeUtc(path) < cutoff && IsGone(Read(path, System.Diagnostics.Stopwatch.StartNew()).File))
+                {
+                    RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // The next start tries again.
+        }
+    }
+
+    /// <summary>
+    /// Whether the exe that wrote it is gone for good. Only a fixed drive of this PC can tell: a stick or a share may be away,
+    /// or its letter another one's by now.
+    /// </summary>
+    private static bool IsGone(LastWindowsFile record) =>
+        record.Exe is { } exe && record.Pc == Environment.MachineName && !File.Exists(exe) &&
+        Path.GetPathRoot(exe) is [_, ':', '\\'] and var root && new DriveInfo(root) is { DriveType: DriveType.Fixed, IsReady: true };
 
     /// <summary>The entries as a record, dropping ones with no session or target (shared with layouts.json).</summary>
     internal static LastTabsFile FromEntries(IReadOnlyList<TabEntry>? entries, LayoutRecord? layout, int? keyboard)
@@ -359,6 +412,8 @@ public static class LastTabs
                 }),
             ],
             Active = file.Active,
+            Exe = Environment.ProcessPath,
+            Pc = Environment.MachineName,
         };
         return JsonSerializer.Serialize(written, Options);
     }
@@ -402,7 +457,7 @@ public static class LastTabs
                 }
 
                 int active = file.Active >= 0 && file.Active < windows.Count ? file.Active : 0;
-                return new LastWindowsFile(windows, active);
+                return new LastWindowsFile(windows, active) { Exe = file.Exe, Pc = file.Pc };
             }
 
             // Version 1 had no layout: one strip, the last tab in front.
@@ -417,16 +472,23 @@ public static class LastTabs
         }
     }
 
-    /// <summary>Writes every window's record; a write failure never breaks the app.</summary>
+    /// <summary>
+    /// Writes every window's record, the own one first: a shared one that is newer then never holds an older list. A write
+    /// failure never breaks the app.
+    /// </summary>
     public static void Write(LastWindowsFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        try
+        string text = Serialize(file);
+        foreach (string path in (string[])[OwnPath, FilePath])
         {
-            SafeFile.WriteAllText(FilePath, Serialize(file));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
+            try
+            {
+                SafeFile.WriteAllText(path, text);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 
@@ -514,6 +576,10 @@ public static class LastTabs
         public List<WindowFile>? Windows { get; init; }
 
         public int Active { get; init; }
+
+        public string? Exe { get; init; }
+
+        public string? Pc { get; init; }
     }
 
     internal sealed class WindowFile

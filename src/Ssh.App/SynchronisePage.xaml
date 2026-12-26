@@ -44,7 +44,7 @@
                 <TextBlock Text="skip" Style="{StaticResource FormLabel}" />
                 <TextBox x:Name="SkipField"
                          Width="{Binding Width, ElementName=WayCombo}"
-                         ToolTip="files to leave out, such as *.log; a folder ends with /, such as node_modules/"
+                         ToolTip="whole names to leave out, such as *.log; a folder ends with /, such as node_modules/"
                          TextChanged="SkipField_TextChanged"
                          PreviewKeyDown="SkipField_PreviewKeyDown"
                          automation:AutomationProperties.Name="skip"

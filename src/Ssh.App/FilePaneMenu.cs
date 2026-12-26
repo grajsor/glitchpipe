@@ -7,7 +7,7 @@ namespace Ssh.App;
 /// <summary>The pane's ≡ menu: what has a key and stands nowhere else on the screen, with the key beside it (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
-    /// <summary>The ≡ menu closed, maybe by a key that is still held.</summary>
+    /// <summary>The ≡ menu or the drives' closed, maybe by a key that is still held.</summary>
     public event Action? MenuClosed;
 
     /// <summary>One of the pane's menus is open: the keys are the menu's.</summary>

@@ -70,6 +70,9 @@
             <MenuItem Header="Install Public Key…"
                       Click="TabMenuInstallKey_Click"
                       automation:AutomationProperties.AutomationId="TabMenuInstallKey" />
+            <MenuItem Header="Save Password"
+                      Click="TabMenuSavePassword_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuSavePassword" />
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator2" />
             <MenuItem Header="Duplicate Tab"
                       Click="DuplicateTabMenu_Click"
@@ -93,6 +96,12 @@
                           IsCheckable="True"
                           Click="TabMenuLog_Click"
                           automation:AutomationProperties.AutomationId="TabMenuLog" />
+                <MenuItem Header="Scroll Page Up"
+                          Click="TabMenuScrollUp_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuScrollUp" />
+                <MenuItem Header="Scroll Page Down"
+                          Click="TabMenuScrollDown_Click"
+                          automation:AutomationProperties.AutomationId="TabMenuScrollDown" />
                 <MenuItem Header="Reset Screen and Scrollback"
                           Click="TabMenuReset_Click"
                           automation:AutomationProperties.AutomationId="TabMenuReset" />
@@ -138,7 +147,7 @@
             <MenuItem Header="New Window"
                       Click="NewWindowMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
-            <MenuItem Header="Settings"
+            <MenuItem Header="Settings…"
                       Click="SettingsMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSettings" />
             <MenuItem Header="About"
@@ -303,7 +312,7 @@
                             Grid.Column="2"
                             Margin="12,0,0,0"
                             Style="{StaticResource Button.Bar}"
-                            Content="pin"
+                            Content="Pin"
                             Click="RdpStripPin_Click"
                             automation:AutomationProperties.Name="Pin the bar"
                             automation:AutomationProperties.AutomationId="RdpStripPin" />
@@ -642,12 +651,12 @@
                                automation:AutomationProperties.AutomationId="EmptyState" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
                         <Button x:Name="EmptyNewConnection"
-                                Content="New Connection"
+                                Content="New Connection…"
                                 Click="EmptyNewConnection_Click"
                                 automation:AutomationProperties.Name="New Connection"
                                 automation:AutomationProperties.AutomationId="EmptyNewConnection" />
                         <Button x:Name="EmptySavedSessions"
-                                Content="Saved Sessions"
+                                Content="Saved Sessions…"
                                 Margin="8,0,0,0"
                                 Click="EmptySavedSessions_Click"
                                 automation:AutomationProperties.Name="Saved Sessions"

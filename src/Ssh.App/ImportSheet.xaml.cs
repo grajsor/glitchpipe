@@ -14,7 +14,7 @@ namespace Ssh.App;
 /// <summary>
 /// Import as a sheet over the content area (PLAN.md 4.3, SCREENS.md 7.7): the
 /// source picker, the preview and the passphrase, moved from the Sessions page.
-/// A sheet is not light-dismissed: only Cancel, Escape outside a field, or the
+/// A sheet is not light-dismissed: only Cancel, Escape, or the
 /// import itself closes it, so a stray click never loses the preview.
 /// </summary>
 public partial class ImportSheet : UserControl
@@ -55,7 +55,7 @@ public partial class ImportSheet : UserControl
         _choosingSource = false;
     }
 
-    /// <summary>Cancel, Escape outside a field, or a finished import: close the sheet.</summary>
+    /// <summary>Cancel, Escape, or a finished import: close the sheet.</summary>
     public event Action? Done;
 
     /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
@@ -108,18 +108,24 @@ public partial class ImportSheet : UserControl
 
     private void Sheet_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key is Key.Enter or Key.Escape && FileView.IsHeld(e))
+        {
+            e.Handled = true; // down since the menu, a list or a field took it: it neither imports nor closes
+            return;
+        }
+
         if (e.Key != Key.Escape || ImportSourceCombo.IsDropDownOpen)
         {
             return;
         }
 
-        if (Keyboard.FocusedElement is TextBox or PasswordBox)
+        e.Handled = true;
+        if (Keyboard.FocusedElement is PasswordBox { Password.Length: > 0 } passphrase)
         {
-            e.Handled = true; // a field keeps its text: Escape there is not brought to the drawer
+            passphrase.Clear(); // the next Escape closes the sheet
             return;
         }
 
-        e.Handled = true;
         Cancel();
     }
 
@@ -911,8 +917,8 @@ public partial class ImportSheet : UserControl
             (!sessionsTicked || (!_readOnly && !limit)) && ((sessionsTicked && (selected > 0 || onlyPasswords)) || profileTicked);
         ImportSessionsButton.Content =
             profileTicked ? "Import Profile" + ReplacedNote(sessionsTicked ? replaced : 0)
-            : onlyPasswords ? !opened ? "Import passwords" : _passwordsLeft == 1 ? "Import 1 password" : $"Import {_passwordsLeft} passwords"
-            : (selected == 1 ? "Import 1 session" : $"Import {selected} sessions") + ReplacedNote(replaced);
+            : onlyPasswords ? !opened ? "Import Passwords" : _passwordsLeft == 1 ? "Import 1 Password" : $"Import {_passwordsLeft} Passwords"
+            : (selected == 1 ? "Import 1 Session" : $"Import {selected} Sessions") + ReplacedNote(replaced);
         AutomationProperties.SetName(ImportSessionsButton, ImportSessionsButton.Content.ToString()!);
         ImportSessionsButton.IsEnabled = actionEnabled;
         ImportCancelButton.IsEnabled = !_decrypting;

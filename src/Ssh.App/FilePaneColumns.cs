@@ -33,6 +33,7 @@ public partial class FilePane
             _usualWidths[HeadingOf(column)] = column.Width;
         }
 
+        ShowSort();
         List.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(Edge_Pressed));
 
         // Also what the heading has handled: it sets a width of its own first, and this one is the last word.
@@ -45,6 +46,27 @@ public partial class FilePane
     private IEnumerable<GridViewColumn> Beside() => Columns.Where(column => column != NameColumn);
 
     private static string HeadingOf(GridViewColumn column) => (string)column.Header;
+
+    private static FileSort SortOf(GridViewColumn column) => HeadingOf(column) switch
+    {
+        "size" => FileSort.Size,
+        "permissions" => FileSort.Permissions,
+        "owner" => FileSort.Owner,
+        "group" => FileSort.Group,
+        "changed" => FileSort.Changed,
+        _ => FileSort.Name,
+    };
+
+    /// <summary>The arrow at the heading the rows shown are sorted by: a click on another one moves it when its rows are there.</summary>
+    private void ShowSort()
+    {
+        foreach (GridViewColumn column in new[] { NameColumn, SizeColumn, PermissionsColumn, OwnerColumn, GroupColumn, ChangedColumn })
+        {
+            column.HeaderTemplate = SortOf(column) == _builtSort
+                ? (DataTemplate)FindResource(_builtDescending ? "FileHeadingDown" : "FileHeadingUp")
+                : null;
+        }
+    }
 
     /// <summary>The width a column has when there is room: as it was dragged, else its usual one.</summary>
     private double Wanted(GridViewColumn column) =>

@@ -54,11 +54,14 @@ public static class PasteFilter
         return bracketedPaste ? $"\u001b[200~{filtered}\u001b[201~" : filtered;
     }
 
-    /// <summary>Over 1 MiB or 100,000 lines asks before it is sent.</summary>
+    /// <summary>
+    /// Over 1 MiB, or 10,000 lines or more, only asks before it is sent: the
+    /// paste box would hold the window up while it takes such a text in.
+    /// </summary>
     public static bool NeedsConfirmation(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Encoding.UTF8.GetByteCount(text) > 1024 * 1024 || LineCount(text) >= 100_000;
+        return Encoding.UTF8.GetByteCount(text) > 1024 * 1024 || LineCount(text) >= 10_000;
     }
 
     public static (double MiB, int Lines) SizeOf(string text)

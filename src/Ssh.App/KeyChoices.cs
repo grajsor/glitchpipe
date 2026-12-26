@@ -15,7 +15,7 @@ public static class KeyChoices
     public const string Default = "default";
 
     /// <summary>The list's last entry, under a line: it opens the new key box (PLAN.md 2.3).</summary>
-    public const string NewKey = "New key…";
+    public const string NewKey = "New Key…";
 
     private static readonly List<string> PickedFiles = [];
 

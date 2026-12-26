@@ -176,6 +176,7 @@ public partial class FilePane
         _builtSide = shown.BuiltSide;
         (_sort, _descending) = shown.Sort;
         (_builtSort, _builtDescending) = shown.BuiltSort;
+        ShowSort();
         _draggedWidths = shown.Widths;
         UpdateSideHeading();
         FolderSizes = shown.Sizes;

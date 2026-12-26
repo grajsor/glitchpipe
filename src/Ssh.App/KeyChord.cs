@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows.Input;
 
 namespace Ssh.App;
@@ -90,6 +91,46 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
             ? null
             : new KeyChord(Keyboard.Modifiers & Used, key);
     }
+
+    /// <summary>
+    /// What a chord with Ctrl+Alt, which is AltGr to Windows, types on this
+    /// thread's keyboard layout, a dead key's sign too; null for nothing or
+    /// without Ctrl+Alt.
+    /// </summary>
+    public string? AltGrText()
+    {
+        const ModifierKeys AltGr = ModifierKeys.Control | ModifierKeys.Alt;
+        if ((Modifiers & AltGr) != AltGr)
+        {
+            return null;
+        }
+
+        byte[] held = new byte[256];
+        held[VkControl] = held[VkMenu] = 0x80;
+        held[VkShift] = (Modifiers & ModifierKeys.Shift) != 0 ? (byte)0x80 : (byte)0;
+        uint virtualKey = (uint)KeyInterop.VirtualKeyFromKey(Key);
+        IntPtr layout = GetKeyboardLayout(0);
+        char[] typed = new char[8];
+        int length = ToUnicodeEx(virtualKey, MapVirtualKeyEx(virtualKey, 0, layout), held, typed, typed.Length, KeepState, layout);
+        string text = new(typed, 0, Math.Min(Math.Abs(length), typed.Length)); // below 0: a dead key, its sign in the buffer
+        return text.Length == 0 || text.Any(char.IsControl) ? null : text;
+    }
+
+    private const int VkShift = 0x10;
+    private const int VkControl = 0x11;
+    private const int VkMenu = 0x12;
+
+    /// <summary>ToUnicodeEx leaves the keyboard's state alone: a dead key typed before still waits for its letter.</summary>
+    private const uint KeepState = 4;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint thread);
+
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
+    private static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr layout);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int ToUnicodeEx(uint virtualKey, uint scanCode, byte[] keyState, [Out] char[] buffer, int size, uint flags, IntPtr layout);
 
     /// <summary>Ctrl, Alt, Shift or the Windows key on its own.</summary>
     public static bool IsModifierKey(Key key) =>

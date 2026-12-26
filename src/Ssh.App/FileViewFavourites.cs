@@ -53,15 +53,8 @@ public partial class FileView
         var menu = new ContextMenu { MinWidth = 340, PlacementTarget = pane.StarButton, Placement = PlacementMode.Bottom };
         AutomationProperties.SetAutomationId(menu, "FavouritesMenu");
         AutomationProperties.SetName(menu, "favourite folders");
-        AddFavourites(menu, pane, "this PC", server: null);
-        AddFavourites(menu, pane, _files.Name, _files.Server);
-        if (menu.Items.Count > 0)
-        {
-            _ = menu.Items.Add(new Separator());
-        }
-
-        AddChange(menu, pane);
-        menu.PreviewKeyDown += FavouritesKey;
+        FillFavourites(menu, pane);
+        menu.PreviewKeyDown += (_, e) => FavouritesKey(menu, pane, e);
         menu.Closed += (_, _) =>
         {
             // Not when another tab took the keyboard, which closes the menu too.
@@ -73,6 +66,25 @@ public partial class FileView
         };
         _favourites = menu;
         menu.IsOpen = true;
+    }
+
+    /// <summary>The menu's lines, anew also while it is open.</summary>
+    private void FillFavourites(ContextMenu menu, FilePane pane)
+    {
+        menu.Items.Clear();
+        AddFavourites(menu, pane, "this PC", server: null);
+        AddFavourites(menu, pane, _files.Name, _files.Server);
+        bool any = menu.Items.Count > 0;
+        if (any)
+        {
+            _ = menu.Items.Add(new Separator());
+        }
+
+        AddChange(menu, pane);
+        if (any)
+        {
+            AddNote(menu, "Del removes the line you are on");
+        }
     }
 
     /// <summary>One side's favourites under its name; nothing when it has none.</summary>
@@ -89,23 +101,31 @@ public partial class FileView
             _ = menu.Items.Add(new Separator());
         }
 
-        // Disabled, so that neither the arrows nor the mouse stop on it, but not faded.
-        var heading = new MenuItem
-        {
-            Header = new TextBlock { Text = name, Style = (Style)FindResource("MenuNote") },
-            IsEnabled = false,
-            Opacity = 1,
-        };
-        AutomationProperties.SetName(heading, name);
-        _ = menu.Items.Add(heading);
-
+        AddNote(menu, name);
         int number = menu.Items.OfType<MenuItem>().Count(item => item.IsEnabled);
         foreach (string folder in folders)
         {
             number++;
             string key = number <= 9 ? $"{number}" : string.Empty;
-            AddItem(menu, pane, $"Favourite{number}", string.Empty, folder, key, () => _ = OpenFavouriteAsync(pane, server is null, folder));
+            AddItem(menu, pane, $"Favourite{number}", string.Empty, folder, key, () => _ = OpenFavouriteAsync(pane, server is null, folder))
+                .Tag = new Favourite(server, folder);
         }
+    }
+
+    /// <summary>What Delete takes out on a favourite's line; a server of null means this PC.</summary>
+    private sealed record Favourite(string? Server, string Folder);
+
+    /// <summary>A line to read: disabled, so that neither the arrows nor the mouse stop on it, but not faded.</summary>
+    private void AddNote(ContextMenu menu, string text)
+    {
+        var note = new MenuItem
+        {
+            Header = new TextBlock { Text = text, Style = (Style)FindResource("MenuNote") },
+            IsEnabled = false,
+            Opacity = 1,
+        };
+        AutomationProperties.SetName(note, text);
+        _ = menu.Items.Add(note);
     }
 
     /// <summary>The last item: adds the pane's folder, or takes it out when it is a favourite.</summary>
@@ -151,9 +171,20 @@ public partial class FileView
         return item;
     }
 
-    /// <summary>The items' keys, 1 to 9, A and R, pick them while the menu is open.</summary>
-    private static void FavouritesKey(object sender, KeyEventArgs e)
+    /// <summary>The items' keys, 1 to 9, A and R, pick them while the menu is open; Delete takes out the favourite it is on.</summary>
+    private void FavouritesKey(ContextMenu menu, FilePane pane, KeyEventArgs e)
     {
+        if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            e.Handled = true;
+            if (!IsHeld(e))
+            {
+                RemoveFavourite(menu, pane);
+            }
+
+            return;
+        }
+
         string pressed = e.Key switch
         {
             >= Key.D1 and <= Key.D9 => $"{e.Key - Key.D0}",
@@ -161,10 +192,32 @@ public partial class FileView
             _ => e.Key.ToString(),
         };
         if (Keyboard.Modifiers == ModifierKeys.None &&
-            ((ContextMenu)sender).Items.OfType<MenuItem>().FirstOrDefault(item => item.IsEnabled && item.InputGestureText == pressed) is { } picked)
+            menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsEnabled && item.InputGestureText == pressed) is { } picked)
         {
             e.Handled = true;
             picked.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, picked));
+        }
+    }
+
+    /// <summary>Takes out the favourite the keyboard is on; the one that takes its place has the keyboard then.</summary>
+    private void RemoveFavourite(ContextMenu menu, FilePane pane)
+    {
+        MenuItem[] Lines() => [.. menu.Items.OfType<MenuItem>().Where(item => item.Tag is Favourite)];
+        int at = Array.FindIndex(Lines(), item => item.IsHighlighted);
+        if (at < 0)
+        {
+            return;
+        }
+
+        var favourite = (Favourite)Lines()[at].Tag;
+        ChangeFavourites(() => FavouriteFolders.Shared.Remove(favourite.Server, favourite.Folder));
+        FillFavourites(menu, pane);
+        menu.UpdateLayout();
+        MenuItem[] left = Lines();
+        if (!(left.Length > 0 ? left[Math.Min(at, left.Length - 1)] : menu.Items.OfType<MenuItem>().First()).Focus())
+        {
+            // The greyed Add of the list of drives: the menu keeps the keys, Escape among them.
+            _ = menu.Focus();
         }
     }
 

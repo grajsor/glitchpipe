@@ -737,7 +737,7 @@
                                             </Grid.ColumnDefinitions>
                                             <ComboBox x:Name="AgentKeyField"
                                                       ItemContainerStyle="{StaticResource KeyListItem}"
-                                                      ToolTip="a key file; New key… makes one"
+                                                      ToolTip="a key file; New Key… makes one"
                                                       PreviewKeyDown="AgentKey_PreviewKeyDown"
                                                       automation:AutomationProperties.Name="key to add"
                                                       automation:AutomationProperties.AutomationId="AgentKeyField" />
@@ -1098,10 +1098,10 @@
                         <!-- Under the list, at the value edge. -->
                         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Left" Margin="155,12,0,12">
                             <Button x:Name="KeysPutBackButton"
-                                    Content="Put back every key"
+                                    Content="Put Back Every Key"
                                     Click="KeysPutBack_Click"
                                     ToolTip="every key back to its default; Apply or OK saves it"
-                                    automation:AutomationProperties.Name="Put back every key"
+                                    automation:AutomationProperties.Name="Put Back Every Key"
                                     automation:AutomationProperties.AutomationId="KeysPutBackButton" />
                         </StackPanel>
                         <ScrollViewer x:Name="KeyboardScroll"

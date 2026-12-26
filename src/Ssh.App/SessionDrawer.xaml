@@ -74,14 +74,14 @@
         <local:SessionColourBrushConverter x:Key="ColourBrush" />
         <local:BoolToVisibilityConverter x:Key="BoolToVis" />
 
-        <!-- A session row's menu (PLAN.md 4.2); Move to and the keys are filled as it opens. -->
+        <!-- A session row's menu (PLAN.md 4.2); Move To and the keys are filled as it opens. -->
         <ContextMenu x:Key="DrawerRowMenu" x:Shared="False" Opened="RowMenu_Opened">
             <MenuItem Header="Open" Click="RowOpen_Click" />
             <MenuItem Header="Open in New Tab" Click="RowOpenInNewTab_Click" />
             <Separator />
-            <MenuItem Header="Edit" Click="RowEdit_Click" />
+            <MenuItem Header="Edit…" Click="RowEdit_Click" />
             <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
-            <MenuItem Header="Favorite" IsCheckable="True" Click="RowFavorite_Click" />
+            <MenuItem Header="Favourite" IsCheckable="True" Click="RowFavorite_Click" />
             <MenuItem Header="Colour">
                 <MenuItem Header="none" Tag="none" Click="RowColour_Click" />
                 <MenuItem Header="red" Tag="red" Click="RowColour_Click" />
@@ -90,7 +90,7 @@
                 <MenuItem Header="blue" Tag="blue" Click="RowColour_Click" />
                 <MenuItem Header="violet" Tag="violet" Click="RowColour_Click" />
             </MenuItem>
-            <MenuItem Header="Move to" />
+            <MenuItem Header="Move To" />
             <MenuItem Header="Sort A–Z" Click="RowSortAZ_Click" />
             <MenuItem Header="Sort Z–A" Click="RowSortZA_Click" />
             <Separator />
@@ -106,7 +106,7 @@
 
         <!-- A folder row's menu (PLAN.md 4.2). -->
         <ContextMenu x:Key="DrawerFolderMenu" x:Shared="False" Opened="FolderMenu_Opened">
-            <MenuItem Header="Rename" Click="FolderRename_Click" />
+            <MenuItem Header="Rename…" Click="FolderRename_Click" />
             <MenuItem Header="Colour">
                 <MenuItem Header="none" Tag="none" Click="FolderColour_Click" />
                 <MenuItem Header="red" Tag="red" Click="FolderColour_Click" />
@@ -213,7 +213,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="DrawerNewSession"
-                        Content="New Connection"
+                        Content="New Connection…"
                         Style="{StaticResource Button.Small}"
                         MinHeight="28"
                         Click="DrawerNewSession_Click"
@@ -233,7 +233,7 @@
                     <Button.ContextMenu>
                         <ContextMenu x:Name="DrawerMoreMenu">
                             <MenuItem x:Name="DrawerNewFolder"
-                                      Header="New Folder"
+                                      Header="New Folder…"
                                       Click="DrawerNewFolder_Click"
                                       automation:AutomationProperties.AutomationId="DrawerNewFolder" />
                             <MenuItem x:Name="DrawerImport"
@@ -246,7 +246,7 @@
                                       automation:AutomationProperties.AutomationId="DrawerExport" />
                             <Separator />
                             <MenuItem x:Name="DrawerSettings"
-                                      Header="Settings"
+                                      Header="Settings…"
                                       Click="DrawerSettings_Click"
                                       automation:AutomationProperties.AutomationId="DrawerSettings" />
                         </ContextMenu>
@@ -349,10 +349,10 @@
                           Margin="8,0,8,6"
                           Visibility="Collapsed"
                           PreviewKeyDown="DrawerLayoutLine_PreviewKeyDown">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <TextBlock x:Name="DrawerLayoutMessage"
                                    TextWrapping="Wrap"
                                    VerticalAlignment="Center"
@@ -360,10 +360,10 @@
                                    automation:AutomationProperties.AutomationId="DrawerLayoutMessage"
                                    automation:AutomationProperties.LiveSetting="Polite" />
                         <StackPanel x:Name="DrawerLayoutAnswers"
-                                    Grid.Column="1"
+                                    Grid.Row="1"
                                     Orientation="Horizontal"
-                                    Margin="8,0,0,0"
-                                    VerticalAlignment="Center"
+                                    Margin="0,6,0,0"
+                                    HorizontalAlignment="Right"
                                     Visibility="Collapsed">
                             <Button x:Name="DrawerLayoutYes"
                                     Style="{StaticResource Button.Small}"
@@ -467,6 +467,8 @@
                          PreviewKeyDown="DrawerTree_PreviewKeyDown"
                          MouseDoubleClick="DrawerTree_MouseDoubleClick"
                          MouseLeftButtonUp="DrawerTree_MouseLeftButtonUp"
+                         PreviewMouseDown="DrawerTree_PreviewMouseDown"
+                         SelectionChanged="DrawerTree_SelectionChanged"
                          automation:AutomationProperties.Name="Saved sessions"
                          automation:AutomationProperties.AutomationId="DrawerTree">
                     <ListBox.ItemContainerStyle>
@@ -580,8 +582,8 @@
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"
                                                Visibility="{Binding Session.Favorite, Converter={StaticResource BoolToVis}}"
-                                               ToolTip="favorite · in the taskbar button's menu"
-                                               automation:AutomationProperties.Name="favorite"
+                                               ToolTip="favourite · in the taskbar button's menu"
+                                               automation:AutomationProperties.Name="favourite"
                                                automation:AutomationProperties.AutomationId="DrawerRowFavorite" />
                                     <TextBlock Grid.Column="2"
                                                Text="{Binding Session.StartupMark}"
@@ -679,11 +681,15 @@
                     Panel.ZIndex="10"
                     IsHitTestVisible="False" />
 
-            <!-- The drawer's own message line; its questions are asked here too. -->
+            <!-- The drawer's own message line; its questions are asked here too,
+                 their buttons under the words. -->
             <Grid Grid.Row="4" Margin="14,4,14,6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="DrawerMessage"
@@ -710,10 +716,11 @@
                             automation:AutomationProperties.AutomationId="DrawerUseBackup" />
                 </StackPanel>
                 <StackPanel x:Name="DrawerQuestion"
-                            Grid.Column="2"
+                            Grid.Row="1"
+                            Grid.ColumnSpan="2"
                             Orientation="Horizontal"
-                            Margin="8,0,0,0"
-                            VerticalAlignment="Center"
+                            Margin="0,6,0,0"
+                            HorizontalAlignment="Right"
                             Visibility="Collapsed">
                     <Button x:Name="DrawerQuestionYes"
                             Style="{StaticResource Button.Small}"

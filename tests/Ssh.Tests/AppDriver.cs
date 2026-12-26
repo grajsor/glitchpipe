@@ -4397,7 +4397,7 @@ internal sealed class AppDriver : IAsyncDisposable
             .Select(element => element.Current.Name)
             .Where(name => name.Length > 0));
 
-    /// <summary>The drawer's ⋯ menu, then one of its items (New Folder, Import…, Export…, Settings).</summary>
+    /// <summary>The drawer's ⋯ menu, then one of its items (New Folder…, Import…, Export…, Settings…).</summary>
     public async Task DrawerMoreAsync(string item)
     {
         await OpenDrawerMoreAsync();
@@ -4456,14 +4456,14 @@ internal sealed class AppDriver : IAsyncDisposable
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
 
-    /// <summary>The drawer, a session's Move to and one of its folders (`no folder` for none).</summary>
+    /// <summary>The drawer, a session's Move To and one of its folders (`no folder` for none).</summary>
     public async Task MoveSavedToAsync(string name, string folder)
     {
         await ShowDrawerAsync();
         AutomationElement row = DrawerSessionRow(name)
             ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
         await OpenContextMenuAsync(row);
-        Expand(await WaitMenuItemAsync("Move to", TimeSpan.FromSeconds(5)));
+        Expand(await WaitMenuItemAsync("Move To", TimeSpan.FromSeconds(5)));
         Click(await WaitMenuItemAsync(folder, TimeSpan.FromSeconds(5)));
     }
     /// <summary>The drawer, the session's row menu and one of its items.</summary>
@@ -4492,10 +4492,10 @@ internal sealed class AppDriver : IAsyncDisposable
     /// <summary>Opens a saved session in a new tab: the drawer, the row menu, Open in New Tab.</summary>
     public Task OpenSavedInNewTabAsync(string name) => DrawerMenuAsync(name, "Open in New Tab");
 
-    /// <summary>Edits a saved session in the form: the drawer, the row menu, Edit, then the form.</summary>
+    /// <summary>Edits a saved session in the form: the drawer, the row menu, Edit…, then the form.</summary>
     public async Task EditSavedAsync(string name)
     {
-        await DrawerMenuAsync(name, "Edit");
+        await DrawerMenuAsync(name, "Edit…");
         await WaitAsync(
             () => Find("FormName") is { } field &&
                 ((ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern)).Current.Value == name,

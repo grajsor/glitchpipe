@@ -224,7 +224,7 @@ public partial class SettingsPage : UserControl
     private long _agentShareSaid;
     private NewKeyPage? _agentNewKeyPage;
 
-    /// <summary>The dialog this page is shown in: New key… shows its page there.</summary>
+    /// <summary>The dialog this page is shown in: New Key… shows its page there.</summary>
     internal ModalDialog? Host { get; set; }
 
     private void RefreshAgentKeyChoices() =>
@@ -467,7 +467,7 @@ public partial class SettingsPage : UserControl
         AgentKeyField.Focus();
     }
 
-    /// <summary>New key… in the add list: the new key page, as a page of the Settings dialog.</summary>
+    /// <summary>New Key… in the add list: the new key page, as a page of the Settings dialog.</summary>
     private void OpenAgentNewKey()
     {
         if (Host is not { } dialog || dialog.Page is NewKeyPage)
@@ -1356,6 +1356,7 @@ public partial class SettingsPage : UserControl
     /// keep their work, Backspace alone is no key (<c>none</c>) and a modifier
     /// alone waits; false lets the press go on. Go to tab takes the modifiers
     /// of a press with a digit, the two group commands those of one with an arrow.
+    /// A press that types a character with AltGr is refused.
     /// </summary>
     private bool CaptureKey(KeyRow row, KeyEventArgs e)
     {
@@ -1389,6 +1390,19 @@ public partial class SettingsPage : UserControl
             }
 
             chord = new KeyChord(chord.Modifiers, Key.None);
+        }
+
+        // Only here, not in KeyMap's rules: a key saved before goes on working.
+        IEnumerable<KeyChord> presses = row.Info.Command == KeyCommand.GoToTab
+            ? Enumerable.Range(0, 9).Select(digit => new KeyChord(chord.Modifiers, Key.D1 + digit))
+            : [chord];
+        foreach (KeyChord press in presses)
+        {
+            if (press.AltGrText() is { } typed)
+            {
+                ShowKeyProblem($"{row.Info.Label}: {press.Shown} types {(string.IsNullOrWhiteSpace(typed) ? "a space" : typed)} on this keyboard");
+                return true;
+            }
         }
 
         row.Chord = chord;
@@ -1440,12 +1454,13 @@ public partial class SettingsPage : UserControl
     private void ShowHighlightPreview()
     {
         ColorScheme scheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm;
-        (int background, int foreground, int[] colours) = ColorSchemes.Palette(scheme);
+        (int background, int foreground, _) = ColorSchemes.Palette(scheme);
+        (int red, int yellow, int green, int cyan) = KeywordHighlight.Colours(scheme);
         HighlightPreview.Background = Brush(background);
-        HighlightRedSwatch.Background = Brush(colours[9]);
-        HighlightYellowSwatch.Background = Brush(colours[11]);
-        HighlightGreenSwatch.Background = Brush(colours[10]);
-        HighlightCyanSwatch.Background = Brush(colours[14]);
+        HighlightRedSwatch.Background = Brush(red);
+        HighlightYellowSwatch.Background = Brush(yellow);
+        HighlightGreenSwatch.Background = Brush(green);
+        HighlightCyanSwatch.Background = Brush(cyan);
         double labelOpacity = HighlightCheck.IsChecked == true ? 1 : 0.45;
         HighlightRedLabel.Opacity = labelOpacity;
         HighlightYellowLabel.Opacity = labelOpacity;

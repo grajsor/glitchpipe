@@ -323,21 +323,22 @@
                            Foreground="{StaticResource Dim}"
                            VerticalAlignment="Center"
                            automation:AutomationProperties.AutomationId="ImportMessage" automation:AutomationProperties.LiveSetting="Polite" />
-                <Button x:Name="ImportCancelButton"
+                <Button x:Name="ImportSessionsButton"
                         Grid.Column="1"
                         VerticalAlignment="Center"
-                        Content="Cancel"
-                        Margin="0,0,8,0"
-                        Click="ImportCancel_Click"
-                        automation:AutomationProperties.Name="Cancel import"
-                        automation:AutomationProperties.AutomationId="ImportCancelButton" />
-                <Button x:Name="ImportSessionsButton"
-                        Grid.Column="2"
-                        VerticalAlignment="Center"
-                        Content="Import 0 sessions"
+                        Content="Import 0 Sessions"
+                        IsDefault="True"
                         Click="ImportSessions_Click"
                         automation:AutomationProperties.Name="Import sessions"
                         automation:AutomationProperties.AutomationId="ImportSessionsButton" />
+                <Button x:Name="ImportCancelButton"
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Content="Cancel"
+                        Margin="8,0,0,0"
+                        Click="ImportCancel_Click"
+                        automation:AutomationProperties.Name="Cancel import"
+                        automation:AutomationProperties.AutomationId="ImportCancelButton" />
             </Grid>
         </Grid>
     </Border>

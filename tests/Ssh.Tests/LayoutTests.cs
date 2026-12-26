@@ -434,7 +434,7 @@ public sealed class LayoutTests
         Rect header = Bounds(app, "MaximizeButton");
         (IntPtr menu, _, string[] menuItems) = await TabMenuAsync(app);
         Assert.AreEqual(
-            "Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit",
+            "Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit",
             string.Join('|', menuItems),
             "an ended SSH tab keeps every item in place");
         string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Install Public Key…", "Log to File", "Send Command", "Send Input to All Tabs", "Join All Tabs", "Leave This Tab Out"];
@@ -754,7 +754,7 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => (rows4 = app.CardRows()).Length == 2, Short, "the card's two rows");
         Assert.AreEqual("L 4096:127.0.0.1:4096", rows4[0].Current.Name, "the first row's line");
         Assert.AreEqual("R 0.0.0.0:9000:127.0.0.1:22", rows4[1].Current.Name, "the second row's line");
-        Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in browser");
+        Assert.IsFalse(app.IsShown("ForwardOpen"), "a saved list has no Open in Browser");
 
         // An invalid line is refused by the editor and adds no row.
         app.SetValue("ForwardLineField", "L nonsense");

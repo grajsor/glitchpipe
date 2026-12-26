@@ -42,7 +42,7 @@ a card is a popup of its own).
 | `Fg` | body text, field text, forward sentences, table rows |
 | `Dim` | labels, notes, hints, status text, table headers, inactive pills, metadata |
 | `Bright` | form and dialog titles, the brand, an active pill's text, button text |
-| `Acc` | focus borders, the border of the file pane in use, the checked checkbox, the selection brush, the busy line, the activity mark, the drop marks (the drawer's line, a strip's bar, the group and tear-off highlights), a folder's name in a file pane, `New key…` in the key list, the update pill's text and border, the version row's `(up to date)` |
+| `Acc` | focus borders, the border of the file pane in use, the checked checkbox, the selection brush, the busy line, the activity mark, the drop marks (the drawer's line, a strip's bar, the group and tear-off highlights), a folder's name in a file pane, `New Key…` in the key list, the update pill's text and border, the version row's `(up to date)` |
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | a button's fill, a hovered caption button, the brand button while the drawer is open |
 | `BtnHover` | a hovered button or pill close, a folder toggle under the pointer |
@@ -107,9 +107,9 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
   `font`, `size`, `name`, `folder`, `keepalive`, `compression`, `proxy`,
   `jump host`, `ports`, `variables`, `direction`, `passwords`.
 - **Actions:** `Connect`, `Save`, `Save & Connect`, `Cancel`,
-  `Show Advanced`, `Edit forwards…`, `New Connection`, `New Folder`, `Import…`,
-  `Export…`, `Reconnect`, `Edit Session…`, `Add`, `Done`, `Remove`,
-  `Open in browser`, `Save to session`, `Defaults`, `Apply`, `OK`.
+  `Show Advanced`, `Edit Forwards…`, `New Connection…`, `New Folder…`, `Import…`,
+  `Export…`, `Reconnect`, `Edit Session…`, `Stop`, `Add`, `Done`, `Remove`,
+  `Open in Browser`, `Save to Session`, `Defaults`, `Apply`, `OK`.
 - **Section card names:** `import`, `export`, `connection`, `authentication`, `terminal`, `rdp`,
   `saved session`, `network`, `forwarding`, `environment`, `after login`,
   `saved commands`, `add` (the Forwards editor), `copy and paste`,
@@ -117,11 +117,11 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
   `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu (and in the file tab a pane's menu), `▾` a drop-down, `+` new tab, `⚡` connect
-  at startup, `★` a favorite mark (not a control; in the file tab, with `☆`, the button of the favourite folders), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
+  at startup, `★` a favourite mark (not a control; in the file tab, with `☆`, the button of the favourite folders), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
   that opens or truncates.
 - **Status parts joined by `·`:** `pi · closed`, `connected · 192.0.2.12`.
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
-  `Edit Session…`, `Edit forwards…`.
+  `Edit Session…`, `Edit Forwards…`, `Settings…`, `New Connection…`, `Copy…`, `Rename…`.
 - **An error:** `connection refused by 127.0.0.1:1`.
 - **State words:** a pill says `connecting`, `reconnecting` (RDP), `asks`,
   `retrying`, `closed` or `failed`; a forward says `listening`, `not connected` or `failed: …`; the
@@ -216,11 +216,11 @@ after the user field, 12, the label and 8 (about 196 at 13 px Cascadia Mono).
 
 ### Buttons
 
-**`Button.Small`** is used for `Edit forwards…`, the drawer's actions, the
+**`Button.Small`** is used for `Edit Forwards…`, the drawer's actions, the
 dialog's `×`, and the question card's answers.
 
 **`Button.Bar`** is everything that shares the 20 px status line: `FindPrev`,
-`FindNext`, `FindClose`, the save offer's `Save`/`Not now`/`Never`,
+`FindNext`, `FindClose`, the save offer's `Save`/`Not Now`/`Never`,
 `StatusReconnect`, `StatusEditSession`, `Cancel` (the busy line's).
 
 **`BarField`** is the status line's `TextBox`; **`Toggle.Bar`** is the find
@@ -302,22 +302,24 @@ The tab menu is one `ContextMenu` (`TabMenu`, `x:Shared="False"`) opened by
 `≡` and by a pill's right-click or menu key, in scope order (PLAN.md 7). An
 SSH tab's items: `Copy` (`Ctrl+Shift+C`), `Paste` (`Ctrl+Shift+V`), `Select
 All`, `Find…` (`Ctrl+Shift+F`); a separator; `Files (SFTP)`, `Forwards…`,
-`Send Command ▸`, `Install Public Key…`; a separator; `Duplicate Tab`
+`Send Command ▸`, `Install Public Key…`, `Save Password` (only while the save
+offer stands, 7.9); a separator; `Duplicate Tab`
 (`Ctrl+Shift+D`), `Reconnect`, `Edit Session…`, `Full Screen` (a connected RDP
 tab only), `Close Tab` (`Ctrl+Shift+W`); a separator;
-`Terminal ▸` (`Log to File`, `Reset Screen and Scrollback`), `All Tabs ▸`
+`Terminal ▸` (`Log to File`, `Scroll Page Up` (`Shift+PageUp`), `Scroll Page
+Down` (`Shift+PageDown`), `Reset Screen and Scrollback`), `All Tabs ▸`
 (`Send Input to All Tabs`, `Leave This Tab Out`, a separator, `Reconnect
 All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
 separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
 (`Import…`, `Export…`); a separator; `New Window` (`Ctrl+Shift+N`),
-`Settings`, `About`; a separator; `Exit`. With no tab the menu reads
-`Layouts ▸`, `Sessions ▸`, `New Window`, `Settings`, `About`, `Exit`.
-`Sessions ▸`, `New Window`, `Settings`, `About` and `Exit` are on `≡` only,
+`Settings…`, `About`; a separator; `Exit`. With no tab the menu reads
+`Layouts ▸`, `Sessions ▸`, `New Window`, `Settings…`, `About`, `Exit`.
+`Sessions ▸`, `New Window`, `Settings…`, `About` and `Exit` are on `≡` only,
 never a pill's menu. A separator shows only between two shown items. Greyed and
 hidden items follow DESIGNGUIDE 6, Menus.
 
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a
-session's and a folder's menus, `Move to`'s submenu of `no folder` and the
+session's and a folder's menus, `Move To`'s submenu of `no folder` and the
 folders, and `Colour`).
 
 ### Badges
@@ -420,7 +422,7 @@ while a log runs.
 
 A `Popup` at the monitor's top centre, 520 × 28 DIPs on `Panel` with a 1 px
 `Line` border on its left, right and bottom: the tab's title (`Fg`, trimmed)
-in the `*` column, its status (`Dim`, at most 220 wide), `pin`/`unpin` as a
+in the `*` column, its status (`Dim`, at most 220 wide), `Pin`/`Unpin` as a
 `Button.Bar` and `Exit Full Screen` as a `Button.Small`, 8–12 px apart, all
 vertically centred. It shows 3 s after entering, after 300 ms on the middle
 third of the top edge, and for 1 s after the pointer leaves; pinned it stays;
@@ -431,8 +433,8 @@ it hides when the window is not active.
 Catalogue: `13-empty-state.png`.
 
 With no tabs (and no startup sessions), the content area shows `no connections`
-in `Dim`, centred, with two neutral buttons under it (`New Connection`,
-`Saved Sessions`).
+in `Dim`, centred, with two neutral buttons under it (`New Connection…`,
+`Saved Sessions…`).
 
 ### 7.3 The connection dialog and form
 
@@ -483,18 +485,21 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   checkboxes `connect at startup`, `open in its
   own window` (shown for SSH and RDP) and `log to file`.
 - Under `host`, when `known_hosts` has keys for it: `host keys known ·
-  ED25519, RSA` (`Status`) and `Forget host keys` (`Button.Small`), at the
+  ED25519, RSA` (`Status`) and `Forget Host Keys` (`Button.Small`), at the
   value edge. For rdp, when a certificate is pinned for it and its jump host:
-  `certificate known` and `Forget certificate`.
+  `certificate known` and `Forget Certificate`.
 - The password row's state line is a `Status` sentence in a horizontal
   `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
-  `Forget saved password`, or `never offered` with `ask again`, both
+  `Forget Saved Password`, or `never offered` with `Ask Again`, both
   `Button.Small`, 8 px apart, inside the value column. Both show
   when a password is saved and its target is also marked never. The row is
   also shown for a key session whose target has a never mark, and an ssh session
   with another method than password shows `a password is saved for this address` with
-  `Forget saved password` when one is. A small
+  `Forget Saved Password` when one is. A small
   button, not a link: the app has no link style.
+- An empty `proxy password` box whose proxy has a saved password holds
+  `saved · leave empty to use it`, `Dim` 12 px, as the drawer's empty filter holds its
+  words, with `Forget` (`Button.Small`) 8 px beside the box.
 - `Show Advanced` reveals the network, forwarding, environment, after-login
   and saved-commands cards; the button then reads `Hide Advanced`.
 - RDP shows the `rdp` card instead of `terminal` (four `FormCheck` boxes 26
@@ -505,23 +510,23 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
   and `Warn` for a question. `Connect` is always in view at 900 × 520. Enter
-  is `Connect` (`Save` in the drawer's `Edit` until `Connect` is pressed;
+  is `Connect` (`Save` in the drawer's `Edit…` until `Connect` is pressed;
   PLAN.md 3.1), with no different look. While a connect from the form runs,
   its fields and `Save` are greyed.
 
-### 7.3a New key… and Install Public Key…
+### 7.3a New Key… and Install Public Key…
 
 Catalogue: `19-new-key.png`. PLAN.md 2.3.
 
 - The key list (the form's `key`, the install box's `key`) ends with
-  `New key…` under a 1 px `Line` rule, in `Acc` (`KeyListItem` in Theme.xaml).
+  `New Key…` under a 1 px `Line` rule, in `Acc` (`KeyListItem` in Theme.xaml).
 - `new key` is a page of the dialog it was opened from (title
   `new key · <form title>`): `name`, `passphrase`, `again` on the form's
-  144 + 500 grid, the message line above them (`Bad`), `Make key` (wider) and
+  144 + 500 grid, the message line above them (`Bad`), `Make Key` (wider) and
   `Cancel` at the right. Escape goes back.
 - `install public key · <tab>` is a dialog over the window: the message line
   (`Dim` while it explains, `Ok` after an install, `Bad` for a refusal), `key`,
-  then `Install` and `Cancel`; after an install `Use key for <name>` (when it
+  then `Install` and `Cancel`; after an install `Use Key for <name>` (when it
   applies) and `Close`.
 
 ### 7.4 The forwards list in the form and the one editor
@@ -533,51 +538,51 @@ In the form, in the `forwarding` card, the `ports` row lists the saved forwards:
 ```
 │ ports       localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12   │
 │             L 4096:127.0.0.1:4096                                  │
-│             [Edit forwards…]                                       │
+│             [Edit Forwards…]                                       │
 ```
 
 The sentence is 13 px `Fg`; the OpenSSH line is 11 px `Dim`, with no state
-(the form lists the saved set, not a connection); `Edit forwards…`
+(the form lists the saved set, not a connection); `Edit Forwards…`
 is a `Button.Small` at the value edge. With none, the list says `none` in
 `FieldNote`. The `exposed beyond this machine: …` warning is `FieldWarning`
 under the list.
 
-`Edit forwards…` opens the one editor on the saved list, in the dialog (the
+`Edit Forwards…` opens the one editor on the saved list, in the dialog (the
 card's frame drops, its title hides, and its value edge is the form's). The
 same control is the live tab's Forwards card:
 
 ```
 ┌─ Forwards ───────────────────────────────────────────────────────────┐
 │ localhost:4096 here → 127.0.0.1:4096 on 192.0.2.12                  │
-│ L 4096:127.0.0.1:4096 · listening          [Open in browser] [Remove]│
+│ L 4096:127.0.0.1:4096 · listening          [Open in Browser] [Remove]│
 │ ▓ add ▓                                                               │
 │ direction  [ local → server ▾ ]                                       │
 │ port       [ 4096 ] to [ 127.0.0.1:4096                    ]  [Add]   │
 │ or a line  [                                                       ]   │
 │            OpenSSH notation: L 8080:host:80 · R 9000:localhost:22 · D 1080 │
 │            [preview or error]                                         │
-│ [changes are for this tab only] [Save to session]          [Close] [Add] │
+│ [changes are for this tab only] [Save to Session]          [Close] [Add] │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
 - Rows: the sentence in 13 px `Fg`, the OpenSSH line in 11 px `Dim`, then ` · `
   and the state in its colour (`Dim` listening, `Bad` failed, `Warn` a target
-  that refused); a 1 px `Line` between rows; `Open in browser` (L forwards
+  that refused); a 1 px `Line` between rows; `Open in Browser` (L forwards
   only) and `Remove` on the right.
 - The add part is a section card `add` 10 px under the list; its grid uses
   the 144 label column: `direction` (choice), `port` (number) `to` the target
   (fills), `or a line` (fills). The notation note is a
   `FieldNote`; a preview or a refusal is a `FieldNote` in `Dim` or `Bad`.
 - The footer, live (the card): `changes are for this tab only` in `Dim` and
-  `Save to session` on the left (a tab opened from a saved session, while its
+  `Save to Session` on the left (a tab opened from a saved session, while its
   set differs), then `Close` and `Add` on the right (`Add` is the default).
 - The footer, saved (the dialog's page): `Cancel`, `Done` and `Add` on the
-  right; no `Save to session` and no unsaved note.
+  right; no `Save to Session` and no unsaved note.
 - In the dialog the editor edits a working copy of the form's list: no state,
-  no `Open in browser`. `Done` adds what is typed and not added yet, then copies
+  no `Open in Browser`. `Done` adds what is typed and not added yet, then copies
   the list back to the form; `Cancel` and Escape
   go back to the form with the list unchanged (Escape never closes the
-  dialog). The keyboard starts on `port` and comes back on `Edit forwards…`.
+  dialog). The keyboard starts on `port` and comes back on `Edit Forwards…`.
 - In the card it edits the live tab: Escape or a click outside closes the card
   and returns the keyboard to the terminal, and switching tabs closes it.
 
@@ -671,7 +676,7 @@ The `highlight` card is the last card on Terminal, under `logs`: the
 `FormCheck` `HighlightCheck` reads `colour these words in the output`; four
 `FormRow`s (`red`, `yellow`, `green`, `cyan`) put in the 144 px label column a
 10×10 `Border` swatch, corner radius 2, filled with the scheme's bright colour
-(red 9, yellow 11, green 10, cyan 14) and, 6 px after it, the colour's name;
+(red 9, yellow 11, green 10, cyan 14; in Solarized Dark the normal 1, 3, 2 and 6) and, 6 px after it, the colour's name;
 the field is a `TextBox` at `SectionValueWidth` in `Mono`, one line, no wrap;
 the labels and the four fields are greyed while the switch is off (`IsEnabled`
 bound to `HighlightCheck`). The `FieldNote` reads `words split by spaces,
@@ -699,7 +704,7 @@ taller than the area (in a small window, Terminal does; Files never does).
 The Keyboard page is on the form grid like every page, but as tall as the
 form area, so the dialog keeps its size: its list scrolls inside it,
 its scroll bar in the dialog's gutter so the boxes end where every page's
-values end, with `Put back every key` under the list at the value edge. Its
+values end, with `Put Back Every Key` under the list at the value edge. Its
 section cards are the places (`everywhere`, `sessions drawer`, `file tab`,
 `find bar`, `paste box`). A row is a form row: the label in the 144 label
 column (130 for the text, one line in the interface font, so labels stay
@@ -721,7 +726,7 @@ sessions        [ Shift+Tab                                        ]
 close tab     • [ Alt+W                                          ↺ ]
 find            [ Ctrl+Shift+F               press the new key     ]
 …
-                [Put back every key]
+                [Put Back Every Key]
 ```
 `Apply` saves and stays, `OK` saves and closes, `Cancel`/Escape/`×` close
 without saving, `Defaults` fills the built-in values without writing them.
@@ -735,7 +740,7 @@ Catalogue: `07-drawer.png`.
 │ ╭────────────────────┬───╮ │
 │ │ ▶ Launch PowerSh…  │ ▾ │ │
 │ ╰────────────────────┴───╯ │
-│ [ New Connection     ] [⋯] │
+│ [ New Connection…    ] [⋯] │
 │ [ filter                 ] │
 │ ╭────────────────────────╮ │
 │ │ scratch                │ │
@@ -775,19 +780,20 @@ Catalogue: `07-drawer.png`.
   are one card (`Bg` fill, 1 px `Line` frame, radius 6, a 1 px `Line` between
   rows), and so are the sessions without a folder; a row's content is 28 px, a
   session in a folder sitting 16 px further in (26 vs 10); 4 px between a bar and
-  a card; hover `RowHover`, selected `RowSel`; `★` marks a favorite and, after
+  a card; hover `RowHover`, selected `RowSel`; `★` marks a favourite and, after
   it, `⚡` a session that connects at startup.
 - The actions are one row under the launch card, on its 6 px edges, 6 px
-  below it and 8 px above the filter: `New Connection` filling
-  the width, then a 30 px `⋯`, both `Button.Small`, 28 high and 6 apart. `⋯` opens a menu under it: `New Folder`, `Import…`, `Export…`,
-  a line, `Settings`. The empty filter shows `filter, or user@host to
+  below it and 8 px above the filter: `New Connection…` filling
+  the width, then a 30 px `⋯`, both `Button.Small`, 28 high and 6 apart. `⋯` opens a menu under it: `New Folder…`, `Import…`, `Export…`,
+  a line, `Settings…`. The empty filter shows `filter, or user@host to
   connect` in `Dim` 12 px. Nothing sits under the list but the message line.
-  An empty list says `no saved sessions yet · New Connection or Import…`, `no
+  An empty list says `no saved sessions yet · New Connection… or Import…`, `no
   session matches “<filter>”` or, for a typed target, `no session matches ·
   Enter connects to <target>`.
 - The message line under the list carries `Undo` and `Use Backup`
   (`Button.Small`, 8 px apart, one at a time, never beside a question), right
-  of its text.
+  of its text. A question's words have the whole width; its two `Button.Small`s, 6 px apart, stand 6 px under
+  them at the right.
 - Rename is in place (a field in the row); the row menus are section 6's.
 - **The launch card (PLAN.md 3.15):** at the very top, 6 px from the drawer's
   top and sides, above the filter: a card as the session rows' (`Bg`, a
@@ -809,7 +815,7 @@ Catalogue: `07-drawer.png`.
   `8,2,8,4`), the inline name field while saving or renaming (margin
   `8,0,8,6`; the field fills the row, then `Save` — `Rename` while renaming —
   and `Cancel`, `Button.Small`, 6 px apart), the section's own message line under it (margin `8,0,8,6`: the
-  text wraps, `Warn` for a question with `Button.Small` answers at its right,
+  text wraps, `Warn` for a question with its `Button.Small` answers 6 px under it at the right,
   `Bad` for an error, `Dim` otherwise), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
   trimmed, its tab count in `Dim` (`SelFg` while selected) at 11 px at the row's right; `MaxHeight` 140
   (five rows, then it scrolls), and a 1 px `Line` under it. The section shows
@@ -839,7 +845,7 @@ Catalogue: `10-import.png`.
 │ passwords  [x] import saved passwords  passphrase [••••••••]    │
 │ folder     [ home ]                                             │
 ╰─────────────────────────────────────────────────────────────────╯
-message                                   [Cancel] [Import 3 sessions]
+message                                   [Import 3 Sessions] [Cancel]
 ```
 
 - A sheet (section 4) over the whole content area, not light-dismissed. Its
@@ -882,8 +888,8 @@ message                                   [Cancel] [Import 3 sessions]
   passwords; version 3 and 4 files use `ImportDecryptRow` and `ImportPartsRow`.
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
   It is disabled while the sessions part is unticked.
-- Under the card, 8 px down: the message, then `Cancel` and
-  `Import N sessions` (`Import N sessions · 1 replaced`, `Import 2 passwords`, `Import
+- Under the card, 8 px down: the message, then the action (Enter) and `Cancel`:
+  `Import N Sessions` (`Import N Sessions · 1 replaced`, `Import 2 Passwords`, `Import
   passwords`, or `Import Profile` and `Import Profile · 1 replaced` while a profile part is ticked) at
   the right.
 
@@ -904,7 +910,7 @@ Catalogue: `11-export.png`.
 │ the file is encrypted with the passphrase · tell it to whoever … │
 │ never in a profile: known_hosts, rdp_known_hosts, key files, …  │
 ╰─────────────────────────────────────────────────────────────────╯
-message                                 [Cancel] [Export Profile…]
+message                                 [Export Profile…] [Cancel]
 ```
 
 - The same sheet frame, one section card (`export`) and framed table. `port`
@@ -943,7 +949,7 @@ message                                 [Cancel] [Export Profile…]
   editor, viewer, wakeProgram, logFolder, the save offer's never list, window,
   tabs, recent lists and update downloads`.
 - The action reads `Export Profile…` while a profile part is ticked, else
-  `Export N sessions…` / `Export 1 session…`; the Save dialog names a profile
+  `Export N Sessions…` / `Export 1 Session…`; the Save dialog names a profile
   `shh-profile-YYYY-MM-DD.json`, else `shh-sessions-YYYY-MM-DD.json`. The
   message and the two buttons are under the card.
 
@@ -986,6 +992,9 @@ Its other states share the row:
 
 - **Ended:** `connection refused by …` (or the reason) with `Reconnect` and
   `Edit Session…` on the right, both `Button.Bar`.
+- **Waiting for its next reconnect:** the same two and `Stop` after them, 6 px
+  apart, at the right end, where `Cancel` stands while it tries. In a tab too narrow
+  for them, and for an open find bar, `Edit Session…` goes first, then `Reconnect`.
 - **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`.
 - **Find bar:** a 220 px `BarField` (down to 80 in a narrow tab), the `Aa` match-case toggle 4 px after it
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
@@ -1025,16 +1034,17 @@ Its other states share the row:
   at the form width (`The authenticity of host '[host]:port' can't be
   established.` and `ED25519 key fingerprint is SHA256:…`, or the
   `known_hosts` sentence and `This is expected only if the server's keys were
-  changed on purpose.`), then `Accept and save` (`Accept` under one more line
+  changed on purpose.`), then `Accept and Save` (`Accept` under one more line
   when `known_hosts` is UTF-16 and the key is not saved) and `Cancel` at the bottom
   right, 8 px apart. **Cancel is the default** and has the keyboard; Accept,
   Cancel, Escape and × close the page, and only Accept trusts the key.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
-  most 320 px, less in a narrow tab (cut, it is its own tooltip), then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
+  most 320 px, less in a narrow tab (cut, it is its own tooltip), then `Save`, `Not Now` and `Never` (`Button.Bar`, 8 px before
   Save and 6 px between). The offer sits right of the status text, inside the
-  bar; it never takes the keyboard and the terminal keeps it. It stays until
-  Save, Not now, Never, the tab ending or reconnecting.
+  bar; it never takes the keyboard and the terminal keeps it, so the tab menu has
+  `Save Password` too while the offer stands. It stays until
+  Save, Not Now, Never, the tab ending or reconnecting.
 
 ### 7.10 The question card
 
@@ -1056,7 +1066,7 @@ question hangs under that tab's pill, its left edge at the pill's left edge
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
 it?`. No app question has an answer field; a login prompt is asked in its
 tab's terminal. The window's own question (`2 sessions open ·
-close all?`) and questions with no tab hang at the right, 10 px inside the
+close all?`; Exit's with more windows, `2 sessions open in 2 windows · exit?`) and questions with no tab hang at the right, 10 px inside the
 window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
 until answered: a click elsewhere does not cancel it (a tab's `close {tab}?`
@@ -1077,7 +1087,7 @@ question.
 Catalogue: not in it (it needs a connected tab); the paste box is
 its own popup over the terminal.
 
-A paste with a line break opens a 560 px card at the pointer (top left for a
+A paste with a line break, of under 10,000 lines and at most 1 MiB, opens a 560 px card at the pointer (top left for a
 keyboard paste): `paste 3 lines · Enter pastes · click the text to edit` in
 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then `Paste`
 (pre-selected) and `Cancel`. Enter pastes and Escape cancels; in the text Enter
@@ -1114,15 +1124,17 @@ or the host) ellipsized, then ` ▾` never clipped — opening a `ContextMenu` u
 it, at least 340 wide: a row per drive (its letter `C:` in 32 px, its name in
 `MenuNote` — `Dim`, `SelFg` while highlighted — at most 220 with an ellipsis, its
 free space where a menu's shortcut stands), a separator and the host, the current
-one ticked; Escape closes it and the list keeps the keyboard. 4 px on, a star `Button.Bar`
+one ticked (and highlighted when Alt+F1 or Alt+F2 opened it); Escape closes it and the list keeps the keyboard. The drop-down's
+tooltip is `drives and server · Alt+F1` (`Alt+F2` on the right). 4 px on, a star `Button.Bar`
 at 12 px, not a tab stop: `☆`, or `★` in `Warn` in a folder that is a favourite, tooltip `favourite
 folders · Ctrl+D`. It opens a `ContextMenu` under it, at least 340 wide: `this PC` and the
 host as headings in `MenuNote` (not selectable, not faded), each over its folders, 16 px
 in, with `1` to `9` where a shortcut stands; a separator between the two and before the last
-item, `Add <folder>` (`A`) or `Remove <folder>` (`R`). A path over 48 characters is cut in its
+item, `Add <folder>` (`A`) or `Remove <folder>` (`R`); under that, while there is a favourite, the line
+`Del removes the line you are on` in `MenuNote`, not selectable. A path over 48 characters is cut in its
 middle with `…`, the whole one in its tooltip. At the heading's right end a `≡` `Button.Bar` at 12 px, not a
 tab stop, tooltip `filter, compare, marks and more` (`LocalMenu`, `RemoteMenu`), opens a `ContextMenu` under it, their
-right edges in line: `Filter`, `Search…`, `Compare With the Other Side`, `Synchronise…`, a separator, `Mark by Pattern…`, `Unmark by
+right edges in line: `Filter…`, `Search…`, `Compare With the Other Side`, `Synchronise…`, a separator, `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`,
 `Read Again`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
 the card's top
@@ -1132,11 +1144,11 @@ above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
 folder or `..` in `Acc`, a hidden name in `Dim` (`SelFg` on a selected row), the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
 the card's colour, with a gripper but for `name`'s). Columns, in this order: `name` the rest less
-the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 92, `owner` 76,
+the scroll bar, `size` 68 right-aligned in `Dim`, `permissions` 100, `owner` 76,
 `group` 76 (the last three on a pane showing the server only; the name keeps at least
 180 px: as the window narrows, `owner` and `group` go first, then
-`permissions`), `changed` 68 right-aligned in `Dim` (its tooltip is the whole
-time); a cut `name`, `owner` or `group` has its whole text as the tooltip; a dragged width stays while the tab is open and `name`
+`permissions`), `changed` 72 right-aligned in `Dim` (its tooltip is the whole
+time); the sorted heading has ` ↑` or ` ↓` in `Fg` after its word; a cut `name`, `owner` or `group` has its whole text as the tooltip; a dragged width stays while the tab is open and `name`
 takes the rest; nothing scrolls
 sideways. A folder's row that a drop would go into has `RowHover`. The filter (Ctrl+S) is a 31 px strip at the card's bottom under a 1 px `Line`, collapsed until
 opened, inset as the heading (`8,0,4,0`): `filter` in `Status`, a `BarField` filling the rest
@@ -1144,12 +1156,12 @@ opened, inset as the heading (`8,0,4,0`): `filter` in `Status`, a `BarField` fil
 nothing fits) and `×` (`Button.Bar`, `…FilterClose`, not a tab stop), 8 px apart; it takes its height from
 the list. A folder ends with `\` here and `/` on the server, a link with ` →`;
 the first row is `..` except at the top. The pane in use has its card's border
-in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename`, `F3 View`, `F4 Edit`, `F5 Copy`, `F6 Move`, `F7 New Folder`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 and a new file replace it with the
+in `Acc`. The key row holds `Button.FileKey`s (`F2 Rename…`, `F3 View`, `F4 Edit`, `F5 Copy…`, `F6 Move…`, `F7 New Folder…`, `F8 Delete`) in a `FileKeyRow`: 8 px apart, together as wide as the two cards, equally wide while every text fits, else each its own width and an equal share of the rest; where that does not fit, on two rows 4 px apart, spread evenly; F2/F7 and a new file replace it with the
 24 px name row: a `Status` label (`rename <name> to`, at most 300 with an
 ellipsis, `new folder in
 <folder>`, `new file in <folder>`) and a `BarField` at most 400 (`FilesName`). The right button held for
-half a second (or the menu key) opens `View`, `Edit`, `Copy`, `Move`, `Rename`, `Delete`, a separator,
-`Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions`, a separator, `New Folder` and `New File`; over them, when it is
+half a second (or the menu key) opens `View`, `Edit`, `Copy…`, `Move…`, `Rename…`, `Delete`, a separator,
+`Copy Name`, `Copy Path`, `Name to Command Line`, `Permissions…`, a separator, `New Folder…` and `New File…`; over them, when it is
 not just for the keyboard's row, for what it is (`for 5 marked files`), in `MenuNote`, at most 320 wide, and a separator. Three rows can stand between
 the cards and the key row, inside the cards' `3*` so the command line never
 moves: `NotSavedNotice` over `ProgressNotice` over `ComparedNotice`, each a `Card` (`Margin="6,6,6,0"`,
@@ -1192,7 +1204,7 @@ has nothing there shows `–` in `Dim`, a folder is in `Acc`, a line that is alw
 in high contrast). Its tooltip, its name and the row's name say it in words: `index.html, newer here,
 goes to web-01`.
 
-**The copy dialog.** F5, F6, their buttons and the row menu's `Copy`/`Move` (and F5/F6 on the
+**The copy dialog.** F5, F6, their buttons and the row menu's `Copy…`/`Move…` (and F5/F6 on the
 command line) open the modal `CopyDialog` with page `CopyDialogPage`, on the
 same `144 + 500` form grid: title `copy <name>` or `copy 3 files and 2
 folders` (a move says `move`), a `CopyDialogTo` path field (500) labeled `to`
@@ -1206,7 +1218,7 @@ combo (`ask`, `overwrite`, `skip`, `overwrite older`); an information
 with the path as shown; Escape, Cancel and the dialog's × leave every file
 alone.
 
-**The permissions dialog.** Alt+Enter or the row menu's `Permissions` opens the modal
+**The permissions dialog.** Alt+Enter or the row menu's `Permissions…` opens the modal
 `PermissionsDialog` with page `PermissionsPage` on the same `144 + 500` form grid: title `permissions
 of <name>` or `permissions of 3 files and 2 folders`; the rows `owner · <name>`, `group · <name>`
 (ellipsized, the whole in a tooltip) and `everyone else`, each with the check boxes `read`, `write` and
@@ -1220,7 +1232,7 @@ change) and `Cancel` (`PermissionsCancel`).
 
 **The search window.** Alt+F7 or the `≡` menu's `Search…` opens the modal `SearchDialog` with page
 `SearchPage` on the same `144 + 500` form grid, titled `search`: `in` with the folder in `Fg` (`SearchIn`,
-ellipsized, the whole in a tooltip); `name` (`SearchName`, 336, the keyboard first) and `with this text`
+ellipsized, the whole in a tooltip); `name` (`SearchName`, 336, the keyboard first), under it the `FieldNote` `any part of it, or *.log;*.bak`, and `with this text`
 (`SearchText`, 336), the hint `may be left empty` beside it, in whose place `type a name or a text`
 stands in `Warn` (`SearchProblem`); the box `also in the folders inside` (`SearchInside`) and, right-aligned
 on its row, `Search` (`SearchStart`, at least 96 wide, `Stop` while it runs). Under them the list
@@ -1231,7 +1243,7 @@ start, less only where the main window is low, and its first row is selected whe
 `Bad`, on two lines when it is long, said to a screen reader when the search ends; and right-aligned `Go There`
 (`SearchGoThere`), `F3 View` (`SearchView`), both off while they have no row, and `Close` (`SearchClose`).
 
-**The rename window.** F2, `F2 Rename` or the row menu's `Rename` with several files marked opens the modal
+**The rename window.** F2, `F2 Rename…` or the row menu's `Rename…` with several files marked opens the modal
 `RenameDialog` with page `RenamePage`, 860 wide, titled `rename 4 files in <folder>`. Two rows of `Card`s 8 px apart, padding
 `10,6,10,4`, each with its name in `Status` and, beside that, what is wrong in its fields in `Warn` (`RenameNewNameProblem`,
 `RenameEndingProblem`, `RenameNumberProblem`, `RenameSearchProblem`): `new name` (`RenameNewName`, the keyboard first) and `ending`
@@ -1256,7 +1268,7 @@ below, right-aligned.
 
 `F3 View` (or `View` in a row menu) covers grid rows 0–2, the
 tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
-24 px row of `Button.FileKey`s (`Esc Close`, `F Find`, `W Wrap`, `E Encoding`, 8 px
+24 px row of `Button.FileKey`s (`Esc Close`, `F Find…`, `W Wrap`, `E Encoding`, 8 px
 apart, at the tab's left), which the find bar replaces while it is open: the terminal's
 (PLAN.md 5: a 220 px field, `Aa`, `↑`, `↓`, the result, `×`), its field shrinking to 80 px in a
 narrow tab. The buttons and their names for a screen reader say what they would do or have: `W Wrap` or `W Unwrap`, `E utf8`.

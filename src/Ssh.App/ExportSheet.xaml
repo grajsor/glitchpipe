@@ -237,21 +237,22 @@
                            Foreground="{StaticResource Dim}"
                            VerticalAlignment="Center"
                            automation:AutomationProperties.AutomationId="ExportMessage" automation:AutomationProperties.LiveSetting="Polite" />
-                <Button x:Name="ExportCancelButton"
+                <Button x:Name="ExportSessionsButton"
                         Grid.Column="1"
                         VerticalAlignment="Center"
-                        Content="Cancel"
-                        Margin="0,0,8,0"
-                        Click="ExportCancel_Click"
-                        automation:AutomationProperties.Name="Cancel export"
-                        automation:AutomationProperties.AutomationId="ExportCancelButton" />
-                <Button x:Name="ExportSessionsButton"
-                        Grid.Column="2"
-                        VerticalAlignment="Center"
-                        Content="Export 0 sessions…"
+                        Content="Export 0 Sessions…"
+                        IsDefault="True"
                         Click="ExportSessions_Click"
                         automation:AutomationProperties.Name="Export sessions"
                         automation:AutomationProperties.AutomationId="ExportSessionsButton" />
+                <Button x:Name="ExportCancelButton"
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Content="Cancel"
+                        Margin="8,0,0,0"
+                        Click="ExportCancel_Click"
+                        automation:AutomationProperties.Name="Cancel export"
+                        automation:AutomationProperties.AutomationId="ExportCancelButton" />
             </Grid>
         </Grid>
     </Border>

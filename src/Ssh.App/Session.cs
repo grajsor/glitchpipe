@@ -536,6 +536,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>At most 8 agent channels at once; the ninth ends at once (PLAN.md 3.10).</summary>
     public ForwardedChannelBudget AgentChannels { get; } = new(8);
 
+    private const string AgentRefusal = "agent: more than 8 at once, one was refused";
+
     /// <summary>The input queue's 8 MiB budget; a write over it is refused, not queued.</summary>
     public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
 
@@ -581,9 +583,37 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Raised off the UI thread with what to say when an agent or X11 channel is refused
+    /// because too many are open: once a connection for each (PLAN.md 3.10, 3.11).
+    /// </summary>
+    public event Action<string>? ChannelRefused
+    {
+        add
+        {
+            Session counter = _agentCounter ?? this;
+            lock (counter._agentUsedGate)
+            {
+                counter._channelRefused += value;
+            }
+        }
+
+        remove
+        {
+            Session counter = _agentCounter ?? this;
+            lock (counter._agentUsedGate)
+            {
+                counter._channelRefused -= value;
+            }
+        }
+    }
+
     private readonly object _agentUsedGate = new();
     private Action? _agentSignatureUsed;
     private int _agentSignatures;
+    private Action<string>? _channelRefused;
+    private int _agentRefusalSaid;
+    private int _x11RefusalSaid;
 
     // The session whose connection this one shares (a Duplicate): the agent
     // handlers belong to the connection and count on the session that made it.
@@ -685,6 +715,15 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     {
         _ = Interlocked.Increment(ref _agentSignatures);
         Volatile.Read(ref _agentSignatureUsed)?.Invoke();
+    }
+
+    private void SayRefused(ref int said, string word)
+    {
+        // Before a tab listens nothing is said: the next refusal is.
+        if (Volatile.Read(ref _channelRefused) is { } say && Interlocked.Exchange(ref said, 1) == 0)
+        {
+            say(word);
+        }
     }
 
     // The forwarding handlers belong to the client, not to one shell: a shared
@@ -1349,6 +1388,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _writerFailed = false;
         ColorTermAdvertised = false;
         _agentSignatures = 0;
+        _agentRefusalSaid = 0;
+        _x11RefusalSaid = 0;
         _agentCounter = null;
         Volatile.Write(ref _askHostKey, askHostKey);
 
@@ -3934,7 +3975,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                         client.ForwardAgent(() =>
                         {
                             bool asks = AsksBeforeAgentSigns();
-                            _ = AgentChannels.TryOpen(
+                            if (!AgentChannels.TryOpen(
                                 // Asking blocks until the user answers: off SSH.NET's receive
                                 // thread, so the connection's other channels keep running.
                                 () => asks
@@ -3945,7 +3986,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                     : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
                                 out Stream stream,
                                 // A pass-through cannot ask: it ends once the setting is on, and the program's next channel asks.
-                                () => MayForwardAgent() && (asks || !AsksBeforeAgentSigns()));
+                                () => MayForwardAgent() && (asks || !AsksBeforeAgentSigns())))
+                            {
+                                SayRefused(ref _agentRefusalSaid, AgentRefusal);
+                            }
+
                             return stream;
                         });
                         _agentAnswered = true;
@@ -3963,14 +4008,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     {
                         client.ForwardAgent(() =>
                         {
-                            _ = AgentChannels.TryOpen(
+                            if (!AgentChannels.TryOpen(
                                 () => new ScopedAgentStream(
                                     allowed,
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
                                     MaySign),
                                 out Stream stream,
-                                MayForwardAgent);
+                                MayForwardAgent))
+                            {
+                                SayRefused(ref _agentRefusalSaid, AgentRefusal);
+                            }
+
                             return stream;
                         });
                         _agentAnswered = true;
@@ -3992,7 +4041,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 {
                     client.ForwardX11(() =>
                     {
-                        _ = _x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream);
+                        if (!_x11Budget.TryOpen(() => new X11GateStream(display, cookie), out Stream stream))
+                        {
+                            SayRefused(ref _x11RefusalSaid, "X11: more than 16 at once, one was refused");
+                        }
+
                         return stream;
                     });
                     _x11Answered = true;

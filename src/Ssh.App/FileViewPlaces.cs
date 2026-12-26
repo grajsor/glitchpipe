@@ -123,9 +123,8 @@ public partial class FileView
             return null;
         }
 
-        // Counted as a switch of side, so that the next Alt+F1 goes from the side on its way.
+        // Counted as a switch of side: an older one still on its way ends here.
         SideSwitch state = SwitchOf(pane);
-        state.Local = local;
         int version = ++state.Version;
         bool? shown = local
             ? await pane.ShowSideAsync(_local, folder, place, row).ConfigureAwait(true)

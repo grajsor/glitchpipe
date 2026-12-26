@@ -136,26 +136,30 @@ public static class CrashReport
         }
     }
 
-    public static string Write(Exception exception) => WriteCore(exception, "crash");
+    /// <summary>The report's name says which copy of the app failed: only that one has its tabs (PLAN.md, When the app fails).</summary>
+    public static string Write(Exception exception) => WriteCore(exception, "crash", $"-{SingleInstance.ThisExe}");
+
+    /// <summary>Whether a report's name says which copy failed; an older version's does not.</summary>
+    internal static bool NamesExe(string name) => name.Contains("-exe-", StringComparison.Ordinal);
 
     /// <summary>
     /// An unobserved task's fault is reported, but it is not a crash: the
     /// notice reads <c>crash-*.txt</c> only (vetting B-7).
     /// </summary>
-    public static string WriteFault(Exception exception) => WriteCore(exception, "fault");
+    public static string WriteFault(Exception exception) => WriteCore(exception, "fault", string.Empty);
 
     /// <summary>The files the start clears: crash and fault reports alike, and the marks of programs that are gone.</summary>
     private static readonly string[] ReportPatterns = ["crash-*.txt", "fault-*.txt", "running-*.txt"];
 
-    private static string WriteCore(Exception exception, string prefix)
+    private static string WriteCore(Exception exception, string prefix, string exe)
     {
         ArgumentNullException.ThrowIfNull(exception);
         Directory.CreateDirectory(DirectoryPath);
         string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-        string path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}.txt");
+        string path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}{exe}.txt");
         for (int copy = 2; File.Exists(path); copy++)
         {
-            path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}-{copy}.txt");
+            path = Path.Combine(DirectoryPath, $"{prefix}-{stamp}{exe}-{copy}.txt");
         }
 
         string text =
@@ -167,12 +171,14 @@ public static class CrashReport
         return path;
     }
 
+    /// <summary>The newest crash report that is not another copy's.</summary>
     public static string? Newest()
     {
         try
         {
             return Directory.Exists(DirectoryPath)
                 ? Directory.EnumerateFiles(DirectoryPath, "crash-*.txt")
+                    .Where(path => Path.GetFileName(path) is var name && (!NamesExe(name) || name.Contains(SingleInstance.ThisExe, StringComparison.Ordinal)))
                     .OrderByDescending(path => path, StringComparer.Ordinal)
                     .FirstOrDefault()
                 : null;

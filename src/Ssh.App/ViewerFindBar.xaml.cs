@@ -197,6 +197,9 @@ internal sealed class ViewerFindRow : Panel
     private const double FieldMost = 220;
     private const double FieldLeast = 80;
 
+    /// <summary>What the row needs, its field at its narrowest and no result; 0 before it was first shown.</summary>
+    internal double LeastWidth { get; private set; }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         UIElement field = InternalChildren[0];
@@ -218,6 +221,7 @@ internal sealed class ViewerFindRow : Panel
             }
         }
 
+        LeastWidth = width + FieldLeast;
         Measure(result, availableSize.Width - width - FieldLeast);
         _field = Math.Clamp(availableSize.Width - width, FieldLeast, FieldMost);
         field.Measure(new Size(_field, availableSize.Height));

@@ -30,7 +30,7 @@ public partial class ExportSheet : UserControl
         ExportList.ItemsSource = _exportRows;
     }
 
-    /// <summary>Cancel, Escape outside a field, or a finished export: close the sheet.</summary>
+    /// <summary>Cancel, Escape, or a finished export: close the sheet.</summary>
     public event Action? Done;
 
     /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
@@ -110,18 +110,24 @@ public partial class ExportSheet : UserControl
 
     private void Sheet_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key is Key.Enter or Key.Escape && FileView.IsHeld(e))
+        {
+            e.Handled = true; // down since the menu, a list or a field took it: it neither exports nor closes
+            return;
+        }
+
         if (e.Key != Key.Escape)
         {
             return;
         }
 
-        if (Keyboard.FocusedElement is TextBox or PasswordBox)
+        e.Handled = true;
+        if (Keyboard.FocusedElement is PasswordBox { Password.Length: > 0 } passphrase)
         {
-            e.Handled = true; // a field keeps its text
+            passphrase.Clear(); // the next Escape closes the sheet
             return;
         }
 
-        e.Handled = true;
         Cancel();
     }
 
@@ -304,7 +310,7 @@ public partial class ExportSheet : UserControl
 
         if (_readOnly)
         {
-            ExportSessionsButton.Content = "Export 0 sessions…";
+            ExportSessionsButton.Content = "Export 0 Sessions…";
             AutomationProperties.SetName(ExportSessionsButton, ExportSessionsButton.Content.ToString()!);
             ExportSessionsButton.IsEnabled = false;
             ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
@@ -372,7 +378,7 @@ public partial class ExportSheet : UserControl
         int selected = selectedNames.Count;
         string label = profileTicked
             ? "Export Profile…"
-            : selected == 1 ? "Export 1 session…" : $"Export {selected} sessions…";
+            : selected == 1 ? "Export 1 Session…" : $"Export {selected} Sessions…";
         ExportSessionsButton.Content = label;
         AutomationProperties.SetName(ExportSessionsButton, label);
 

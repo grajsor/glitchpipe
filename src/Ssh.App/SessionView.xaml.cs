@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
@@ -751,6 +752,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (value)
             {
                 FollowFind();
+                SayUnseenRefusal();
             }
 
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
@@ -798,7 +800,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal bool ForwardsDifferFromSaved =>
         _forwardsBaselineSet && _forwardsSaving == 0 && CurrentForwardsText != _forwardsBaseline;
 
-    /// <summary>Save to session is offered only for a tab opened from a saved session with unsaved changes.</summary>
+    /// <summary>Save to Session is offered only for a tab opened from a saved session with unsaved changes.</summary>
     internal bool CanSaveForwards => _linkedSession is { Name.Length: > 0 } && ForwardsDifferFromSaved;
 
     /// <summary>Raised after the tab's forward set or a forward's state changes.</summary>
@@ -807,7 +809,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The live tab as the Forwards card's target: one editor, this target.</summary>
     internal IForwardsTarget LiveForwards { get; }
 
-    /// <summary>The one editor's live half: states, Open and Save to session belong to the tab.</summary>
+    /// <summary>The one editor's live half: states, Open and Save to Session belong to the tab.</summary>
     private sealed class LiveForwardsTarget(SessionView view) : IForwardsTarget
     {
         public IReadOnlyList<ForwardState> Forwards => view.CardForwards;
@@ -902,7 +904,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>
     /// Add and Remove in the card are saved at once (PLAN.md 3.5): only that one
     /// forward, since another tab of the session may have saved others meanwhile.
-    /// A change that could not be saved leaves the card's note and Save to session.
+    /// A change that could not be saved leaves the card's note and Save to Session.
     /// </summary>
     private async Task SaveForwardChangeAsync(PortForward forward, bool added)
     {
@@ -1180,7 +1182,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string FormForwardsText => string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
 
     /// <summary>
-    /// Edit forwards…: the one editor as a page of the connection dialog, on a
+    /// Edit Forwards…: the one editor as a page of the connection dialog, on a
     /// working copy of the form's list (UI redo design 9, stage 3).
     /// </summary>
     private void EditForwardsButton_Click(object sender, RoutedEventArgs e)
@@ -1266,6 +1268,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FindNext.ToolTip = MainWindow.WithKey("newer match", keys.Text(KeyCommand.FindPrevious));
         StatusText.Visibility = Visibility.Collapsed;
         FindBar.Visibility = Visibility.Visible;
+        FitStatusLinks();
         _ = FindField.Focus();
         FindField.SelectAll();
         if (FindField.Text.Trim().Length > 0)
@@ -1288,6 +1291,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _findOpen = false;
         ClearFind();
         FindBar.Visibility = Visibility.Collapsed;
+        FitStatusLinks();
         StatusText.Visibility = Visibility.Visible;
         FocusTerminal();
     }
@@ -1532,6 +1536,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
     internal void ShowStartupError(string text) => EndWithoutDialog(text);
+
+    /// <summary>The terminal shows its history: the alternate screen has none, and there the scroll keys are the program's.</summary>
+    internal bool CanScrollHistory => _terminal is not null && !_bridge.Modes.AlternateScreen;
+
+    /// <summary>Moves the view a page up or down the history (PLAN.md 6).</summary>
+    internal void ScrollPage(bool up)
+    {
+        if (CanScrollHistory)
+        {
+            TerminalNative.ScrollPage(_terminal!, up);
+        }
+    }
 
     /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
     internal void ResetScreen()
@@ -2027,6 +2043,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // alone; a typed jump/proxy secret keeps asking.
         _typedSecret = typedSecret;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
+        shared.ChannelRefused += OnChannelRefused;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
 
         // What a connect takes from the form, the copy takes too: its font, its
@@ -2613,6 +2630,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // A password, a host key or a certificate may have been saved or forgotten since the form was filled.
         UpdatePasswordState(_linkedSession ?? new SavedSession());
+        UpdateProxyPasswordState();
         UpdateHostKeyState();
         ApplyAuthVisibility();
         if (ConnectScreen.Parent is Panel parent)
@@ -2727,7 +2745,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
-    /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10).</summary>
+    /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10), and Stop while it waits to reconnect.</summary>
     private void ShowStatusLinks(bool show)
     {
         if (!show)
@@ -2736,6 +2754,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        StatusStop.Visibility = _retryTimer is { IsEnabled: true } ? Visibility.Visible : Visibility.Collapsed;
         if (show)
         {
             // A local program starts again; a connection reconnects (PLAN.md 3.15).
@@ -2743,6 +2762,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             StatusReconnect.Content = wayOn;
             AutomationProperties.SetName(StatusReconnect, wayOn);
         }
+
+        FitStatusLinks();
 
         // An ended RDP tab says why in the middle of its area too (PLAN.md 3.13).
         bool card = show && IsRdp;
@@ -2757,6 +2778,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
     }
+
+    /// <summary>
+    /// Where a waiting tab is too narrow for its three buttons, and for the find bar beside them, Edit Session…
+    /// goes, then Reconnect: Stop stays. The tab's menu has both, and r retries.
+    /// </summary>
+    private void FitStatusLinks()
+    {
+        StatusEditSession.Visibility = Visibility.Visible;
+        StatusReconnect.Visibility = Visibility.Visible;
+        if (StatusLinks.Visibility != Visibility.Visible || StatusStop.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        // The tab's width, not the bar's: the bar grows with what does not fit in it.
+        double room = Surface.ActualWidth - StatusBar.Margin.Left - StatusBar.Margin.Right - (_findOpen ? FindBar.LeastWidth : 0);
+        foreach (Button button in new[] { StatusEditSession, StatusReconnect })
+        {
+            StatusLinks.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (StatusLinks.DesiredSize.Width <= room)
+            {
+                return;
+            }
+
+            button.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void Surface_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        SaveOffer_Room(sender, e);
+        FitStatusLinks();
+    }
+
+    /// <summary>The find bar's own width is known only once it was laid out.</summary>
+    private void FindBar_SizeChanged(object sender, SizeChangedEventArgs e) => FitStatusLinks();
 
     /// <summary>
     /// The card's text as runs: plain text in the card's own colour, each list
@@ -2958,6 +3015,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     private void StatusEditSession_Click(object sender, RoutedEventArgs e) => ShowForm();
+
+    private void StatusStop_Click(object sender, RoutedEventArgs e) => StopWaitingToReconnect();
 
     /// <summary>
     /// A changed host key, after its failure line: the stored and the new
@@ -3174,6 +3233,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         OwnWindowCheck.IsChecked = session.OwnWindow;
         _passwordStateOf = session;
         UpdatePasswordState(session);
+        UpdateProxyPasswordState(); // also when the proxy is the same: Save may have kept a password for it
         UpdateHostKeyState();
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
@@ -3265,14 +3325,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // Not to be read just now: nothing is said, as with no entries.
         }
 
-        string forget = IsRdp ? ForgetCertificate : "Forget host keys";
+        string forget = IsRdp ? ForgetCertificate : "Forget Host Keys";
         ForgetHostKeysButton.Content = forget;
         AutomationProperties.SetName(ForgetHostKeysButton, forget);
         HostKeyState.Text = known;
         HostKeyStateRow.Visibility = known.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private const string ForgetCertificate = "Forget certificate";
+    private const string ForgetCertificate = "Forget Certificate";
 
     /// <summary>The form's remote desktop and its jump host's address, as a certificate is pinned for them (PLAN.md 3.13).</summary>
     private bool TryPinnedTarget(out string host, out int port, out string jumpHost, out int jumpPort)
@@ -3323,7 +3383,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
     {
         string path = KnownHostsPath;
-        bool stillKnown = false;
         Action forget;
         if (TryPinnedTarget(out string rdpHost, out int rdpPort, out string jumpHost, out int jumpPort))
         {
@@ -3332,11 +3391,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         else if (TryHostKeyTarget(out string host, out int port))
         {
-            forget = () =>
-            {
-                _ = KnownHosts.For(path).Remove(host, port);
-                stillKnown = KnownHosts.For(path).KnownTypes(host, port).Count > 0;
-            };
+            forget = () => KnownHosts.For(path).Remove(host, port);
         }
         else
         {
@@ -3354,10 +3409,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         UpdateHostKeyState();
-        if (stillKnown)
-        {
-            ShowMessage("a pattern in known_hosts still names this host · remove it in the file", "Warn");
-        }
     }
 
     private void TerminalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
@@ -4399,7 +4450,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string value = string.IsNullOrWhiteSpace(path) ? DefaultKey : path.Trim();
         if (!choices.Contains(value))
         {
-            // Above New key…, which stays last (PLAN.md 2.3).
+            // Above New Key…, which stays last (PLAN.md 2.3).
             int newKey = choices.IndexOf(KeyChoices.NewKey);
             choices.Insert(newKey >= 0 ? newKey : choices.Count, value);
         }
@@ -4412,7 +4463,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         combo?.SelectedItem is string value && value != DefaultKey ? value : string.Empty;
 
     /// <summary>
-    /// The key list's New key… (PLAN.md 2.3): the new key box as a page of
+    /// The key list's New Key… (PLAN.md 2.3): the new key box as a page of
     /// the connection dialog; a made key is picked in the list, nothing saved.
     /// </summary>
     private void OpenNewKey()
@@ -4456,7 +4507,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// Install Public Key… from the tab menu (PLAN.md 2.3): the install box
-    /// over the window, the key list with New key… as a page of it.
+    /// over the window, the key list with New Key… as a page of it.
     /// </summary>
     internal void InstallPublicKeyFromMenu()
     {
@@ -4664,6 +4715,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.ShellEndedAtOnce -= OnShellEndedAtOnce;
             live.ForwardsChanged -= OnForwardsChanged;
             live.AgentSignatureUsed -= OnAgentSignatureUsed;
+            live.ChannelRefused -= OnChannelRefused;
             live.Backlog.Full -= OnBacklogFull;
         }
 
@@ -4887,6 +4939,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             old.DataReceived -= NoteShellFirstOutput;
             old.ForwardsChanged -= OnForwardsChanged;
             old.AgentSignatureUsed -= OnAgentSignatureUsed;
+            old.ChannelRefused -= OnChannelRefused;
             old.Backlog.Full -= OnBacklogFull;
         }
 
@@ -5848,6 +5901,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _sharedWith = string.Empty;
         _session = session;
         session.AgentSignatureUsed += OnAgentSignatureUsed;
+        session.ChannelRefused += OnChannelRefused;
         session.ForwardsChanged += OnForwardsChanged;
         _tabForwards = forwards;
         _connectedAt = Stopwatch.GetTimestamp();
@@ -6208,6 +6262,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         HideSaveOffer();
         FocusTerminal();
+    }
+
+    /// <summary>The offer stands and can be answered: not while its Never is being written.</summary>
+    internal bool OffersToSavePassword => SaveOffer is { Visibility: Visibility.Visible, IsEnabled: true };
+
+    internal void SavePasswordFromMenu()
+    {
+        if (OffersToSavePassword) // it may have gone while the menu was open
+        {
+            SaveOfferSave_Click(SaveOfferSave, new RoutedEventArgs());
+        }
     }
 
     private void SaveOfferNotNow_Click(object sender, RoutedEventArgs e)
@@ -7589,7 +7654,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
               $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n" +
               "This is expected only if the server's keys were changed on purpose.";
         text += question.NotSaved ? "\r\n" + KeyNotSaved : string.Empty;
-        var accept = new MessageButton(question.NotSaved ? "Accept" : "Accept and save", "RdpHostKeyAccept");
+        var accept = new MessageButton(question.NotSaved ? "Accept" : "Accept and Save", "RdpHostKeyAccept");
         var page = new MessagePage("RdpHostKey", MessageIcon.None, string.Empty, text,
             [accept, new MessageButton("Cancel", "RdpHostKeyCancel", IsDefault: true, IsCancel: true)]);
         var dialog = new ModalDialog(owner, page, "rdp host key", "RdpHostKeyDialog");
@@ -7976,7 +8041,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>
     /// The password state under the row for a named session:
     /// <c>saved · leave empty to use it</c> with Forget, or
-    /// <c>never offered</c> with ask again. Never is independent of the auth
+    /// <c>never offered</c> with Ask Again. Never is independent of the auth
     /// method, so a mark made by a key session's password fallback still has
     /// its undo. Both buttons show when a password is saved and the target is
     /// also marked never. An ssh session with another method says so when a
@@ -8022,6 +8087,68 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         SavePasswordCheck.IsChecked = false;
         UpdatePasswordState(_linkedSession ?? new SavedSession());
+    }
+
+    /// <summary>What the last look for the typed proxy's password found.</summary>
+    private bool _proxyPasswordSaved;
+    private int _proxyPasswordLook;
+
+    /// <summary>The Credential Manager name of the password of the proxy in the form; null when it has no user.</summary>
+    private string? FormProxyTarget() =>
+        ProxySetting.TryParse(ProxyField.Text, out ProxySetting? proxy, out _) && proxy is { User.Length: > 0 } ? proxy.CredentialTarget : null;
+
+    private void ProxyField_TextChanged(object sender, TextChangedEventArgs e) => UpdateProxyPasswordState();
+
+    private void ProxyPasswordField_PasswordChanged(object sender, RoutedEventArgs e) => ShowProxyPasswordState();
+
+    /// <summary>
+    /// Whether a password is saved for the proxy as it stands in the form (PLAN.md 3.8). Asked
+    /// beside the window's thread, since it is asked at every key typed there; only the last answer counts.
+    /// </summary>
+    private async void UpdateProxyPasswordState()
+    {
+        int look = ++_proxyPasswordLook;
+        _proxyPasswordSaved = false; // what was found was for another proxy, or from before
+        ShowProxyPasswordState();
+        if (FormProxyTarget() is not { } target)
+        {
+            return;
+        }
+
+        bool saved = await Task.Run(() => SavedPasswords.Exists(target));
+        if (look == _proxyPasswordLook)
+        {
+            _proxyPasswordSaved = saved;
+            ShowProxyPasswordState();
+        }
+    }
+
+    /// <summary>The words in the empty box, for a screen reader the box's help, and Forget.</summary>
+    private void ShowProxyPasswordState()
+    {
+        using SecureString typed = ProxyPasswordField.SecurePassword; // not Password: only its length is asked
+        bool hint = _proxyPasswordSaved && typed.Length == 0;
+        ProxyPasswordHint.Visibility = hint ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetHelpText(ProxyPasswordField, hint ? ProxyPasswordHint.Text : string.Empty); // empty: its tooltip
+        ForgetProxyPasswordButton.Visibility = _proxyPasswordSaved ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ForgetProxyPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (FormProxyTarget() is { } target)
+        {
+            try
+            {
+                SavedPasswords.Delete(target);
+            }
+            catch (Win32Exception ex)
+            {
+                ShowMessage($"the saved password could not be forgotten: {ex.Message}", "Bad");
+                return;
+            }
+        }
+
+        UpdateProxyPasswordState();
     }
 
     private void AskAgainButton_Click(object sender, RoutedEventArgs e)
@@ -8443,7 +8570,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>
     /// Pastes the clipboard as typed input, inside bracketed-paste markers when
     /// the program asked for them (the native control's own paste does not).
-    /// Text with a line break opens the paste box first, at
+    /// Text with a line break, unless it is so long that it is only asked
+    /// about, opens the paste box first, at
     /// <paramref name="point"/> (terminal client pixels) or the top left.
     /// </summary>
     private void Paste(IntPtr point = default)
@@ -8883,7 +9011,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <item>Tab and Shift+Tab go to the server, never to WPF's focus
     /// navigation;</item>
     /// <item>so do the arrow keys, Home, End, Page Up and Page Down, handed
-    /// straight to the control so its own encoding is kept;</item>
+    /// straight to the control so its own encoding is kept; Shift with a Page
+    /// key scrolls the history instead, but not on the alternate screen;</item>
     /// <item>double-click and Shift+click copy the word at the settings' word
     /// delimiters; a drag (Shift+drag in a program that takes the mouse) copies
     /// a fresh selection, never an extension of an earlier one.</item>
@@ -8946,6 +9075,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             KeyMap map = AppSettings.Current.KeyMap;
             int virtualKey = (int)(long)msg.wParam;
+            bool scrollUp = map.Matches(KeyCommand.ScrollPageUp, virtualKey, Keyboard.Modifiers);
+            bool scrolls = scrollUp || map.Matches(KeyCommand.ScrollPageDown, virtualKey, Keyboard.Modifiers);
 
             // The native control also handles Shift+Insert and Ctrl+Shift+V;
             // send paste's keys (the Keyboard page's) through the filtered app
@@ -8958,10 +9089,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 TraceTerminalKey("filter", msg, "handled-paste", before, ScrolledBack());
             }
 
+            // The history a page up or down. On the alternate screen the key is
+            // the program's, as any other below.
+            else if (scrolls && CanScrollHistory)
+            {
+                handled = true;
+                ScrollPage(scrollUp);
+                TraceTerminalKey("filter", msg, "handled-scroll", before, ScrolledBack());
+            }
+
             // The window's keys (the Keyboard page's, PLAN.md 5) are the app's:
             // left unhandled, WPF gives them to the window, never the shell.
             // Before Tab and the arrows, which a changed key may use.
-            else if (map.IsEverywhere(virtualKey, Keyboard.Modifiers))
+            else if (!scrolls && map.IsEverywhere(virtualKey, Keyboard.Modifiers))
             {
                 TraceTerminalKey("filter", msg, "pass-app-key", before, ScrolledBack());
             }
@@ -10119,6 +10259,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 session.ForwardsChanged -= OnForwardsChanged;
                 session.AgentSignatureUsed -= OnAgentSignatureUsed;
+                session.ChannelRefused -= OnChannelRefused;
             }
 
             _bridge.Shell = null;
@@ -10217,7 +10358,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         TimeSpan first = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
         SetBadge("retrying", AccBrush);
-        ShowNotice($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now]\r\n");
+        ShowNotice($"\r\n[connection lost: {reason} · reconnecting in {Describe(first)} · r retries now · Escape stops]\r\n");
         SetStatus($"disconnected · {reason} · reconnecting in {Describe(first)}", BadBrush);
         ScheduleRetry();
     }
@@ -10241,6 +10382,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             await RetryAsync();
         };
         _retryTimer.Start();
+        ShowStatusLinks(!IsFormShown); // the attempt before took them away; the form's Cancel shows them
     }
 
     private async Task RetryAsync()
@@ -10359,6 +10501,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _awaitingReconnect = false;
     }
 
+    /// <summary>Escape and Stop while the tab waits for its next attempt: it ends, and r and Reconnect still work.</summary>
+    private void StopWaitingToReconnect()
+    {
+        if (_retryTimer is null || !_awaitingReconnect || _connecting || IsConnected)
+        {
+            return;
+        }
+
+        ShowNotice("[reconnect stopped · press r to retry]\r\n");
+        ShowEnded("reconnect stopped · press r to reconnect", "closed", DimBrush);
+    }
+
     /// <summary><c>r</c> reconnects now (and starts the schedule and the give-up time again); Escape gives up.</summary>
     private void OnInputWithoutSession(string text)
     {
@@ -10376,13 +10530,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             if (text == "\u001b")
             {
-                if (_retryTimer is null)
-                {
-                    return;
-                }
-
-                ShowNotice("[reconnect stopped · press r to retry]\r\n");
-                ShowEnded("reconnect stopped · press r to reconnect", "closed", DimBrush);
+                StopWaitingToReconnect();
             }
             else if (text is "r" or "R")
             {
@@ -10687,7 +10835,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void UpdateConnectedStatus()
+    /// <param name="keepPassingWord">A passing word stays for its time; the new line stands under it.</param>
+    private void UpdateConnectedStatus(bool keepPassingWord = false)
     {
         if (_local is { } local)
         {
@@ -10757,6 +10906,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         Brush brush = warnings.Length > 0 || (session.HasShell && (session.AgentForwardingAsked || _x11Asked is not null)) || _delegationAsked
             ? WarnBrush
             : DimBrush;
+        if (keepPassingWord && _underPassingWord is not null)
+        {
+            _underPassingWord = (visible, brush, full);
+            return;
+        }
+
         SetStatus(visible, brush, full);
     }
 
@@ -10764,7 +10919,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// Asks before a forwarded signature (PLAN.md 3.10): the question is posted
     /// in this tab's card from the agent channel's thread, which waits for the
     /// answer; 60 s without one is a deny, and so is the end of the program that
-    /// asked. "Allow for this connection" stops the asking until the connection ends.
+    /// asked. "Allow for This Connection" stops the asking until the connection ends.
     /// </summary>
     private bool AskAgentSign(Session session, SignQuestion question)
     {
@@ -10790,7 +10945,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             OnCancel = () => answer.TrySetResult(false),
             More =
             [
-                new QuestionChoice("Allow for this connection", () =>
+                new QuestionChoice("Allow for This Connection", () =>
                 {
                     if (AppSettings.Current.AgentForwarding)
                     {
@@ -10884,11 +11039,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
                     if (!_disposed)
                     {
-                        Dispatcher.BeginInvoke(new Action(UpdateConnectedStatus), DispatcherPriority.Background);
+                        // Programs busy with the agent raise the count all the time: a word that one was refused outlasts it.
+                        Dispatcher.BeginInvoke(() => UpdateConnectedStatus(keepPassingWord: true), DispatcherPriority.Background);
                     }
                 },
                 TaskScheduler.Default);
         }
+    }
+
+    /// <summary>Too many agent or X11 connections at once: said in passing, in a hidden tab once it is shown (PLAN.md 3.10).</summary>
+    private void OnChannelRefused(string word) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+    {
+        if (_disposed || _session is not { } session)
+        {
+            return;
+        }
+
+        _unseenRefusal = (session, word);
+        if (IsShown)
+        {
+            SayUnseenRefusal();
+        }
+    });
+
+    private (Session Session, string Word)? _unseenRefusal;
+
+    private void SayUnseenRefusal()
+    {
+        if (_unseenRefusal is var (session, word) && session == _session)
+        {
+            SayInPassing(word);
+        }
+
+        _unseenRefusal = null;
     }
 
     /// <summary>One rebuild per burst of refusals: a browser opens many connections at once.</summary>
@@ -11526,6 +11709,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             TraceWpfKey(e, copy ? "handled-copy" : "handled-paste", before, ScrolledBack());
+            return;
+        }
+
+        // In the terminal itself FilterTerminalMessage has the scroll keys.
+        if (FindBar.IsKeyboardFocusWithin && CanScrollHistory &&
+            (keys.Matches(KeyCommand.ScrollPageUp, e) || keys.Matches(KeyCommand.ScrollPageDown, e)))
+        {
+            e.Handled = true;
+            ScrollPage(keys.Matches(KeyCommand.ScrollPageUp, e));
+            TraceWpfKey(e, "handled-scroll", before, ScrolledBack());
             return;
         }
 

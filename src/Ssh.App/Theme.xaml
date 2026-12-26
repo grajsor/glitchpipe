@@ -1174,7 +1174,7 @@
         </Setter>
     </Style>
 
-    <!-- The key list's items (PLAN.md 2.3): as any list item, and New key…,
+    <!-- The key list's items (PLAN.md 2.3): as any list item, and New Key…,
          the last, under a line in the accent colour. -->
     <Style x:Key="KeyListItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
         <Setter Property="Template">
@@ -1206,7 +1206,7 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
                         </Trigger>
-                        <!-- High contrast: the text on a highlighted or selected item takes SelFg, over New key…'s Acc. -->
+                        <!-- High contrast: the text on a highlighted or selected item takes SelFg, over New Key…'s Acc. -->
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
@@ -1868,6 +1868,20 @@
         </Style.Triggers>
     </Style>
 
+    <!-- The heading a file pane is sorted by (PLAN.md 7.1): in a column dragged narrow the word is cut, not the arrow. -->
+    <DataTemplate x:Key="FileHeadingUp">
+        <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text=" ↑" Foreground="{StaticResource Fg}" />
+            <TextBlock Text="{Binding}" />
+        </DockPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="FileHeadingDown">
+        <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text=" ↓" Foreground="{StaticResource Fg}" />
+            <TextBlock Text="{Binding}" />
+        </DockPanel>
+    </DataTemplate>
+
     <!-- A file pane's headings: the sessions list's, on the card's colour. -->
     <Style x:Key="FileHeading" TargetType="GridViewColumnHeader" BasedOn="{StaticResource SessionsGridViewHeader}">
         <Setter Property="Background" Value="Transparent" />
@@ -1876,6 +1890,13 @@
         <Style.Triggers>
             <Trigger Property="Role" Value="Padding">
                 <Setter Property="BorderThickness" Value="0,0,0,1" />
+            </Trigger>
+            <!-- The arrow in words, for a screen reader. -->
+            <Trigger Property="ContentTemplate" Value="{StaticResource FileHeadingUp}">
+                <Setter Property="AutomationProperties.ItemStatus" Value="sorted ascending" />
+            </Trigger>
+            <Trigger Property="ContentTemplate" Value="{StaticResource FileHeadingDown}">
+                <Setter Property="AutomationProperties.ItemStatus" Value="sorted descending" />
             </Trigger>
         </Style.Triggers>
     </Style>

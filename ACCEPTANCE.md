@@ -1,7 +1,7 @@
 # ACCEPTANCE.md
 
 Every behaviour in [PLAN.md](PLAN.md), and the test that proves it. Almost all
-of it is automated; the list at the end needs a person.
+of it is automated; the two lists at the end need a person.
 
 The acceptance tests start the real `Ssh.App.exe` against the sshd fixture
 (WSL, or the container with `SSH_FIXTURE_REMOTE`) and work through UI
@@ -83,10 +83,10 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | An encrypted key asks for its passphrase in place; wrong → `wrong passphrase for the key`; right → connected | `An_unlocked_key_is_reused_and_asked_in_place` |
 | An encrypted key opened outside the form asks `Enter passphrase for ssh-fixture:` in its terminal; the passphrase is not in the scrollback and never offered for saving | `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
 | A saved password session without a stored password asks in its terminal, not the form: `Please enter login information…`, `Username:`, `Password:`; the terminal has the keyboard; a typed password is not in the scrollback or key trace; no user asks `Username:` first and the status line says `connecting to <host>:<port>` with no bare `@`; Escape prints `^C` and ends the tab with Reconnect; a form Connect still asks in the form | `A_saved_password_is_asked_or_used`, `A_typed_password_is_not_traced_or_shown`, `A_refused_password_or_no_user_asks_in_the_terminal`, `A_closed_port_asks_no_password` |
-| A password typed in the terminal is offered for saving after the login (`save the password for user@host?`), right of the status text inside the bar, terminal keeping the keyboard; Save writes it, Not now saves nothing, Never writes the target to `settings.json` and saves nothing (a reconnect is not offered again); a passphrase is never offered | `The_save_offer_saves_only_after_a_login`, `Never_stops_the_save_offer_for_that_user_and_host`, `A_saved_password_is_asked_or_used`, `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
+| A password typed in the terminal is offered for saving after the login (`save the password for user@host?`), right of the status text inside the bar, terminal keeping the keyboard; Save writes it, Not Now saves nothing, Never writes the target to `settings.json` and saves nothing (a reconnect is not offered again); a passphrase is never offered | `The_save_offer_saves_only_after_a_login`, `Never_stops_the_save_offer_for_that_user_and_host`, `A_saved_password_is_asked_or_used`, `An_encrypted_key_asks_its_passphrase_in_the_terminal` |
 | The never list is case-insensitive and one entry per target; port 22 and :2222 differ; a missing, null or wrong-typed `neverOfferSave` reads empty and the rest of the settings file still loads | `AppSettingsTests.The_never_list_reads_writes_and_ignores_case`, `AppSettingsTests.A_bad_never_list_reads_as_empty` |
-| `Forget saved password` deletes the stored password at once (before Save), clears `save password` and the saved state of every session with that target the button sits in the value column below the password field | `The_editor_forgets_a_saved_password_at_once` |
-| A never-offered target's editor shows `never offered` and `ask again` (also for a saved key session whose password fallback marked it); ask again removes the target from `settings.json` and the next login offers Save again | `Never_stops_the_save_offer_for_that_user_and_host` |
+| `Forget Saved Password` deletes the stored password at once (before Save), clears `save password` and the saved state of every session with that target the button sits in the value column below the password field | `The_editor_forgets_a_saved_password_at_once` |
+| A never-offered target's editor shows `never offered` and `Ask Again` (also for a saved key session whose password fallback marked it); Ask Again removes the target from `settings.json` and the next login offers Save again | `Never_stops_the_save_offer_for_that_user_and_host` |
 | A failed `settings.json` write from Never reports `settings could not be saved`, keeps the app and the offer, and stores nothing | `A_settings_write_failure_keeps_the_offer_and_the_app` |
 | A lost typed-password session asks for the password to reconnect in its terminal and keeps its old output | `Five_tabs_and_a_server_going_away` (rewritten) |
 | A closed port fails before any question: no `Password:` before the server answers, the ended tab offers Reconnect, a later form Connect says `password is empty` with no login attempt | `A_closed_port_asks_no_password` |
@@ -132,20 +132,20 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
 | One window per user: a second start with a saved name opens it in the running window and exits 0; `--new` opens the dialog; `--drawer` the drawer; no arguments only brings it forward | `A_second_start_opens_its_session_in_the_running_window`, `A_second_start_goes_to_the_last_window_or_the_form` |
 | A start deletes an unpacked copy of the app in `%TEMP%\.net\Ssh.App` that no one has started for a day | `A_start_deletes_an_old_unpacked_copy_of_the_app` |
-| The jump list: `Saved Sessions`, `Quick Connect`, the favorites under `Favorites` first in the drawer's order (an RDP favorite as `name (rdp)`), and under `Recent` the five latest non-favorite saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
+| The jump list: `Saved Sessions…`, `Quick Connect…`, the favourites under `Favourites` first in the drawer's order (an RDP favourite as `name (rdp)`), and under `Recent` the five latest non-favourite saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `Command_line_errors_end_their_tabs_without_dialogs`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `The_form_connects_refuses_and_asks` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s), the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
 | Closing a tab while the server floods it keeps the app up, twice over | `Connected_tab_paste_box_scrolling_and_cursor` |
 | The drawer lists folders and their counts, sessions without a folder first, `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
-| The row menu: Open, Open in New Tab (always a tab), Edit (dialog filled in, no tab, no connect), Duplicate (`NAME (2)`, selected), Favorite (writes at once; a duplicate is not a favorite), Delete asked in the drawer's message line, Cancel the default, Escape keeping it | `Drawer_row_menu_keyboard_names_and_filter`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
-| Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply has the new shade | `Context_menus_use_the_theme_and_name_their_shortcuts` |
+| The row menu: Open, Open in New Tab (always a tab), Edit… (dialog filled in, no tab, no connect), Duplicate (`NAME (2)`, selected), Favourite (writes at once; a duplicate is not a favourite), Delete asked in the drawer's message line, Cancel the default, Escape keeping it | `Drawer_row_menu_keyboard_names_and_filter`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
+| Edit…, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply has the new shade | `Context_menus_use_the_theme_and_name_their_shortcuts` |
 | Every brush and gradient in the theme takes its colour from the palette's table, Theme.xaml holds no colour literal, and every theme has every token | `ThemeTests.Every_colour_comes_from_the_palette` |
 | High contrast maps every token to one of Windows' five system colours | `ThemeTests.High_contrast_maps_every_token_to_a_system_colour` |
 | A press anywhere on a closed list opens it, not only on the chevron; an editable list keeps its text for typing and opens from the chevron | `ThemeTests.A_press_anywhere_on_a_closed_list_opens_it` |
 | The window's one `≡` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
-| The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All and Reset Screen and Scrollback on a terminal, the tab items and About on an RDP tab, no tab items with no tab (Layouts, Sessions, New Window, Settings, About, Exit); 5 separators on a connected tab, none leading, trailing or doubled; About opens a 440-wide box (maker, version, build's local date and time, exe, runtime, running time), Escape closes it | `The_tab_menu_shows_only_what_applies` |
-| A pill's menu key opens the tab menu's part for that tab (Copy to Layouts, 3 separators; Sessions, New Window, Settings, About and Exit are in ≡ only); Duplicate Tab acts on the pill's tab without switching to it, Forwards… makes it active and shows its forwards | `The_pill_menu_is_the_tab_menu_and_selects_all` |
+| The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All and Reset Screen and Scrollback on a terminal, the tab items and About on an RDP tab, no tab items with no tab (Layouts, Sessions, New Window, Settings…, About, Exit); 5 separators on a connected tab, none leading, trailing or doubled; About opens a 440-wide box (maker, version, build's local date and time, exe, runtime, running time), Escape closes it | `The_tab_menu_shows_only_what_applies` |
+| A pill's menu key opens the tab menu's part for that tab (Copy to Layouts, 3 separators; Sessions, New Window, Settings…, About and Exit are in ≡ only); Duplicate Tab acts on the pill's tab without switching to it, Forwards… makes it active and shows its forwards | `The_pill_menu_is_the_tab_menu_and_selects_all` |
 | The Forwards card closes when the keyboard switches tabs (Ctrl+Tab), so it never acts on a tab the user is not looking at | `Forwards_warn_refuse_and_the_card_follows_the_tab` |
 | The Forwards card updates a row in place: with that row's Remove focused, the row turning `target refused` keeps the keyboard on the same Remove. Remove disables itself while its removal runs (code only: UI Automation cannot order two clicks against it) | `Forwards_warn_refuse_and_the_card_follows_the_tab` |
 | A saved session whose `forwards` holds a line twice shows two rows in the card (one `listening`, one `failed: …`), and the card still adds and closes after a refresh carrying the pair | `Saved_forwards_are_listed_and_saved_exactly` |
@@ -168,7 +168,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A shared tab's `Forwards…` is disabled with `forwards belong to <first title>` | `Duplicate_opens_a_second_shell_on_the_same_connection` |
 | A refused extra shell falls back to a new connection with `new connection: …` (two `Connection from`) | `Duplicate_falls_back_and_keeps_the_note` |
 | An ended SSH tab keeps its terminal and scrollback and shows Reconnect and Edit Session…; Reconnect reconnects, Edit Session… opens the dialog for that tab, and an ended background tab opens no dialog | `An_ended_tab_keeps_its_terminal_and_offers_reconnect`, `A_background_tab_ending_opens_no_dialog` |
-| Closing the last connected tab leaves the empty state (`no connections`, New Connection, Saved Sessions) and the app does not quit | `Closing_the_last_tab_leaves_the_empty_state` |
+| Closing the last connected tab leaves the empty state (`no connections`, New Connection…, Saved Sessions…) and the app does not quit | `Closing_the_last_tab_leaves_the_empty_state` |
 | Dragging a pill reorders the tabs and the window's own order (closing picks the new neighbour); past the end it lands first or last; a drag does not select; a press on × that moves reorders nothing; click then hover along the strip drags nothing; a tab closed while a pill is held ends the drag, app up | `Tab_pills_reorder_by_dragging` |
 | Many tabs: pill titles shrink evenly down to 40 DIP, then the strip scrolls keeping the active pill in view; `+` stays inside the window, left of the caption buttons, at 13 tabs, 1278 × 800 and 900 × 520 | `Many_tabs_keep_the_new_tab_button_reachable` |
 | A tab's question hangs in a card under that pill and names the tab; every pill stays visible, the card is below the header and inside the window, the clicked × is not inside it, it follows a window move; the window's own question hangs at the right under the caption buttons | `A_tab_question_hangs_under_its_pill_and_names_it` |
@@ -176,7 +176,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Double-click the header's empty part (build VM only, RealInput): the window maximizes, then restores | `A_real_double_click_on_the_caption_maximizes_and_restores` |
 | Two questions wait their turn: the first stays on the card, its pill says `question open`; the second opens at once, the first shows `question waiting` and a `?` mark; the same question twice does not queue; answering the second brings the first back; cancelling both leaves the tabs and no mark | `Questions_wait_their_turn` |
 | A question card hides while Settings' modal disables the window and comes back, with the same question, when Settings closes; no question shows behind the dialog | `A_question_waits_behind_a_modal_dialog` |
-| A background SSH tab that prints on its normal screen marks its pill `off · new output` with a blue exclamation point; a quiet connected tab shows a green checkmark; the active tab stays `on`, `off` when not the marked one; activating the marked tab clears it; alternate-screen redraws do not mark it | `A_background_tab_shows_new_output` |
+| A background SSH tab that prints on its normal screen marks its pill `off · new output` with a blue exclamation point; a quiet connected tab shows a green checkmark; the active tab stays `on`, `off` when not the marked one; activating the marked tab clears it; alternate-screen redraws do not mark it; a bell shows the bell mark on a background pill, and in the active tab a flash that covers the whole terminal and is gone within a second | `A_background_tab_shows_new_output` |
 | The drawer opens from the app's icon in the header's corner over the running session (left edge, below the header, 300 DIP wide, content-area tall), closes with Escape and the corner, terminal gets the keyboard back; `+` opens the connection dialog, no tab; the session keeps its size, the server sees no WINCH | `Drawer_opens_over_a_session_without_resizing_it` |
 | A real click on `+` opens the connection dialog (build VM only) | `Real_input_clicks_a_button` |
 | An empty user with `ask` says `login as` and waits in the user field; with `Windows user` it is saved empty | `The_form_connects_refuses_and_asks` |
@@ -188,7 +188,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Every terminal type reaches `$TERM`; `COLORTERM=truecolor` is advertised | `LiveTests` |
 | A new default terminal size reaches a connected tab at once; a session's own size wins; the interface font is applied in place; a size of 99 is refused; `Ctrl`+wheel zooms | `Fonts_follow_the_settings_the_session_and_ctrl_wheel` |
 | The cursor's shape (block, underline, bar) and blink are settings; Apply changes a connected tab at once: a bar is a thin line at the cell's left, an underline at its bottom, steady with blink off; the two rows sit inside the card on the value column; a server cursor reset (ESC [ 0 q) brings back the setting's cursor | `Connected_tab_paste_box_scrolling_and_cursor`, `TerminalBridgeTests.A_cursor_reset_brings_back_the_settings_cursor` |
-| Keyword highlighting: the four lines parse (plain words, `/…/` with spaces, an unclosed `/` as a word) into the control's list in the scheme's bright red/yellow/green/cyan; whole words, case ignored, regex, a plain hit winning an overlap; nothing sent when off; a regex .NET cannot parse is refused with `highlight red: /…/ is not a valid regex (…)` | `KeywordHighlightTests` |
+| Keyword highlighting: the four lines parse (plain words, `/…/` with spaces, an unclosed `/` as a word) into the control's list in the scheme's bright red/yellow/green/cyan (Solarized Dark: the normal ones); whole words, case ignored, regex, a plain hit winning an overlap; nothing sent when off; a regex .NET cannot parse is refused with `highlight red: /…/ is not a valid regex (…)` | `KeywordHighlightTests` |
 | Keyword highlighting colours a whole word in the output red in a Campbell tab and not its substring `errors`, and turning Settings' `highlight` switch off removes the colour at once | `Keywords_are_coloured_in_the_output` |
 | A session marked `log`, or `Log to File` ticked on a connected SSH tab, writes one plain-text file per connection in the log folder, with the login header and the stop line; escape sequences and controls are gone, a second log is a second file, an unmarked session writes none | `A_session_logs_its_output_to_a_file`, `LogTextTests.Logs_are_plain_text_with_optional_timestamps` |
 | A log that reaches its size ends with `== continued in <file> ==` and continues in a new file whose header is followed by `== continued from <file> ==`; output lines whole and in order; the last file ends with the stop line | `SessionLogTests.A_full_log_continues_in_a_new_file` |
@@ -197,15 +197,15 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | With `reopenTabs` on, the tabs left at close come back after the startup sessions in their order, each session once (a duplicate's second shell is not a tab), the right-most active, all connecting; with it off only the startup tabs open | `The_last_tabs_reopen_when_asked` |
 | With `Send Input to All Tabs` on, typing in one connected SSH tab reaches every other not left out (pastes through each tab's own filter), a left-out tab gets nothing, mouse/focus reports and the terminal's own answers stay home, pills show the input mark and the status ` · input to N tabs`; leaving out and turning sending off stop it; a password typed at a login question reaches no other tab | `Typed_input_goes_to_every_tab_not_left_out`, `TerminalBridgeTests.Only_typed_input_is_user_input` |
 | The connected SSH status line leads with the host (and port when not 22) and keeps warnings and details; its HelpText carries the kex, cipher, full fingerprint, terminal type and grid, trimmed with `…` at the smallest window | `The_form_and_host_keys`, `Minimum_window_fits_the_connect_row_and_status_line` |
-| `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; Move to then Edit keeps all of it in the form | `The_form_advanced_proxy_and_cancel` |
+| `Show Advanced`: a bad environment line is refused; zlib, keepalive, a local forward and X11 reach the server; the status line shows `zlib`, the forward, X11 and the refused variable; Move To then Edit… keeps all of it in the form | `The_form_advanced_proxy_and_cancel` |
 | A forward bound beyond the default is shown with its bind; the form warns `exposed beyond this machine` for a non-loopback bind, and the status lists it; a loopback alias is shown without the warning | `Forwards_warn_refuse_and_the_card_follows_the_tab`, `PortForwardTests` |
 | The session form is on one grid: every value, checkbox and note starts at the value edge, except the inline `if empty` (right of the user field, on its row); fields are one of three widths (number 72, choice 200, name 336); the value column is 500, and host with port, font with size, key with `Browse…` and the forwards list end there; no field runs under the scroll bar at 1100 × 900 and 900 × 520; no label is clipped, also with Courier New; a 60-character jump host keeps its width; the form fits 900 × 520 without sideways scrolling, Connect in view | `The_form_and_its_forwards_fit_and_edit`; the grid itself by eye |
 | The connection form is a modal dialog over the window: as wide as the form grid, scroll bar gutter and padding (about 695), centred, titled like the form, Connect/Save/Save & Connect/Cancel pinned; the main window takes no input; it follows the window's move and resize and closes with Escape, Cancel or × | `LayoutTests.The_form_is_a_dialog_over_the_window`, `The_form_is_a_dialog_over_the_window` |
 | The dialog centres over the owner's real window rectangle, including a maximized owner, and the title is shown once (the form's own heading is hidden in the dialog) | `LayoutTests.The_form_is_a_dialog_over_the_window` |
 | A maximized window stops at the taskbar: its bottom is the work area plus the resize border, the close button keeps its gap to the work area's edge, and the window cannot be smaller than 900 × 520 | `The_maximized_window_stops_at_the_taskbar` |
 | Settings is a modal dialog over the window, the connection dialog's width, centred, titled `settings`, the main window taking no input; Escape closes it without saving; a posted click in the main window leaves it open | `Settings_is_a_dialog_over_the_window` |
-| The Settings form is on the same grid: every value starts at the value edge, the name/choice/number widths hold, number fields, tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart and the clipboard checkbox a row below, no label clipped; the Keyboard page keeps the dialog's size, its list scrolls, `Put back every key` is at the value edge, and at its top, middle and bottom every label starts in the label column, whole, and every key box runs the value column | by eye |
-| The drawer's filter is a form field's height; its actions are one row under the launch card on the card's edges (`New Connection` filling the width, then `⋯`), one height; `⋯` opens New Folder, Import…, Export… and Settings | by eye |
+| The Settings form is on the same grid: every value starts at the value edge, the name/choice/number widths hold, number fields, tab width and `Default` end at the value edge, the two copy checkboxes are a checkbox row apart and the clipboard checkbox a row below, no label clipped; the Keyboard page keeps the dialog's size, its list scrolls, `Put Back Every Key` is at the value edge, and at its top, middle and bottom every label starts in the label column, whole, and every key box runs the value column | by eye |
+| The drawer's filter is a form field's height; its actions are one row under the launch card on the card's edges (`New Connection…` filling the width, then `⋯`), one height; `⋯` opens New Folder…, Import…, Export… and Settings… | by eye |
 | Import and Export are on the form's grid: source (name) and folder (choice) start at the sheet's value edge, so do the export's `include`, `in the file` and `passphrase` rows and the notes; the two passphrase boxes are choice-wide from that edge; the table header has no bright pixel (no white resize handle) | by eye |
 | On an ended SSH tab the tab menu keeps every item in order, greys what needs a connection (`Send Command` included) and opens below the header, not over the tabs; the resize grip sizes the window from its bottom-right corner, the status line left of it is the window's own, and it is gone when maximized. Header sizes (40 high, 32 px tabs, `+` and `≡`) by eye | `An_ended_tab_greys_its_menu_and_the_grip_resizes` |
 | More tabs than fit: `‹` `›` appear between the pills and `+`, left of `≡`; the arrows walk the strip to either end, dimmed there but still enabled (a disabled arrow passed a double-click to the header, which maximized the window); none of the four buttons moves | `Many_tabs_scroll_with_fixed_arrows` |
@@ -218,14 +218,14 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | With agent forwarding off in Settings the form shows only `agent forwarding is off in Settings`; allowing it shows `forward agent` at once, and `every key in the agent` one box in under it, greyed until `forward agent` is on | `The_form_and_its_forwards_fit_and_edit` |
 | The rdp options are on the same grid, one form row apart, and switching ssh → rdp → ssh keeps every value at the value edge (the shared user row excepted) with no rows overlapping | by eye |
 | Every forward is a row in the form under `ports`, with its sentence and OpenSSH line (nine shapes: L/R/D, loopback and exposed bind, loopback and reached target, IPv6); none says `none`; an invalid line is refused by the editor with the parse error, no row added, Cancel keeps the form | `The_form_and_its_forwards_fit_and_edit`, `PortForwardTests.Describe_reads_each_forward_in_plain_words` |
-| `Edit forwards…` opens the one editor as a page of the dialog on a working copy: title `forwards · <session>`, one dialog only, rows without Open in browser, Cancel and Escape keep the form's list, Done copies it back, a second forward on the same listen endpoint is refused, Save writes the three lines | `The_form_and_its_forwards_fit_and_edit` |
+| `Edit Forwards…` opens the one editor as a page of the dialog on a working copy: title `forwards · <session>`, one dialog only, rows without Open in Browser, Cancel and Escape keep the form's list, Done copies it back, a second forward on the same listen endpoint is refused, Save writes the three lines | `The_form_and_its_forwards_fit_and_edit` |
 | The editor's rows keep every Remove inside the list, the list never scrolls sideways, each add label fits its column, and the target and the whole line end at the same right edge | by eye |
 | The editor keeps its buttons reachable at the smallest window: six forwards make the card taller than the dialog, so the card scrolls, `Done` comes into view and applies all six | `The_form_and_its_forwards_fit_and_edit` |
 | A connection through a forward whose target refuses says `fwd L <port>: target refused` once in the status line however many fail, reason in the tooltip; a later good connection clears it | `Forwards_warn_refuse_and_the_card_follows_the_tab`, `LiveTests.A_refused_target_is_named_and_cleared_by_a_good_connection`, `LiveTests.Many_refused_connections_name_the_forward_once` |
 | The Forwards card adds a local forward from the direction, port and target fields, shows its line and sentence before Add and `listening` after, carries traffic, opens `http://localhost:<port>/` through the link opener, removes it (row and listener go, status line follows), and disables Add when the session ends | `The_forwards_card_adds_removes_and_opens` |
-| A forward added in the card of a saved session's tab is in that session's `forwards` in `sessions.json` at once; an `environment` edited on disk meanwhile and every other session stay, and the card shows no Save and no unsaved note. With the file held the forward works, the card says `changes are for this tab only` and `Save to session` writes the tab's set | `Saved_forwards_are_listed_and_saved_exactly` |
+| A forward added in the card of a saved session's tab is in that session's `forwards` in `sessions.json` at once; an `environment` edited on disk meanwhile and every other session stay, and the card shows no Save and no unsaved note. With the file held the forward works, the card says `changes are for this tab only` and `Save to Session` writes the tab's set | `Saved_forwards_are_listed_and_saved_exactly` |
 | A duplicated tab with its own connection starts with the original's live set, and when a change of it could not be saved says `changes are for this tab only` against what the saved session holds on disk, and offers Save | `Duplicate_falls_back_and_keeps_the_note` |
-| A form-typed tab offers no Save to session after a change but says `changes are for this tab only` | `The_forwards_card_adds_removes_and_opens` |
+| A form-typed tab offers no Save to Session after a change but says `changes are for this tab only` | `The_forwards_card_adds_removes_and_opens` |
 | A reconnect restarts the tab's live set (a removed forward stays gone), starts with no refusal, and the new forward carries traffic; the form shows that set after a disconnect, and an edit there before Connect wins; a forward saved in a connected tab's form is still saved after the shell ended and another field was saved | `A_reconnect_restarts_the_tabs_set`, `LiveTests.A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it`, `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number`, `LiveTests.Adding_a_taken_port_is_refused_and_changes_nothing` |
 | A local and a remote forward may use the same port number: L listens here, R on the server, so neither refuses the other | `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number` |
 | An oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file` |
@@ -289,7 +289,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; no activity mark; closing it, the only tab, asks and leaves the empty state, app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
 | An RDP tab through an SSH jump: the jump's host key is checked first (asked in the tab's RDP host-key page if unknown), then the server's certificate is read through the tunnel and the first one asks `… · trust it?` in the header (pinned in `rdp_known_hosts`; one with another key asks `Replace`, Cancel ends `certificate changed · not connecting`; a pinned server whose certificate cannot be read is not connected to); the status ends `via modern (:port)` without `certificate not verified`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
-| An RDP tab's unknown jump-host key is asked in its own dialog: the authenticity line, Cancel default and focused, `Accept and save`/`Cancel` on one row bottom right; declining writes nothing and ends `host key for … was not trusted`, Reconnect asks again, accepting writes one `known_hosts` line | `An_rdp_tab_asks_an_unknown_jump_host_in_its_dialog` |
+| An RDP tab's unknown jump-host key is asked in its own dialog: the authenticity line, Cancel default and focused, `Accept and Save`/`Cancel` on one row bottom right; declining writes nothing and ends `host key for … was not trusted`, Reconnect asks again, accepting writes one `known_hosts` line | `An_rdp_tab_asks_an_unknown_jump_host_in_its_dialog` |
 | A background RDP tab whose jump host asks waits with `asks` on its pill and opens the key page only when it is shown | `A_background_rdp_tab_waits_with_its_jump_host_key` |
 | An RDP tab connected from its own form through a jump host gets the jump host's key and password pages over the form (the form steps aside for each) and connects | `An_rdp_tab_asks_an_unknown_jump_host_in_its_dialog` |
 | A jump host that logs in but refuses the tunnel to the RDP target: the tab says what the jump host said, not the control's `can't connect` | `An_rdp_tab_asks_its_jump_hosts_first` |
@@ -307,7 +307,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | With no editor set, a type Windows would run is edited (its `edit` action, else Notepad), a name without an extension (none, or one with a space in it) opens in Notepad, and every other type opens as Windows has it; `.bat`, `.cmd`, `.exe`, `.js`, `.vbs`, `.lnk`, `.msi`, `.sh`, `.py`, `.jar`, `.rdp`, `.searchconnector-ms`, `.diagcab` and `.msix` count as runnable on this PC, `.txt`, `.log`, `.conf` and `.json` do not; a batch viewer gets a server's file name quoted, and never one with `%` | `EditorLauncherTests` |
 | F5 opens the copy dialog and is answered with Enter; it copies the selected file both ways (`1 copied`, the bytes, the receiving list shows it); a file another program makes in this PC's folder shows without Ctrl+R, one the shell makes on the server shows when the file tab is shown again; a copy that would replace a file asks with `Overwrite`, `Skip`, `Overwrite All`, `Skip All`, `Overwrite Older` and `Cancel` on one row under the text; Skip says `1 skipped (already there)`, Overwrite copies the server's current bytes; Overwrite Older copies a folder's newer file and skips the older as `1 copied · 1 skipped (not newer)`; six files answered with Tab, Tab, Enter (Skip) quicker than the questions come are all left as they were | `F5_copies_both_ways` |
 | `Overwrite Older` replaces a file there only when the one copied is more than 2 s newer; 2 s, the same time, an older file and the same instant in local time are not newer, and the summary counts them as `not newer` | `FileRulesTests.Overwrite_older_replaces_only_a_newer_file` |
-| F7 makes a folder and F2 renames it; an existing name says `old: already there`; F8 asks (`delete old and everything in it from <host>? it cannot be undone`) under the file tab's pill; a changed selection says `the selection changed · nothing deleted`; Delete says `1 deleted`; F6 opens the move dialog, answered with Enter, and moves (`1 moved`); the right-click menu's New Folder opens the name field; a cancelled Save and Close keeps the file tab open and the next close question also offers `Close Without Saving`, which closes and lists the edit for the next start; logoff leaves `<N> edits were not saved to the server` with `Open Folder` for the next start, which keeps those copies however old they are, for a week from then; the window's close question asks about an unsent edit, its Save and Close uploads it | `The_file_keys_work` |
+| F7 makes a folder and F2 renames it; an existing name says `old: already there`; F8 asks (`delete old and everything in it from <host>? it cannot be undone`) under the file tab's pill; a changed selection says `the selection changed · nothing deleted`; Delete says `1 deleted`; F6 opens the move dialog, answered with Enter, and moves (`1 moved`); the right-click menu's New Folder… opens the name field; a cancelled Save and Close keeps the file tab open and the next close question also offers `Close Without Saving`, which closes and lists the edit for the next start; logoff leaves `<N> edits were not saved to the server` with `Open Folder` for the next start, which keeps those copies however old they are, for a week from then; the window's close question asks about an unsent edit, its Save and Close uploads it | `The_file_keys_work` |
 | A file deleted here is in the Recycle Bin (`System.Recycle.DeletedFrom`), not gone | `A_deleted_file_is_in_the_recycle_bin` |
 | A move leaves a skipped file and a changed original (counted as copied, not moved), deletes folders and links without following them; a link that replaced a folder is skipped by a move and removed by a delete; a name Windows cannot hold is skipped for copy, move and delete | `Moving_and_deleting` |
 | Synchronise replaces and deletes only what its list showed: a file that changed or came since is left and said as `changed meanwhile`, a folder with something new at any depth is not deleted, and when a copy failed nothing is deleted; the older of two files is never picked, nor a folder deleted that holds a link or could not be read | `FolderSyncTests` (this PC), `Moving_and_deleting` (the server) |
@@ -342,7 +342,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Reconnect on a failed RDP tab makes one attempt: no timed retries and no `reconnecting` wording, and the ended card's cause check connects once and sends nothing | `Rdp_reconnect_tries_once` |
 | A remote log-off ends the RDP tab `closed`, not `failed`, with Reconnect / Edit Session… | `Rdp_a_remote_log_off_closes_the_tab_quietly` |
 | A dropped SSH tunnel ends its RDP tab `failed` within 20 s as `jump host modern: …` (the jump client's last error), at most one `disconnected reason=` in the trace after the kill, and closes the local port | `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port` |
-| An ended RDP tab shows why in a card in the middle of its area, with Reconnect and Edit session; at the smallest window the card, reason and both buttons stay inside the tab area, buttons not overlapping; Escape leaves only the card (status-line buttons stay); reopening the session shows its own card; an SSH tab has none | `The_rdp_ended_card_fits`, `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port`, `A_refused_password_or_no_user_asks_in_the_terminal` |
+| An ended RDP tab shows why in a card in the middle of its area, with Reconnect and Edit Session…; at the smallest window the card, reason and both buttons stay inside the tab area, buttons not overlapping; Escape leaves only the card (status-line buttons stay); reopening the session shows its own card; an SSH tab has none | `The_rdp_ended_card_fits`, `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port`, `A_refused_password_or_no_user_asks_in_the_terminal` |
 | A `DOMAIN\user` RDP session finds its saved password (`ssh:rdp:DOMAIN\user@host:port`) and connects without asking | `An_rdp_domain_startup_session_connects_without_asking`, from the drawer `WindowsRdpTests.A_domain_user_finds_its_saved_password` |
 | A `DOMAIN\user` RDP startup session connects without asking | `An_rdp_domain_startup_session_connects_without_asking` |
 | Closing an RDP tab while its jump tunnel opens makes one connection to the jump host, leaves no tunnel or SSH connection, and the app stays up | `Closing_while_an_rdp_tunnel_opens_leaves_nothing_behind` |
@@ -363,13 +363,13 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
-| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Folder but not New Connection, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
-| Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Connection takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
+| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Folder… but not New Connection…, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
+| Edit… fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Connection… takes the picked row's folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
 | Alt+Up/Alt+Down move a session within its group and keep it selected; the order is written and survives a restart; at the edge it stays; a filter refuses with `clear the filter to move sessions`; on a folder the same keys move it among the folders, and the file keeps their order | `Alt_up_and_down_move_a_session_and_keep_it`, `A_folder_sorts_its_sessions_on_demand` |
 | A folder's menu sorts its sessions A–Z and Z–A, ignoring case; other rows keep their places | `A_folder_sorts_its_sessions_on_demand` |
 | A new session goes to the bottom of its folder | `A_new_session_goes_to_the_bottom` |
-| The form's key field lists `default`, the `id_*` files (not `.pub`) and `New key…` last; New key… offers the first free name, refuses passphrases that differ and picks the made key; a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
-| Settings closed with its × over the new key box: `New key…` opens it again on the next open | `New_key_opens_again_after_settings_closed_over_it` |
+| The form's key field lists `default`, the `id_*` files (not `.pub`) and `New Key…` last; New Key… offers the first free name, refuses passphrases that differ and picks the made key; a picked key is saved; password auth forgets it | `Connect_form_key_field_lists_default_and_keys` |
+| Settings closed with its × over the new key box: `New Key…` opens it again on the next open | `New_key_opens_again_after_settings_closed_over_it` |
 | A new ed25519 key reads back, with and without a passphrase, in SSH.NET and in OpenSSH's `ssh-keygen` as the key its `.pub` names; nothing is written over; the key file is the Windows user's alone; a wrong passphrase on an AES-GCM key asks again, and a damaged key says so | `KeyMakerTests.A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner` |
 | Install Public Key… over a live connection: the `.pub` line is cleaned and added once, a file without a final line break keeps its last line, a missing `~/.ssh` is made 700 with the file 600, and the key then logs in | `LiveTests.An_installed_public_key_logs_in` |
 | From a password session's tab menu, a key made in the install box is installed, Use key switches the saved session to it and forgets its unused password, and the session then logs in with the key | `Install_public_key_switches_a_password_session_to_its_key` |
@@ -393,8 +393,8 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Open uses the session's key, terminal and tab rules; it replaces an ended tab of another session in front (which closes with its scrollback) and adds a tab beside a connected one; Open in New Tab always adds; a password is still asked; reconnect keeps the terminal type | `Opening_a_session_connects_with_its_settings` |
 | A saved session with `open in its own window` opens in its own window and connects; opening it again while connected brings its window forward without a new tab or connection; after `exit` it reconnects in the same tab and keeps its scrollback; after closing its window a start for it alone reopens at the remembered place without an empty window, and the app's own place is kept in `window.json` | `A_session_with_its_own_window_opens_there_and_comes_back_to_its_place` |
 | The filter matches words over name, folder, host and user; a folder without matches hides, a collapsed one with a match opens, clearing restores the collapse state; `no session matches “zzz”` | `Drawer_row_menu_keyboard_names_and_filter` |
-| `+` is a launcher: with saved sessions it opens the drawer with the filter focused (typed Enter opens the first match in a new tab; Enter on no match does nothing, unless the filter is a target: then the empty line says `Enter connects to …` and Enter connects); New Connection opens the dialog; with none, `+` opens the dialog and no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
-| Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move to moves a session; rename (F2 and the menu, typed and Enter) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
+| `+` is a launcher: with saved sessions it opens the drawer with the filter focused (typed Enter opens the first match in a new tab; Enter on no match does nothing, unless the filter is a target that is not the address of just one saved session: then the empty line says `Enter connects to …` and Enter connects); New Connection… opens the dialog; with none, `+` opens the dialog and no drawer | `A_new_tab_opens_the_drawer_as_a_launcher` |
+| Folders: an empty one is created and survives a restart; an existing name selects that folder; a 41-character name is refused; Move To moves a session; rename (F2 and the menu, typed and Enter) and merge; Delete Folder ungroups without a question and loses no session or saved password; a collapsed folder stays collapsed when the drawer closes and opens | `Drawer_folders_create_move_rename_and_ungroup` |
 | Every control in the drawer, the Settings dialog and both sheets has an accessible name; Down/Left/Right/Enter/F2/Delete work in the tree; the drawer fits at 900 × 520 | `Drawer_row_menu_keyboard_names_and_filter` |
 | A focused checked checkbox shows an `Acc` ring outside its well; a checked one without focus has none | `ThemeTests.A_focused_checked_box_looks_different_from_a_checked_one`; the look by hand |
 | The status line, the header question and every message line (connection, drawer, settings, import, export) and the forwards card's error are polite live regions, announced once per changed text; a clear or a routine message lets the same message be announced again; a form error reaches the connection message line | `AccessibilityTests.Message_lines_are_polite_live_regions`, `AccessibilityTests.A_routine_message_lets_the_same_message_be_announced_again`, `A_closed_port_asks_no_password`; manual NVDA item |
@@ -413,7 +413,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Export and import through the dialogs: jump note, passphrase rules (always asked), a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; version 1/2 files, with passwords or plain, still import; the import passwords label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 2,000 limit (the method keeps its old name) | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad value is its default and the rest is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a default gives way to a changed key, and of two changed keys that clash one goes back to its default; `localProgram` defaults to empty, round-trips, and refuses control characters | `AppSettingsTests` |
-| Every command's default key (71 commands, unique names; 13 have none, such as Settings, Full Screen and Select All); `keys` read with unknown names and unreadable keys dropped and a clash costing one key, never the rest; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command, clashing with nothing, never matching (a cleared Shift+Tab is not everywhere any more, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
+| Every command's default key (73 commands, unique names; 13 have none, such as Settings, Full Screen and Select All); `keys` read with unknown names and unreadable keys dropped and a clash costing one key, never the rest; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command, clashing with nothing, never matching (a cleared Shift+Tab is not everywhere any more, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
 | The settings message after Save is on its own row, above the action row, not over the form | `Settings_keeps_its_actions_and_is_one_dialog` |
 
 ## Terminal
@@ -451,8 +451,8 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A full 9,001- and 32,000-line history scrolls to its exact oldest line (`w{L+2-(H+R)}` ± 2) and back to its exact newest row; a 40,000-line request keeps 32,767 rows (± 2) | `The_top_of_a_full_history_scrolls_and_selects`, `The_controls_buffer_stops_at_32767_rows` |
 | Clicking a tab shows that tab's terminal and hides the other's | `Connected_tab_clicks_and_double_clicks`, `Connected_tab_paste_box_scrolling_and_cursor` |
 | A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `Connected_tab_paste_box_scrolling_and_cursor` |
-| A paste over 1 MiB or 100,000 lines needs confirmation; the size and lines are reported, Cancel sends nothing, and Paste delivers all 2 MiB to the shell's `wc -c` | `Connected_tab_colours_double_clicks_and_paste_size`, `PasteFilterTests` |
-| The driver presses modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal; a chord that does nothing names its attach/state/focus/key evidence; `Shift+Tab` opens and closes the drawer from the window and from a connected terminal. On Settings → Keyboard: a field takes `Ctrl+Shift+Q` for close tab and marks the row with its `↺`; a clash is named at once and OK refuses it, showing the Keyboard page; `↺` puts a key back; OK saves only the changed key in `keys`, and from the terminal Ctrl+Shift+W no longer asks while Ctrl+Shift+Q does; Cancel saves nothing and the next open shows the saved keys; `Put back every key` and OK save no key and Ctrl+Shift+W asks again; Backspace in the sessions box sets `none` (marked), settings takes Ctrl+Shift+S, OK saves exactly those two in `keys`; from the terminal Shift+Tab no longer opens the drawer, Ctrl+Shift+S opens Settings, and the tab menu's Settings names Ctrl+Shift+S | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
+| A paste over 1 MiB or of 10,000 lines or more needs confirmation; the size and lines are reported, Cancel sends nothing, and Paste delivers all 2 MiB to the shell's `wc -c` | `Connected_tab_colours_double_clicks_and_paste_size`, `PasteFilterTests` |
+| The driver presses modifier chords without OS input, targeting the focused terminal; `Ctrl+Shift+PageDown/PageUp` moves the active tab from the terminal; a chord that does nothing names its attach/state/focus/key evidence; `Shift+Tab` opens and closes the drawer from the window and from a connected terminal. On Settings → Keyboard: a field takes `Ctrl+Shift+Q` for close tab and marks the row with its `↺`; a clash is named at once and OK refuses it, showing the Keyboard page; `↺` puts a key back; OK saves only the changed key in `keys`, and from the terminal Ctrl+Shift+W no longer asks while Ctrl+Shift+Q does; Cancel saves nothing and the next open shows the saved keys; `Put Back Every Key` and OK save no key and Ctrl+Shift+W asks again; Backspace in the sessions box sets `none` (marked), settings takes Ctrl+Shift+S, OK saves exactly those two in `keys`; from the terminal Shift+Tab no longer opens the drawer, Ctrl+Shift+S opens Settings, and the tab menu's Settings… names Ctrl+Shift+S | `A_chord_reaches_the_app_without_os_input`, `Tabs_move_with_ctrl_shift_page_keys` |
 | Agent forwarding is scoped to the session key by default; `every key in the agent` needs forwarding and is saved; the server sees one key or none; a slow agent never holds up the connection (the proxy answers off SSH.NET's receive thread) | `The_form_and_its_forwards_fit_and_edit`, `LiveTests.A_scoped_agent_offers_only_the_sessions_key`, `A_key_file_login_scoped_offers_nothing_the_agent_lacks`, `ScopedAgentTests` |
 | Mode tracking (mouse, SGR, bracketed paste, alternate screen), mouse encodings, UTF-8 split across reads, the paste filter; a bounded parameter buffer and a colour fast path | `TerminalBridgeTests` (`A_long_parameter_run_is_bounded`, `A_colour_sequence_is_not_buffered`, `A_long_DECSET_is_dropped_whole`) |
 | Activity is signalled once per transition, for text printed on the normal screen only: a flood raises one event; alternate-screen redraws and the app's own text raise none; a chunk that switches screens counts only its normal-screen text; a tab being watched raises nothing until it is left | `TerminalBridgeTests` (`Normal_screen_output_signals_activity_once`, `A_tab_being_watched_raises_nothing_until_it_is_left`, `Alternate_screen_output_is_not_activity`, `A_chunk_that_switches_screens_counts_only_text_on_the_normal_one`, `The_apps_own_text_is_not_activity`) |
@@ -536,6 +536,9 @@ as the jump host.
 
 ## By hand
 
+What a test proves in full is not here. Go through the first list before every
+release and through the parts of the second that the release changed.
+
 These need real OS input (modifier keys, a physical Shift, the file dialog), a
 different display or network setup, or your own servers. With the fixture up,
 its password is in `tests/sshd/out/password` and its keys are absolute paths
@@ -543,91 +546,61 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 `known_hosts` untouched, start the exe with
 `$env:SSH_KNOWN_HOSTS = "$env:TEMP\ssh-manual-known_hosts"`.
 
-- [ ] **Follow Windows live:** Settings → Personalization → Colors → app mode (Light/Dark) with `theme` `as Windows`: the app follows within a second; with `theme` `dark` or `light` it keeps the setting.
-- [ ] **A session's own window:** an RDP session with `open in its own window` from the taskbar menu: its window alone comes up; close it on another monitor and open it again: it is back there; with that monitor off it opens centred on the main screen; minimised and closed from the taskbar, it comes back at its old place; in full screen, its taskbar entry brings it forward still full screen; `Reconnect` in its tab's menu while connected logs in again in the same tab
-- [ ] **High contrast live:** Left Alt + Left Shift + Print Screen on and off, and Aquatic ↔ Desert: the app follows each time; the active pill has a 1 px `Acc` outline; a highlighted menu item with a check, `New key…`, a selected file row, a drawer row and folder, a focused launch card part, a drag over a folder and the no-folder bar, and a viewer selection all read (the launch card's `▶` may not: decoration).
-- [ ] **The light look:** every screen once in light: drawer, Settings' pages, connection form, file tab and viewer selection, forwards card, question card, a dev build's build-age label, an RDP and a local tab; the update pill (release builds only; a dev build shows `built … ago`) at the next release.
-- [ ] **Drag a tab to another group (7.12):** onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar marks the slot (between pills or after the last), no group box shows, the tab lands there; onto a group's middle it lands at the strip's end; onto a side that half is highlighted and the group splits; onto a side too small for the minimum nothing shows and the tab goes back.
-- [ ] **Drag a tab to another window (7.2):** onto the other window's strip (a 2 px `Acc` bar at the slot), its group box (lands at the end) or a side (half highlighted, group splits); an empty window takes it anywhere; Escape or a lost capture puts it back.
-- [ ] **A pill under a dialog does not drag:** with a modal dialog open over a window, its pills start no drag.
-- [ ] **Type and click in a moved RDP tab:** typing and clicking reach the remote desktop, the window keeps the keyboard, and closing the tab does not freeze the app.
-- [ ] **A session's colour changed in one window's drawer recolours its tab in the other window.**
-- [ ] **A file tab with its viewer open, moved: the viewer follows the new window and hides with it.**
-- [ ] **A Duplicate and its original in two windows both type and close independently.**
-- [ ] **Find bar open with text in a moved tab stays open with its text.**
-- [ ] **A tab's colour mark and badges move with its pill.**
-- [ ] **The tear-off outline's look:** a 1 px `Acc` outline the window's size at the pointer.
-- [ ] **Tear off near a large monitor's right edge** (over 1280 × 840 DIP): top-left at the pointer, shifted left only as far as needed.
-- [ ] **Two monitors with different scaling:** a tear-off on the second monitor opens at the right size and place.
-- [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, inside that monitor's work area (also near the bottom-right corner), never maximised.
-- [ ] **Escape during a drag:** the tab goes back where it was, and no group changes.
-- [ ] **A divider drag with an RDP tab beside it:** surfaces re-fit live; the remote screen resizes once, on release.
-- [ ] **A double-click on a divider:** both sides become equal, and the tab in each keeps its own size.
-- [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons; the test checks the arrow stays enabled.
-- [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across. A posted press does not reproduce the fault (a reopen during the slide-out).
-- [ ] **The drawer's placement** (PLAN.md 7, `drawerPlacement`): two groups stacked: the lower `+` opens it inside the lower group; also under the `+` and full height with the mark (Appearance's `sessions drawer` row); the look of all three.
-- [ ] **A layout opened while full screen** (PLAN.md 4.5): full screen ends first and the layout opens in the window, never a blank surface; with tabs open it asks once and replaces them.
-- [ ] **The drawer's `layouts` section** (SCREENS.md 7.6): the heading, the dimmed tab count and the tooltip read right, five rows fit and the sixth scrolls, and the separator sits between the list and the sessions tree.
-- [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
-- [ ] **Wake MAC Look up on the same LAN:** an awake host on this LAN: `Look up` fills the wake MAC from Windows' ARP table; another subnet or asleep leaves the field and says `not in the ARP table; connect once while it is awake`.
-- [ ] **A PC with a VPN or Hyper-V adapter wakes a host on the LAN:** the magic packet leaves on every connected IPv4 network, whichever adapter Windows would have picked.
-- [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`: Save writes it, Not now hides it for this login, Never stops it for that user@host; the terminal keeps the keyboard.
-- [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs along the card's top edge, stops when the tab connects or fails, is smooth at 100 % and 150 % DPI, and stops with animation effects off.
-- [ ] **A colour scheme change:** Settings → `terminal colours` + OK repaints a connected terminal tab and a file tab's command line at once, without reconnecting; the 16-swatch strip shows the palette before Save.
-- [ ] **The first real update:** make the key with `new-update-key.ps1`, commit the public key, release, sign with `sign-release.ps1`, and see an installed older release offer it.
-- [ ] **The Settings → Connections `reconnect` section** (SCREENS.md 7.5): `reconnect automatically` ticked by default; `retry after` reads `5, 15, 30, 60` then `seconds; the last repeats`; `give up after` reads `10` then `minutes, 0 for never`; both greyed while the switch is off; the page is no taller than the dialog.
-- [ ] **Settings in section cards** (SCREENS.md 7.5): the category list is one card with a line down its right; every section is a card with its name in a bar; no field runs into a card's padding; Tab from the list goes to the page's first field; the three window themes repaint the cards on Apply.
-- [ ] **The connection form in section cards** (SCREENS.md 7.3, 7.4): ssh and rdp sections are cards with their name in a bar (rdp shows `rdp` for `terminal`, and `network` only with the jump host and wake rows); Show Advanced sits between cards; the user row's `if empty` choice ends inside its card; `save password` is not cut; the Forwards editor's `add` card, in the dialog and on a live tab.
-- [ ] **A reopened typed tab** (reopen on, a typed user@host tab open at close): it connects again the way it was connected (login method, key file, jump host, proxy) and asks in its tab for what it needs, a password for one; the other tabs keep the keyboard.
-- [ ] **A save that fails:** F4 on a server file, then take its write right and its folder's away (`chmod a-w` on both; with only the folder's gone the file is written where it is), save in the editor: the file tab gets the red `not saved` row, its pill a red `!`, the taskbar button flashes while the editor is in front; `Try Again` after `chmod u+w` on both saves it and both go.
-- [ ] **Find in the viewer:** F3 on a log, `f`, a word: the finds are marked, Enter and Shift+Enter walk them, the ticks sit where the finds are; `q` typed in the field is a letter; after Alt+Tab away and back typing goes on in the field; Escape closes the bar, then the viewer. In a file of some gigabytes on a server the text still scrolls while it searches, and Escape stops the search.
-- [ ] **The viewer and Alt+Tab:** with a file viewed, Alt+Tab to another app: the viewer is not above it, it still covers the panes where the window shows, and is in front again with the window.
-- [ ] **The full-screen strip:** the only bar (the control's own blue bar never shows); appears from the top edge's middle on entering, then hides; full screen covers the taskbar; on a second monitor with another scale it is centred there.
-- [ ] **An RDP session with keys full screen only:** in full screen, Alt+Tab and the Windows key act on the remote; out of it, on this PC; the full-screen key still leaves full screen; Win+L locks this PC once, the remote shows no Start menu and no typed `l` after unlocking, and the first Windows key and first `l` after unlocking reach the remote.
-- [ ] **A scene `.nfo` in the viewer:** block art shows with no gaps at 100 %, 125 % and 150 %, block and box characters reaching their cells' edges (tests cover the geometry).
-- [ ] **`printf '\a'` in the active tab:** the tab flashes white over the terminal for about 120 ms, and a background tab that rings shows the bell mark on its pill.
-- [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither flash nor tone; the tone follows `tone` and `length`, and `Play` sounds them before saving.
-- [ ] **A bell, or a copy's question, while the app is behind another window:** its taskbar button flashes until the window comes forward, and not while the window is in front.
-- [ ] **Paste a password at `Password:`** (a password manager): the whole line is taken, Enter submits it, it logs on, and nothing of it is shown in the terminal.
-- [ ] **F4 with an empty `editor` setting:** a server `.txt` opens in Windows' app for the type, a type with no app in Notepad; a save reaches the server. A `.bat` opens in Notepad (its edit action) and nothing runs; an `.exe` opens Notepad.
-- [ ] **F4 with a real editor** (Notepad, or vim): the save goes back to the server, `saved to <host>` appears, and a file changed on the server meanwhile asks before the copy replaces it.
-- [ ] **A real host of yours,** key or password: the first connection asks
-      with its fingerprint and appends one line; a host known under another
-      key type is announced as such.
-- [ ] **A drag of a deep server folder to Explorer:** while it lists the tree the progress row says `reading …` until Explorer starts copying, and the line goes once the listing is done.
-- [ ] **Kerberos through Windows** on a domain-joined logon against a domain
+### At every release
+
+What can lose work, keys or access where no test covers it in full. The last
+one waits until the release is signed.
+
+- [ ] **A real host of yours,** not the tests' server, with a key and with a
+      password: the first connection asks with its fingerprint and appends one
+      line; a host known under another key type is announced as such.
+- [ ] **Kerberos through Windows** (left out where there is no domain; the tests'
+      tickets are not Windows') on a domain-joined logon against a domain
       host: `kerberos` connects without typing; a short name the domain does
       not know says to use the full name; `klist` on Windows shows a
       `host/<host>` ticket afterwards, and none was forwarded (`klist` on the
       server is empty). With `delegate kerberos ticket`, `klist` on the
       server shows your `krbtgt`.
+- [ ] **A reopened typed tab** (`reopenTabs` on, a typed user@host tab open at close): it connects again the way it was connected (login method, key file, jump host, proxy) and asks in its tab for what it needs, a password for one; the other tabs keep the keyboard.
 - [ ] **Reconnect for real:** pull the network (or sleep the laptop) on a
       connected key session; the tab says `connection lost`, retries
       after 5, 15 and 30 s and then every 60 s, and reconnects when the network is back.
-- [ ] **X11 for real:** with VcXsrv (access control off) or X410 running,
-      `X11 display` `localhost:0` and `xeyes` on the server opens a window here.
+- [ ] **An end without a report:** end the app in Task Manager with two tabs open;
+      the next start says `the last session ended without closing · 2 tabs were open`
+      with `Reopen 2 Tabs`, which brings them back. With `reopenTabs` on they come back
+      by themselves and nothing is said.
+- [ ] **A save that fails:** F4 on a server file, then take its write right and its folder's away (`chmod a-w` on both; with only the folder's gone the file is written where it is), save in the editor: the file tab gets the red `not saved` row, its pill a red `!`, the taskbar button flashes while the editor is in front; `Try Again` after `chmod u+w` on both saves it and both go.
+- [ ] **F4 with a real editor:** with `editor` empty a server `.txt` opens in Windows' app for the type, a type with no app, a `.bat` and an `.exe` in Notepad, and nothing runs; with `editor` set (Notepad, or vim) it opens there. Each time the save goes back to the server, `saved to <host>` appears, and a file changed on the server meanwhile asks before the copy replaces it.
+- [ ] **Deleting on a USB stick:** F8 says `move <name> to the Recycle Bin?`; Windows warns that the item will be deleted for good, and Cancel leaves it.
+- [ ] **Dragging a folder out to the desktop:** it arrives whole; Cancel in Explorer's progress window stops it and leaves no half file.
+- [ ] **The update reaches an installed copy** (after the release is signed): a copy of the release before offers the new one (opening About checks at once), `Restart Now` starts into it and the tabs come back. (`A_signed_update_is_offered_and_restarts_into_it` does it with a key and a server of its own, not with the release's.)
+
+### When that part changes
+
+#### Connecting, forwards and import
+
+- [ ] **Wake MAC Look Up on the same LAN:** an awake host on this LAN: `Look Up` fills the wake MAC from Windows' ARP table; another subnet or asleep leaves the field and says `not in the ARP table; connect once while it is awake`.
+- [ ] **A PC with a VPN or Hyper-V adapter wakes a host on the LAN:** the magic packet leaves on every connected IPv4 network, whichever adapter Windows would have picked.
 - [ ] **A forward to the outside:** `L 0.0.0.0:8080:…` listens on the LAN
       (Windows Firewall asks), `L 8080:…` does not.
-- [ ] **Browse…** opens the native file dialog in the key folder and the file
-      chosen lands in the key list.
-- [ ] **Tab keys while the terminal has focus:** `Ctrl+Tab` /
-      `Ctrl+Shift+Tab` cycle tabs and `Alt+1` … `Alt+9` pick one (vim
-      must not see them; `Alt+` a number past the last tab does nothing),
-      `Ctrl+Shift+T` opens one, `Ctrl+Shift+W` on a connected tab asks in the
-      question card, `Ctrl+Shift+D` duplicates the tab, once however long it
-      is held, `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. With `sessions` set to `none` on the Keyboard page, `Shift+Tab`
-      reaches the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
-      `^[[Z`) and the focus stays in the terminal. `Ctrl`, `Shift` and
-      `Alt` with the arrows reach the server (in bash, `cat -v` shows
-      `^[[1;5A`, `^[[1;2A`, `^[[1;3A`) and the focus stays in the terminal.
-- [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
-      and with the main-row plus/minus grow and shrink the font a point at a
-      time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
-- [ ] **Duplicate a tab on a 2FA server:** no code is asked; the copy is a second shell on the same connection.
-- [ ] **The taskbar jump list:** right-click the taskbar icon: the two tasks and the recent saved sessions; each opens in the running window; with the app closed, it starts and opens it. Favorites is above Recent; mark an SSH and an RDP session as `Favorite`: both are above `Recent` and open; `Remove from this list` on a favorite, then, with the drawer closed, connect another saved session: the removed one's `★` is gone and it is in neither list; the same on a `Recent` entry: it stays out until connected again.
-- [ ] **A checked checkbox's focus:** Tab through Settings and the session form with some boxes checked: only the focused checked box has a thin accent ring outside its well, not clipped at a card or scroll edge; an unchecked focused box keeps its accent border.
-- [ ] **The drawer's drag by hand:** exactly one target lights up (the folder header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
-- [ ] **The drawer's motion and light dismiss:** a click outside it (terminal, form, tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away closes it at once; the slide is smooth, instant with animation effects off; renaming a folder from its menu is one slim field where the name was, Enter saves; `Shift+Tab` from a connected terminal opens and closes it; a click on it while it slides out does nothing; a double-click on the app's icon does not maximize the window.
+- [ ] **X11 for real:** with VcXsrv (access control off) or X410 running,
+      `X11 display` `localhost:0` and `xeyes` on the server opens a window here.
+- [ ] **Browse…** for a key opens Windows' file dialog in the key folder (that the chosen file lands in the key list is tested).
+- [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
+      and import; the preview matches `ssh -G`.
+
+#### Tabs, groups and windows
+
+- [ ] **Drag a tab to another group (PLAN.md 7):** onto the other group's strip (a title-bar segment too): a 2 px `Acc` bar marks the slot (between pills or after the last), no group box shows, the tab lands there; onto a group's middle it lands at the strip's end; onto a side that half is highlighted and the group splits; onto a side too small for the minimum nothing shows and the tab goes back. Escape during the drag puts the tab back where it was, and no group changes.
+- [ ] **Drag a tab to another window (PLAN.md 7.2):** onto the other window's strip (a 2 px `Acc` bar at the slot), its group box (lands at the end) or a side (half highlighted, group splits); an empty window takes it anywhere; Escape or a lost capture puts it back.
+- [ ] **A pill under a dialog does not drag:** with a modal dialog open over a window, its pills start no drag.
+- [ ] **A session's colour changed in one window's drawer recolours its tab in the other window.**
+- [ ] **What goes along with a moved tab:** a file tab's open viewer follows to the new window and hides with it; an open find bar stays open with its text; the tab's colour mark and badges move with its pill.
+- [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, inside that monitor's work area (also near the bottom-right corner), never maximised.
+- [ ] **Dividers:** dragged with an RDP tab beside it, the surfaces re-fit live and the remote screen resizes once, on release; a double-click makes both sides equal, and the tab in each keeps its own size.
+- [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons; the test checks the arrow stays enabled.
+- [ ] **A layout opened while full screen** (PLAN.md 4.5): full screen ends first and the layout opens in the window, never a blank surface; with tabs open it asks once and replaces them.
+- [ ] **A bell, or a copy's question, while the app is behind another window:** its taskbar button flashes until the window comes forward, and not while the window is in front.
 - [ ] **A wheel over the tab strip:** with more tabs than fit (titles at 40 DIP), the wheel scrolls the strip sideways, no scroll bar drawn; selecting a tab (click, `Ctrl+Tab`, `Alt+1`) scrolls its pill into view; a drag still reorders while scrolled and does not scroll by itself.
 - [ ] **The mouse on tabs:** middle-click a pill closes it (a connected tab asks first), and its
       right-click opens the tab menu. A drag reorders the tabs:
@@ -636,6 +609,56 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
       pill back; after a drop `Alt+1` picks the new first tab. A 3 px move is
       a click (the tab is selected and the order unchanged), and a press on
       the pill's × that moves closes nothing.
+- [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, repeats while the pointer stays; leaving, pressing or dragging the pill stops it at once and restores the `…`; a title that fits never moves; it still scrolls after the tab is dragged to a new place and with animation effects off (as in a Remote Desktop session); the pill has no tooltip.
+- [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
+      (`Alt+Space`), `Alt+F4` with connected tabs asks.
+
+#### Monitors and scaling
+
+- [ ] **A tear-off on a second monitor with another scaling:** the 1 px `Acc` outline at the pointer is as large as the window that then opens, and that window has the right size and place.
+- [ ] **150 % DPI** and moving between monitors with different scaling: text
+      and 1 px borders stay crisp, fonts from the Settings dialog included.
+- [ ] **Window placement:** at 150 % DPI and on a second monitor, move and
+      maximize the window, close and restart; it comes back there. Unplug the
+      monitor while it is away and restart: the window is visible on the
+      remaining screen. With two monitors of different scaling: also New Window, a tab
+      dragged out, and Exit with both windows open.
+- [ ] **Maximizing on a second monitor:** the window stops at that monitor's taskbar, the close button keeps its place, and restoring then shrinking stops at 900 × 520.
+- [ ] **Full screen on a second monitor with another scale:** the remote desktop covers that monitor, taskbar included, and the strip is centred at its top edge.
+- [ ] **RDP 125 % and 150 % monitors,** including moving the window between
+      them: the size and scale in the status line follow.
+
+#### The drawer and the taskbar menu
+
+- [ ] **+ twice fast** (about 0.2 s apart) with saved sessions: the drawer stays open against the window's left edge, never halfway across. A posted press does not reproduce the fault (a reopen during the slide-out).
+- [ ] **The drawer's placement** (PLAN.md 7, `drawerPlacement`): two groups stacked: the lower `+` opens it inside the lower group; also under the `+` and full height with the mark (Appearance's `sessions drawer` row); the look of all three.
+- [ ] **The drawer's `layouts` section** (SCREENS.md 7.6): the heading, the dimmed tab count and the tooltip read right, five rows fit and the sixth scrolls, and the separator sits between the list and the sessions tree.
+- [ ] **The drawer's drag by hand:** exactly one target lights up (the 2 px line between rows, a folder's header or the no-folder bar), and no row shows a hover colour; a real drag is smooth, and Escape or losing the mouse mid-drag puts everything back.
+- [ ] **The drawer's motion and light dismiss:** a click outside it (terminal, form, tab pill) closes it and the click still acts; moving, resizing, minimizing or Alt+Tab away closes it at once; the slide is smooth, instant with animation effects off; renaming a folder from its menu is one slim field where the name was, Enter saves; `Shift+Tab` from a connected terminal opens and closes it; a click on it while it slides out does nothing; a double-click on the app's icon does not maximize the window.
+- [ ] **The taskbar jump list:** right-click the taskbar icon: the two tasks and the recent saved sessions; each opens in the running window; with the app closed, it starts and opens it. Favourites is above Recent; mark an SSH and an RDP session as `Favourite`: both are above `Recent` and open; `Remove from this list` on a favourite, then, with the drawer closed, connect another saved session: the removed one's `★` is gone and it is in neither list; the same on a `Recent` entry: it stays out until connected again.
+
+#### Remote desktop
+
+- [ ] **RDP keyboard focus:** click into the remote desktop, then click another
+      tab pill → the app switches and the keyboard is the app's. Switch back to
+      the RDP tab with its pill or `Ctrl+Tab` from another tab and type at once:
+      the keys reach the remote desktop without a click. With `leave with
+      Ctrl+Alt+arrows` ticked, `Ctrl+Alt` and each arrow on a real keyboard leave it
+      (PLAN.md 3.13), `AltGr` and an arrow too; unticked, they reach the remote desktop.
+      In a tab moved to another window too: typing and clicking reach the remote
+      desktop, the window keeps the keyboard, and closing the tab does not freeze the app.
+      *The switch giving the remote desktop the keyboard is also tested
+      (`Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard`).*
+- [ ] **An RDP session's `keys`:** Alt+Tab and the Windows key act on this PC with `here` and on the remote with `on the remote` (both seen on Windows 11 on 2026-11-26). With `full screen only`, in full screen they act on the remote, out of it on this PC; the full-screen key still leaves full screen; Win+L locks this PC once, the remote shows no Start menu and no typed `l` after unlocking, and the first Windows key and first `l` after unlocking reach the remote.
+- [ ] **RDP through SSH against a real host:** the first connection asks in
+      the tab's card to trust the certificate the app read through the tunnel,
+      and Windows shows no warning after `Trust`; a certificate with another
+      key asks to replace it, a renewed one with the same key does not; the tunnel closes with the tab (`netstat -ano | findstr`).
+- [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
+- [ ] **A session's own window:** an RDP session with `open in its own window` from the taskbar menu: its window alone comes up; close it on another monitor and open it again: it is back there; with that monitor off it opens centred on the main screen; minimised and closed from the taskbar, it comes back at its old place; in full screen, its taskbar entry brings it forward still full screen; `Reconnect` in its tab's menu while connected logs in again in the same tab
+
+#### The terminal
+
 - [ ] **Shift inside a program that takes the mouse:** in
       `tmux -f /dev/null new \; set -g mouse on`, `Shift`+drag,
       `Shift`+click and `Shift`+double-click copy instead of going to tmux.
@@ -652,100 +675,76 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
       moving the pointer off the terminal
       (onto the tab strip or out of the window), a non-modifier key or a
       scroll takes both away.
+- [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
+      and with the main-row plus/minus grow and shrink the font a point at a
+      time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
+- [ ] **A colour scheme change:** Settings → `terminal colours` + OK repaints a connected terminal tab and a file tab's command line at once, without reconnecting; the 16-swatch strip shows the palette before Save.
+- [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither flash nor tone; the tone follows `tone` and `length`, and `Play` sounds them before saving.
+
+#### Local tabs
+
+- [ ] **A local tab running vim and htop in `wsl.exe`** (the drawer's launch
+      card, ▾, `Edit…`, program `wsl.exe`): the terminal's colours, mouse reporting,
+      alternate screen and a window resize behave as they do over SSH, and
+      leaving vim restores the scrollback.
+- [ ] **A local tab with the program empty (pwsh):** PSReadLine's colours and
+      `Ctrl+R` (history search) work, and a `Ctrl+Space` chord reaches the
+      prompt.
+- [ ] **Local tabs that still run:** closing one with a running `ping -t` closes it at
+      once, the window stays responsive, and the `ping` ends. Quitting the app with two
+      of them running: the close question counts them like connected tabs, both programs
+      end, and the app exits within a few seconds.
+
+#### The file tab and copies
+
+- [ ] **The file tab's look:** two equal cards, each with a side drop-down (`this PC ▾` or the server's host ` ▾`) and a star at the top left and a `≡` menu at the top right, the side's menu listing this PC's drives (letter, name, free space) and the host, the drive or host shown ticked, a path between the star and the `≡`, `name`/`size`/`changed` headings (the server's also `permissions`, `owner` and `group` where there is room), 24-high rows (folders first, `..` on top), the active card's `Acc` border, the `F2 Rename…`/`F3 View`/`F4 Edit`/`F5 Copy…`/`F6 Move…`/`F7 New Folder…`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge, the progress line with its ×.
+- [ ] **The copy dialog's look, light and dark:** F5 on one file shows `copy <name>`, the `to` path with the file's stem selected, no filter row, `if it exists` at `ask`, the information line `1 file, <size> · on <side>`, and right-aligned Copy/Cancel; F6 says `move <name>` and Move. On two files and a folder the title counts them, the label is `to folder`, the `only` and `skip` fields share the row with their tooltips, the information line counts matching files and says folders are filtered as they copy (or move), a filter problem or no match shows there and turns the start button off, and a missing target folder shows the warning under the path with the dialog still open. Enter starts; Escape, Cancel and × leave every file alone.
+- [ ] **The right mouse button in a file list:** a right click marks a row and a second one unmarks it; a right drag marks every row it passes and scrolls past the bottom edge; held still for half a second it opens the menu, and letting go then neither picks an item nor closes it; a quick double right click opens nothing.
+- [ ] **Selecting, copying and pasting with the mouse in the command line:** a drag marks text, a right press copies it, and the next right press pastes; the paste stays on one line.
+- [ ] **A network drive that is gone** in the drive menu (`this PC ▾`): the menu opens at once, the drive says `not connected` when Windows gives up, and picking it leaves the pane as it was with the reason in the status; the window answers all the while.
+- [ ] **A drag of a deep server folder to Explorer:** while it lists the tree the progress row says `reading …` until Explorer starts copying, and the line goes once the listing is done.
+- [ ] **A copy over a slow link:** the progress line's percent, speed and time left track it, and typing in the terminal stays quick.
+
+#### The viewer
+
+- [ ] **Find in the viewer:** F3 on a log, `f`, a word: the finds are marked, Enter and Shift+Enter walk them, the ticks sit where the finds are; `q` typed in the field is a letter; after Alt+Tab away and back typing goes on in the field; Escape closes the bar, then the viewer. In a file of some gigabytes on a server the text still scrolls while it searches, and Escape stops the search.
+- [ ] **The viewer and Alt+Tab:** with a file viewed, Alt+Tab to another app: the viewer is not above it, it still covers the panes where the window shows, and is in front again with the window.
+- [ ] **A scene `.nfo` in the viewer:** block art shows with no gaps at 100 %, 125 % and 150 %, block and box characters reaching their cells' edges (tests cover the geometry).
+
+#### Keyboard and screen readers
+
+- [ ] **Tab keys while the terminal has focus:** `Ctrl+Tab` /
+      `Ctrl+Shift+Tab` cycle tabs and `Alt+1` … `Alt+9` pick one (vim
+      must not see them; `Alt+` a number past the last tab does nothing),
+      `Ctrl+Shift+T` opens one, `Ctrl+Shift+W` on a connected tab asks in the
+      question card, `Ctrl+Shift+D` duplicates the tab, once however long it
+      is held, `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste. With `sessions` set to `none` on the Keyboard page, `Shift+Tab`
+      reaches the server as `ESC [ Z` (in bash, `cat -v` then `Shift+Tab` shows
+      `^[[Z`) and the focus stays in the terminal. `Ctrl`, `Shift` and
+      `Alt` with the arrows reach the server (in bash, `cat -v` shows
+      `^[[1;5A`, `^[[1;2A`, `^[[1;3A`) and the focus stays in the terminal.
 - [ ] **Keyboard only:** Tab order through the form and the drawer (filter,
       tree, footer buttons), the Settings dialog and both sheets, Enter
       connects, focus goes into the terminal and back to the host field after
       `exit`; `Ctrl+F` in the drawer focuses its filter, `Shift+Tab` opens
       it from a terminal, and a real keystroke typed into the open drawer
       reaches it rather than the shell.
-- [ ] **150 % DPI** and moving between monitors with different scaling: text
-      and 1 px borders stay crisp, fonts from the Settings dialog included.
-- [ ] **The activity mark's look at 100 % and 150 %:** 10 px, an `Ok` checkmark while quiet, an `Acc` exclamation point for new output, 4 px from the pill's left edge and 4 px before the title; both legible on a quiet and the active pill.
-- [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, repeats while the pointer stays; leaving, pressing or dragging the pill stops it at once and restores the `…`; a title that fits never moves; it still scrolls after the tab is dragged to a new place and with animation effects off (as in a Remote Desktop session); the pill has no tooltip.
-- [ ] **A screen reader** reads the folder, row and field names.
-- [ ] **Window placement:** at 150 % DPI and on a second monitor, move and
-      maximize the window, close and restart; it comes back there. Unplug the
-      monitor while it is away and restart: the window is visible on the
-      remaining screen. With two monitors of different scaling: also New Window, a tab
-      dragged out, and Exit with both windows open.
-- [ ] **An end without a report:** end the app in Task Manager with two tabs open;
-      the next start says `the last session ended without closing · 2 tabs were open`
-      with `Reopen 2 Tabs`.
-- [ ] **NVDA announcements:** an asking tab, a lost connection, the
-      question card and every message line are each announced once; a flood in the
-      terminal and routine drawer status do not announce per chunk. (The
-      managed UI Automation client throws for `LiveSetting` itself; the XAML
-      sets `Polite`, and the WPF peer test covers the mapping.)
-- [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
-      (`Alt+Space`), `Alt+F4` with connected tabs asks.
-- [ ] **Reduced motion, the other state:** flip Windows' animation effects and
-      reconnect: the cursor blinks or stays steady, the busy line sweeps or
-      not.
-- [ ] **The file tab's look:** two equal cards, each with a side drop-down at the top left (`this PC ▾` or the server's host ` ▾`), its menu listing this PC's drives (letter, name, free space) and the host, the drive or host shown ticked, and a `BarField` path, `changed`/`size`/`name` headings, 24-high rows (folders first, `..` on top), the active card's `Acc` border, the `F2 Rename`/`F4 Edit`/`F5 Copy`/`F6 Move`/`F7 New Folder`/`F8 Delete` row, the name row, the row menu, the `copying`/`moving`/`deleting`/`asks` badge, the progress line with its ×.
-- [ ] **The copy dialog's look, light and dark:** F5 on one file shows `copy <name>`, the `to` path with the file's stem selected, no filter row, `if it exists` at `ask`, the information line `1 file, <size> · on <side>`, and right-aligned Copy/Cancel; F6 says `move <name>` and Move. On two files and a folder the title counts them, the label is `to folder`, the `only` and `skip` fields share the row with their tooltips, the information line counts matching files and says folders are filtered as they copy (or move), a filter problem or no match shows there and turns the start button off, and a missing target folder shows the warning under the path with the dialog still open. Enter starts; Escape, Cancel and × leave every file alone.
-- [ ] **The right mouse button in a file list:** a right click marks a row and a second one unmarks it; a right drag marks every row it passes and scrolls past the bottom edge; held still for half a second it opens the menu, and letting go then neither picks an item nor closes it; a quick double right click opens nothing.
-- [ ] **A network drive that is gone** in the drive menu (`this PC ▾`): the menu opens at once, the drive says `not connected` when Windows gives up, and picking it leaves the pane as it was with the reason in the status; the window answers all the while.
-- [ ] **Dragging in from a real Explorer window:** a file dropped on the server's pane copies; with Shift it still copies, and the original stays.
-- [ ] **Dragging a folder out to the desktop:** it arrives whole; Cancel in Explorer's progress window stops it and leaves no half file.
-- [ ] **Dropping on a folder that already has the file:** Explorer asks its own overwrite question.
-- [ ] **Maximizing on a second monitor:** the window stops at that monitor's taskbar, the close button keeps its place, and restoring then shrinking stops at 900 × 520.
-- [ ] **Deleting on a USB stick:** F8 says `move <name> to the Recycle Bin?`; Windows warns that the item will be deleted for good, and Cancel leaves it.
-- [ ] **A server folder with thousands of files:** the window stays responsive while the pane opens.
-- [ ] **Selecting, copying and pasting with the mouse in the command line:** a drag marks text, a right press copies it, and the next right press pastes; the paste stays on one line.
-- [ ] **`ls` in a folder with thousands of files:** the command line prints the names and the window stays responsive.
-- [ ] **A copy over a slow link:** the progress line's percent, speed and time left track it, and typing in the terminal stays quick.
-- [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
-      and import; the preview matches `ssh -G`.
-- [x] **A real Windows host over RDP:** the certificate warning can be read and
-      answered; `keys` `here`, `on the remote` and `full screen only` behave as
-      named. *2026-11-26, Windows 11, by the user: Alt+Tab and the Windows key
-      act locally with `here`, on the remote with `on the remote`; the
-      full-screen meaning is the unchecked item above.*
-- [x] **RDP domain user:** a `DOMAIN\user` session with its saved password
-      connects without asking. *2026-11-26: `COMPUTER\user` on the Windows 11
-      VM.*
-- [ ] **RDP in-place resize:** dragging the window edge never shows `resized by
-      reconnecting`; on an older server (no display-control channel) the
-      reconnect path's first attempt shows `resizing to {W}×{H} by reconnecting`
-      without a cancel, then `resized by reconnecting`; a second attempt shows
-      `reconnecting · attempt n of 3` with the cancel, or the status says
-      ` · resize blocked by the server` when the server reports it cannot
-      auto-reconnect. *The attempt-2 state is covered by
-      `A_resize_reconnect_can_become_an_auto_reconnect`, the line itself by
-      `A_short_drop_reconnects_and_resizes_again`.*
-- [ ] **RDP 125 % and 150 % monitors,** including moving the window between
-      them: the size and scale in the status line follow.
-- [ ] **RDP keyboard focus:** click into the remote desktop, then click another
-      tab pill → the app switches and the keyboard is the app's. Switch back to
-      the RDP tab with its pill or `Ctrl+Tab` from another tab and type at once:
-      the keys reach the remote desktop without a click. With `leave with
-      Ctrl+Alt+arrows` ticked, `Ctrl+Alt` and each arrow on a real keyboard leave it
-      (PLAN.md 3.13), `AltGr` and an arrow too; unticked, they reach the remote desktop.
-      *The switch giving the remote desktop the keyboard is also tested
-      (`Switching_to_an_rdp_tab_gives_the_remote_desktop_the_keyboard`).*
-- [ ] **RDP through SSH against a real host:** the first connection asks in
-      the tab's card to trust the certificate the app read through the tunnel,
-      and Windows shows no warning after `Trust`; a certificate with another
-      key asks to replace it, a renewed one with the same key does not; the tunnel closes with the tab (`netstat -ano | findstr`).
-- [ ] **The highlight card's look:** four 10×10 swatches (the scheme's bright red, yellow, green, cyan) at the label column, the four rows greyed while the switch is off, a three-line preview in the scheme's colours and terminal font; changing the Appearance colour scheme recolours both before Save.
+- [ ] **A screen reader (NVDA):** it reads the folder, row and field names; an asking
+      tab, a lost connection, the question card and every message line are each
+      announced once; a flood in the terminal and routine drawer status do not
+      announce per chunk. (The managed UI Automation client throws for
+      `LiveSetting` itself; the XAML sets `Polite`, and the WPF peer test covers the mapping.)
+
+#### The look and the themes
+
 - [ ] **The look** against DESIGNGUIDE.md and SCREENS.md: header, pills and
       badges, the connection dialog, the empty state, the drawer, the Settings dialog and the sheets, the busy line.
-- [ ] **A folder copy of a real tree** of a few thousand files in each
-      direction: the progress line says `file N · <size> so far · <speed>` at
-      first, then `file N of M · <size> of <size> · <time> left` once the
-      listing ends, and the total never goes backwards.
-- [ ] **`agent used` during a real workload:** on a server with a forwarded
-      agent, run `git fetch` through the hop and watch the status line count
-      its signatures.
-- [ ] **A local tab running vim and htop in `wsl.exe`** (the drawer's `local`,
-      Edit…, program `wsl.exe`): the terminal's colours, mouse reporting,
-      alternate screen and a window resize behave as they do over SSH, and
-      leaving vim restores the scrollback.
-- [ ] **A local tab with the program empty (pwsh):** PSReadLine's colours and
-      `Ctrl+R` (history search) work, and a `Ctrl+Space` chord reaches the
-      prompt.
-- [ ] **Closing a local tab with a running `ping -t`:** the tab closes at
-      once, the window stays responsive, and the `ping` ends.
-- [ ] **Quitting the app with two local tabs running:** the close question
-      lists them like connected tabs, both programs end, and the app exits
-      within a few seconds.
+- [ ] **The light look:** every screen once in light: drawer, Settings' pages, connection form, file tab and viewer selection, forwards card, question card, a dev build's build-age label, an RDP and a local tab; the update pill (release builds only; a dev build shows `built … ago`) at the next release.
+- [ ] **Follow Windows live:** Settings → Personalization → Colors → app mode (Light/Dark) with `theme` `as Windows`: the app follows within a second; with `theme` `dark` or `light` it keeps the setting.
+- [ ] **High contrast live:** Left Alt + Left Shift + Print Screen on and off, and Aquatic ↔ Desert: the app follows each time; the active pill has a 1 px `Acc` outline; a highlighted menu item with a check, `New Key…`, a selected file row, a drawer row and folder, a focused launch card part, a drag over a folder and the no-folder bar, and a viewer selection all read (the launch card's `▶` may not: decoration).
+- [ ] **Settings in section cards** (SCREENS.md 7.5): the category list is one card with a line down its right; every section is a card with its name in a bar; no field runs into a card's padding; Tab from the list goes to the page's first field; another `theme` or `dark shade` repaints the cards on Apply. On Connections, `reconnect`: `reconnect automatically` ticked by default; `retry after` reads `5, 15, 30, 60` then `seconds; the last repeats`; `give up after` reads `10` then `minutes, 0 for never`; both greyed while the switch is off; the page is no taller than the dialog.
+- [ ] **The connection form in section cards** (SCREENS.md 7.3, 7.4): ssh and rdp sections are cards with their name in a bar (rdp shows `rdp` for `terminal`, and `network` only with the jump host and wake rows); Show Advanced sits between cards; the user row's `if empty` choice ends inside its card; `save password` is not cut; the Forwards editor's `add` card, in the dialog and on a live tab.
+- [ ] **The highlight card's look:** four 10×10 swatches (the scheme's bright red, yellow, green, cyan; in Solarized Dark the normal ones) at the label column, the four rows greyed while the switch is off, a three-line preview in the scheme's colours and terminal font; changing the Appearance colour scheme recolours both before Save.
+- [ ] **A checked checkbox's focus:** Tab through Settings and the session form with some boxes checked: only the focused checked box has a thin accent ring outside its well, not clipped at a card or scroll edge; an unchecked focused box keeps its accent border.
+- [ ] **The activity mark's look at 100 % and 150 %:** 10 px, an `Ok` checkmark while quiet, an `Acc` exclamation point for new output, 4 px from the pill's left edge and 4 px before the title; both legible on a quiet and the active pill.
+- [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs along the card's top edge, stops when the tab connects or fails and is smooth at 100 % and 150 % DPI. Flip Windows' animation effects and reconnect: with them off the line does not sweep and the cursor stays steady, with them on both move.

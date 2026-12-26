@@ -19,6 +19,32 @@ public partial class FileView
     private FileEntry? _linkAsked;
     private CancellationTokenSource? _linkStop;
 
+    /// <summary>How often the line still says that holding the right button opens the menu, in every file tab since the app started.</summary>
+    private static int s_holdHints = 3;
+
+    /// <summary>The line says it now, until the keyboard or the selection moves on.</summary>
+    private bool _holdHint;
+
+    /// <summary>A right click marked a row, or the button was <paramref name="held"/> and opened the menu: whoever did that knows.</summary>
+    private void OnRightUsed(bool held)
+    {
+        if (held)
+        {
+            s_holdHints = 0;
+        }
+
+        _holdHint = s_holdHints > 0 && SelectionShown;
+        if (_holdHint)
+        {
+            s_holdHints--;
+        }
+
+        if (SelectionShown)
+        {
+            UpdateStatus();
+        }
+    }
+
     /// <summary>A line cut at its end is whole in the tooltip, which is also its help text for a screen reader; one that fits has none.</summary>
     private void ShowWholeLine() => StatusLine.ToolTip =
         StatusLine.ActualWidth > 0 && ProgressNotice.WidthOf(StatusLine, StatusLine.Text) > StatusLine.ActualWidth ? StatusLine.Text : null;

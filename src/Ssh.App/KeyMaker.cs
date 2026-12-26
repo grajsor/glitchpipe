@@ -12,7 +12,7 @@ namespace Ssh.App;
 /// <summary>
 /// Makes an ed25519 key in OpenSSH's own format, as <c>ssh-keygen -t ed25519</c>
 /// does, in the app: no passphrase is ever on a command line (PLAN.md 2.3,
-/// New key…). With a passphrase the private part is <c>aes256-ctr</c> under
+/// New Key…). With a passphrase the private part is <c>aes256-ctr</c> under
 /// <c>bcrypt</c> (SSH.NET's, public since fkshh.20) with 16 rounds.
 /// </summary>
 public static class KeyMaker

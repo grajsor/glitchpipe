@@ -494,7 +494,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.15 | `ForwardedPortLocal.AcceptFilter`: a jump tunnel answers only this app | `ForwardedPortLocal` | `A_tunnel_forwards_a_local_port_through_a_jump_host` | upstream has a filter |
 | fkshh.17, .18 | a send waits for the server's window without a time limit (a program that stops reading no longer ends the tab after 10 s) and ends when the channel closes; an SFTP client on a connection opens with a time limit | `Channels/Channel`, `BaseClient`, `Session`, `SshClient` | `A_program_that_stops_reading_keeps_its_tab` | upstream's wait has no limit and sees the close |
 | fkshh.19 | each forwarded connection is served on a thread of its own, so two arriving together do not wait for each other | `ForwardedPortDynamic`, `ForwardedPortLocal`, `ForwardedPortRemote` | `Local_and_dynamic_forwards_reach_the_server_side` (the bursts; not the remote forward) | upstream serves them apart |
-| fkshh.20 | `BCrypt` is public, to encrypt a key from New key… | `Security/Cryptography/Bcrypt` | `A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner` (the app does not compile without it) | upstream makes it public, or writes keys itself |
+| fkshh.20 | `BCrypt` is public, to encrypt a key from New Key… | `Security/Cryptography/Bcrypt` | `A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner` (the app does not compile without it) | upstream makes it public, or writes keys itself |
 | fkshh.22 | `MeasureRoundTrip`, `RoundTrip`, `LowestRoundTrip`: times the reply to a keepalive request, for the latency figure (replaced .12 and .13, which asked Windows) | `BaseClient`, `Session` | `A_shared_shell_runs_on_the_same_connection` | upstream times one |
 | fkshh.23 | `CopyDataAsync`, `SupportsCopyData`: the server copies a file itself (`copy-data`) | **new:** `Sftp/Requests/ExtendedRequests/CopyDataRequest`; `Sftp/ISftpSession`, `Sftp/SftpSession`, `SftpClient` | `A_server_copies_to_itself` | upstream has `copy-data` |
 | fkshh.24 | what the server sends a forwarded connection waits in a queue bounded by a 2 MiB window, and a writer of its own passes it on, so a local program that stops reading holds up neither the connection nor its closing; what came before a close still reaches the program; a program behind a remote forward is told when the far side has finished; no channel sends data or a window adjust after its own close, for which OpenSSH ends the connection; 128 connections may arrive at once, not 5 | **new:** `Channels/ForwardedOutput`; `Channels/Channel`, `ChannelDirectTcpip`, `ChannelForwardedTcpip`, `ChannelStreamForwarding`, `ForwardedPortDynamic`, `ForwardedPortLocal` | `A_program_that_stops_reading_keeps_its_tab` (L); D and R tried by hand on 2026-12-23 | upstream does not write to the program on its receive thread |
@@ -1268,10 +1268,10 @@ stall trace: their writes show up in a test run's profile, never in a user's.
 ### Hangs
 
 An unhandled exception writes the app's own report,
-`%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt` (`SSH_CRASH_DIR` moves it; PLAN.md
+`%LOCALAPPDATA%\ssh\crash-<UTC stamp>-exe-<hash of the exe's path>.txt` (`SSH_CRASH_DIR` moves it; PLAN.md
 "When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
 event 1026). An unobserved task writes `fault-<UTC stamp>.txt` in the same
-folder; the next start's notice reads `crash-*.txt` only, and the start moves
+folder; the next start's notice reads that copy's `crash-*.txt` only, and the start moves
 both kinds to the Recycle Bin after 30 days. `running-<instance>.txt` there stands while the app runs (process, its start,
 how many runs before it ended without closing); one left behind means an end without a report, and it goes after 30 days as well. A hang writes nothing of the app's: one that Windows ended is
 `Application Hang` 1002 and `AppHangB1`, without detail. To see where a hung
@@ -1792,7 +1792,10 @@ set -as terminal-features 'xterm*:RGB'
    its CI run gates it (the release set; the nightly runs the rest) and
    publishes when green.
 4. When the RDP code changed: the Windows host tests against a real host.
-5. The **By hand** list in ACCEPTANCE.md, for what the change touches.
+5. By hand: all of [At every release](ACCEPTANCE.md#at-every-release) in
+   ACCEPTANCE.md, whose last item waits until the release is signed, and the
+   parts of [When that part changes](ACCEPTANCE.md#when-that-part-changes) that
+   changed since the last release.
 6. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
    header, and the exe size under [Publish](#publish). The version comes from
    the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.

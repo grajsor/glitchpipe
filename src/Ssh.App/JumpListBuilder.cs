@@ -35,7 +35,7 @@ public static class JumpListBuilder
         string.IsNullOrWhiteSpace(instanceName)
             ? "shh.ssh." + SingleInstance.NameForExe(exePath)
             : "shh.ssh.test";
-    public const string FavoritesCategory = "Favorites";
+    public const string FavoritesCategory = "Favourites";
     public const string RecentCategory = "Recent";
 
     public static JumpList Build(
@@ -50,14 +50,14 @@ public static class JumpListBuilder
         var list = new JumpList { ShowRecentCategory = false, ShowFrequentCategory = false };
         list.JumpItems.Add(new JumpTask
         {
-            Title = "Saved Sessions",
+            Title = "Saved Sessions…",
             Description = "the saved sessions drawer",
             Arguments = "--drawer",
             ApplicationPath = applicationPath,
         });
         list.JumpItems.Add(new JumpTask
         {
-            Title = "Quick Connect",
+            Title = "Quick Connect…",
             Description = "the connection dialog",
             Arguments = "--new",
             ApplicationPath = applicationPath,

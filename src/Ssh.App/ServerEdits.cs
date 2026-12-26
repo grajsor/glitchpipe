@@ -131,7 +131,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         if (open is not null)
         {
-            EditorLauncher.Open(open.Copy, EditorFailed);
+            StartEditor(open);
             return;
         }
 
@@ -254,7 +254,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
             _ = Task.Run(() => WatchAsync(edit));
             Say($"editing {Called(edit)} · each save goes back to {host}", null);
-            EditorLauncher.Open(copy, EditorFailed);
+            StartEditor(edit);
         }
         finally
         {
@@ -451,6 +451,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
     /// <summary>How many edits hold unsent work.</summary>
     public int UnsentCount => Snapshot().Count(IsUnsent);
+
+    /// <summary>
+    /// How many files an editor may still have. An editor often hands its file to a window that is open already, so the end
+    /// of what was started tells nothing: only a file no editor started for, and nothing was sent of, is known to have none.
+    /// </summary>
+    public int OpenCount => Snapshot().Count(edit => Volatile.Read(ref edit.Editors) > 0 || edit.LastTry is not null);
 
     /// <summary>The names of the edits with unsent work, in the order they were opened.</summary>
     public IReadOnlyList<string> UnsentNames => [.. Snapshot().Where(IsUnsent).Select(Called)];
@@ -1061,8 +1067,16 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         FailedSavesChanged?.Invoke(false);
     }
 
-    /// <summary>This tab's line, and only this tab's: the editor could not start.</summary>
-    private void EditorFailed(string reason) => Say($"the editor did not start: {reason}", "Bad");
+    /// <summary>Opens the copy in the editor; one that could not start says so in this tab's line, and only this tab's.</summary>
+    private void StartEditor(Edit edit)
+    {
+        Interlocked.Increment(ref edit.Editors);
+        EditorLauncher.Open(edit.Copy, reason =>
+        {
+            Interlocked.Decrement(ref edit.Editors);
+            Say($"the editor did not start: {reason}", "Bad");
+        });
+    }
 
     /// <summary>A copy's (length, last write): the pair a save changes, unlike a folder's time.</summary>
     private static (long Length, DateTime LastWriteUtc) Stamp(string path)
@@ -1136,6 +1150,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
 
         /// <summary>When the watcher last reported a change (<see cref="Environment.TickCount64"/>).</summary>
         public long LastChangeTicks;
+
+        /// <summary>How often an editor was started with the copy, without the times it did not start.</summary>
+        public int Editors;
 
         public volatile bool Stopped;
 

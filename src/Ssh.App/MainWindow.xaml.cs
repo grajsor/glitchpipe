@@ -311,6 +311,7 @@ public partial class MainWindow : Window, ITabDragSink
         // Only now, or a report the notice tells of could be gone before it is read (PLAN.md 7).
         string? told = crash is null ? null : CrashReport.Newest();
         _ = Task.Run(() => CrashReport.RemoveOld(TimeSpan.FromDays(30), told));
+        _ = Task.Run(() => LastTabs.RemoveGone(TimeSpan.FromDays(30)));
         if (_updateFailed is { } failed)
         {
             AskNotice(failed, "OK", () => { }); // the old version, back after an update: it would look like the new one
@@ -1690,7 +1691,7 @@ public partial class MainWindow : Window, ITabDragSink
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
-        if (CloseQuestions.ForLayout(connected, copies, layout.Name, edits) is { } question)
+        if (CloseQuestions.ForLayout(connected, copies, layout.Name, edits, OpenFileViews().Sum(view => view.OpenEditCount)) is { } question)
         {
             Ask(new Question
             {
@@ -2779,7 +2780,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void UpdatePinLook()
     {
-        RdpStripPin.Content = _rdpStripPinned ? "unpin" : "pin";
+        RdpStripPin.Content = _rdpStripPinned ? "Unpin" : "Pin";
         AutomationProperties.SetName(RdpStripPin, _rdpStripPinned ? "Unpin the bar" : "Pin the bar");
     }
 
@@ -5543,16 +5544,14 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void ShowCrashNotice()
     {
-        // Read before any return: closing writes both back.
+        // Read before any return: closing writes it back.
         WindowPlacement? placement = WindowPlacement.Load();
-        _crashNoticed = placement?.CrashNoticed ?? string.Empty;
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
         FollowSessionsAtStart(placement);
 
         string? report = CrashReport.Newest();
         string name = Path.GetFileName(report) ?? string.Empty;
-        // The names are times: one before the report last told of is no news, also when that one was deleted.
-        if (string.CompareOrdinal(name, _crashNoticed) <= 0)
+        if (placement?.CrashTold(name) == true)
         {
             report = null;
         }
@@ -5655,7 +5654,7 @@ public partial class MainWindow : Window, ITabDragSink
             try
             {
                 WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
-                WindowPlacement.Save(current with { CrashNoticed = name });
+                WindowPlacement.Save(current.WithCrashTold(name));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -6652,6 +6651,8 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuForwards", keys.Text(KeyCommand.Forwards));
         SetTabItemKey(menu, "TabMenuFiles", keys.Text(KeyCommand.Files));
         SetTabItemKey(menu, "TabMenuLog", keys.Text(KeyCommand.LogToFile));
+        SetTabItemKey(menu, "TabMenuScrollUp", keys.Text(KeyCommand.ScrollPageUp));
+        SetTabItemKey(menu, "TabMenuScrollDown", keys.Text(KeyCommand.ScrollPageDown));
         SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
         SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
@@ -6690,7 +6691,10 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuForwards", false);
             ShowTabItem(menu, "TabMenuFiles", false);
             ShowTabItem(menu, "TabMenuInstallKey", false);
+            ShowTabItem(menu, "TabMenuSavePassword", false);
             ShowTabItem(menu, "TabMenuLog", false);
+            ShowTabItem(menu, "TabMenuScrollUp", false);
+            ShowTabItem(menu, "TabMenuScrollDown", false);
             ShowTabItem(menu, "TabMenuReset", false);
             ShowTabItem(menu, "TabMenuDuplicate", false);
             ShowTabItem(menu, "TabMenuReconnect", false);
@@ -6729,9 +6733,14 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuFiles", files, null);
         ShowTabItem(menu, "TabMenuInstallKey", sshNoLocal);
         SetTabItem(menu, "TabMenuInstallKey", view?.CanInstallPublicKey == true, null);
+        ShowTabItem(menu, "TabMenuSavePassword", view?.OffersToSavePassword == true);
         ShowTabItem(menu, "TabMenuLog", ssh);
         SetTabItem(menu, "TabMenuLog", canLog, null);
         SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
+        ShowTabItem(menu, "TabMenuScrollUp", ssh && reset);
+        SetTabItem(menu, "TabMenuScrollUp", view?.CanScrollHistory == true, null);
+        ShowTabItem(menu, "TabMenuScrollDown", ssh && reset);
+        SetTabItem(menu, "TabMenuScrollDown", view?.CanScrollHistory == true, null);
         ShowTabItem(menu, "TabMenuReset", ssh && reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuReconnect", tab && !local);
@@ -6929,6 +6938,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    private void TabMenuScrollUp_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ScrollPage(up: true);
+
+    private void TabMenuScrollDown_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ScrollPage(up: false);
+
     private void TabMenuReset_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ResetScreen();
 
     private void TabMenuLog_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.ToggleLog();
@@ -7010,6 +7023,9 @@ public partial class MainWindow : Window, ITabDragSink
             terminal.InstallPublicKeyFromMenu();
         }
     }
+
+    /// <summary>Save Password (PLAN.md 2.4): the save offer's own Save, for the menu's tab.</summary>
+    private void TabMenuSavePassword_Click(object sender, RoutedEventArgs e) => ActivateFromMenu(sender)?.SavePasswordFromMenu();
 
     private void TabMenuFiles_Click(object sender, RoutedEventArgs e)
     {
@@ -7274,8 +7290,8 @@ public partial class MainWindow : Window, ITabDragSink
             return true;
         }
 
-        // Every key below is the Keyboard page's (PLAN.md 5); copy, paste and
-        // zoom are the terminal's to act on (SessionView).
+        // Every key below is the Keyboard page's (PLAN.md 5); copy, paste, zoom
+        // and scrolling are the terminal's to act on (SessionView).
         KeyMap keys = AppSettings.Current.KeyMap;
 
         // Go to tab 1–9 (Alt by default), as SecureCRT; the keys are the app's
@@ -7292,8 +7308,9 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         // The drawer's key (Shift+Tab by default); a held key toggles it once.
-        // Not in a form, where Shift+Tab moves back a field.
-        if (!inForm && keys.Matches(KeyCommand.Sessions, e))
+        // Not in a form, where Shift+Tab moves back a field, nor on a button of the file tab's rows, where it goes back too.
+        if (!inForm && keys.Matches(KeyCommand.Sessions, e) &&
+            !(e.Key == Key.Tab && _active is FileView { RowButtonHasKeyboard: true }))
         {
             if (!e.IsRepeat)
             {
@@ -7665,7 +7682,8 @@ public partial class MainWindow : Window, ITabDragSink
         int connected = AppWindows.All.Sum(window => window.Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null));
         int copies = AppWindows.All.Sum(window => window.OpenFileViews().Count(view => view.IsCopying));
         int edits = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.UnsentEditCount));
-        if (CloseQuestions.ForWindow(connected, copies, edits) is { } question)
+        int editing = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.OpenEditCount));
+        if (CloseQuestions.ForExit(connected, copies, edits, AppWindows.All.Count, editing) is { } question)
         {
             Ask(new Question
             {
@@ -7684,7 +7702,7 @@ public partial class MainWindow : Window, ITabDragSink
                 },
                 Source = QuestionSource.User,
                 More = edits > 0 && AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
-                    ? [new QuestionChoice("Close Without Saving", CloseExitWithoutSaving)]
+                    ? [new QuestionChoice("Exit Without Saving", ExitWithoutSaving)]
                     : [],
             });
             return;
@@ -7693,7 +7711,7 @@ public partial class MainWindow : Window, ITabDragSink
         QuitAll(false);
     }
 
-    /// <summary>Exit's Save and Close: every window's file edits first; a failure keeps the app (PLAN.md 7.2).</summary>
+    /// <summary>Save and Exit: every window's file edits first; a failure keeps the app (PLAN.md 7.2).</summary>
     private async Task ConfirmExitWithSaveAsync()
     {
         if (_savingForWindow)
@@ -7731,7 +7749,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private void CloseExitWithoutSaving()
+    private void ExitWithoutSaving()
     {
         if (_savingForWindow)
         {
@@ -7810,17 +7828,18 @@ public partial class MainWindow : Window, ITabDragSink
             WindowPlacement placement = first._ownWindow
                 ? current ?? WindowPlacement.Centered(SystemParameters.WorkArea)
                 : first.NormalPlacement;
-            WindowPlacement.Save(placement with
+            WindowPlacement.Save((placement with
             {
-                // Another build's window may have shown a later one, or the other notice, meanwhile.
-                CrashNoticed = string.CompareOrdinal(current?.CrashNoticed, _crashNoticed) > 0 ? current?.CrashNoticed : _crashNoticed,
+                // Another build's window may have shown a notice meanwhile.
+                CrashNoticed = current?.CrashNoticed,
+                CrashesNoticed = current?.CrashesNoticed,
                 RdpClipboardNoticed = _rdpClipboardNoticed || current?.RdpClipboardNoticed == true,
                 ForgetAtStart = current?.ForgetAtStart,
                 RdpStripPinned = current?.RdpStripPinned ?? false,
                 ImportOffered = current?.ImportOffered ?? false,
                 FilesLineShare = current?.FilesLineShare ?? 0,
                 JumpHostsNamed = current?.JumpHostsNamed ?? false,
-            });
+            }).WithCrashTold(_crashNoticed));
             if (FocusTracePath is not null)
             {
                 AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
@@ -7879,7 +7898,7 @@ public partial class MainWindow : Window, ITabDragSink
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
-        (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies, edits);
+        (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies, edits, OpenFileViews().Sum(view => view.OpenEditCount));
         if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using System.Threading.Channels;
 using Microsoft.Win32.SafeHandles;
@@ -28,6 +29,9 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     private static readonly ConPty WindowsConPty = new(CreatePseudoConsoleWindows, ResizePseudoConsoleWindows, ClosePseudoConsoleWindows);
     private static bool _bundleTried;
     private static ConPty? _bundle;
+
+    /// <summary>Windows' environment as the app started: what the app's own has beyond it was set for the app only.</summary>
+    private static readonly Lazy<Dictionary<string, string>?> WindowsAtStart = new(WindowsEnvironment);
 
     private readonly ConPty _conpty;
     private readonly nint _pseudoConsole;
@@ -94,6 +98,9 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
 
     /// <summary>Test seam; the app never sets it. True skips the bundled copy.</summary>
     internal static bool ForceWindowsConPty { get; set; }
+
+    /// <summary>Reads Windows' environment for the tabs to compare with: at the app's start, off the window's thread.</summary>
+    public static void NoteEnvironment() => _ = WindowsAtStart.Value;
 
     /// <summary>
     /// Starts a program in <paramref name="startIn"/>. The arguments are already
@@ -165,7 +172,8 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
                 lpAttributeList = attributes,
             };
 
-            char[]? block = EnvironmentBlock(environment);
+            SortedDictionary<string, string>? variables = TabEnvironment(environment);
+            char[]? block = EnvironmentBlock(variables);
             GCHandle pinned = default;
             nint command = Marshal.StringToHGlobalUni(commandLine);
             try
@@ -178,7 +186,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
                 }
 
                 if (!CreateProcessW(
-                        Resolved(commandLine),
+                        Resolved(commandLine, variables?.GetValueOrDefault("PATH")),
                         command,
                         0,
                         0,
@@ -394,9 +402,10 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     /// A bare program name as a full path from System32, the Windows folder or
     /// an absolute PATH entry, never the app's or the current folder, which
     /// Windows' own search tries first (PLAN.md 3.15 "on the path", review F057).
-    /// Null when not found there, or for a name with a folder.
+    /// Null when not found there, or for a name with a folder. Without a
+    /// <paramref name="path"/> the app's own PATH is searched.
     /// </summary>
-    internal static string? Resolve(string fileName)
+    internal static string? Resolve(string fileName, string? path = null)
     {
         if (fileName.Length == 0 || fileName.IndexOfAny(['\\', '/', ':']) >= 0)
         {
@@ -405,7 +414,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
 
         string[] names = Path.HasExtension(fileName) ? [fileName] : [fileName + ".exe", fileName];
         IEnumerable<string> folders = new[] { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) }
-            .Concat((Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Concat((path ?? Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
                 .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(folder => folder.Trim('"'))
                 .Where(Path.IsPathFullyQualified));
@@ -425,13 +434,13 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     }
 
     /// <summary>The program CreateProcessW starts: a bare .exe name resolved; else as Windows finds it.</summary>
-    private static string? Resolved(string commandLine)
+    private static string? Resolved(string commandLine, string? searched)
     {
         ReadOnlySpan<char> text = commandLine.AsSpan().TrimStart();
         ReadOnlySpan<char> token = text.Length > 0 && text[0] == '"'
             ? text[1..] is var rest && rest.IndexOf('"') is int end and >= 0 ? rest[..end] : text[1..]
             : text.IndexOfAny(' ', '\t') is int blank and >= 0 ? text[..blank] : text;
-        return Resolve(token.ToString()) is { } path && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? path : null;
+        return Resolve(token.ToString(), searched) is { } path && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
     private static Coord Size(uint columns, uint rows) => new()
@@ -561,19 +570,41 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         }
     }
 
-    private static char[]? EnvironmentBlock(IReadOnlyList<KeyValuePair<string, string>> environment)
+    /// <summary>
+    /// Windows' environment as it is now, so that a program installed since the
+    /// app started is found, then what was set only for the app, then
+    /// <paramref name="environment"/> (PLAN.md 3.15). When Windows does not give
+    /// it, the app's own; null inherits that.
+    /// </summary>
+    internal static SortedDictionary<string, string>? TabEnvironment(IReadOnlyList<KeyValuePair<string, string>> environment)
     {
-        if (environment.Count == 0)
+        Dictionary<string, string>? atStart = WindowsAtStart.Value;
+        Dictionary<string, string>? now = atStart is null ? null : WindowsEnvironment();
+        if (now is null && environment.Count == 0)
         {
             return null;
         }
 
-        SortedDictionary<string, string> merged = new(StringComparer.OrdinalIgnoreCase);
+        SortedDictionary<string, string> merged = new(now ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {
-            if (entry.Key is string name && entry.Value is string value)
+            if (entry.Key is not string name || entry.Value is not string value)
+            {
+                continue;
+            }
+
+            if (now is null || atStart is null)
             {
                 merged[name] = value;
+                continue;
+            }
+
+            string? before = atStart.GetValueOrDefault(name);
+            if (value != before)
+            {
+                merged[name] = string.Equals(name, "PATH", StringComparison.OrdinalIgnoreCase)
+                    ? PathWithOwn(value, before ?? string.Empty, now.GetValueOrDefault(name) ?? string.Empty)
+                    : value;
             }
         }
 
@@ -582,8 +613,88 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             merged[pair.Key] = pair.Value;
         }
 
+        return merged;
+    }
+
+    /// <summary>
+    /// Windows' PATH as it is now with the folders that only the app's own has,
+    /// those in front of Windows' in front. One taken out of Windows' since the
+    /// app started is not the app's.
+    /// </summary>
+    private static string PathWithOwn(string own, string atStart, string now)
+    {
+        HashSet<string> windows = new(Folders(atStart).Concat(Folders(now)).Select(Plain), StringComparer.OrdinalIgnoreCase);
+        List<string> front = [];
+        List<string> behind = [];
+        bool passed = false;
+        foreach (string folder in Folders(own))
+        {
+            if (windows.Contains(Plain(folder)))
+            {
+                passed = true;
+            }
+            else
+            {
+                (passed ? behind : front).Add(folder);
+            }
+        }
+
+        return string.Join(';', [.. front, .. Folders(now), .. behind]);
+
+        static string[] Folders(string path) => path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        static string Plain(string folder) => folder.Trim('"').TrimEnd('\\');
+    }
+
+    /// <summary>The machine's and the user's variables as Windows gives them to a new program now; null when it does not.</summary>
+    private static Dictionary<string, string>? WindowsEnvironment()
+    {
+        nint block = 0;
+        try
+        {
+            using WindowsIdentity user = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.Duplicate);
+            if (!CreateEnvironmentBlock(out block, user.AccessToken, false))
+            {
+                return null;
+            }
+
+            Dictionary<string, string> variables = new(StringComparer.OrdinalIgnoreCase);
+            nint at = block;
+            while (Marshal.PtrToStringUni(at) is { Length: > 0 } entry)
+            {
+                int equals = entry.IndexOf('=', StringComparison.Ordinal);
+                if (equals > 0)
+                {
+                    variables[entry[..equals]] = entry[(equals + 1)..];
+                }
+
+                at += (entry.Length + 1) * sizeof(char);
+            }
+
+            return variables.Count > 0 ? variables : null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or Win32Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            if (block != 0)
+            {
+                _ = DestroyEnvironmentBlock(block);
+            }
+        }
+    }
+
+    private static char[]? EnvironmentBlock(SortedDictionary<string, string>? variables)
+    {
+        if (variables is null)
+        {
+            return null;
+        }
+
         var block = new StringBuilder();
-        foreach (KeyValuePair<string, string> pair in merged)
+        foreach (KeyValuePair<string, string> pair in variables)
         {
             _ = block.Append(pair.Key).Append('=').Append(pair.Value).Append('\0');
         }
@@ -763,6 +874,14 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         string? currentDirectory,
         ref StartupInfoExW startupInfo,
         out ProcessInformation processInformation);
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateEnvironmentBlock(out nint environment, SafeAccessTokenHandle token, [MarshalAs(UnmanagedType.Bool)] bool inherit);
+
+    [DllImport("userenv.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyEnvironmentBlock(nint environment);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

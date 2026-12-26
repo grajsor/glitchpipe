@@ -52,8 +52,9 @@ public partial class FileView
             return;
         }
 
-        // A copy filter's skip has this grammar: names, and with a / at the end folders alone.
-        if (!FileFilter.TryParse(string.Empty, pattern, out FileFilter filter, out string? problem) || filter.IsEmpty)
+        // Read as the pane's filter; but that takes every text, and a path would only fit nothing.
+        NameFilter filter = NameFilter.Parse(pattern);
+        if (!FileFilter.TryParse(string.Empty, pattern, out _, out string? problem) || filter.IsEmpty)
         {
             window.Page.ShowProblem(problem ?? "the pattern is empty");
             return;
@@ -69,7 +70,7 @@ public partial class FileView
         }
 
         LastPatterns.Add(pattern);
-        if (pane.MarkLeftOut(filter, window.Mark))
+        if (pane.MarkFitting(filter, window.Mark))
         {
             UpdateStatus();
         }

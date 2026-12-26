@@ -11,8 +11,8 @@ public sealed class PasteFilterTests
     {
         Assert.IsFalse(PasteFilter.NeedsConfirmation(new string('x', 1024 * 1024 - 1)), "1 MiB − 1 byte");
         Assert.IsTrue(PasteFilter.NeedsConfirmation(new string('x', 1024 * 1024 + 1)), "1 MiB + 1 byte");
-        Assert.IsFalse(PasteFilter.NeedsConfirmation(string.Join('\n', Enumerable.Repeat("x", 99_999))), "99,999 lines");
-        Assert.IsTrue(PasteFilter.NeedsConfirmation(string.Join('\n', Enumerable.Repeat("x", 100_000))), "100,000 lines");
+        Assert.IsFalse(PasteFilter.NeedsConfirmation(string.Join('\n', Enumerable.Repeat("x", 9_999))), "9,999 lines");
+        Assert.IsTrue(PasteFilter.NeedsConfirmation(string.Join('\n', Enumerable.Repeat("x", 10_000))), "10,000 lines");
     }
 
     [TestMethod]

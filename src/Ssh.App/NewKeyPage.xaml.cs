@@ -6,7 +6,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// The new key box (PLAN.md 2.3): a name in <c>~/.ssh</c>, a passphrase twice
-/// (both empty: none), Make key or Cancel. The key is made off the UI thread
+/// (both empty: none), Make Key or Cancel. The key is made off the UI thread
 /// (bcrypt's rounds take a moment) and never written over a file.
 /// </summary>
 public partial class NewKeyPage : UserControl
@@ -41,7 +41,7 @@ public partial class NewKeyPage : UserControl
 
     private async void Make_Click(object sender, RoutedEventArgs e)
     {
-        // Both boxes are emptied by every Make key, whatever it ends in.
+        // Both boxes are emptied by every Make Key, whatever it ends in.
         string first = PassphraseField.Password;
         string again = AgainField.Password;
         PassphraseField.Clear();

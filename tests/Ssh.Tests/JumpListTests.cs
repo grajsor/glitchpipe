@@ -28,8 +28,8 @@ public sealed class JumpListTests
 
             JumpTask[] tasks = [.. list.JumpItems.OfType<JumpTask>().Where(task => task.CustomCategory is null)];
             Assert.AreEqual(2, tasks.Length, "the two tasks");
-            Assert.AreEqual(("Saved Sessions", "--drawer"), (tasks[0].Title, tasks[0].Arguments));
-            Assert.AreEqual(("Quick Connect", "--new"), (tasks[1].Title, tasks[1].Arguments));
+            Assert.AreEqual(("Saved Sessions…", "--drawer"), (tasks[0].Title, tasks[0].Arguments));
+            Assert.AreEqual(("Quick Connect…", "--new"), (tasks[1].Title, tasks[1].Arguments));
 
             JumpTask[] recentTasks =
                 [.. list.JumpItems.OfType<JumpTask>().Where(task => task.CustomCategory == JumpListBuilder.RecentCategory)];
@@ -66,7 +66,7 @@ public sealed class JumpListTests
             JumpTask[] items = [.. JumpListBuilder.Build(recent, all, ["work", "home"], @"C:\app\Ssh.App.exe").JumpItems.OfType<JumpTask>()];
             JumpTask[] listed = [.. items.Where(task => task.CustomCategory is not null)];
             Assert.AreEqual(
-                "Recent:r5,Recent:r4,Recent:r3,Recent:r2,Recent:r1,Favorites:top,Favorites:win (rdp),Favorites:nas",
+                "Recent:r5,Recent:r4,Recent:r3,Recent:r2,Recent:r1,Favourites:top,Favourites:win (rdp),Favourites:nas",
                 string.Join(',', listed.Select(task => $"{task.CustomCategory}:{task.Title}")),
                 "favorites last here, so on top on screen (WPF hands the categories on in reverse), in the drawer's order; recent without them");
             Assert.AreEqual("-- \"win\"", listed[6].Arguments, "the argument is the session's own name");

@@ -30,13 +30,25 @@ public static class KeywordHighlight
         "11111111112222222222333333333344444444445555555555 " +
         "the quick brown fox jumps over the lazy dog and runs away again";
 
-    /// <summary>The four lines and their bright palette indices: red, yellow, green, cyan.</summary>
+    /// <summary>
+    /// The four lines' colours in a scheme, as 0xRRGGBB: its bright ones, but in
+    /// Solarized Dark the normal ones, as most of its bright ones are greys.
+    /// </summary>
+    public static (int Red, int Yellow, int Green, int Cyan) Colours(ColorScheme scheme)
+    {
+        int[] colours = ColorSchemes.Palette(scheme).Colors;
+        int first = scheme == ColorScheme.SolarizedDark ? 0 : 8;
+        return (colours[first + 1], colours[first + 3], colours[first + 2], colours[first + 6]);
+    }
+
+    /// <summary>The four lines and their colours: red, yellow, green, cyan.</summary>
     private static IEnumerable<(string Name, string Line, int Colour)> Lines(AppSettings settings)
     {
-        yield return ("red", settings.HighlightRed, 9);
-        yield return ("yellow", settings.HighlightYellow, 11);
-        yield return ("green", settings.HighlightGreen, 10);
-        yield return ("cyan", settings.HighlightCyan, 14);
+        (int red, int yellow, int green, int cyan) = Colours(settings.ColorScheme);
+        yield return ("red", settings.HighlightRed, red);
+        yield return ("yellow", settings.HighlightYellow, yellow);
+        yield return ("green", settings.HighlightGreen, green);
+        yield return ("cyan", settings.HighlightCyan, cyan);
     }
 
     /// <summary>
@@ -107,11 +119,10 @@ public static class KeywordHighlight
             return string.Empty;
         }
 
-        int[] colours = ColorSchemes.Palette(settings.ColorScheme).Colors;
         var entries = new List<string>();
-        foreach ((_, string line, int index) in Lines(settings))
+        foreach ((_, string line, int colour) in Lines(settings))
         {
-            string hex = colours[index].ToString("X6", CultureInfo.InvariantCulture);
+            string hex = colour.ToString("X6", CultureInfo.InvariantCulture);
             foreach ((string text, bool regex) in Parse(line))
             {
                 entries.Add($"{hex}\t{(regex ? 'r' : 'w')}\t{text}");
@@ -137,12 +148,10 @@ public static class KeywordHighlight
             return Array.Empty<(int, int, int)>();
         }
 
-        int[] colours = ColorSchemes.Palette(settings.ColorScheme).Colors;
         var words = new List<(string Text, int Colour, bool CheckBefore, bool CheckAfter)>();
         var regexes = new List<(string Pattern, int Colour)>();
-        foreach ((_, string line, int index) in Lines(settings))
+        foreach ((_, string line, int colour) in Lines(settings))
         {
-            int colour = colours[index];
             foreach ((string token, bool regex) in Parse(line))
             {
                 if (regex)

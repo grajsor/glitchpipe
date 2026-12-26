@@ -264,7 +264,9 @@ height is WPF's normal line box at 13 px (about 1.35).
   close, `≡` the main menu, `▾` a drop-down, `+` new, `·` separators, `…` for something that opens or
   truncates.
 - **A `·` joins status parts:** `saved · 3 files`.
-- **An item that opens something ends in `…`:** `Import…`.
+- **A button or menu item that opens something to fill in or choose from ends in `…`:**
+  `Import…`, whether that is a window, a card, a drawer or a field. One that acts at once,
+  or only asks yes or no, does not: `Delete`.
 - Errors are short sentences: `could not open notes.txt: access denied`. Warnings
   explain the next step; they do not blame the user.
 - Empty states are one quiet sentence in `Dim`, not an illustration.
@@ -519,7 +521,7 @@ Something said once, that needs no form, is a page of the one modal dialog
 - the text in `Fg` 12 px, 18 px lines, one fact a line;
 - the buttons 16 px below, right-aligned, 8 px apart, in the order given, at
   least 96 wide. Any set works (`OK`; `Open Folder` and `OK`; `Accept and
-  save` and `Cancel`); one is the default and has the keyboard, and one may be
+  Save` and `Cancel`); one is the default and has the keyboard, and one may be
   the cancel button that Escape and `×` stand for. Every button closes the
   page; the caller decides what it meant.
 

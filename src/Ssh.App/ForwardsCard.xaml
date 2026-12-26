@@ -91,12 +91,12 @@
                                             Orientation="Horizontal"
                                             VerticalAlignment="Center"
                                             Margin="12,0,0,0">
-                                    <Button Content="Open in browser"
+                                    <Button Content="Open in Browser"
                                             Margin="0,0,6,0"
                                             Tag="{Binding}"
                                             Click="Open_Click"
                                             Visibility="{Binding OpenVisibility}"
-                                            automation:AutomationProperties.Name="Open in browser"
+                                            automation:AutomationProperties.Name="Open in Browser"
                                             automation:AutomationProperties.AutomationId="ForwardOpen" />
                                     <Button Content="Remove"
                                             Tag="{Binding}"
@@ -214,7 +214,7 @@
                                Visibility="Collapsed"
                                automation:AutomationProperties.AutomationId="ForwardUnsaved" />
                     <Button x:Name="ForwardSave"
-                            Content="Save to session"
+                            Content="Save to Session"
                             Margin="12,0,0,0"
                             Click="Save_Click"
                             Visibility="Collapsed"
