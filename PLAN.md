@@ -732,7 +732,7 @@ started), and when a window or the app closes, with **version 3**:
 `{ "version": 3, "tabs": [...], "layout": {...}, "keyboard": <index>,
 "windows": [ { "left", "top", "width", "height", "maximized", "tabs": [...],
 "layout": {...}, "keyboard": <index> }, ... ], "active": <index> }`. Each
-window has its placement in DIP at the system DPI (as `window.json` has it),
+window has its placement in the units of `window.json` (5),
 its tabs, layout and keyboard tab; `active` is the window activated last. The
 top-level `tabs`/`layout`/`keyboard` are a copy of `windows[0]` for older
 builds; a version 3 reader ignores them unless `windows` is missing or empty.
@@ -772,14 +772,14 @@ window's build phase finishes before the next starts, and only then do all the
 connections start, together. A restored window shows no start notice of its
 own. A Duplicate looks back across all restored windows in reading order for
 the nearest earlier entry of its session, or of the same typed target; with none it opens as a plain
-tab on its own connection (a saved layout keeps today's rule: a lone
+tab on its own connection (a saved layout keeps today's rule: a saved session's lone
 Duplicate there opens no tab). A typed target connects again the way it was
 connected, and asks for what it needs; one that is not valid any more ends its
 tab with the reason (`cannot reopen <target>: <reason>`). Only what the entry
 holds comes back: forwards, after-login lines and the other advanced fields are
 kept by saving the session. An entry that can no
-longer open (a deleted session) leaves its place empty, and a crash's reopen
-(setting off) brings every window back as one strip each, without the layout.
+longer open (a deleted session) leaves its place empty, and `Reopen` on a start's notice (When the app fails)
+brings every window back as one strip each, without the layout.
 With the setting off the file is still kept but only one window is opened,
 beside the own windows of startup sessions (7.2).
 
@@ -2271,8 +2271,8 @@ every terminal tab (saved sessions, Duplicates marked, typed targets), the
 groups and their sizes, and the keyboard tab. File tabs are left out, so a
 layout opens through the restart's own restore, with its rules: a session
 deleted since leaves its place empty (a renamed one keeps it), a Duplicate
-shares its original's connection once that is connected, a lone Duplicate still
-opens no tab (the across-windows restore rule does not apply to a layout), and
+shares its original's connection once that is connected, a saved session's lone Duplicate still
+opens no tab, a typed target's opens on its own (the across-windows restore rule does not apply to a layout), and
 a typed target connects again too. A renamed session's new name follows into a
 typed tab's jump host as well.
 
@@ -2525,10 +2525,9 @@ save offer's Never is kept in memory the same way.
 
 The window's normal bounds and maximized state live in
 `%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
-choice. Every kept place is in the units of the main monitor's scaling (device pixels divided by the
-system DPI), also for a window on a monitor with another scaling, and the window is put back on
-those same pixels; the sizes named here count at the scaling of the monitor it is on. A maximised window that
-is minimised counts as maximised. They are written on close through `SafeFile` and read at start; a
+choice. Every kept place is in DIP at the system DPI and every kept size in DIP of the monitor the window is on, so with
+monitors of different scaling it comes back on the same pixels, and as large as before when a scaling was changed meanwhile.
+A maximised window that is minimised counts as maximised. They are written on close through `SafeFile` and read at start; a
 rectangle mostly off every monitor falls back to the centred 1280 × 840
 default on the primary work area, and a size below 900 × 520 is raised to it.
 A rectangle bigger than the work area of the monitor it is mostly on is shrunk
@@ -4132,8 +4131,8 @@ instead of staying beside it; otherwise a new window opens, without the launcher
 Its place (normal bounds and maximised, never full screen) is written to
 `session-windows.json` beside `settings.json` when the tab closes in that window
 or the window closes, the app's exit included: `{ "version": 1, "windows": [ {
-"session", "left", "top", "width", "height", "maximized" } ] }`, DIP at the system
-DPI. The next opening uses it, clamped as `window.json`'s is (a place off every
+"session", "left", "top", "width", "height", "maximized" } ] }`, in the units of
+`window.json`. The next opening uses it, clamped as `window.json`'s is (a place off every
 screen opens centred); with none it opens as New Window does, or stays where the
 empty window is. A tab dragged to another window leaves the place as it was. A
 rename takes the place along; an entry whose session is gone is dropped at the
@@ -4439,7 +4438,7 @@ before it can write anything. So `%LOCALAPPDATA%\ssh\running-<instance>.txt` sta
 many runs in a row ended like this) and goes when it ends properly, a Windows logoff included. A start that finds one whose process is gone
 says `the last session ended without closing · 6 tabs were open` with `Reopen 6 Tabs`, or, with `reopenTabs` on, reopens them by itself and
 says nothing. When that run ends without closing as well, the next start asks even with `reopenTabs` on (`the last 2 sessions ended without
-closing · …`), so that a tab that ends the app does not do it at every start; Escape starts without them. An unanswered notice comes again. With no tab to reopen nothing is said.
+closing · …`), so that a tab that ends the app does not do it at every start; Escape starts without them. An unanswered notice comes again. With no tab to reopen, or local ones only, nothing is said.
 
 `Open Folder` leaves that notice up, so the tabs can still be reopened, and it counts as told only when it was answered, or, without tabs to reopen, shown.
 

@@ -32,13 +32,15 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     /// <summary>An rdp target's switches; null is the defaults, which share the clipboard and the printers.</summary>
     public RdpSettings? Rdp { get; init; }
 
-    /// <summary>The same saved session, or the same target by the same protocol.</summary>
+    /// <summary>The same saved session, or the same target reached the same way.</summary>
     public bool NamesSame(LastTab other)
     {
         ArgumentNullException.ThrowIfNull(other);
         return string.Equals(Session, other.Session, StringComparison.OrdinalIgnoreCase) &&
             (Session.Length > 0 || (string.Equals(Target, other.Target, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(Protocol, other.Protocol, StringComparison.OrdinalIgnoreCase)));
+                string.Equals(Protocol, other.Protocol, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Jump, other.Jump, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Proxy, other.Proxy, StringComparison.OrdinalIgnoreCase)));
     }
 
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");

@@ -1246,7 +1246,8 @@ An unhandled exception writes the app's own report,
 "When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
 event 1026). An unobserved task writes `fault-<UTC stamp>.txt` in the same
 folder; the next start's notice reads `crash-*.txt` only, and the start moves
-both kinds to the Recycle Bin after 30 days. A hang writes nothing of the app's: one that Windows ended is
+both kinds to the Recycle Bin after 30 days. `running-<instance>.txt` there stands while the app runs (process, its start,
+how many runs before it ended without closing); one left behind means an end without a report. A hang writes nothing of the app's: one that Windows ended is
 `Application Hang` 1002 and `AppHangB1`, without detail. To see where a hung
 app waits, dump it **before** ending it:
 

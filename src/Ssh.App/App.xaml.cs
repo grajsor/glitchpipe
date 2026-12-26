@@ -173,6 +173,7 @@ public partial class App : Application, IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 // A report that cannot be written must not throw out of a handler.
+                RunMark.Leave();
             }
 
             args.Handled = true;
@@ -191,6 +192,7 @@ public partial class App : Application, IDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
                     // A report that cannot be written must not throw out of a handler.
+                    RunMark.Leave();
                 }
             }
 

@@ -45,12 +45,17 @@ public static class RunMark
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // Without the file the next start cannot tell, as before there was one.
+            // Without the file the next start cannot tell, as before there was one. What an old one says could never be answered.
+            Ended = 0;
+            s_told = true;
         }
     }
 
     /// <summary>The user has answered, or there is nothing to say.</summary>
     public static void Told() => s_told = true;
+
+    /// <summary>The app fails and cannot write its report: the mark stays, and the next start says so.</summary>
+    public static void Leave() => s_path = null;
 
     /// <summary>The app ends properly. What the user was not told yet stays for the next start.</summary>
     public static void End()
@@ -136,8 +141,8 @@ public static class CrashReport
     /// </summary>
     public static string WriteFault(Exception exception) => WriteCore(exception, "fault");
 
-    /// <summary>The report patterns the start clears, crash and fault alike.</summary>
-    private static readonly string[] ReportPatterns = ["crash-*.txt", "fault-*.txt"];
+    /// <summary>The files the start clears: crash and fault reports alike, and the marks of programs that are gone.</summary>
+    private static readonly string[] ReportPatterns = ["crash-*.txt", "fault-*.txt", "running-*.txt"];
 
     private static string WriteCore(Exception exception, string prefix)
     {

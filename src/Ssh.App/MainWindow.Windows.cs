@@ -43,19 +43,7 @@ public partial class MainWindow
     }
 
     /// <summary>New Window's place: default size, 32 DIP down and right from this window, clamped.</summary>
-    private WindowPlacement NewWindowPlacement() => WindowPlacement.OnScreens(Beside(NormalPlacement, 1));
-
-    /// <summary>The default size, <paramref name="steps"/> times 32 DIP down and right from a place of this window.</summary>
-    private WindowPlacement Beside(WindowPlacement place, int steps)
-    {
-        double scale = WindowPlacement.ScaleOf(this);
-        return new WindowPlacement(
-            place.Left + (32 * steps * scale),
-            place.Top + (32 * steps * scale),
-            WindowPlacement.DefaultWidth * scale,
-            WindowPlacement.DefaultHeight * scale,
-            false);
-    }
+    private WindowPlacement NewWindowPlacement() => WindowPlacement.OnScreens(NormalPlacement.Beside(1));
 
     /// <summary>New Window (the menu item and Ctrl+Shift+N): default size, 32 DIP down and right, clamped, launcher open.</summary>
     private void OpenNewWindow() => _ = OpenWindow(NewWindowPlacement(), launcher: true);
@@ -155,7 +143,10 @@ public partial class MainWindow
     /// it (never below the minimum), and the top-left at the drop point shifted
     /// the least the work area needs (never centred).
     /// </summary>
-    private static WindowPlacement TearOffPlacement(Point screenPixels)
+    private static WindowPlacement TearOffPlacement(Point screenPixels) => TearOffPlacement(screenPixels, out _);
+
+    /// <param name="own">The scaling of the monitor under the point, against the system's.</param>
+    private static WindowPlacement TearOffPlacement(Point screenPixels, out double own)
     {
         double scale = GetDpiForSystem() / 96.0;
         if (scale <= 0)
@@ -181,17 +172,17 @@ public partial class MainWindow
         }
 
         Point p = new(screenPixels.X / scale, screenPixels.Y / scale);
-        double its = WindowPlacement.ScaleOf(monitor);
-        double width = Math.Max(WindowPlacement.MinWidth * its, Math.Min(WindowPlacement.DefaultWidth * its, work.Width));
-        double height = Math.Max(WindowPlacement.MinHeight * its, Math.Min(WindowPlacement.DefaultHeight * its, work.Height));
-        double left = Math.Clamp(p.X, work.Left, Math.Max(work.Left, work.Right - width));
-        double top = Math.Clamp(p.Y, work.Top, Math.Max(work.Top, work.Bottom - height));
+        own = WindowPlacement.ScaleOf(monitor);
+        double width = Math.Max(WindowPlacement.MinWidth, Math.Min(WindowPlacement.DefaultWidth, work.Width / own));
+        double height = Math.Max(WindowPlacement.MinHeight, Math.Min(WindowPlacement.DefaultHeight, work.Height / own));
+        double left = Math.Clamp(p.X, work.Left, Math.Max(work.Left, work.Right - (width * own)));
+        double top = Math.Clamp(p.Y, work.Top, Math.Max(work.Top, work.Bottom - (height * own)));
         return new WindowPlacement(left, top, width, height, false);
     }
 
     private void ShowTearOffOutline(Point screenPoint)
     {
-        WindowPlacement placement = TearOffPlacement(screenPoint);
+        WindowPlacement placement = TearOffPlacement(screenPoint, out double own);
         double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
         double system = GetDpiForSystem() / 96.0;
         if (system <= 0)
@@ -199,8 +190,8 @@ public partial class MainWindow
             system = 1;
         }
 
-        TearOffBox.Width = Math.Max(1, placement.Width * system / scale);
-        TearOffBox.Height = Math.Max(1, placement.Height * system / scale);
+        TearOffBox.Width = Math.Max(1, placement.Width * own * system / scale);
+        TearOffBox.Height = Math.Max(1, placement.Height * own * system / scale);
         TearOffPopup.HorizontalOffset = placement.Left * system / scale;
         TearOffPopup.VerticalOffset = placement.Top * system / scale;
         TearOffBox.Opacity = 1;
