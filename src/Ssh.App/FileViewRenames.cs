@@ -88,22 +88,6 @@ public partial class FileView
         StopRenames();
     }
 
-    /// <summary>
-    /// The app or a window of it closes, and with it the connection: a renaming stops, and a name that
-    /// stepped aside for others gets its own first. It is not waited for longer than anyone would.
-    /// </summary>
-    internal static void FinishRenames(IEnumerable<FileView> views)
-    {
-        var work = new List<Task>();
-        foreach (FileView view in views)
-        {
-            view.StopRenames();
-            work.Add(view._renameWork);
-        }
-
-        _ = Task.WaitAll([.. work], TimeSpan.FromSeconds(5));
-    }
-
     /// <summary>Gives the files the names the window shows, or the ones back that they had before the last time.</summary>
     private async Task RenameManyAsync(RenameWindow window, bool undo)
     {

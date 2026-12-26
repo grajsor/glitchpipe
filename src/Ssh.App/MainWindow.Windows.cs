@@ -112,6 +112,12 @@ public partial class MainWindow
         to.BringForward();
         to.SelectTab(tab);
         to.SyncGroups();
+        if (tab is SessionView { RdpDesktopAway: true })
+        {
+            to.UpdateLayout(); // its pill is there only now
+            to.TakeKeyboardFromHidden(tab);
+        }
+
         to.RequestStripLayout();
         to.ShowEmptyState();
         to.RecomputeInputTargets();

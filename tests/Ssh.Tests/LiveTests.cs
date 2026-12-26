@@ -1954,12 +1954,26 @@ public sealed partial class LiveTests
                 // allowed one signs. Read as each agent channel opens.
                 int asked = 0;
                 bool allow = false;
+
+                // A program that is connected already when the setting goes on gets no
+                // signature without a question: it takes the key list, waits, then asks.
+                await WriteAsync(session,
+                    """perl -MSocket -e '$|=1; $SIG{PIPE}="IGNORE"; socket(S,PF_UNIX,SOCK_STREAM,0); connect(S,sockaddr_un($ENV{SSH_AUTH_SOCK})) or die; """ +
+                    """sub ask{syswrite S,pack("N/a*",$_[0]); $b=""; read(S,$n,4)==4 and read(S,$b,unpack("N",$n)); $b} """ +
+                    """($k)=unpack("x5 N/a*",ask(chr 11)); print "held-",length($k)>99?6*8:0,"\n"; <STDIN>; """ +
+                    """$r=ask(chr(13).pack("N/a* N/a* N",$k,"data",4)); print "got-",length($r)," end-",7*7,"\n"'""" + "\r");
+                Assert.IsTrue(await output.WaitForAsync("held-48", TimeSpan.FromSeconds(20)), output.Text);
+                int before = agent.Signed.Count;
                 session.AsksBeforeAgentSigns = () => true;
                 session.AgentSignQuestion = _ =>
                 {
                     asked++;
                     return allow;
                 };
+                await WriteAsync(session, "\r");
+                Assert.IsTrue(await output.WaitForAsync("end-49", TimeSpan.FromSeconds(20)), output.Text);
+                Assert.AreEqual(before, agent.Signed.Count, "a program connected before the setting went on got a signature without a question:\n" + output.Text);
+                Assert.AreEqual(2, session.AgentSignatures, "that request ended with its connection");
                 await WriteAsync(session,
                     "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo denied-$((5*5))'; echo after-$((4*4))\r");

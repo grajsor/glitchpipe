@@ -160,8 +160,8 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
             return false;
         }
 
-        // Loopback on both sides by default. (SSH.NET resolves a remote bind
-        // name on this machine, so the default is the address, not localhost.)
+        // Loopback on both sides by default: 127.0.0.1 alone, where a typed
+        // localhost is ::1 too.
         const string defaultBind = "127.0.0.1";
         if (kind == ForwardKind.Dynamic)
         {
@@ -229,5 +229,5 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
     private static bool IsHost(string text) =>
         text.Length <= 253 && !text.Any(c => char.IsWhiteSpace(c) || c is '[' or ']' or '/' or '\\' or '@');
 
-    private static string Bracket(string host) => host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host;
+    internal static string Bracket(string host) => host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host;
 }

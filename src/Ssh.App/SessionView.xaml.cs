@@ -4512,6 +4512,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     public void DisposeSession()
     {
         _disposed = true;
+        LeaveAgentQuestions();
         if (_forwardsGroup is { } group && ReferenceEquals(group.Owner, this))
         {
             group.Owner = null; // its Duplicates may start the forwards now
@@ -10556,8 +10557,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>
     /// Asks before a forwarded signature (PLAN.md 3.10): the question is posted
     /// in this tab's card from the agent channel's thread, which waits for the
-    /// answer; 60 s without one is a deny. "Allow for this connection" stops
-    /// the asking until the connection ends.
+    /// answer; 60 s without one is a deny, and so is the end of the program that
+    /// asked. "Allow for this connection" stops the asking until the connection ends.
     /// </summary>
     private bool AskAgentSign(Session session, SignQuestion question)
     {
@@ -10572,6 +10573,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ? comment
             : KnownHosts.Fingerprint(question.KeyBlob);
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _agentAnswer = answer;
         var asked = new Question
         {
             Text = $"{session.Host} asks your agent to sign with {key}",
@@ -10594,24 +10596,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ],
         };
 
+        using CancellationTokenRegistration gone = question.Gone.Register(() => answer.TrySetResult(false));
         Dispatcher.BeginInvoke(() =>
         {
-            if (Window.GetWindow(this) is MainWindow window && window.Ask(asked))
+            if (!_disposed && !answer.Task.IsCompleted && Window.GetWindow(this) is MainWindow window && window.Ask(asked))
             {
                 return;
             }
 
-            // The same question is already on screen, or the window is gone: deny.
+            // The program or the tab is gone: deny.
             answer.TrySetResult(false);
         });
 
-        if (!answer.Task.Wait(TimeSpan.FromSeconds(60)))
+        if (!answer.Task.Wait(TimeSpan.FromSeconds(60)) || question.Gone.IsCancellationRequested)
         {
             Dispatcher.BeginInvoke(() =>
             {
                 if (Window.GetWindow(this) is MainWindow window)
                 {
-                    window.RemoveQuestion(asked);
+                    window.RemoveQuestion(asked, keepsKeyboard: true);
                 }
             });
             return false;
@@ -10619,6 +10622,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Forwarding can have been switched off while the question stood: then an Allow is none.
         return answer.Task.Result && AppSettings.Current.AgentForwarding;
+    }
+
+    private volatile TaskCompletionSource<bool>? _agentAnswer;
+
+    /// <summary>
+    /// The tab closes: the question it shows for the agent is refused, and the next program's goes to another tab on the
+    /// connection. Before that answer, or the next would still be asked here, where nobody sees it.
+    /// </summary>
+    internal void LeaveAgentQuestions()
+    {
+        if (_session is { } session)
+        {
+            session.AgentSignQuestion = null;
+        }
+
+        _agentAnswer?.TrySetResult(false);
     }
 
     /// <summary>The terminal's input buffer filled: some input did not reach the server (PLAN.md 3.7).</summary>
@@ -10967,6 +10986,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal bool RdpKeysFullScreen => _rdpView is { Keys: RdpKeys.FullScreen };
 
     internal bool RdpDesktopConnected => _rdpView is { DesktopConnected: true };
+
+    /// <summary>A remote desktop's tab without its desktop, before the connect through a jump host too: no desktop takes the keyboard.</summary>
+    internal bool RdpDesktopAway => IsRdp && !RdpDesktopConnected;
 
     internal bool RdpControlHasKeyboard(IntPtr mainWindow) => _rdpView?.HasKeyboardFocus(mainWindow) == true;
 

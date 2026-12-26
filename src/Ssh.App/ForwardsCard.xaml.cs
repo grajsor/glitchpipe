@@ -509,8 +509,8 @@ public partial class ForwardsCard : UserControl
         {
             StateText = !_live ? string.Empty : state.Status switch
             {
-                ForwardStatus.Listening => "listening",
-                ForwardStatus.Failed => $"failed: {state.Reason}",
+                ForwardStatus.Listening => state.Reason.Length > 0 ? $"listening {state.Reason}" : "listening",
+                ForwardStatus.Failed => $"failed: {state.Reason}{(state.TryingAgain ? " · trying again" : string.Empty)}",
                 ForwardStatus.Refused => $"target refused {state.RefusedAt?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)}" +
                     (state.Reason.Length > 0 ? $" · {state.Reason}" : string.Empty),
                 _ => "not connected",

@@ -1014,6 +1014,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>Not saved: on the list for the next start from now on, since a power cut or Task Manager ends the app without a word.</summary>
     private void PutOnList(Edit edit)
     {
+        if (Volatile.Read(ref _disposed))
+        {
+            return; // the closed tab has listed it already, for the next start; now it would look as if this app still had it
+        }
+
         edit.SaveFailed = true;
         UnsentEditStore.Add([new UnsentEdit(host, edit.ServerPath, edit.Copy)], held: true);
         edit.Listed = true;

@@ -630,6 +630,18 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
+    /// <summary>Done when nothing runs or waits any more: what was stopped has removed its parts by then.</summary>
+    internal Task Idle
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _running ? _idle.Task : Task.CompletedTask;
+            }
+        }
+    }
+
     /// <summary>A copy, move or delete runs or waits: what is added now, an edit too, comes after it.</summary>
     internal bool HoldsUpAnEdit
     {
