@@ -3379,7 +3379,7 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         app.Resize(1200, 800);
         await AppDriver.PauseAsync(300);
-        StringAssert.Contains(app.Text("StatusLine"), "agent forwarding off in settings", "the connected tab keeps its connection state");
+        StringAssert.Contains(app.Text("StatusLine"), "agent forwarding after a reconnect", "the connected tab never asked its server");
         await app.OpenSavedInNewTabAsync("agent-pw");
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").Contains("agent forwarded · no key", StringComparison.Ordinal),

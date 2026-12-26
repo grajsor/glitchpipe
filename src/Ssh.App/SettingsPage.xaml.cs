@@ -84,6 +84,7 @@ public partial class SettingsPage : UserControl
         PropertyChangedEventManager.AddHandler(Palette.Current, (_, _) => ShowThemeRows(), string.Empty);
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
+        FooterBar.SizeChanged += (_, _) => FitForm(); // a long message takes its lines from the form
     }
 
     /// <summary>
@@ -1194,6 +1195,7 @@ public partial class SettingsPage : UserControl
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            ProgressNotice.TipWhenCut(label);
             var dot = new KeyDot
             {
                 Width = 6,
@@ -1340,7 +1342,7 @@ public partial class SettingsPage : UserControl
     /// A press in a key field: the field's new key. Tab, Escape and Enter alone
     /// keep their work, Backspace alone is no key (<c>none</c>) and a modifier
     /// alone waits; false lets the press go on. Go to tab takes the modifiers
-    /// of a press with a digit.
+    /// of a press with a digit, the two group commands those of one with an arrow.
     /// </summary>
     private bool CaptureKey(KeyRow row, KeyEventArgs e)
     {
@@ -1363,11 +1365,13 @@ public partial class SettingsPage : UserControl
             return true;
         }
 
-        if (row.Info.Command == KeyCommand.GoToTab)
+        if (row.Info.Command is KeyCommand.GoToTab or KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup)
         {
-            if (chord.Key is not (>= Key.D1 and <= Key.D9))
+            bool digit = row.Info.Command == KeyCommand.GoToTab;
+            if (chord.Modifiers == ModifierKeys.None ||
+                !(digit ? chord.Key is >= Key.D1 and <= Key.D9 : chord.Key is Key.Left or Key.Right or Key.Up or Key.Down))
             {
-                ShowKeyProblem($"{row.Info.Label}: press its keys with a digit, as Alt+5");
+                ShowKeyProblem($"{row.Info.Label}: press its keys with {(digit ? "a digit, as Alt+5" : "an arrow, as Ctrl+Alt+Left")}");
                 return true;
             }
 

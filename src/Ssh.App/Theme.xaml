@@ -1433,12 +1433,12 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="HeaderedContentControl">
-                    <Border Background="{StaticResource Bg}"
-                            BorderBrush="{StaticResource Line}"
-                            BorderThickness="1"
-                            CornerRadius="6"
-                            SnapsToDevicePixels="True">
-                        <DockPanel>
+                    <!-- The frame lies over the card instead of round its content: at 150 % its 1 px is drawn as
+                         2 device pixels, and as a border it took one from the rows, which cut the right edge
+                         of every field of SectionValueWidth. -->
+                    <Grid SnapsToDevicePixels="True">
+                        <Border Background="{StaticResource Bg}" CornerRadius="6" />
+                        <DockPanel Margin="1">
                             <Border x:Name="Head"
                                     DockPanel.Dock="Top"
                                     Height="29"
@@ -1455,7 +1455,8 @@
                             </Border>
                             <ContentPresenter Margin="10,4,10,4" />
                         </DockPanel>
-                    </Border>
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" IsHitTestVisible="False" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Header" Value="{x:Null}">
                             <Setter TargetName="Head" Property="Visibility" Value="Collapsed" />
@@ -2006,7 +2007,10 @@
                                     BorderThickness="1"
                                     CornerRadius="5"
                                     Padding="3">
-                                <ItemsPresenter />
+                                <!-- Scrolls only when it is taller than the screen, as the menu does. -->
+                                <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsPresenter />
+                                </ScrollViewer>
                             </Border>
                         </Popup>
                     </Grid>

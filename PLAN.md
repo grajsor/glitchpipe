@@ -688,7 +688,10 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   form's list: no state and no `Open in browser`, no `Save to session` and no
   unsaved note. `Add` applies the live rules with no connection (one forward
   per Add, a parse error in the editor, at most 32, the duplicate refusal).
-  `Done` copies the working list into the form — the list and the exposure
+  `Add` empties the fields it took the forward from (the line goes before the
+  port and target, which stay for the next Add). `Done` first adds what is typed in them and not
+  added yet, by the same rules; when that is refused the page stays open with
+  the reason. Then it copies the working list into the form — the list and the exposure
   warning follow, and nothing is written until the form's `Save`; `Cancel` or
   Escape returns to the form with the list unchanged, and Escape on the page
   never closes the dialog. The keyboard starts on the port field and comes back
@@ -1066,6 +1069,13 @@ agent.
   `agent forwarding is off in Settings`; a session whose own option is on
   says `agent forwarding off in settings` in `Warn` and never asks the server.
   The scope applies only when both the switch and the session option are on.
+  Unticked, it holds for connected tabs too: their servers can open no new
+  channel to the agent, one that is open ends at its next request or answer, no
+  signature is made (`Allow` on a question still on screen counts as `Deny`), a
+  Duplicate or a reconnect does not ask the server, and the status line says
+  `agent forwarding off in settings`. Ticked again, it works again in the tabs
+  whose connection had it; one that never asked its server says
+  `agent forwarding after a reconnect`.
 - **Ask before it signs:** Settings → Connections' `ask before each
   signature` (off by default), indented under `allow agent forwarding` and
   greyed while that is off. When on, each signature the server asks the
@@ -2667,7 +2677,10 @@ modifiers is the command's key; Tab, Escape and Enter alone keep their work,
 and a modifier alone waits (so Shift+Tab and Ctrl+Tab are keys there, not a
 move back or to the next page). Go to tab takes the modifiers of a press with a
 digit (Alt+5 sets `Alt`), shown `Alt+1…9`; a press without a digit says
-`go to tab 1–9: press its keys with a digit, as Alt+5`. Backspace alone sets
+`go to tab 1–9: press its keys with a digit, as Alt+5`. Focus group and move
+tab to group take the modifiers of a press with an arrow the same way
+(Ctrl+Shift+Left sets `Ctrl+Shift`), shown `Ctrl+Shift+arrows`; another press
+says `<label>: press its keys with an arrow, as Ctrl+Alt+Left`. Backspace alone sets
 no key, shown `none` (`Dim` when it is the default); any command may have
 none, go to tab too, and a command without a key is never the app's: its key
 reaches the shell. A changed row has a 6 px `Acc` dot before its box and its
@@ -2693,11 +2706,13 @@ and select the Keyboard page:
   clashes with nothing;
 - **typing:** an everywhere key may not be printable without Ctrl or Alt, nor a
   key without modifiers except an F key; any other place's key may not be
-  printable without Ctrl or Alt; go to tab needs Ctrl or Alt —
+  printable without Ctrl or Alt; go to tab, focus group and move tab to group
+  need Ctrl or Alt —
   `<label>: needs Ctrl or Alt, or it would take typing`;
 - **no clash:** two commands of one place may not share a key, and an
   everywhere key may not be any place's (go to tab's modifiers clash with any
-  key of those modifiers and a digit); the drawer and the file tab may share
+  key of those modifiers and a digit, those of focus group and move tab to group
+  with any of them and an arrow); the drawer and the file tab may share
   (F2) — `<label>: <key> is already <other label>`, with ` in the file tab`
   (or the other's place) when it is another place's.
 
@@ -2740,7 +2755,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `logTimestamps` | false | whether each log line starts with the time its first character arrived |
 | `logKeepDays` | 0 | 0–3650; logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all; only `.log` files whose first line (within its first 8 KiB) is the app's own log header, and only in a folder on a local fixed disk: elsewhere (a network share, a removable disk) there is no Recycle Bin, so nothing is removed |
 | `reopenTabs` | false | reopen the tabs recorded in `tabs.json` after the startup sessions (3.6); the file is kept either way |
-| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's is modifiers only, `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, a default that meets a changed key gives way: its command has no key until it is given one, so a new version's default never takes a key you chose; a changed key that breaks a rule by itself, or meets another changed key, goes back to its default (of two, the one higher on the page); the other changed keys stay, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
+| `keys` | (empty) | the Keyboard page's changed keys only, setting name → key, e.g. `{ "closeTab": "Ctrl+Shift+Q" }`, so a default changed later still reaches everyone who did not change it; a key is written `Ctrl+Alt+Shift+Key` in that order (a digit as `1`, `Plus` and `Minus` for the main row's, `Enter`, `PageUp`/`PageDown`, `Backspace`, else WPF's key name; go to tab's, focus group's and move tab to group's are modifiers only, as `Alt`; `none` is no key); an unknown name or an unreadable key is dropped, a default that meets a changed key gives way: its command has no key until it is given one, so a new version's default never takes a key you chose; a changed key that breaks a rule by itself, or meets another changed key, goes back to its default (of two, the one higher on the page); the other changed keys stay, and the rest of the file loads; a refused key on save says `keys: <the page's message>` |
 | `keepAliveSeconds` | 30 | 0–3600, 0 off |
 | `compression` | false | |
 | `reconnectAutomatically` | true | retry a lost SSH connection on its own (3.7); off leaves it waiting for `r` or `Reconnect` |
