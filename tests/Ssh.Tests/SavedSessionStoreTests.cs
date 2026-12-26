@@ -1369,6 +1369,15 @@ public sealed class SavedSessionStoreTests
         CollectionAssert.AreEqual(keptBytes, File.ReadAllBytes(_path), "a save never replaces a file that did not load");
         broken.UseBackup();
         Assert.IsNull(broken.Load().Error, "Use Backup is still offered after the refusal");
+
+        // A file that is gone while its backup is there is no empty list: two
+        // saves on top of it would replace the backup too.
+        File.Delete(_path);
+        var gone = new SavedSessionStore(_path);
+        Assert.IsNotNull(gone.Load().Error, "a gone file with a backup is a load error");
+        _ = Assert.ThrowsExactly<InvalidOperationException>(() => gone.Save([Session("c")]), "a save never starts anew over the backup");
+        gone.UseBackup();
+        Assert.AreEqual("nas", gone.Load().Sessions.Single().Name, "the backup is the file again");
         File.Delete(fresh.BackupFilePath);
         Assert.IsFalse(fresh.HasUsableBackup(), "no backup, none usable");
         File.WriteAllText(fresh.BackupFilePath, "not json");
