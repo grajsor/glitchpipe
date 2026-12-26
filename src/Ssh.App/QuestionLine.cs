@@ -53,6 +53,9 @@ public sealed class Question
     /// <summary>True once the card has shown it.</summary>
     public bool WasShown { get; set; }
 
+    /// <summary>A notice that only says something: its one button is OK, and that runs nothing.</summary>
+    public bool OnlySays => !ShowCancel && Action == "OK";
+
     /// <summary>
     /// Shows even while a modal dialog has the window disabled: the question a
     /// user's action inside that dialog caused (the reconnect question).
@@ -81,13 +84,26 @@ public sealed class QuestionLine
     /// <summary>
     /// Joins the line. A user's question opens at once and pushes the one on
     /// screen back to the front; an app's question waits at the back. False
-    /// when the same tab and text is already asked or waiting.
+    /// when the same tab and text is already asked or waiting. One that waits
+    /// and that the user asks again gives way to the new one: what its button
+    /// does may have changed since (the text of a paste, one window or all).
     /// </summary>
     public bool Add(Question question)
     {
-        if (Same(Current, question) || _waiting.Exists(waiting => Same(waiting, question)))
+        if (Same(Current, question))
         {
             return false;
+        }
+
+        Question? older = _waiting.Find(waiting => Same(waiting, question));
+        if (older is not null)
+        {
+            if (question.Source != QuestionSource.User)
+            {
+                return false;
+            }
+
+            _waiting.Remove(older);
         }
 
         if (Current is null)
@@ -105,6 +121,7 @@ public sealed class QuestionLine
         }
 
         Changed?.Invoke();
+        older?.OnCancel?.Invoke(); // nobody waits for its answer for ever
         return true;
     }
 

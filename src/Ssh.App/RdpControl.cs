@@ -22,6 +22,12 @@ public sealed record RdpConnection(
     /// would do against 127.0.0.1.
     /// </summary>
     public bool CertificateVerified { get; init; }
+
+    /// <summary>
+    /// True when the server chose CredSSP for the tab's own probe through the
+    /// jump host: the control then takes nothing less from who answers it.
+    /// </summary>
+    public bool CredSspOnly { get; init; }
 }
 
 /*
@@ -77,6 +83,10 @@ public sealed record RdpConnection(
    certificate itself before the control connects, and only a matching pin
    sets AuthenticationLevel 0 (stage E, PLAN.md 3.13). Everywhere else it
    stays 2 and the user answers the warning.
+ - "allowed security protocols" in that bag (documented for Windows 11 24H2 and
+   later): "CredSSP" keeps the control from any other. mstscax.dll
+   10.0.26100.8875 takes it, and a name it does not know is E_UNEXPECTED
+   (checked 2026-12-26).
 */
 
 /// <summary>
@@ -118,7 +128,7 @@ public sealed class RdpControl : AxHost
         string? value = clsid is null ? null : readInprocServer(clsid);
         if (string.IsNullOrWhiteSpace(value))
         {
-            return "the RDP control is not the system's (missing) · not connecting";
+            return NotTheSystems("missing");
         }
 
         string expanded = Environment.ExpandEnvironmentVariables(value.Trim().Trim('"'));
@@ -129,17 +139,18 @@ public sealed class RdpControl : AxHost
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            return $"the RDP control is not the system's ({value}) · not connecting";
+            return NotTheSystems(value);
         }
 
-        string expected = Path.GetFullPath(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            "System32",
-            "mstscax.dll"));
-        return string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase)
-            ? null
-            : $"the RDP control is not the system's ({actual}) · not connecting";
+        return IsTheSystems(actual) ? null : NotTheSystems(actual);
     }
+
+    private static bool IsTheSystems(string file) => string.Equals(
+        file,
+        Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "mstscax.dll")),
+        StringComparison.OrdinalIgnoreCase);
+
+    private static string NotTheSystems(string what) => $"the RDP control is not the system's ({what}) · not connecting";
 
     private static string? ReadInprocServer(string clsid)
     {
@@ -208,12 +219,35 @@ public sealed class RdpControl : AxHost
         DisallowCredentialPrompts(ocx);
 
         var extended = (IMsRdpExtendedSettings)ocx;
-        extended.PutProperty("DesktopScaleFactor", connection.Size.DesktopScale);
-        extended.PutProperty("DeviceScaleFactor", connection.Size.DeviceScale);
+        Marshal.ThrowExceptionForHR(extended.PutProperty("DesktopScaleFactor", connection.Size.DesktopScale));
+        Marshal.ThrowExceptionForHR(extended.PutProperty("DeviceScaleFactor", connection.Size.DeviceScale));
+
+        // It stays for the control's own reconnects. A Windows before 11 24H2
+        // refuses the name, and its control goes on offering CredSSP first.
+        if (connection.CredSspOnly)
+        {
+            int held = extended.PutProperty("allowed security protocols", "CredSSP");
+            HeldToCredSsp = held >= 0;
+            RdpTrace.Write(held >= 0 ? "security protocols CredSSP" : $"security protocols not held 0x{held:X8}");
+        }
+
+        // Ctrl+Alt with an arrow raises OnFocusReleased instead of going to the remote desktop, as it
+        // did by default before Windows 11 22H2. A control that does not know the name connects without it.
+        if (connection.Settings.LeaveKeys)
+        {
+            int left = extended.PutProperty("AllowAxToContainerEvents", true);
+            if (left < 0)
+            {
+                RdpTrace.Write($"leave-keys refused 0x{left:X8}");
+            }
+        }
 
         // In memory only; Apply does not keep the connection or the password.
         ((IMsTscNonScriptable)ocx).ClearTextPassword = connection.Password;
     }
+
+    /// <summary>True when the control takes no other protocol than CredSSP (<see cref="RdpConnection.CredSspOnly"/>, on a Windows that knows it).</summary>
+    public bool HeldToCredSsp { get; private set; }
 
     public void Connect() => Ocx().Connect();
 
@@ -512,7 +546,58 @@ public sealed class RdpControl : AxHost
         base.DetachSink();
     }
 
-    private dynamic Ocx() => GetOcx() ?? throw new InvalidOperationException("the RDP control is not created");
+    private object? _systems;
+
+    /// <summary>
+    /// The control COM made, once its code was seen to be the system's file's: every call goes through here, so
+    /// another program's gets nothing. The registry's path (<see cref="RdpServerProblem()"/>) does not show a class
+    /// that is sent on to another one (<c>TreatAs</c>).
+    /// </summary>
+    private dynamic Ocx()
+    {
+        object ocx = GetOcx() ?? throw new InvalidOperationException("the RDP control is not created");
+        if (!ReferenceEquals(ocx, _systems))
+        {
+            string? file = FileOfCode(ocx);
+            if (file is null || !IsTheSystems(file))
+            {
+                throw new InvalidOperationException(NotTheSystems(file ?? "its code is in no file"));
+            }
+
+            _systems = ocx;
+        }
+
+        return ocx;
+    }
+
+    /// <summary>The file the object's first function was loaded from; null when it is in none.</summary>
+    private static string? FileOfCode(object ocx)
+    {
+        IntPtr unknown = Marshal.GetIUnknownForObject(ocx);
+        try
+        {
+            IntPtr function = Marshal.ReadIntPtr(Marshal.ReadIntPtr(unknown));
+            char[] name = new char[1024];
+            int length = GetModuleHandleEx(FromAddress | UnchangedCount, function, out IntPtr module)
+                ? GetModuleFileName(module, name, name.Length)
+                : 0;
+            return length > 0 && length < name.Length ? new string(name, 0, length) : null;
+        }
+        finally
+        {
+            _ = Marshal.Release(unknown);
+        }
+    }
+
+    private const uint UnchangedCount = 2;
+    private const uint FromAddress = 4;
+
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleExW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetModuleHandleEx(uint flags, IntPtr address, out IntPtr module);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleFileNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetModuleFileName(IntPtr module, [Out] char[] name, int size);
 
     private static int ToInt(object? value) =>
         value is null ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
@@ -549,7 +634,8 @@ public sealed class RdpControl : AxHost
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMsRdpExtendedSettings
     {
-        void PutProperty([MarshalAs(UnmanagedType.BStr)] string name, [MarshalAs(UnmanagedType.Struct)] object value);
+        [PreserveSig]
+        int PutProperty([MarshalAs(UnmanagedType.BStr)] string name, [MarshalAs(UnmanagedType.Struct)] object value);
 
         [return: MarshalAs(UnmanagedType.Struct)]
         object GetProperty([MarshalAs(UnmanagedType.BStr)] string name);

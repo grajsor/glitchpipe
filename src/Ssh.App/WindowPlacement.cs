@@ -175,6 +175,66 @@ public sealed record WindowPlacement(
             SwpNoZOrder | SwpNoActivate);
     }
 
+    /// <summary>What a window on this place has room for: its own size, or the monitor's work area when it is maximised.</summary>
+    internal Size ContentSize()
+    {
+        (List<Rect> areas, List<double> scales) = Monitors();
+        if (!Maximized || areas.Count == 0)
+        {
+            return new Size(Width, Height);
+        }
+
+        (Rect work, double scale) = MostlyOn(areas, scales);
+        return new Size(work.Width / scale, work.Height / scale);
+    }
+
+    /// <summary>
+    /// Gives a minimised window the place it comes back on, maximised there if it was, and leaves it minimised.
+    /// </summary>
+    internal static void PutMinimized(Window window, WindowPlacement placement)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        double own = VisualTreeHelper.GetDpi(window).DpiScaleX;
+        int left = (int)Math.Round(placement.Left * SystemScale);
+        int top = (int)Math.Round(placement.Top * SystemScale);
+        var place = new NativeRect
+        {
+            Left = left,
+            Top = top,
+            Right = left + (int)Math.Round(placement.Width * own),
+            Bottom = top + (int)Math.Round(placement.Height * own),
+        };
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var native = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
+        if (!GetMonitorInfo(MonitorFromRect(ref place, MonitorDefaultToNearest), ref info) || !GetWindowPlacement(hwnd, ref native))
+        {
+            return;
+        }
+
+        // Windows counts this rectangle from the corner of the monitor's work area, not of the monitor.
+        int x = info.Work.Left - info.Monitor.Left;
+        int y = info.Work.Top - info.Monitor.Top;
+        native.Normal = new NativeRect { Left = place.Left - x, Top = place.Top - y, Right = place.Right - x, Bottom = place.Bottom - y };
+        native.Flags = placement.Maximized ? RestoreToMaximized : 0;
+        native.Show = ShowMinimizedNoActivate;
+        _ = SetWindowPlacement(hwnd, ref native);
+
+        (List<Rect> areas, List<double> scales) = Monitors();
+        if (areas.Count > 0 && Math.Abs(own - (placement.MostlyOn(areas, scales).Scale * SystemScale)) > 0.001)
+        {
+            window.StateChanged += OnBack; // it comes back on a monitor with another scaling, where its size is another one
+        }
+
+        void OnBack(object? sender, EventArgs e)
+        {
+            if (window.WindowState != WindowState.Minimized)
+            {
+                window.StateChanged -= OnBack;
+                Put(window, IsOnScreens(placement) ? placement : OnScreens(placement)); // that monitor may have gone meanwhile
+            }
+        }
+    }
+
     private static bool ComesBackMaximized(Window window)
     {
         var native = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
@@ -334,7 +394,13 @@ public sealed record WindowPlacement(
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
+    private const uint MonitorDefaultToNearest = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromRect(ref NativeRect rect, uint flags);
+
     private const int RestoreToMaximized = 0x0002; // WPF_RESTORETOMAXIMIZED
+    private const int ShowMinimizedNoActivate = 7; // SW_SHOWMINNOACTIVE
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePlacement
@@ -352,4 +418,8 @@ public sealed record WindowPlacement(
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowPlacement(IntPtr hwnd, ref NativePlacement placement);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPlacement(IntPtr hwnd, ref NativePlacement placement);
 }

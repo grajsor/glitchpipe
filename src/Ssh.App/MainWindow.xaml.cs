@@ -222,6 +222,9 @@ public partial class MainWindow : Window, ITabDragSink
         };
         _updateCard.Closed += OnOverlayClosed;
         _updateCard.Closed += ShowCurrentQuestion;
+        Overlay.OnWindowsClose(QuestionPopup, () => _ = Dispatcher.BeginInvoke(Close)); // Alt+F4 there is the window's, no answer to the card
+        Overlay.OnWindowsClose(ArrangePopup, CloseArrangePicker);
+        Overlay.OnWindowsClose(RdpStripPopup, () => RdpStripPopup.IsOpen = false);
 
         Loaded += (_, _) => StartupTrace.Mark("loaded");
         Deactivated += (_, _) => UpdateRdpKeyHook("window not in front");
@@ -1503,7 +1506,7 @@ public partial class MainWindow : Window, ITabDragSink
                         try
                         {
                             // While it is selected: a terminal made in the background never loads.
-                            await copy.PrepareTerminalAsync();
+                            await copy.PrepareAsync(session?.Protocol ?? (record.Protocol == "rdp" ? SessionProtocol.Rdp : SessionProtocol.Ssh));
                         }
                         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
                         {
@@ -1556,7 +1559,7 @@ public partial class MainWindow : Window, ITabDragSink
 
             try
             {
-                await view.PrepareTerminalAsync();
+                await view.PrepareAsync(opening.Protocol);
                 pending.Add((view, opening));
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
@@ -2239,6 +2242,9 @@ public partial class MainWindow : Window, ITabDragSink
             };
             anyTab.FullScreenRequested += full;
             removals.Add(() => anyTab.FullScreenRequested -= full);
+            Action<DropSide> leave = side => LeaveRemoteDesktop(anyTab, side);
+            anyTab.LeaveRequested += leave;
+            removals.Add(() => anyTab.LeaveRequested -= leave);
         }
 
         if (hooks.AddTab && view is SessionView addTab)
@@ -2731,9 +2737,20 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        if (_questions.Current is not null || _drawer.IsOpen || _settingsDialog is not null || _forwardsCard?.IsOpen == true)
+        if (_drawer.IsOpen || _settingsDialog is not null || _forwardsCard?.IsOpen == true)
         {
             return;
+        }
+
+        if (_questions.Current is { } question)
+        {
+            if (!question.OnlySays || _questions.Waiting.Count > 0 || !QuestionPopup.IsOpen)
+            {
+                view.SayInPassing("answer the question first");
+                return;
+            }
+
+            ConfirmYes_Click(this, new RoutedEventArgs());
         }
 
         if (_aboutDialog is { } about)
@@ -2771,7 +2788,8 @@ public partial class MainWindow : Window, ITabDragSink
         _stripOnSince = null;
         _stripAwaySince = null;
 
-        _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        // Before the window's ordinary work, not after it as a timer is by default: the key hook takes a late one for a busy app.
+        _fullScreenTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(100) };
         _fullScreenTimer.Tick += (_, _) => FullScreenTick();
         _fullScreenTimer.Start();
         view.FocusFullScreenDesktop();
@@ -2820,7 +2838,21 @@ public partial class MainWindow : Window, ITabDragSink
         ResizeGrip.Visibility = WindowState == WindowState.Maximized ? Visibility.Collapsed : Visibility.Visible;
         if (_fullScreenRestore is { } restore)
         {
-            WindowPlacement.Put(this, WindowPlacement.IsOnScreens(restore) ? restore : WindowPlacement.OnScreens(restore));
+            WindowPlacement place = WindowPlacement.IsOnScreens(restore) ? restore : WindowPlacement.OnScreens(restore);
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowPlacement.PutMinimized(this, place);
+
+                // Laid out at once as it will come back: the remote desktop would take the size of the whole monitor
+                // less the bars first, and its own only then.
+                Size back = place.ContentSize();
+                Root.Width = back.Width;
+                Root.Height = back.Height;
+            }
+            else
+            {
+                WindowPlacement.Put(this, place);
+            }
         }
 
         _fullScreenRestore = null;
@@ -2857,7 +2889,8 @@ public partial class MainWindow : Window, ITabDragSink
             view.RdpDesktopConnected &&
             WindowState != WindowState.Minimized &&
             IsActive &&
-            view.RdpControlHasKeyboard(hwnd))
+            view.RdpControlHasKeyboard(hwnd) &&
+            !RdpKeyHook.AnotherDesktopHasKeyboard())
         {
             if (_rdpKeyHook is not { IsActive: true })
             {
@@ -2894,6 +2927,11 @@ public partial class MainWindow : Window, ITabDragSink
             return "window not in front";
         }
 
+        if (RdpKeyHook.AnotherDesktopHasKeyboard())
+        {
+            return "another desktop has the keyboard";
+        }
+
         return "control lost the keyboard";
     }
 
@@ -2905,6 +2943,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         UpdateRdpKeyHook();
+        _rdpKeyHook?.Tick();
 
         if (_active is not SessionView { IsRdp: true, IsConnected: true } || WindowState == WindowState.Minimized)
         {
@@ -3955,6 +3994,57 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>
+    /// The same keys in a remote desktop whose session has <c>leaveKeys</c>. They always leave it (PLAN.md 3.13): without
+    /// a neighbour to the tab beside it, or else to its own pill, where the app's keys work and Enter goes back in.
+    /// </summary>
+    private void LeaveRemoteDesktop(SessionView tab, DropSide side)
+    {
+        if (!ReferenceEquals(tab, _active) || TryGroupOf(tab) is not { } from)
+        {
+            return;
+        }
+
+        if (Layout.Neighbour(from, side, ContentSize)?.Front is { } front)
+        {
+            SelectTab(front);
+        }
+        else if (side is DropSide.Left or DropSide.Right && from.Tabs.Count > 1)
+        {
+            CycleTab(side == DropSide.Left ? -1 : 1);
+        }
+        else
+        {
+            LeaveFullScreen();
+            KeyboardToPill(tab);
+
+            // Nothing on the pill shows it, so the line says it: until the keyboard is back, by Enter, a click or full screen.
+            const string word = "the keyboard left the remote desktop · Enter goes back";
+            tab.SayInPassing(word);
+            if (PillOf(tab) is { } pill)
+            {
+                pill.IsKeyboardFocusWithinChanged += Changed;
+                void Changed(object sender, DependencyPropertyChangedEventArgs e)
+                {
+                    if (!pill.IsKeyboardFocusWithin)
+                    {
+                        pill.IsKeyboardFocusWithinChanged -= Changed;
+                        tab.EndPassingWord(word);
+                    }
+                }
+            }
+
+            return;
+        }
+
+        if (_active is { } shown && tab.RdpControlHasKeyboard(new WindowInteropHelper(this).Handle))
+        {
+            KeyboardToPill(shown); // a tab still connecting has nothing that takes it: it would stay in the desktop now hidden
+        }
+    }
+
+    private void KeyboardToPill(IAppTab tab) => _ = PillOf(tab)?.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+
+    /// <summary>
     /// Ctrl+Alt+Shift with an arrow: the keyboard tab moves to the neighbouring
     /// group's end, or splits its own group on that side when there is none and
     /// the result stays usable. It keeps the keyboard either way.
@@ -4050,6 +4140,12 @@ public partial class MainWindow : Window, ITabDragSink
             ArrangePopup.IsOpen = true;
             _ = ArrangeOneStrip.Focus();
         });
+    }
+
+    private void CloseArrangePicker()
+    {
+        ArrangePopup.IsOpen = false;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, KeyboardBackToTab);
     }
 
     /// <summary>
@@ -4204,6 +4300,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (!_questions.Add(question))
         {
+            ShowCurrentQuestion(); // it may have lost its window
             return false;
         }
 
@@ -4237,6 +4334,11 @@ public partial class MainWindow : Window, ITabDragSink
             _shownQuestion = current;
             QuestionPopup.IsOpen = false;
             return;
+        }
+
+        if (QuestionPopup.IsOpen && PopupHandle() == IntPtr.Zero)
+        {
+            QuestionPopup.IsOpen = false; // its window is gone, which the Popup does not notice; opened again, it makes another
         }
 
         bool fresh = !ReferenceEquals(_shownQuestion, current) || !QuestionPopup.IsOpen;
@@ -4479,9 +4581,9 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The card's own keys: Escape and the app's chords work while it has the keyboard.</summary>
     private void QuestionCard_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (TypedOn(e) || (e.Key is Key.Enter or Key.Space && e.IsRepeat))
+        if (TypedOn(e) || (e.IsRepeat && (e.Key is Key.Enter or Key.Space || e.SystemKey == Key.F4)))
         {
-            // Held since before the question came, or typed on into it: only a press of its own answers it.
+            // Held since before the question came (an Alt+F4 that asked it, too), or typed on into it: only a press of its own answers it.
             e.Handled = true;
             return;
         }
@@ -4540,12 +4642,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The card's window loses the front, and gets it back: to another window or program, not to this one.</summary>
     private IntPtr QuestionPopupMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == 0x0112 /* WM_SYSCOMMAND */ && ((long)wParam & 0xFFF0) == 0xF060 /* SC_CLOSE */)
-        {
-            handled = true; // Alt+F4 is the window's: the card alone would go, its question unanswered
-            _ = Dispatcher.BeginInvoke(Close);
-        }
-        else if (msg == 0x0006 /* WM_ACTIVATE */)
+        if (msg == 0x0006 /* WM_ACTIVATE */)
         {
             if (((long)wParam & 0xFFFF) != 0)
             {
@@ -5154,7 +5251,7 @@ public partial class MainWindow : Window, ITabDragSink
         added?.Invoke(view);
         try
         {
-            await view.PrepareTerminalAsync();
+            await view.PrepareAsync(session.Protocol);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
         {
@@ -7079,8 +7176,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (e.Key == Key.Escape && ArrangePopup.IsOpen)
         {
-            ArrangePopup.IsOpen = false;
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, KeyboardBackToTab);
+            CloseArrangePicker();
             e.Handled = true;
             return true;
         }
@@ -7395,8 +7491,12 @@ public partial class MainWindow : Window, ITabDragSink
         {
             QuestionPopup.IsOpen = false;
             LeaveFullScreen();
+            return;
         }
-        else if (_questions.Current is not null)
+
+        Root.ClearValue(WidthProperty); // minimised out of full screen it had one
+        Root.ClearValue(HeightProperty);
+        if (_questions.Current is not null)
         {
             ShowCurrentQuestion();
         }

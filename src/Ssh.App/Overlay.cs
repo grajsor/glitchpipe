@@ -111,6 +111,7 @@ public sealed class Overlay
                 StaysOpen = true,
                 Child = content,
             };
+            OnWindowsClose(_popup, () => Close("Windows' close"));
         }
 
         content.PreviewKeyDown += OnContentPreviewKeyDown;
@@ -579,6 +580,36 @@ public sealed class Overlay
             // Nothing above, or only a window that is always on top: the first place below those.
             bool first = above == IntPtr.Zero || (GetWindowLongPtr(above, GwlExStyle).ToInt64() & WsExTopmost) != 0;
             _ = SetWindowPos(popup, first ? IntPtr.Zero : above, 0, 0, 0, 0, flags);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="instead"/> when Windows closes a popup's own window (Alt+F4 with the keyboard in it, or a close
+    /// sent to it). WPF's <see cref="Popup"/> takes no notice of one: its window would go, and the popup still count as open.
+    /// </summary>
+    internal static void OnWindowsClose(Popup popup, Action instead)
+    {
+        popup.Opened += (_, _) =>
+        {
+            if (PresentationSource.FromVisual(popup.Child) is HwndSource source)
+            {
+                source.RemoveHook(OnMessage); // opened again at once, it can still have the window of the last time
+                source.AddHook(OnMessage);
+            }
+        };
+
+        IntPtr OnMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message == 0x0010 /* WM_CLOSE, which Windows makes of Alt+F4's SC_CLOSE too */)
+            {
+                handled = true;
+                if (popup.IsOpen)
+                {
+                    instead();
+                }
+            }
+
+            return IntPtr.Zero;
         }
     }
 

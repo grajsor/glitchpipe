@@ -89,16 +89,16 @@ public sealed class RdpLifecycle
     /// <summary>The control finished reconnecting.</summary>
     public void AutoReconnected() => LoggedIn();
 
-    /// <summary>The control disconnected, with its reason and Windows' description.</summary>
-    public void Disconnected(int reason, string description)
+    /// <summary>The control disconnected, with its reasons and the words for them.</summary>
+    public void Disconnected(int reason, string description, int extendedReason = 0)
     {
         if (Phase is RdpPhase.Connecting or RdpPhase.Connected or RdpPhase.Reconnecting)
         {
-            End(new RdpEnd(LineOr(description, $"disconnected (reason {reason})"), !IsNormalEnd(reason)));
+            End(new RdpEnd(LineOr(description, $"disconnected (reason {reason})"), !IsNormalEnd(reason, extendedReason)));
         }
     }
 
-    /// <summary>The control failed, with Windows' description of the failure.</summary>
+    /// <summary>The control failed, with the line that says so.</summary>
     public void FatalError(string description)
     {
         if (Phase != RdpPhase.Ended)
@@ -126,15 +126,28 @@ public sealed class RdpLifecycle
     }
 
     /// <summary>
-    /// The message for a failure Windows has no words for; null to keep
+    /// The message for a refused logon Windows has no words for; null to keep
     /// Windows' description. 2055 is the control's "logon failed": the user
-    /// name or password was refused (GetErrorDescription returns nothing).
+    /// name or password was refused. GetErrorDescription returns nothing for
+    /// these numbers, and "An internal error has occurred." for 8455 (checked
+    /// 2026-12-26); their meanings are Microsoft's list for OnDisconnected.
     /// </summary>
-    public static string? FailureText(int reason) => reason switch
+    public static string? FailureText(int reason, int extendedReason = 0, bool heldToCredSsp = false) => reason switch
     {
+        // What the held control says to a server that chose TLS, or nothing; without the hold they mean other things too.
+        4105 or 4361 when heldToCredSsp => "the server offered no protected login (CredSSP) this time · not connecting",
         2055 => "login failed",
+        5639 => "a policy of this PC does not allow sending the password to this server · ask your administrator to allow it",
+        5895 => "a policy of this PC sends the password only to a server that proved its identity · connect to it directly and by its full name, or ask your administrator",
+        6151 => "no domain controller could be reached to check the login · check the domain in the user name and the connection to its network",
+        7175 => "wrong PIN for the smart card · check it before you try again: the card locks after a few wrong ones",
+        8455 => PasswordNotTaken,
+        _ when extendedReason == 10 => PasswordNotTaken,
         _ => null,
     };
+
+    // Microsoft's words are "saved credentials": the control calls every password so that the app hands it, a typed one too (seen 2026-12-26).
+    private const string PasswordNotTaken = "the server does not accept a password sent by an app · ask its administrator to allow it";
 
     /// <summary>The user cancelled the control's reconnect: a normal end.</summary>
     public void StopReconnecting()
@@ -155,8 +168,15 @@ public sealed class RdpLifecycle
         }
     }
 
-    /// <summary>True for the control's reasons that are not an error: 1, 2 and 3.</summary>
-    public static bool IsNormalEnd(int reason) => reason is 1 or 2 or 3;
+    /// <summary>
+    /// True for the control's reasons that are not an error: 1, 2 and 3. Not when
+    /// the extended reason says that the server turned the user down (6 to 10:
+    /// out of memory, denied, not authorized, no password from an app; 256 to 267: its
+    /// licences): such an end can come with these reasons too. 4 is the server's
+    /// time limit for a session, a normal end like the idle one.
+    /// </summary>
+    public static bool IsNormalEnd(int reason, int extendedReason) =>
+        reason is 1 or 2 or 3 && extendedReason is not ((>= 6 and <= 10) or (>= 256 and <= 267));
 
     /// <summary>
     /// The message for a normal end, from the control's extended disconnect

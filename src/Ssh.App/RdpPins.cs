@@ -6,9 +6,10 @@ namespace Ssh.App;
 
 /// <summary>
 /// An RDP server's certificate as the pin file keeps it: the certificate's own
-/// SHA-256 and the SHA-256 of its public key, both with their prefixes.
+/// SHA-256 and the SHA-256 of its public key, both with their prefixes, and
+/// whether the server that presented it chose CredSSP.
 /// </summary>
-public sealed record RdpServerCertificate(string Fingerprint, string KeyFingerprint);
+public sealed record RdpServerCertificate(string Fingerprint, string KeyFingerprint, bool CredSsp = false);
 
 /// <summary>
 /// The RDP certificates the app trusts, one line per target and jump host in
@@ -18,8 +19,11 @@ public sealed record RdpServerCertificate(string Fingerprint, string KeyFingerpr
 /// </summary>
 public sealed class RdpPins(string path)
 {
+    /// <summary>Ends the key of a server that chose CredSSP: a version that does not know it takes it for a part of the key.</summary>
+    private const string CredSspMark = ",CredSSP";
+
     private static readonly Regex Entry = new(
-        @"^\[(?<host>[^\]]+)\]:(?<port>\d+) via \[(?<jump>[^\]]+)\]:(?<jumpPort>\d+) (?<fingerprint>SHA256:\S+) (?<key>key-SHA256:\S+)\s*$",
+        @"^\[(?<host>[^\]]+)\]:(?<port>\d+) via \[(?<jump>[^\]]+)\]:(?<jumpPort>\d+) (?<fingerprint>SHA256:\S+) (?<key>key-SHA256:\S+?)(?<credSsp>" + CredSspMark + @")?\s*$",
         RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -48,7 +52,7 @@ public sealed class RdpPins(string path)
             {
                 if (TryParse(line, out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
                 {
-                    return new RdpServerCertificate(entry.Fingerprint, entry.KeyFingerprint);
+                    return new RdpServerCertificate(entry.Fingerprint, entry.KeyFingerprint, entry.CredSsp);
                 }
             }
         }
@@ -71,7 +75,7 @@ public sealed class RdpPins(string path)
         ArgumentException.ThrowIfNullOrEmpty(jumpHost);
         ArgumentNullException.ThrowIfNull(certificate);
 
-        string line = $"[{host}]:{port} via [{jumpHost}]:{jumpPort} {certificate.Fingerprint} {certificate.KeyFingerprint}";
+        string line = $"[{host}]:{port} via [{jumpHost}]:{jumpPort} {certificate.Fingerprint} {certificate.KeyFingerprint}{(certificate.CredSsp ? CredSspMark : string.Empty)}";
         string fullPath = System.IO.Path.GetFullPath(path);
         string? directory = System.IO.Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory))
@@ -113,6 +117,23 @@ public sealed class RdpPins(string path)
         }
     }
 
+    /// <summary>This target's pin through this jump host goes, every line of it; all others stay byte for byte.</summary>
+    public void Remove(string host, int port, string jumpHost, int jumpPort)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(host);
+        ArgumentException.ThrowIfNullOrEmpty(jumpHost);
+
+        string fullPath = System.IO.Path.GetFullPath(path);
+        using (SafeFile.Lock(fullPath))
+        {
+            if (File.Exists(fullPath))
+            {
+                SafeFile.WriteAllText(fullPath, string.Join('\n', File.ReadAllText(fullPath).Split('\n')
+                    .Where(line => !(TryParse(line.TrimEnd('\r'), out Line entry) && entry.Is(host, port, jumpHost, jumpPort)))));
+            }
+        }
+    }
+
     private static bool TryParse(string line, out Line entry)
     {
         Match match = Entry.Match(line);
@@ -130,7 +151,8 @@ public sealed class RdpPins(string path)
             match.Groups["jump"].Value,
             jumpPort,
             match.Groups["fingerprint"].Value,
-            match.Groups["key"].Value);
+            match.Groups["key"].Value,
+            match.Groups["credSsp"].Success);
         return true;
     }
 
@@ -140,7 +162,8 @@ public sealed class RdpPins(string path)
         string JumpHost,
         int JumpPort,
         string Fingerprint,
-        string KeyFingerprint)
+        string KeyFingerprint,
+        bool CredSsp)
     {
         public bool Is(string host, int port, string jumpHost, int jumpPort) =>
             Port == port &&

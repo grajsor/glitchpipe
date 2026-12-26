@@ -100,6 +100,13 @@ public sealed partial class AcceptanceTests
         TryDelete(TempRoot);
     }
 
+    /// <summary>No saved sessions for a test's next part. With the backup left behind the app would take the file for lost (PLAN.md 4.1).</summary>
+    private void DeleteSessions()
+    {
+        File.Delete(Path.Combine(_directory, "sessions.json"));
+        File.Delete(Path.Combine(_directory, "sessions.json.bak"));
+    }
+
     /// <summary>
     /// WebView2 child processes hold the profile for a moment after the app
     /// exits; retry for a few seconds rather than leave 10+ MB per test behind.
@@ -630,7 +637,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -689,7 +696,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -748,7 +755,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -808,7 +815,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -1218,7 +1225,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -1376,7 +1383,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -2742,8 +2749,8 @@ public sealed partial class AcceptanceTests
             await WaitActiveAsync(app, second);
             await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "off · bell", TimeSpan.FromSeconds(10), "a bell on the alternate screen marks the background tab");
             Assert.IsTrue(app.Pills()[0].FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabBellMark")) is { Current.IsOffscreen: false }, "the bell mark shows");
-            StringAssert.Contains(File.ReadAllText(bellTrace), " · mark", "the trace has the mark");
-            Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), "a background tab does not flash");
+            StringAssert.Contains(AppDriver.ReadShared(bellTrace), " · mark", "the trace has the mark");
+            Assert.IsFalse(AppDriver.ReadShared(bellTrace).Contains(" · flash", StringComparison.Ordinal), "a background tab does not flash");
 
             // Maximized, the terminal is over 75 % of the screen's area, where a
             // WPF popup stops: the flash must still cover all of it, and go.
@@ -2758,7 +2765,7 @@ public sealed partial class AcceptanceTests
             {
                 Task<(Rect Flash, TimeSpan Shown)> flashWatch = Task.Run(() => WatchFlash(app, terminal, watching.Token));
                 await second.RunAsync("printf '\\a'");
-                await AppDriver.WaitAsync(() => File.ReadAllText(bellTrace).Contains(" · flash", StringComparison.Ordinal), Short, "the active tab flashes (the default)");
+                await AppDriver.WaitAsync(() => AppDriver.ReadShared(bellTrace).Contains(" · flash", StringComparison.Ordinal), Short, "the active tab flashes (the default)");
                 (Rect flash, TimeSpan shown) = await flashWatch;
                 Assert.IsFalse(flash.IsEmpty, "the flash shows over the terminal");
                 Assert.IsTrue(
@@ -2773,7 +2780,7 @@ public sealed partial class AcceptanceTests
                 () => second.Element.Current.BoundingRectangle.Height < terminal.Height - 100,
                 Short,
                 "the restored window");
-            Assert.IsFalse(File.ReadAllText(bellTrace).Contains(" · beep", StringComparison.Ordinal), "flash is silent");
+            Assert.IsFalse(AppDriver.ReadShared(bellTrace).Contains(" · beep", StringComparison.Ordinal), "flash is silent");
 
             AppDriver.Click(app.Pills()[0]);
             await WaitActiveAsync(app, first);
@@ -2787,7 +2794,7 @@ public sealed partial class AcceptanceTests
             app.SetValue("BellLengthField", "300");
             app.Invoke("PlayBellToneButton");
             await AppDriver.WaitAsync(
-                () => File.Exists(bellTrace) && File.ReadAllText(bellTrace).Contains("bell settings · play 440 Hz 300 ms", StringComparison.Ordinal),
+                () => AppDriver.ReadShared(bellTrace).Contains("bell settings · play 440 Hz 300 ms", StringComparison.Ordinal),
                 Short,
                 "Play sounds the typed values");
             app.Invoke("OkSettingsButton");
@@ -2801,7 +2808,7 @@ public sealed partial class AcceptanceTests
 
             await first.RunAsync("printf '\\a'");
             await AppDriver.WaitAsync(
-                () => File.ReadAllText(bellTrace).Contains(" · beep 440 Hz 300 ms", StringComparison.Ordinal),
+                () => AppDriver.ReadShared(bellTrace).Contains(" · beep 440 Hz 300 ms", StringComparison.Ordinal),
                 Short,
                 "a bell sounds the saved tone");
 
@@ -3085,7 +3092,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -3128,7 +3135,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -4278,9 +4285,13 @@ public sealed partial class AcceptanceTests
         IntPtr menu = await ClickFullScreenAsync(app);
         await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, monitor, 1), TimeSpan.FromSeconds(15), "the window covers the monitor");
 
-        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Minimized);
-        ((WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern)).SetWindowVisualState(WindowVisualState.Normal);
-        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "minimising leaves full screen");
+        var pattern = (WindowPattern)app.Window.GetCurrentPattern(WindowPattern.Pattern);
+        pattern.SetWindowVisualState(WindowVisualState.Minimized);
+        await AppDriver.WaitAsync(() => pattern.Current.WindowVisualState == WindowVisualState.Minimized, TimeSpan.FromSeconds(15), "the window is minimised");
+        await AppDriver.PauseAsync(500); // a window that comes back by itself does so at once
+        Assert.AreEqual(WindowVisualState.Minimized, pattern.Current.WindowVisualState, "the window stays minimised");
+        pattern.SetWindowVisualState(WindowVisualState.Normal);
+        await AppDriver.WaitAsync(() => SameRect(app.Window.Current.BoundingRectangle, before, 1), TimeSpan.FromSeconds(15), "the window comes back where it was before full screen");
         Assert.IsTrue(app.IsShown("DrawerButton"), "the header is back after minimising");
         Assert.IsTrue(app.IsShown("StatusLine"), "the status line is back after minimising");
 
@@ -5289,7 +5300,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -5443,7 +5454,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -5495,7 +5506,7 @@ public sealed partial class AcceptanceTests
             { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -5536,7 +5547,7 @@ public sealed partial class AcceptanceTests
             // Part 5: The_cursor_follows_its_setting
         {
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
             TryDelete(Path.Combine(_directory, "keys"));
             AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -6430,7 +6441,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.Delete(Path.Combine(_directory, "known_hosts"));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -6521,7 +6532,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -6552,7 +6563,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -7002,10 +7013,10 @@ public sealed partial class AcceptanceTests
         await page.MouseAsync(Term.WmLButtonDown, x, y, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, x, y, 8);
         await AppDriver.WaitAsync(
-            () => File.Exists(opened) && File.ReadAllText(opened).Contains("https://example.com/x", StringComparison.Ordinal),
+            () => AppDriver.ReadShared(opened).Contains("https://example.com/x", StringComparison.Ordinal),
             Short,
             "the https link");
-        string one = File.ReadAllText(opened);
+        string one = AppDriver.ReadShared(opened);
         StringAssert.Contains(one, "https://example.com/x");
         Assert.IsFalse(one.Contains("file:", StringComparison.Ordinal), "only the https line opened");
 
@@ -7013,13 +7024,13 @@ public sealed partial class AcceptanceTests
         await page.MouseAsync(Term.WmLButtonDown, fx, fy, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, fx, fy, 8);
         await AppDriver.PauseAsync(500);
-        StringAssert.Contains(File.ReadAllText(opened), "https://example.com/x");
-        Assert.IsFalse(File.ReadAllText(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
+        StringAssert.Contains(AppDriver.ReadShared(opened), "https://example.com/x");
+        Assert.IsFalse(AppDriver.ReadShared(opened).Contains("file:", StringComparison.Ordinal), "file: never opens");
 
         await page.MouseAsync(Term.WmLButtonDown, x, y, 1);
         await page.MouseAsync(Term.WmLButtonUp, x, y, 0);
         await AppDriver.PauseAsync(500);
-        Assert.IsFalse(File.ReadAllText(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
+        Assert.IsFalse(AppDriver.ReadShared(opened).Contains("example.com/x\nhttps", StringComparison.Ordinal), "a plain click opens nothing");
 
         await page.RunAsync("printf '\\e[?1000h'; cat -v");
         await AppDriver.PauseAsync(300);
@@ -7027,7 +7038,7 @@ public sealed partial class AcceptanceTests
         await page.MouseAsync(Term.WmLButtonDown, tx, ty, 1 | 8);
         await page.MouseAsync(Term.WmLButtonUp, tx, ty, 8);
         await AppDriver.WaitAsync(
-            () => Occurrences(File.ReadAllText(opened), "https://example.com/x") >= 2,
+            () => Occurrences(AppDriver.ReadShared(opened), "https://example.com/x") >= 2,
             Short,
             "a Ctrl+click on a link opens it in a tracking program");
 
@@ -7906,7 +7917,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -8919,7 +8930,7 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -9419,7 +9430,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -9446,7 +9457,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -9476,7 +9487,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -11013,7 +11024,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -11228,7 +11239,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -11272,7 +11283,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -12334,7 +12345,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -14523,7 +14534,7 @@ public sealed partial class AcceptanceTests
             // fourth start did (vetting L-20).
             app.Invoke("DrawerButton");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed again");
-            File.Delete(Path.Combine(_directory, "sessions.json"));
+            DeleteSessions();
             await app.ShowDrawerAsync();
             await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the empty state");
             StringAssert.Contains(app.Text("DrawerEmpty"), "no saved sessions yet");
@@ -15689,7 +15700,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            if (app.IsShown("ConnectButton"))
+            if (app.IsShown("StatusReconnect"))
             {
                 ended = true;
                 break;
@@ -15781,7 +15792,7 @@ public sealed partial class AcceptanceTests
         // Part 2: Rdp_form_asks_and_an_unsaved_form_keeps_its_credential
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
@@ -16017,7 +16028,6 @@ public sealed partial class AcceptanceTests
         {
             app.AnswerRdpCertificateIfShown();
             status = app.Text("StatusLine");
-            string message = app.Text("MessageLine");
             string pill = AppDriver.PillText(app.Pills()[0]);
             if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal))
             {
@@ -16025,7 +16035,7 @@ public sealed partial class AcceptanceTests
                 break;
             }
 
-            if (app.IsShown("ConnectButton") && message.Length > 0 &&
+            if (app.IsShown("StatusReconnect") && status.StartsWith("disconnected · ", StringComparison.Ordinal) &&
                 (pill.EndsWith("failed", StringComparison.Ordinal) || pill.EndsWith("closed", StringComparison.Ordinal)))
             {
                 ended = true;
@@ -16037,8 +16047,8 @@ public sealed partial class AcceptanceTests
 
         Note($"domain user: connected={connected} ended={ended} status='{status}' " +
              $"message='{app.Text("MessageLine")}'");
-        Assert.IsTrue(connected || ended,
-            $"within 30 s the domain session neither connected nor ended; status '{status}', " +
+        Assert.IsTrue(connected,
+            $"the domain session did not connect within 30 s; status '{status}', " +
             $"message '{app.Text("MessageLine")}'");
     }
 
@@ -16066,10 +16076,10 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(
             () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal) ||
-                  (app.IsShown("ConnectButton") && app.Text("MessageLine").Length > 0),
+                  (app.IsShown("StatusReconnect") && app.Text("StatusLine").StartsWith("disconnected · ", StringComparison.Ordinal)),
             TimeSpan.FromSeconds(30),
             "the startup session to connect or end");
-        Note($"domain startup: status='{app.Text("StatusLine")}' message='{app.Text("MessageLine")}'");
+        StringAssert.StartsWith(app.Text("StatusLine"), "connected · rdp · ", "the startup domain session connects");
     }
 
     [TestMethod]
@@ -16167,7 +16177,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.HasExited);
 
         string pinned = pins[0];
-        File.WriteAllText(pinsPath, Regex.Replace(pinned, @"SHA256:\S+ ", "SHA256:" + new string('A', 43) + " ") + "\n");
+        File.WriteAllText(pinsPath, Regex.Replace(pinned, @"SHA256:\S+", "SHA256:" + new string('A', 43)) + "\n"); // another key too: with the pinned one it is a renewed certificate
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
         string changed = await app.WaitConfirmAsync("the changed-certificate question");
         StringAssert.StartsWith(changed, "xrdp-tunnel: the certificate of 127.0.0.1:3390 through modern changed · stored SHA256:AAAA");
@@ -16678,22 +16688,23 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the rdp connection");
 
-        // Leg A: the control either recovers or gives up; it must never sit on
-        // "reconnecting" with the tab still there.
+        // The control either recovers or gives up; it must never sit on
+        // "reconnecting" with the tab still there. (xrdp offers no reconnect:
+        // WindowsRdpTests.A_long_drop_ends_the_tab_failed has the giving up.)
         relay.Drop();
-        var legA = Stopwatch.StartNew();
+        var watch = Stopwatch.StartNew();
         bool cameBack = false;
         bool ended = false;
         string status = string.Empty;
-        while (legA.Elapsed < TimeSpan.FromSeconds(90))
+        while (watch.Elapsed < TimeSpan.FromSeconds(90))
         {
             app.AnswerRdpCertificateIfShown();
             status = app.Text("StatusLine");
-            string legATrace = TraceText(tracePath);
+            string soFar = TraceText(tracePath);
             string message = app.Text("MessageLine");
             string pill = AppDriver.PillText(app.Pills()[0]);
             if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal) &&
-                (TraceLineCount(legATrace, "auto-reconnected") > 0 || TraceLineCount(legATrace, "login-complete") >= 2))
+                (TraceLineCount(soFar, "auto-reconnected") > 0 || TraceLineCount(soFar, "login-complete") >= 2))
             {
                 cameBack = true;
                 break;
@@ -16711,59 +16722,12 @@ public sealed partial class AcceptanceTests
         }
 
         string trace = TraceText(tracePath);
-        Note($"leg A: cameBack={cameBack} ended={ended} status='{status}' trace:\n{trace}");
+        Note($"cameBack={cameBack} ended={ended} status='{status}' trace:\n{trace}");
         Assert.IsFalse(status.StartsWith("reconnecting", StringComparison.Ordinal),
             $"the tab was still on 'reconnecting' after 90 s; status '{status}', trace:\n{trace}");
         Assert.IsTrue(cameBack || ended,
             $"within 90 s the tab neither came back nor ended; status '{status}', " +
             $"message '{app.Text("MessageLine")}', trace:\n{trace}");
-
-        // Leg B only against a server that offers the control's auto-reconnect.
-        if (!cameBack || !trace.Contains("can-auto-reconnect true", StringComparison.Ordinal))
-        {
-            Note("xrdp did not auto-reconnect; the give-up path is covered by RdpLifecycleTests and the manual Windows check");
-            return;
-        }
-
-        relay.StopListening();
-        relay.Drop();
-        bool sawReconnecting = false;
-        bool endedFailed = false;
-        string legBStatus = string.Empty;
-        var legB = Stopwatch.StartNew();
-        while (legB.Elapsed < TimeSpan.FromMinutes(5))
-        {
-            app.AnswerRdpCertificateIfShown();
-            legBStatus = app.Text("StatusLine");
-            string message = app.Text("MessageLine");
-            string pill = AppDriver.PillText(app.Pills()[0]);
-            if (legBStatus.StartsWith("reconnecting · attempt ", StringComparison.Ordinal))
-            {
-                sawReconnecting = true;
-            }
-
-            if (app.IsShown("ConnectButton") && message.Length > 0 && pill.EndsWith("failed", StringComparison.Ordinal))
-            {
-                endedFailed = true;
-                break;
-            }
-
-            await AppDriver.PauseAsync(250);
-        }
-
-        string legBTrace = TraceText(tracePath);
-        Note($"leg B: sawReconnecting={sawReconnecting} endedFailed={endedFailed} status='{legBStatus}' trace:\n{legBTrace}");
-        Assert.IsTrue(sawReconnecting,
-            $"the status never passed through 'reconnecting · attempt '; trace:\n{legBTrace}");
-        Assert.IsTrue(endedFailed,
-            $"the tab did not end with a failed pill within 5 min; status '{legBStatus}', trace:\n{legBTrace}");
-        Assert.IsFalse(legBStatus.StartsWith("reconnecting", StringComparison.Ordinal),
-            $"the tab was still on 'reconnecting' at the deadline; trace:\n{legBTrace}");
-        int lastReconnecting = legBTrace.LastIndexOf("auto-reconnecting ", StringComparison.Ordinal);
-        int lastDisconnected = legBTrace.LastIndexOf("disconnected reason=", StringComparison.Ordinal);
-        Assert.IsTrue(lastReconnecting >= 0 && lastDisconnected > lastReconnecting,
-            $"the last auto-reconnecting line must come before the last disconnected one; trace:\n{legBTrace}");
-        Assert.IsFalse(app.HasExited, "the app is still up");
     }
 
     [TestMethod]
@@ -16995,17 +16959,7 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>A trace file's text; shares the file with the app, which may be appending to it.</summary>
-    private static string TraceText(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return "(no trace file)";
-        }
-
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
+    private static string TraceText(string path) => File.Exists(path) ? AppDriver.ReadShared(path) : "(no trace file)";
 
     /// <summary>The last <paramref name="lines"/> trace lines, optionally only those holding a fragment.</summary>
     /// <remarks>Only for failure messages: a file it cannot read becomes a note, so the real failure still shows.</remarks>
@@ -17637,7 +17591,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -17657,7 +17611,7 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);

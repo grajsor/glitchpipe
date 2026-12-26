@@ -393,7 +393,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private RdpLoginRequest? _shownRdpLogin;
     private bool _rdpLoginSave;
     private Window? _rdpLoginWaitOwner;
-    private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool CanSave, bool Save);
+    private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool Save);
     private ModalDialog? _rdpHostKeyDialog;
     private RdpHostKeyRequest? _rdpHostKeyRequest;
     private Window? _rdpHostKeyWaitOwner;
@@ -505,10 +505,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The ended RDP attempt's own message, for the card's text (not the status line's).</summary>
     private string _rdpEndReason = string.Empty;
 
+    /// <summary>Takes the open certificate question away, unanswered: the attempt it belongs to has ended, or is cancelled.</summary>
+    private Action? _dropRdpCertificateQuestion;
+
     /// <summary>The ended card's port check, cancelled by Reconnect, Edit Session…, a new connect and disposal.</summary>
     private CancellationTokenSource? _rdpCauseCheck;
     private string _sharedWith = string.Empty;
-    private string? _rdpSaveTarget;
     private string _rdpConnectedStatus = string.Empty;
     private Brush _rdpConnectedBrush = Brushes.Gray;
     private bool _agentOffInSettings;
@@ -556,6 +558,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         };
         _findFollowTimer.Tick += (_, _) => FollowFindTick();
         _linkTipTimer.Tick += (_, _) => ShowLinkTip();
+        Overlay.OnWindowsClose(PasteBox, () => PasteBox.IsOpen = false);
         _passingTimer.Tick += (_, _) => EndPassingWord();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
@@ -591,6 +594,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         UserField.TextChanged += (_, _) => _formFilled = _formFilled with { User = _formLogin.User, AskUser = _formLogin.AskUser };
         AuthCombo.SelectionChanged += (_, _) => MethodIsTheUsers();
+        JumpCombo.SelectionChanged += (_, _) => UpdateHostKeyState(); // a certificate is pinned per jump host
         AuthCombo.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && AuthCombo.IsDropDownOpen)
@@ -1735,7 +1739,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return string.Equals(CredentialTargetOf(session), target, StringComparison.OrdinalIgnoreCase) ? target : null;
     }
 
+    /// <summary>The user <see cref="SavedRdpPasswordTarget"/> is for at this address, whoever logs in; null when it has none.</summary>
+    private string? SavedRdpPasswordUser(SavedSession session) =>
+        _linkedSession is { User.Length: > 0 } linked && SavedRdpPasswordTarget(session with { User = linked.User }) is not null ? linked.User : null;
+
     private string CredentialTargetOf(SavedSession session) => SavedPasswords.CredentialTargetOf(session, _savedSessions);
+
+    /// <summary>
+    /// Whether the linked remote desktop, as its file has it now, still looks for its password under this name. A file
+    /// that cannot be read just now says nothing against it.
+    /// </summary>
+    private bool IsStillSavedAs(string target)
+    {
+        SavedSessionLoadResult now = _savedStore.Read();
+        return target.Length > 0 && (now.Error is not null ||
+            (now.Sessions.FirstOrDefault(item => string.Equals(item.Name, _linkedSession?.Name, StringComparison.OrdinalIgnoreCase))
+                is { Protocol: SessionProtocol.Rdp, Auth: SavedSessionAuth.Password } saved &&
+            string.Equals(SavedPasswords.CredentialTargetOf(saved, now.Sessions), target, StringComparison.OrdinalIgnoreCase)));
+    }
 
     public void FocusTarget()
     {
@@ -2546,8 +2567,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LoadSavedSessions();
         RefreshKeys();
 
-        // A password may have been saved or forgotten since the form was filled.
+        // A password, a host key or a certificate may have been saved or forgotten since the form was filled.
         UpdatePasswordState(_linkedSession ?? new SavedSession());
+        UpdateHostKeyState();
         ApplyAuthVisibility();
         if (ConnectScreen.Parent is Panel parent)
         {
@@ -2771,7 +2793,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetBadge(badge, brush);
         SetStatus($"{(IsLocal ? "ended" : "disconnected")} · {reason}", brush);
         ShowStatusLinks(true);
-        if (_terminal is not null)
+        if (_terminal is not null && !IsRdp) // an ended remote desktop's card has the keyboard
         {
             FocusTerminalByItself();
         }
@@ -3034,6 +3056,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RdpSmartCardsCheck.IsChecked = session.Rdp.SmartCards;
         RdpAudioCombo.SelectedIndex = (int)session.Rdp.Audio;
         RdpKeysCombo.SelectedIndex = (int)session.Rdp.Keys;
+        RdpLeaveKeysCheck.IsChecked = session.Rdp.LeaveKeys;
         FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
         _dialog?.SetTitle(FormTitle.Text);
         FormName.Text = session.Name;
@@ -3144,8 +3167,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// The host row's state line: which key types <c>known_hosts</c> holds for
-    /// the form's host and port, with Forget (PLAN.md 3.1). Hidden for an RDP
-    /// session, and when the host has no entries.
+    /// the form's host and port, or that a remote desktop's certificate is pinned
+    /// through the form's jump host, with Forget (PLAN.md 3.1). Hidden when there is none.
     /// </summary>
     private void UpdateHostKeyState()
     {
@@ -3154,29 +3177,55 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (!TryHostKeyTarget(out string host, out int port))
-        {
-            HostKeyState.Text = string.Empty;
-            HostKeyStateRow.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        IReadOnlySet<string> types;
+        string known = string.Empty;
         try
         {
-            types = KnownHosts.For(KnownHostsPath).KnownTypes(host, port, wait: false);
+            if (TryPinnedTarget(out string rdpHost, out int rdpPort, out string jumpHost, out int jumpPort))
+            {
+                known = new RdpPins(RdpPins.DefaultPath).Find(rdpHost, rdpPort, jumpHost, jumpPort) is null ? string.Empty : "certificate known";
+            }
+            else if (TryHostKeyTarget(out string host, out int port) &&
+                KnownHosts.For(KnownHostsPath).KnownTypes(host, port, wait: false) is { Count: > 0 } types)
+            {
+                known = "host keys known · " + string.Join(", ", types.Select(Session.FriendlyKeyType).Order(StringComparer.Ordinal));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            HostKeyState.Text = string.Empty;
-            HostKeyStateRow.Visibility = Visibility.Collapsed;
-            return;
+            // Not to be read just now: nothing is said, as with no entries.
         }
 
-        HostKeyState.Text = types.Count == 0
-            ? string.Empty
-            : "host keys known · " + string.Join(", ", types.Select(Session.FriendlyKeyType).Order(StringComparer.Ordinal));
-        HostKeyStateRow.Visibility = types.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        string forget = IsRdp ? ForgetCertificate : "Forget host keys";
+        ForgetHostKeysButton.Content = forget;
+        AutomationProperties.SetName(ForgetHostKeysButton, forget);
+        HostKeyState.Text = known;
+        HostKeyStateRow.Visibility = known.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private const string ForgetCertificate = "Forget certificate";
+
+    /// <summary>The form's remote desktop and its jump host's address, as a certificate is pinned for them (PLAN.md 3.13).</summary>
+    private bool TryPinnedTarget(out string host, out int port, out string jumpHost, out int jumpPort)
+    {
+        host = jumpHost = string.Empty;
+        port = jumpPort = 0;
+        string name = FormJump();
+        if (!IsRdp || !TryFormTarget(out string target, out _, split: false) ||
+            _savedSessions.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } jump)
+        {
+            return false;
+        }
+
+        try
+        {
+            (_, host, port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
+            (_, jumpHost, jumpPort) = Session.ParseTarget("user" + jump.Target[jump.Target.LastIndexOf('@')..]);
+            return true;
+        }
+        catch (SshConnectException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The form's host and port, when it names one.</summary>
@@ -3200,22 +3249,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>Forget: every entry for the host and port goes at once, as Forget saved password does.</summary>
+    /// <summary>Forget: every entry for the host and port, or the certificate, goes at once, as Forget saved password does.</summary>
     private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!TryHostKeyTarget(out string host, out int port))
+        string path = KnownHostsPath;
+        Action forget;
+        if (TryPinnedTarget(out string rdpHost, out int rdpPort, out string jumpHost, out int jumpPort))
+        {
+            path = RdpPins.DefaultPath;
+            forget = () => new RdpPins(path).Remove(rdpHost, rdpPort, jumpHost, jumpPort);
+        }
+        else if (TryHostKeyTarget(out string host, out int port))
+        {
+            forget = () => KnownHosts.For(path).Remove(host, port);
+        }
+        else
         {
             return;
         }
 
-        string path = KnownHostsPath;
         try
         {
-            await Task.Run(() => KnownHosts.For(path).Remove(host, port)); // as Replace: it may wait for the file
+            await Task.Run(forget); // as Replace: it may wait for the file
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
+            ShowMessage($"{(IsRdp ? "rdp_known_hosts" : "known_hosts")} could not be written: {ex.Message}", "Bad");
             return;
         }
 
@@ -3395,6 +3454,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SmartCards = RdpSmartCardsCheck.IsChecked == true,
         Audio = (RdpAudio)Math.Clamp(RdpAudioCombo.SelectedIndex, 0, 2),
         Keys = (RdpKeys)Math.Clamp(RdpKeysCombo.SelectedIndex, 0, 2),
+        LeaveKeys = RdpLeaveKeysCheck.IsChecked == true,
     };
 
     /// <summary>Empty is null (the default); anything not a number is -1, which validation refuses.</summary>
@@ -4022,11 +4082,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (IsConnected)
         {
-            // As the message says (review F044).
-            _font = session.Font;
-            _fontSize = session.FontSize;
-            ApplyTerminalFont();
-            message += " · the font changes now, the rest at the next connect";
+            if (session.Protocol == SessionProtocol.Rdp || _rdpView is not null)
+            {
+                message += " · in use at the next connect"; // a remote desktop has no font
+            }
+            else
+            {
+                // As the message says (review F044).
+                _font = session.Font;
+                _fontSize = session.FontSize;
+                ApplyTerminalFont();
+                message += " · the font changes now, the rest at the next connect";
+            }
         }
 
         if (layoutsError is not null)
@@ -4748,10 +4815,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
         _ = _connectCancel?.CancelAsync();
+        _dropRdpCertificateQuestion?.Invoke(); // the attempt waits for its answer, not for the token
         if (IsRdp && _rdpView is not null)
         {
             OnRdpEnded(new RdpEnd("connect cancelled", Failed: false));
         }
+    }
+
+    /// <summary>An RDP connect cancelled before its control started: the tab ends, and its tunnel with it.</summary>
+    private bool EndCancelledRdp()
+    {
+        if (!_disposed)
+        {
+            SetConnecting(false);
+            ClearBadge();
+            ShowMessage("connect cancelled", "Dim");
+            SetStatus("not connected", DimBrush);
+            ShowConnectScreen();
+            DisposeRdpTunnel();
+        }
+
+        return false;
     }
 
     /// <summary>One place for the connecting state: Cancel replaces Connect while a connect runs.</summary>
@@ -6038,7 +6122,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// Asks for an RDP user and password in the modal dialog, or waits for the
     /// tab to be shown when it is in the background (PLAN.md 3.13, goal 10).
     /// </summary>
-    private void AskRdpLogin(SavedSession session, string? message, bool canSave, bool save = false)
+    private void AskRdpLogin(SavedSession session, string? message, bool save = false)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (_disposed)
@@ -6049,12 +6133,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpSession = session;
         if (!MayAsk)
         {
-            _pendingRdpLogin = new RdpLoginRequest(session, message, canSave, save);
+            _pendingRdpLogin = new RdpLoginRequest(session, message, save);
             SetBadge("asks", WarnBrush);
             return;
         }
 
-        ShowRdpLogin(session, message, canSave, save);
+        ShowRdpLogin(session, message, save);
     }
 
     /// <summary>This tab has the keyboard, or gets it from Windows: it is active, and no other window of the app is in front.</summary>
@@ -6077,10 +6161,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _pendingRdpLogin = null;
-        ShowRdpLogin(pending.Session, pending.Message, pending.CanSave, pending.Save);
+        ShowRdpLogin(pending.Session, pending.Message, pending.Save);
     }
 
-    private void ShowRdpLogin(SavedSession session, string? message, bool canSave, bool save)
+    private void ShowRdpLogin(SavedSession session, string? message, bool save)
     {
         if (_disposed || _rdpLoginDialog is not null)
         {
@@ -6099,18 +6183,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // stacking a second ModalDialog and re-enabling the owner early.
         if (!owner.IsEnabled)
         {
-            _pendingRdpLogin = new RdpLoginRequest(session, message, canSave, save);
+            _pendingRdpLogin = new RdpLoginRequest(session, message, save);
             SetBadge("asks", WarnBrush);
             WaitForRdpLoginOwner(owner);
             return;
         }
 
         StopWaitingForRdpLoginOwner();
-        _shownRdpLogin = new RdpLoginRequest(session, message, canSave, save);
+        _shownRdpLogin = new RdpLoginRequest(session, message, save);
         var page = new RdpLoginPage(
             SavedSession.TargetOf(session.User, session.Host, session.Port),
             session.User,
-            canSave,
+            SavedRdpPasswordUser(session with { Jump = _rdpSession?.Jump ?? session.Jump }),
             message,
             save);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
@@ -6142,6 +6226,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             _rdpLoginSave = save;
+            ShowStatusLinks(false); // after a refused password they were there, and the card
             // A login that waited through a rename still held the old jump host.
             _ = ConnectRdpAsync(session with { User = user, Jump = _rdpSession?.Jump ?? session.Jump }, password);
         };
@@ -6319,6 +6404,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool savePassword = _rdpLoginSave && session.Name.Length > 0 && user.Length > 0;
         _rdpLoginSave = false;
 
+        // The attempt begins: an end it comes to is shown with its own reason, not
+        // the last one's. Its token is a fresh one: Cancel in the tab, and Escape,
+        // end it wherever it is (V13).
+        _rdpEndReason = string.Empty;
+        _connectCancel?.Dispose();
+        _connectCancel = new CancellationTokenSource();
+        CancellationToken cancel = _connectCancel.Token;
+
         // The jump host is looked up before the tab says it is connecting: a
         // missing or non-ssh jump is an answer, not a connection attempt.
         JumpHost? jump = null;
@@ -6382,19 +6475,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // A sleeping direct host is woken before its login is asked (PLAN.md 3.14).
         if (jump is null && session.WakeMac.Length > 0)
         {
-            _connectCancel?.Dispose();
-            _connectCancel = new CancellationTokenSource();
+            ShowConnecting(); // the look whether it is awake takes seconds
             string? awake;
             try
             {
-                awake = await WakeIfAsleepAsync(session, session.Host, session.Port, _connectCancel.Token);
+                awake = await WakeIfAsleepAsync(session, session.Host, session.Port, cancel);
+                cancel.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException)
             {
-                _connectCancel?.Dispose();
-                _connectCancel = null;
-                CancelLogin();
-                return false;
+                return EndCancelledRdp();
             }
 
             if (awake is not null)
@@ -6402,30 +6492,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 OnRdpEnded(new RdpEnd(awake, Failed: true));
                 return false;
             }
-
-            SetConnecting(false);
         }
 
         // Without a jump host and without a password there is nothing to
         // contact: ask the target's login before the tab says it is connecting.
         if (jump is null && password.Length == 0)
         {
+            SetConnecting(false); // the wake step's
+            ClearBadge();
             DisposeRdpTunnel();
-            bool canSave = session.Name.Length > 0 && user.Length > 0;
-            AskRdpLogin(session, message: null, canSave);
+            AskRdpLogin(session, message: null);
             return false;
         }
 
         // The user and jump checks passed. The tunnel can take seconds, so the
         // tab shows the attempt now: a second click cannot start a second
         // tunnel, and a closed tab is caught after the await.
-        SetConnecting(true);
-        _askedField = null;
-        SetBadge("connecting", AccBrush);
-        ShowMessage(string.Empty, "Dim");
-        SetStatus(
-            jump is null ? $"connecting to {session.Host}" : $"connecting to {session.Host} via {session.Jump}",
-            DimBrush);
+        ShowConnecting();
+        void ShowConnecting()
+        {
+            SetConnecting(true);
+            _askedField = null;
+            SetBadge("connecting", AccBrush);
+            ShowMessage(string.Empty, "Dim");
+            SetStatus(
+                jump is null ? $"connecting to {session.Host}" : $"connecting to {session.Host} via {session.Jump}",
+                DimBrush);
+        }
 
         string connectHost = session.Host;
         int connectPort = session.Port;
@@ -6445,12 +6538,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else
             {
                 DisposeRdpTunnel();
-
-                // A fresh token for this attempt: Cancel in the tab, and Escape,
-                // end the connect while the jump host is connecting too (V13).
-                _connectCancel?.Dispose();
-                _connectCancel = new CancellationTokenSource();
-                CancellationToken tunnelCancel = _connectCancel.Token;
                 tunnel = new Session();
                 try
                 {
@@ -6466,7 +6553,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                             KnownHostsPath,
                             AskHostKeyInRdpDialog,
                             new ConnectOptions { KeepAlive = session.OptionsWith(AppSettings.Current).KeepAlive },
-                            tunnelCancel));
+                            cancel));
                     }
                     finally
                     {
@@ -6506,7 +6593,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         return false;
                     }
 
-                    if (tunnelCancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
+                    if (cancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
                     {
                         // The connect was cancelled underneath an exception that
                         // wrapped it: same answer as the direct case.
@@ -6562,93 +6649,157 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             tunnel.TunnelLost += _rdpTunnelLost;
         }
 
+        if (cancel.IsCancellationRequested)
+        {
+            return EndCancelledRdp(); // just as the tunnel was there
+        }
+
         if (password.Length == 0)
         {
             // The target's login waits with the tab free and its tunnel kept.
             SetConnecting(false);
             ClearBadge();
-            bool canSave = session.Name.Length > 0 && user.Length > 0;
-            AskRdpLogin(session, message: null, canSave);
+            AskRdpLogin(session, message: null);
             return false;
         }
 
         _rdpClipboard = session.Rdp.Clipboard;
+        bool credSsp = false;
 
         if (jump is not null)
         {
             // The control would check 127.0.0.1, so the tab checks the real
             // target itself through the tunnel while the control is not
             // connected (PLAN.md 3.13).
-            RdpServerCertificate? read = await RdpProbe.ReadAsync(
-                connectPort,
-                session.Host,
-                _connectCancel?.Token ?? CancellationToken.None);
-            if (_disposed)
+            RdpProbeResult read = await RdpProbe.ReadAsync(connectPort, session.Host, cancel);
+            credSsp = read.CredSsp;
+
+            // With its tunnel gone the attempt has ended, and the tab may be in its next one.
+            if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
                 return false;
             }
 
-            if (_connectCancel?.IsCancellationRequested == true)
+            if (cancel.IsCancellationRequested)
             {
-                SetConnecting(false);
-                ClearBadge();
-                ShowMessage("connect cancelled", "Dim");
-                SetStatus("not connected", DimBrush);
-                ShowConnectScreen();
-                DisposeRdpTunnel();
-                return false;
+                return EndCancelledRdp();
             }
 
             (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);
             var pins = new RdpPins(RdpPins.DefaultPath);
-            RdpServerCertificate? stored;
-            try
+            bool TryPin(out RdpServerCertificate? pin)
             {
-                stored = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
+                try
+                {
+                    pin = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    pin = null;
+                    OnRdpEnded(new RdpEnd($"rdp_known_hosts could not be read: {ex.Message}", Failed: true));
+                    return false;
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+            if (!TryPin(out RdpServerCertificate? stored))
             {
-                OnRdpEnded(new RdpEnd($"rdp_known_hosts could not be read: {ex.Message}", Failed: true));
                 return false;
             }
 
-            if (read is null && stored is not null)
+            if (read.Certificate is null && stored is not null)
             {
                 // A pinned server whose certificate could not be read is not
                 // treated as never pinned: breaking the probe must not skip the
                 // pin (PLAN.md 3.13, review F015).
-                OnRdpEnded(new RdpEnd($"the certificate of {session.Host}:{session.Port} could not be read · it is pinned · not connecting", Failed: true));
+                string server = $"{session.Host}:{session.Port}";
+                OnRdpEnded(new RdpEnd(
+                    read.Answer switch
+                    {
+                        RdpProbeAnswer.None => $"{server} did not answer through {jump.Name}",
+                        RdpProbeAnswer.NoTls => $"{server} offers no TLS any more · the password could be read on the way · not connecting · {ForgetCertificate} in Edit Session… lets it connect all the same",
+                        _ => $"the certificate of {server} could not be read · it is pinned · not connecting",
+                    },
+                    Failed: true));
                 return false;
             }
 
-            if (read is { } certificate)
+            if (read.Certificate is { } certificate)
             {
-                bool first = stored is null;
-                if (first || !string.Equals(stored!.Fingerprint, certificate.Fingerprint, StringComparison.Ordinal))
-                {
-                    string asked = first
-                        ? $"{TabTitle}: first connection to {session.Host}:{session.Port} through {jump.Name} · certificate {certificate.Fingerprint} · trust it?"
-                        : $"{TabTitle}: the certificate of {session.Host}:{session.Port} through {jump.Name} changed · stored {stored!.Fingerprint}, now {certificate.Fingerprint} · replace the stored certificate?";
-                    if (!await AskRdpCertificateAsync(asked, first ? "Trust" : "Replace"))
-                    {
-                        if (!_disposed)
-                        {
-                            OnRdpEnded(new RdpEnd(
-                                first ? "certificate not trusted" : "certificate changed · not connecting",
-                                Failed: true));
-                        }
+                string server = $"{session.Host}:{session.Port} through {jump.Name}";
 
+                // The handshake has shown that the server holds its certificate's key: with
+                // the pinned one it is the same server, with a renewed certificate.
+                bool IsSame() => stored?.Fingerprint == certificate.Fingerprint;
+                bool IsKnown() => IsSame() || stored?.KeyFingerprint == certificate.KeyFingerprint;
+
+                // The choice is made before the handshake, so nothing vouches for it: less
+                // than the pin remembers is for the user to take.
+                bool IsLess() => stored is { CredSsp: true } && !certificate.CredSsp;
+                bool lost = IsLess();
+                while (!IsKnown() || lost)
+                {
+                    (string question, string action, string declined) =
+                        stored is null
+                            ? ($"first connection to {server} · certificate {certificate.Fingerprint} · trust it?",
+                                "Trust",
+                                "certificate not trusted")
+                        : IsKnown()
+                            ? ($"{server} offers no protected login (CredSSP) any more · the password could be read on the way · connect without it?",
+                                "Connect",
+                                "the login is not protected any more · not connecting")
+                            : ($"the certificate of {server} changed · stored {stored.Fingerprint}, now {certificate.Fingerprint}"
+                                + (lost ? " · it offers no protected login (CredSSP) any more, the password could be read on the way" : string.Empty)
+                                + " · replace the stored certificate?",
+                                "Replace",
+                                "certificate changed · not connecting");
+                    bool accepted = await AskRdpCertificateAsync($"{TabTitle}: {question}", action);
+                    if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+                    {
+                        return false; // as above: its end took the question away
+                    }
+
+                    if (cancel.IsCancellationRequested)
+                    {
+                        return EndCancelledRdp();
+                    }
+
+                    if (!accepted)
+                    {
+                        OnRdpEnded(new RdpEnd(declined, Failed: true));
                         return false;
                     }
 
+                    // Another tab may have pinned it while this question was up: then the answer was
+                    // to another pin than the one there is now.
+                    RdpServerCertificate? asked = stored;
+                    if (!TryPin(out stored))
+                    {
+                        return false;
+                    }
+
+                    if (stored == asked)
+                    {
+                        break;
+                    }
+
+                    lost = IsLess();
+                }
+
+                if (certificate != stored)
+                {
                     try
                     {
                         pins.Save(session.Host, session.Port, jumpAddress, jumpPort, certificate);
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
                     {
-                        OnRdpEnded(new RdpEnd($"the certificate pin could not be saved: {ex.Message}", Failed: true));
-                        return false;
+                        // The pinned certificate itself, only its CredSSP not noted: the pin holds as it did.
+                        if (!IsSame() || lost)
+                        {
+                            OnRdpEnded(new RdpEnd($"the certificate pin could not be saved: {ex.Message}", Failed: true));
+                            return false;
+                        }
                     }
                 }
 
@@ -6673,6 +6824,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default)
         {
             CertificateVerified = _rdpCertificatePinned,
+            CredSspOnly = credSsp,
         };
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
@@ -6686,7 +6838,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _rdpSession = session;
         RecordChanged?.Invoke(); // with the user its login asked for
-        _rdpSaveTarget = session.Name.Length > 0 && user.Length > 0 ? credentialTarget : null;
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;
         view.RoundTripMeasured += OnRdpRoundTrip;
@@ -6698,6 +6849,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpView = view;
         _rdpRecorded = false;
         view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
+        view.LeaveRequested += side => LeaveRequested?.Invoke(side);
         ShowRdpSurface(view);
         previous?.Dispose();
         if (!FormStays)
@@ -6818,6 +6970,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 status += " · clipboard shared";
             }
 
+            if (_rdpView is { SharesDrives: true })
+            {
+                status += " · drives shared";
+            }
+
             if (_rdpVia.Length > 0 && !_rdpCertificatePinned)
             {
                 status += " · certificate not verified";
@@ -6825,7 +6982,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             _rdpConnectedStatus = _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status;
             _rdpConnectedBrush = _rdpVia.Length > 0 && !_rdpCertificatePinned ? WarnBrush : DimBrush;
-            SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
+            ShowRdpConnected();
             if (_latencyTimer is not { IsEnabled: true })
             {
                 StartLatencyTimer();
@@ -6871,15 +7028,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? SaveRdpPasswordIfConfirmed()
     {
-        if (_rdpPendingSave is not { Target.Length: > 0 } pending)
+        if (_rdpPendingSave is not { } pending)
         {
-            ForgetRdpPendingSave();
             return null;
         }
 
         _rdpPendingSave = null;
         try
         {
+            if (!IsStillSavedAs(pending.Target))
+            {
+                return "the saved session was changed meanwhile"; // or deleted, in another tab or window, while the login was asked
+            }
+
             string password = pending.Password.Reveal();
             if (password.Length > 0)
             {
@@ -6923,8 +7084,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (_rdpConnectedStatus.Length > 0)
         {
-            SetStatus(_rdpConnectedStatus, _rdpConnectedBrush);
+            ShowRdpConnected();
         }
+    }
+
+    /// <summary>
+    /// The connected line. Once the logon is only assumed, a password that still
+    /// waits for the server's confirmation is named at its end, for as long as it waits.
+    /// </summary>
+    private void ShowRdpConnected()
+    {
+        bool waits = _rdpRecorded && _rdpPendingSave is not null;
+        string line = waits ? $"{_rdpConnectedStatus} · password not saved yet: the server has not confirmed the logon" : _rdpConnectedStatus;
+        Brush brush = waits ? WarnBrush : _rdpConnectedBrush;
+        if (_underPassingWord is not null)
+        {
+            _underPassingWord = (line, brush, line); // the word has its few seconds, also when full screen ended with it and the size changes
+            return;
+        }
+
+        SetStatus(line, brush);
     }
 
     private void OnRdpLogonAssumed()
@@ -6937,7 +7116,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RecordRdpConnected();
         if (_rdpPendingSave is not null)
         {
-            SetStatus("password not saved yet: the server has not confirmed the logon", WarnBrush);
+            ShowRdpConnected();
         }
     }
 
@@ -6967,7 +7146,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
-        string? refusedTarget = _rdpSaveTarget;
         ForgetRdpPendingSave();
         // The tab asks for the password again only when the server refused it
         // and nothing else will ask first. That is the one end that keeps the
@@ -7031,7 +7209,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         DisposeRdpView();
         if (askAgain && refusedSession is { } session)
         {
-            AskRdpLogin(session, "the server refused the password", refusedTarget is not null, save: saveRefused);
+            AskRdpLogin(session, "the server refused the password", save: saveRefused);
             return;
         }
 
@@ -7078,6 +7256,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpTunnelFor = null;
         _rdpConnectPort = 0;
         _rdpVia = string.Empty;
+        _dropRdpCertificateQuestion?.Invoke(); // what it asks about can no longer be reached
         if (tunnel is not null)
         {
             if (lost is not null)
@@ -7111,8 +7290,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// The tunnel certificate question in the tab's card: true for Trust or
-    /// Replace, false for Cancel, Escape, a closed tab or no window.
+    /// The tunnel certificate question in the tab's card: true for Trust,
+    /// Replace or Connect, false for Cancel, Escape, a closed tab or no window, and when
+    /// the tab's own Cancel or a lost tunnel takes it away.
     /// </summary>
     private async Task<bool> AskRdpCertificateAsync(string question, string action)
     {
@@ -7124,6 +7304,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Done(bool accepted)
         {
+            _dropRdpCertificateQuestion = null;
+
             // A connect started from this tab's form keeps the form modal (and
             // the window disabled) until it ends; step it aside so the card
             // can open, and give it back once the question is answered.
@@ -7131,15 +7313,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             answer.TrySetResult(accepted);
         }
 
+        var asked = new Question
+        {
+            Text = question,
+            Action = action,
+            OnYes = () => Done(true),
+            OnCancel = () => Done(false),
+            Tab = this,
+            Source = QuestionSource.App,
+        };
+        _dropRdpCertificateQuestion = () =>
+        {
+            // Its window now: a tab that moves takes its question along.
+            (Window.GetWindow(this) as MainWindow)?.RemoveQuestion(asked, keepsKeyboard: true);
+            Done(false);
+        };
         SuspendDialogForPrompt();
-        bool asked = window.Ask(
-            question,
-            action,
-            () => Done(true),
-            () => Done(false),
-            near: this,
-            source: QuestionSource.App);
-        if (!asked)
+        if (!window.Ask(asked))
         {
             Done(false);
         }
@@ -7408,7 +7598,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var page = new RdpLoginPage(
             $"jump host {request.Jump.Name} · {request.Jump.Target}",
             jumpUser,
-            canSave: false,
+            savedFor: null,
             message,
             save: false,
             lockUser: true,
@@ -7681,6 +7871,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         UpdatePasswordState(_linkedSession ?? new SavedSession(), resetSaveChoice: false);
+    }
+
+    /// <summary>
+    /// Makes a tab ready that connects later, perhaps in the background; call it while the tab is selected. A
+    /// remote desktop needs no terminal, but its view laid out once: nothing in one that never was takes the keyboard.
+    /// </summary>
+    internal async Task PrepareAsync(SessionProtocol protocol)
+    {
+        if (protocol == SessionProtocol.Rdp)
+        {
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+            return;
+        }
+
+        await PrepareTerminalAsync();
     }
 
     /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>
@@ -10645,14 +10850,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>What the line said before a passing word, while one stands there.</summary>
     private (string Text, Brush Brush, string Full)? _underPassingWord;
 
-    /// <summary>What a copy or a paste just now could not do: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
-    private void SayInPassing(string text)
+    /// <summary>What a copy, a paste or Full Screen just now could not do, or where the keyboard went: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
+    internal void SayInPassing(string text)
     {
         var under = _underPassingWord ?? (StatusText.Text, StatusText.Foreground, AutomationProperties.GetHelpText(StatusText));
         SetStatus(text, WarnBrush);
         FindNote.Text = text; // the find bar stands where the line is
         _underPassingWord = under;
         _passingTimer.Start();
+    }
+
+    /// <summary>Ends <paramref name="word"/> before its time, when it still stands there.</summary>
+    internal void EndPassingWord(string word)
+    {
+        if (StatusText.Text == word)
+        {
+            EndPassingWord();
+        }
     }
 
     private void EndPassingWord()
@@ -10725,6 +10939,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     internal event Action<bool>? FullScreenRequested;
+
+    /// <summary>Ctrl+Alt with an arrow in a remote desktop with <c>leaveKeys</c>.</summary>
+    internal event Action<DropSide>? LeaveRequested;
 
     internal void FocusFullScreenDesktop()
     {

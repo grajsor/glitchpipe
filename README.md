@@ -207,6 +207,7 @@ passwords or one-time codes; text copies as you select it and a right-click
 pastes; `Ctrl+Shift+F` finds in the scrollback; `Ctrl` with the wheel zooms;
 saved layouts bring a set of tabs and groups back; RDP full screen that sends
 Windows' own key combinations to the remote desktop when you want it to,
+`Ctrl+Alt` with an arrow to leave a remote desktop without a mouse (a box in its session),
 wake-on-LAN before connecting, commands run after login, the taskbar's jump
 list of your favorite and recent sessions, a `Ctrl`+click on any web link,
 `Shift` with the wheel to scroll five times as fast, and a paste box that shows
@@ -306,7 +307,7 @@ cd shh
 | saved layouts, favourite folders | `%APPDATA%\ssh\layouts.json`, `favourites.json` |
 | sessions' own-window places | `%APPDATA%\ssh\session-windows.json` |
 | pinned RDP certificates | `%APPDATA%\ssh\rdp_known_hosts` |
-| saved passwords | Windows Credential Manager (`ssh:…`, `rdp:…`) |
+| saved passwords | Windows Credential Manager (`ssh:…`, remote desktops `ssh:rdp:…`, proxies `ssh:proxy:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
 | session logs | `Documents\GlitchPipe logs` (a setting) |
 | crash reports | `%LOCALAPPDATA%\ssh\crash-<time>.txt`, the exception only; `running-….txt` there stands while the app runs |

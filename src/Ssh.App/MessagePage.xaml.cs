@@ -32,7 +32,8 @@ public partial class MessagePage : UserControl
         ArgumentNullException.ThrowIfNull(buttons);
         InitializeComponent();
         AutomationProperties.SetAutomationId(this, automationId + "Page");
-        AutomationProperties.SetName(this, heading.Length > 0 ? heading : automationId);
+        string said = heading.Length > 0 ? heading : text.ReplaceLineEndings(" ");
+        AutomationProperties.SetName(this, said.Length > 0 ? said : automationId);
         InfoIcon.Visibility = icon == MessageIcon.Info ? Visibility.Visible : Visibility.Collapsed;
         HeadingText.Text = heading;
         HeadingText.Visibility = heading.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -56,6 +57,11 @@ public partial class MessagePage : UserControl
             if (choice.IsDefault)
             {
                 first ??= button;
+                if (heading.Length == 0)
+                {
+                    // A question with nothing over it: heard with the button that has the keyboard.
+                    AutomationProperties.SetHelpText(button, said);
+                }
             }
         }
 

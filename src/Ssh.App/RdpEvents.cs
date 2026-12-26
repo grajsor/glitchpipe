@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 
 namespace Ssh.App;
 
@@ -15,6 +17,9 @@ namespace Ssh.App;
  - Full screen (checked 2026-12-09, mstscax.dll 10.0.26100.8875):
    OnEnterFullScreenMode = 5, OnLeaveFullScreenMode = 6,
    OnRequestGoFullScreen = 8, OnRequestLeaveFullScreen = 9.
+ - OnFocusReleased = 23 (checked 2026-12-26, the same mstscax.dll): -1, 1, 2 and
+   -2 for Ctrl+Alt with the left, right, up and down arrow, on the window's
+   thread; only with AllowAxToContainerEvents (RdpControl.Apply).
  - The in/out continue argument is AutoReconnectContinueState, an int enum:
    autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
    autoReconnectContinueManual = 2. It must not be marshalled as a BOOL:
@@ -84,37 +89,62 @@ public sealed class RdpEvents : IMsTscAxEvents
     /// <summary>The control asks to leave full screen; DISPID 9.</summary>
     public event Action? RequestLeaveFullScreen;
 
+    /// <summary>Ctrl+Alt with an arrow; DISPID 23, with the arrow: -1 left, 1 right, 2 up, -2 down.</summary>
+    public event Action<int>? FocusReleased;
+
     /// <summary>The control measured the round trip to the remote computer, in ms; DISPID 32.</summary>
     public event Action<int>? RoundTripMeasured;
+
+    // The sink is made on the thread the control lives on and calls it on.
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+
+    /// <summary>
+    /// Runs a handler inside the control's call. COM would turn its exception
+    /// into an error code that the control ignores, and the tab would go on half
+    /// done: it is thrown again on the dispatcher, outside the call, and goes the
+    /// way every other one does (the crash report, App).
+    /// </summary>
+    private void Handle(Action handler)
+    {
+        try
+        {
+            handler();
+        }
+        catch (Exception ex)
+        {
+            ExceptionDispatchInfo captured = ExceptionDispatchInfo.Capture(ex);
+            _ = _dispatcher.BeginInvoke(() => captured.Throw());
+        }
+    }
 
     void IMsTscAxEvents.OnConnected()
     {
         RdpTrace.Write("connected");
-        Connected?.Invoke();
+        Handle(() => Connected?.Invoke());
     }
 
     void IMsTscAxEvents.OnLoginComplete()
     {
         RdpTrace.Write("login-complete");
-        LoginComplete?.Invoke();
+        Handle(() => LoginComplete?.Invoke());
     }
 
     void IMsTscAxEvents.OnDisconnected(int discReason)
     {
         RdpTrace.Write($"disconnected reason={discReason}");
-        Disconnected?.Invoke(discReason);
+        Handle(() => Disconnected?.Invoke(discReason));
     }
 
     void IMsTscAxEvents.OnFatalError(int errorCode)
     {
         RdpTrace.Write($"fatal-error code={errorCode}");
-        FatalError?.Invoke(errorCode);
+        Handle(() => FatalError?.Invoke(errorCode));
     }
 
     void IMsTscAxEvents.OnAutoReconnecting(int disconnectReason, int attemptCount, ref int continueStatus)
     {
         RdpTrace.Write($"auto-reconnecting reason={disconnectReason} attempt={attemptCount}");
-        AutoReconnecting?.Invoke(disconnectReason, attemptCount);
+        Handle(() => AutoReconnecting?.Invoke(disconnectReason, attemptCount));
 
         // autoReconnectContinueAutomatic: let the control keep reconnecting.
         // 1 would be autoReconnectContinueStop, which is the old bug.
@@ -124,7 +154,7 @@ public sealed class RdpEvents : IMsTscAxEvents
     void IMsTscAxEvents.OnAutoReconnected()
     {
         RdpTrace.Write("auto-reconnected");
-        AutoReconnected?.Invoke();
+        Handle(() => AutoReconnected?.Invoke());
     }
 
     void IMsTscAxEvents.OnEnterFullScreenMode()
@@ -140,13 +170,19 @@ public sealed class RdpEvents : IMsTscAxEvents
     void IMsTscAxEvents.OnRequestGoFullScreen()
     {
         RdpTrace.Write("request-go-full-screen");
-        RequestGoFullScreen?.Invoke();
+        Handle(() => RequestGoFullScreen?.Invoke());
     }
 
     void IMsTscAxEvents.OnRequestLeaveFullScreen()
     {
         RdpTrace.Write("request-leave-full-screen");
-        RequestLeaveFullScreen?.Invoke();
+        Handle(() => RequestLeaveFullScreen?.Invoke());
+    }
+
+    void IMsTscAxEvents.OnFocusReleased(int direction)
+    {
+        RdpTrace.Write($"focus-released direction={direction}");
+        Handle(() => FocusReleased?.Invoke(direction));
     }
 
     void IMsTscAxEvents.OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt)
@@ -156,7 +192,7 @@ public sealed class RdpEvents : IMsTscAxEvents
         // is measured (real Windows hosts 1-2 ms away, nightlies 782 and 805).
         if (rtt >= 0 && (qualityLevel, bandwidth, rtt) != (1u, 512, 400))
         {
-            RoundTripMeasured?.Invoke(rtt);
+            Handle(() => RoundTripMeasured?.Invoke(rtt));
         }
     }
 }
@@ -199,4 +235,7 @@ internal interface IMsTscAxEvents
 
     [DispId(9)]
     void OnRequestLeaveFullScreen();
+
+    [DispId(23)]
+    void OnFocusReleased(int direction);
 }

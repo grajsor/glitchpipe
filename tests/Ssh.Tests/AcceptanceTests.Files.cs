@@ -299,7 +299,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -388,7 +388,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -549,7 +549,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "sessions.json"));
+        DeleteSessions();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -1032,7 +1032,7 @@ public sealed partial class AcceptanceTests
         await NavigateAsync(app, "RemotePath", folder, name);
         SelectRow(app, "RemoteFiles", name);
         await app.KeyAsync(0x73); // F4
-        await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
+        await AppDriver.WaitAsync(() => OpenedLines(opened).Length > 0, Short, "the editor opens");
         string copy = OpenedLines(opened)[0].Split('\t')[1];
         Assert.AreEqual("(default)", OpenedLines(opened)[0].Split('\t')[0], "a text file opens as Windows has it");
 
@@ -1402,7 +1402,7 @@ public sealed partial class AcceptanceTests
 
             SelectRow(app, "RemoteFiles", "keep.txt");
             await app.KeyAsync(0x73); // F4
-            await AppDriver.WaitAsync(() => File.Exists(opened) && File.ReadAllText(opened).Length > 0, Short, "the editor opens");
+            await AppDriver.WaitAsync(() => OpenedLines(opened).Length > 0, Short, "the editor opens");
             string[] line = OpenedLines(opened)[0].Split('\t');
             Assert.AreEqual(@"C:\Tools\edit.exe", line[0], "the editor from Settings");
             string copy = line[1];
@@ -2132,13 +2132,9 @@ public sealed partial class AcceptanceTests
             .Any(row => row.Current.HasKeyboardFocus);
     }
 
-    /// <summary>What the app opened in a program (<c>SSH_OPEN_EDITOR</c>), read without a lock: with one, a line the app writes right then is lost.</summary>
-    private static string[] OpenedLines(string path)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    }
+    /// <summary>What the app opened in a program (<c>SSH_OPEN_EDITOR</c>); none when there is no file yet.</summary>
+    private static string[] OpenedLines(string path) =>
+        AppDriver.ReadShared(path).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>The active tab's status line (the other tab's is collapsed); empty while the tree is being rebuilt.</summary>
     private static string VisibleStatus(AppDriver app) => app.Window

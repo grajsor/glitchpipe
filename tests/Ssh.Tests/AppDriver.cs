@@ -2116,6 +2116,22 @@ internal sealed class AppDriver : IAsyncDisposable
                 .Cast<AutomationElement>().Select(button => $"'{button.Current.Name}'")) +
             $"; text: {DialogText(dialog)}");
 
+    /// <summary>
+    /// The text of a file the app may be appending to; empty when there is none yet.
+    /// Read without a lock: with one, a line the app writes right then is lost.
+    /// </summary>
+    public static string ReadShared(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return string.Empty;
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private const int SharingViolation = unchecked((int)0x80070020);
 
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)

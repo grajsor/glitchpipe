@@ -26,6 +26,7 @@
                    MaxWidth="{StaticResource FormGridWidth}"
                    Margin="0,0,0,8"
                    Visibility="Collapsed"
+                   automation:AutomationProperties.LiveSetting="Polite"
                    automation:AutomationProperties.AutomationId="RdpLoginMessage" />
 
         <TextBlock x:Name="LoginTarget"
