@@ -116,6 +116,13 @@ public sealed class KnownHostsTests
         Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-rsa", blob).State, "the replaced key is known");
         Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "and the other host's still is");
 
+        // A key trusted through a pattern goes for the replaced host alone.
+        File.AppendAllText(path, $"*.lan ssh-rsa {Convert.ToBase64String(other)}\n");
+        writer.Replace("db.lan", 22, "ssh-rsa", blob);
+        Assert.AreEqual(KnownHostsState.Changed, reader.Check("db.lan", 22, "ssh-rsa", other).State, "the pattern's key is no longer the replaced host's");
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("db.lan", 22, "ssh-rsa", blob).State, "the new one is");
+        Assert.AreEqual(KnownHostsState.Known, reader.Check("web.lan", 22, "ssh-rsa", other).State, "and the pattern's other hosts keep theirs");
+
         // The other host may stand there hashed, and a damaged line is no entry of anybody's.
         string others = "damaged line\r\n" + HashedName("stay.example") + " ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\nstay.example ssh-rsa " + Convert.ToBase64String(other);
         File.WriteAllText(path, "\uFEFF# crlf\r\nold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\n" + others);
