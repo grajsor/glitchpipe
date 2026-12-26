@@ -663,7 +663,11 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 - [ ] **Window placement:** at 150 % DPI and on a second monitor, move and
       maximize the window, close and restart; it comes back there. Unplug the
       monitor while it is away and restart: the window is visible on the
-      remaining screen.
+      remaining screen. With two monitors of different scaling: also New Window, a tab
+      dragged out, and Exit with both windows open.
+- [ ] **An end without a report:** end the app in Task Manager with two tabs open;
+      the next start says `the last session ended without closing · 2 tabs were open`
+      with `Reopen 2 Tabs`.
 - [ ] **NVDA announcements:** an asking tab, a lost connection, the
       question card and every message line are each announced once; a flood in the
       terminal and routine drawer status do not announce per chunk. (The

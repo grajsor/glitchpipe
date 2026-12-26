@@ -53,6 +53,7 @@ public partial class App : Application, IDisposable
     {
         Ssh.App.MainWindow.QuitAll(sessionEnd: true);
         SessionView.FinishForwardWrites(); // Windows may not wait for OnExit
+        RunMark.End();
         Current.Shutdown();
     }
 
@@ -172,6 +173,7 @@ public partial class App : Application, IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 // A report that cannot be written must not throw out of a handler.
+                RunMark.Leave();
             }
 
             args.Handled = true;
@@ -190,6 +192,7 @@ public partial class App : Application, IDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
                     // A report that cannot be written must not throw out of a handler.
+                    RunMark.Leave();
                 }
             }
 
@@ -237,6 +240,8 @@ public partial class App : Application, IDisposable
         // handoff nobody answered) opens its own window and takes the lock and
         // the pipe once the copy holding them ends.
         _instance.Listen(OnHandoff);
+        RunMark.Begin(SingleInstance.DefaultName());
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => RunMark.End(); // a crash in managed code, which has its report, comes here too
 
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
 
@@ -347,16 +352,7 @@ public partial class App : Application, IDisposable
         }
         else if (WindowPlacement.Load() is { } saved)
         {
-            WindowPlacement placement = WindowPlacement.Clamp(saved, WindowPlacement.VirtualScreen(), SystemParameters.WorkArea, WindowPlacement.MonitorWorkAreas());
-            window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Left = placement.Left;
-            window.Top = placement.Top;
-            window.Width = placement.Width;
-            window.Height = placement.Height;
-            if (placement.Maximized)
-            {
-                window.WindowState = WindowState.Maximized;
-            }
+            WindowPlacement.Put(window, WindowPlacement.OnScreens(saved));
         }
         else
         {

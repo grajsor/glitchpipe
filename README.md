@@ -309,7 +309,7 @@ cd shh
 | saved passwords | Windows Credential Manager (`ssh:…`, `rdp:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
 | session logs | `Documents\GlitchPipe logs` (a setting) |
-| crash reports | `%LOCALAPPDATA%\ssh\crash-<time>.txt`, the exception only |
+| crash reports | `%LOCALAPPDATA%\ssh\crash-<time>.txt`, the exception only; `running-….txt` there stands while the app runs |
 
 </details>
 

@@ -84,6 +84,9 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _sendToAll;
     private LastWindowsFile? _reopenAfterCrash;
 
+    /// <summary>The start's notice offered the last tabs: only its answer brings them back.</summary>
+    private bool _askedToReopen;
+
     /// <summary>
     /// What the last run left and this one has not opened: a notice is still up, or the saved sessions cannot be read. It
     /// stays in the record, behind the windows that are open (PLAN.md 3.6).
@@ -1007,7 +1010,7 @@ public partial class MainWindow : Window, ITabDragSink
     private async Task OpenStartupTabsCoreAsync()
     {
         LastWindowsFile recorded = _reopenAfterCrash ??
-            (AppSettings.Current.ReopenTabs ? LastTabs.ReadAll() : LastWindowsFile.Empty);
+            (AppSettings.Current.ReopenTabs && !_askedToReopen ? LastTabs.ReadAll() : LastWindowsFile.Empty);
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         bool waits = loaded.Error is not null && recorded.NamesSessions;
         s_toReopen = waits || AnyOpenable(recorded, loaded.Sessions) ? recorded : null;
@@ -1173,7 +1176,7 @@ public partial class MainWindow : Window, ITabDragSink
         IAppTab? front = null,
         TaskCompletionSource? built = null)
     {
-        var reopened = new List<(string Name, SessionView View)>();
+        var reopened = new List<(LastTab Record, SessionView View)>();
         var starts = new Dictionary<SessionView, Task>();
         var openings = new List<Task>();
         var byRecord = new Dictionary<int, MainWindow>();
@@ -1187,7 +1190,7 @@ public partial class MainWindow : Window, ITabDragSink
             : new LastWindow(LastTabsFile.Empty, null);
         if (firstRecord.Placement is { } firstPlacement)
         {
-            ApplyWindowPlacement(this, firstPlacement);
+            WindowPlacement.Put(this, WindowPlacement.OnScreens(firstPlacement));
         }
 
         bool firstRecordOpensNothing = !firstRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true));
@@ -1206,7 +1209,7 @@ public partial class MainWindow : Window, ITabDragSink
             if (SessionWindows.Find(own.Name) is { } ownPlace)
             {
                 SaveWindowFile(this);
-                ApplyWindowPlacement(this, ownPlace);
+                WindowPlacement.Put(this, WindowPlacement.OnScreens(ownPlace));
             }
         }
 
@@ -1232,19 +1235,7 @@ public partial class MainWindow : Window, ITabDragSink
                     continue;
                 }
 
-                WindowPlacement raw = windowRecord.Placement ??
-                    new WindowPlacement(
-                        firstBounds.Left + (32 * index),
-                        firstBounds.Top + (32 * index),
-                        WindowPlacement.DefaultWidth,
-                        WindowPlacement.DefaultHeight,
-                        false);
-                WindowPlacement placement = WindowPlacement.Clamp(
-                    raw,
-                    WindowPlacement.VirtualScreen(),
-                    SystemParameters.WorkArea,
-                    WindowPlacement.MonitorWorkAreas());
-                MainWindow window = OpenWindow(placement, launcher: false);
+                MainWindow window = OpenWindow(WindowPlacement.OnScreens(windowRecord.Placement ?? firstBounds.Beside(index)), launcher: false);
                 RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
                 Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
                 openings.Add(opening);
@@ -1265,14 +1256,7 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 SavedSession session = ownStartup[offset];
                 int index = AppWindows.All.Count;
-                WindowPlacement raw = SessionWindows.Find(session.Name) ??
-                    new WindowPlacement(
-                        firstBounds.Left + (32 * index),
-                        firstBounds.Top + (32 * index),
-                        WindowPlacement.DefaultWidth,
-                        WindowPlacement.DefaultHeight,
-                        false);
-                MainWindow window = OpenWindow(ClampPlacement(raw), launcher: false);
+                MainWindow window = OpenWindow(WindowPlacement.OnScreens(SessionWindows.Find(session.Name) ?? firstBounds.Beside(index)), launcher: false);
                 RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
                 openings.Add(window.OpenRecordedTabsAsync(LastTabsFile.Empty, sessions, [session], share: share));
                 await share.Built.Task;
@@ -1354,26 +1338,6 @@ public partial class MainWindow : Window, ITabDragSink
         return true;
     }
 
-    private static void ApplyWindowPlacement(MainWindow window, WindowPlacement raw)
-    {
-        WindowPlacement placement = WindowPlacement.Clamp(
-            raw,
-            WindowPlacement.VirtualScreen(),
-            SystemParameters.WorkArea,
-            WindowPlacement.MonitorWorkAreas());
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        // A stale window.json may have started the window maximised (M-4).
-        window.WindowState = WindowState.Normal;
-        window.Left = placement.Left;
-        window.Top = placement.Top;
-        window.Width = placement.Width;
-        window.Height = placement.Height;
-        if (placement.Maximized)
-        {
-            window.WindowState = WindowState.Maximized;
-        }
-    }
-
     /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
     private static async Task StartupTabAsync(SessionView view, SavedSession session)
     {
@@ -1402,14 +1366,14 @@ public partial class MainWindow : Window, ITabDragSink
     internal sealed class RestoreShare
     {
         public RestoreShare(
-            List<(string Name, SessionView View)>? reopened = null,
+            List<(LastTab Record, SessionView View)>? reopened = null,
             Dictionary<SessionView, Task>? starts = null)
         {
             Reopened = reopened ?? [];
             Starts = starts ?? [];
         }
 
-        public List<(string Name, SessionView View)> Reopened { get; }
+        public List<(LastTab Record, SessionView View)> Reopened { get; }
 
         public Dictionary<SessionView, Task> Starts { get; }
 
@@ -1522,7 +1486,7 @@ public partial class MainWindow : Window, ITabDragSink
                 SessionView? original = null;
                 for (int i = share.Reopened.Count - 1; i >= 0; i--)
                 {
-                    if (string.Equals(share.Reopened[i].Name, record.Session, StringComparison.OrdinalIgnoreCase))
+                    if (share.Reopened[i].Record.NamesSame(record))
                     {
                         original = share.Reopened[i].View;
                         break;
@@ -1533,8 +1497,18 @@ public partial class MainWindow : Window, ITabDragSink
                 {
                     if (AddTab() is { } copy)
                     {
+                        copy.WaitsAs = record;
                         tabsByIndex.Add(copy);
                         duplicates.Add((copy, original));
+                        try
+                        {
+                            // While it is selected: a terminal made in the background never loads.
+                            await copy.PrepareTerminalAsync();
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                        {
+                            // It is tried once more when the original is connected, and says so then.
+                        }
                     }
                     else
                     {
@@ -1544,13 +1518,13 @@ public partial class MainWindow : Window, ITabDragSink
                     continue;
                 }
 
-                if (fromLayout)
+                if (fromLayout && record.Session.Length > 0)
                 {
-                    tabsByIndex.Add(null); // a layout keeps today's "no tab" for a lone Duplicate
+                    tabsByIndex.Add(null); // a layout keeps today's "no tab" for a saved session's lone Duplicate
                     continue;
                 }
 
-                // A restore's lone Duplicate opens as a plain session tab below.
+                // Any other lone Duplicate opens as a plain tab below.
             }
 
             if ((record.Session.Length > 0 && session is null) || AddTab() is not { } view)
@@ -1566,12 +1540,13 @@ public partial class MainWindow : Window, ITabDragSink
                 opening = session;
                 view.OpeningSession = record.Session;
                 ownReopened.Add((record.Session, view));
-                share.Reopened.Add((record.Session, view));
+                share.Reopened.Add((record, view));
             }
             else if (record.ToSession(sessions, out string refusal) is { } typed)
             {
-                // A typed target connects as it was, but is no saved session: no Duplicate looks for it.
+                // A typed target connects as it was.
                 opening = typed;
+                share.Reopened.Add((record, view));
             }
             else
             {
@@ -1828,6 +1803,11 @@ public partial class MainWindow : Window, ITabDragSink
         if (start is not null)
         {
             await start;
+        }
+
+        if (copy.HasConnected || copy.IsConnecting || copy.IsFormShown || copy.RecordTyped is not null || copy.RecordSessionName.Length > 0)
+        {
+            return; // the user did not wait: this tab is theirs, connected or with what they typed
         }
 
         try
@@ -2418,7 +2398,7 @@ public partial class MainWindow : Window, ITabDragSink
                 return LastTab.OfLocal();
             }
 
-            return view.RecordTyped;
+            return view.RecordTyped ?? (view.IsConnected ? null : view.WaitsAs);
         }
     }
 
@@ -2781,16 +2761,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
         ResizeGrip.Visibility = Visibility.Collapsed;
         view.StatusTextChanged += OnFullScreenStatus;
-        var hwnd = new WindowInteropHelper(this).Handle;
-        _fullScreenMonitor = MonitorPixels(hwnd);
-        _ = SetWindowPos(
-            hwnd,
-            IntPtr.Zero,
-            (int)Math.Round(_fullScreenMonitor.Left),
-            (int)Math.Round(_fullScreenMonitor.Top),
-            (int)Math.Round(_fullScreenMonitor.Width),
-            (int)Math.Round(_fullScreenMonitor.Height),
-            SwpNoZOrder | SwpFrameChanged);
+        CoverMonitor(MonitorPixels(new WindowInteropHelper(this).Handle));
         view.SetFullScreen(true);
         LayoutGroups();
         RdpStripTitle.Text = view.TabTitle;
@@ -2805,6 +2776,19 @@ public partial class MainWindow : Window, ITabDragSink
         _fullScreenTimer.Start();
         view.FocusFullScreenDesktop();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => UpdateRdpKeyHook());
+    }
+
+    private void CoverMonitor(Rect monitor)
+    {
+        _fullScreenMonitor = monitor;
+        _ = SetWindowPos(
+            new WindowInteropHelper(this).Handle,
+            IntPtr.Zero,
+            (int)Math.Round(monitor.Left),
+            (int)Math.Round(monitor.Top),
+            (int)Math.Round(monitor.Width),
+            (int)Math.Round(monitor.Height),
+            SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
     }
 
     internal void LeaveFullScreen()
@@ -2836,15 +2820,7 @@ public partial class MainWindow : Window, ITabDragSink
         ResizeGrip.Visibility = WindowState == WindowState.Maximized ? Visibility.Collapsed : Visibility.Visible;
         if (_fullScreenRestore is { } restore)
         {
-            WindowState = WindowState.Normal;
-            Left = restore.Left;
-            Top = restore.Top;
-            Width = restore.Width;
-            Height = restore.Height;
-            if (restore.Maximized)
-            {
-                WindowState = WindowState.Maximized;
-            }
+            WindowPlacement.Put(this, WindowPlacement.IsOnScreens(restore) ? restore : WindowPlacement.OnScreens(restore));
         }
 
         _fullScreenRestore = null;
@@ -2936,6 +2912,16 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        var hwnd = new WindowInteropHelper(this).Handle;
+        Rect monitor = MonitorPixels(hwnd);
+        if (monitor != _fullScreenMonitor || !WindowPixels(hwnd).Contains(monitor))
+        {
+            // Its monitor went, came back or has another size: Windows moves the window and does not fit it.
+            RdpStripPopup.IsOpen = false;
+            CoverMonitor(monitor);
+            CoverMonitor(monitor); // on a monitor with another scaling WPF has resized it meanwhile
+        }
+
         if (!IsActive)
         {
             RdpStripPopup.IsOpen = false;
@@ -3008,7 +2994,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private Rect MonitorPixels(IntPtr hwnd)
+    private static Rect MonitorPixels(IntPtr hwnd)
     {
         IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
         if (monitor != IntPtr.Zero)
@@ -3024,10 +3010,18 @@ public partial class MainWindow : Window, ITabDragSink
             }
         }
 
-        return new Rect(Left, Top, ActualWidth, ActualHeight);
+        return WindowPixels(hwnd);
     }
 
+    private static Rect WindowPixels(IntPtr hwnd) =>
+        GetWindowRect(hwnd, out NativeRect rect) ? new Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top) : Rect.Empty;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
     private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
     private const uint SwpFrameChanged = 0x0020;
 
     [DllImport("user32.dll")]
@@ -5094,7 +5088,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (SessionWindows.Find(session) is { } place)
         {
-            ApplyWindowPlacement(this, place);
+            WindowPlacement.Put(this, WindowPlacement.OnScreens(place));
         }
     }
 
@@ -5117,7 +5111,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
         else
         {
-            own = OpenWindow(ClampPlacement(SessionWindows.Find(tab.LinkedSessionName) ?? NewWindowPlacement()), launcher: false);
+            own = OpenWindow(WindowPlacement.OnScreens(SessionWindows.Find(tab.LinkedSessionName) ?? NewWindowPlacement()), launcher: false);
             if (!MoveTab(tab, this, own, (own.Layout.Groups[0], DropSide.Into, 0)))
             {
                 own._closeConfirmed = true;
@@ -5217,7 +5211,7 @@ public partial class MainWindow : Window, ITabDragSink
             else
             {
                 WindowPlacement raw = SessionWindows.Find(session.Name) ?? NewWindowPlacement();
-                target = OpenWindow(ClampPlacement(raw), launcher: false);
+                target = OpenWindow(WindowPlacement.OnScreens(raw), launcher: false);
                 target.BringForward();
             }
 
@@ -5403,19 +5397,22 @@ public partial class MainWindow : Window, ITabDragSink
         FollowSessionsAtStart(placement);
 
         string? report = CrashReport.Newest();
-        if (report is null)
-        {
-            return;
-        }
-
-        string name = Path.GetFileName(report);
+        string name = Path.GetFileName(report) ?? string.Empty;
         if (string.Equals(name, _crashNoticed, StringComparison.Ordinal))
         {
+            report = null;
+        }
+
+        // With reopenTabs, or after an update that did not take, the tabs come back by themselves; not when the run that
+        // did so ended without closing too: one of them may be why.
+        bool comeBack = _reopenAfterCrash is not null || (AppSettings.Current.ReopenTabs && RunMark.Ended < 2);
+        if (report is null && (RunMark.Ended == 0 || comeBack))
+        {
+            RunMark.Told();
             return;
         }
 
-        // With reopenTabs, or after an update that did not take, the tabs come back by themselves.
-        LastWindowsFile recorded = AppSettings.Current.ReopenTabs || _reopenAfterCrash is not null ? LastWindowsFile.Empty : LastTabs.ReadAll();
+        LastWindowsFile recorded = comeBack ? LastWindowsFile.Empty : LastTabs.ReadAll();
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         List<LastWindow> kept = [];
         int total = 0;
@@ -5442,8 +5439,15 @@ public partial class MainWindow : Window, ITabDragSink
             kept.Add(new LastWindow(new LastTabsFile(openable, null, null), window.Placement));
         }
 
-        if (total == 0)
+        if (!kept.Exists(window => window.Tabs.Tabs.Any(tab => tab.Session.Length > 0 || tab.Target.Length > 0)))
         {
+            // Local tabs alone are not reopened (AnyOpenable).
+            if (report is null)
+            {
+                RunMark.Told();
+                return;
+            }
+
             AskNotice(
                 $"the last session ended with an error · report in {report}",
                 "Open Folder",
@@ -5453,13 +5457,14 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         s_toReopen = recorded;
+        _askedToReopen = true;
         Ask(new Question
         {
-            Text = CrashNotice.Text(report, total),
+            Text = report is null ? CrashNotice.WithoutReport(RunMark.Ended, total) : CrashNotice.Text(report, total),
             Action = CrashNotice.ReopenLabel(total),
             ShowCancel = false,
             Source = QuestionSource.App,
-            More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report), Answers: false)],
+            More = report is null ? [] : [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report), Answers: false)],
             OnYes = () =>
             {
                 _reopenAfterCrash = new LastWindowsFile(kept, active);
@@ -5481,6 +5486,12 @@ public partial class MainWindow : Window, ITabDragSink
 
         void Noticed()
         {
+            RunMark.Told();
+            if (report is null)
+            {
+                return;
+            }
+
             _crashNoticed = name;
             try
             {
@@ -7689,6 +7700,11 @@ public partial class MainWindow : Window, ITabDragSink
         if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;
+            if (WindowState == WindowState.Minimized)
+            {
+                BringForward(); // closed from the taskbar: the question hides with the window
+            }
+
             bool asked = Ask(new Question
             {
                 Text = question.Text,

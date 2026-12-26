@@ -2,6 +2,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace Ssh.App;
 
@@ -62,61 +64,185 @@ public sealed record WindowPlacement(
         SafeFile.WriteAllText(path ?? FilePath, JsonSerializer.Serialize(placement));
     }
 
+    /// <summary>
+    /// Left and Top are in the units of the system's scaling, as Windows places its monitors in one; Width and Height in
+    /// those of the monitor the window is on (PLAN.md 5). With one scaling everywhere that is WPF's own Left to Height.
+    /// </summary>
     public static WindowPlacement FromWindow(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
+        double own = VisualTreeHelper.GetDpi(window).DpiScaleX;
+        double system = SystemScale;
+        if (window.WindowState == WindowState.Normal && GetWindowRect(new WindowInteropHelper(window).Handle, out NativeRect rect))
+        {
+            // Not WPF's Left and Top: after a move to a monitor with another scaling they can still be in the old one's units.
+            return new WindowPlacement(rect.Left / system, rect.Top / system, (rect.Right - rect.Left) / own, (rect.Bottom - rect.Top) / own, false);
+        }
+
         Rect bounds = window.WindowState == WindowState.Normal
             ? new Rect(window.Left, window.Top, window.Width, window.Height)
             : window.RestoreBounds;
-        return new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized);
+        return new WindowPlacement(
+            bounds.Left * own / system,
+            bounds.Top * own / system,
+            bounds.Width,
+            bounds.Height,
+            window.WindowState == WindowState.Maximized || (window.WindowState == WindowState.Minimized && ComesBackMaximized(window)));
     }
+
+    /// <summary>The default size, <paramref name="steps"/> times 32 DIP down and right.</summary>
+    internal WindowPlacement Beside(int steps) => new(Left + (32 * steps), Top + (32 * steps), DefaultWidth, DefaultHeight, false);
+
+    private static double SystemScale => GetDpiForSystem() is var dpi and > 0 ? dpi / 96.0 : 1;
+
+    /// <summary>The place as the screens are now (<see cref="Clamp"/>).</summary>
+    internal static WindowPlacement OnScreens(WindowPlacement placement)
+    {
+        (List<Rect> areas, List<double> scales) = Monitors();
+        return Clamp(placement, VirtualScreen(), SystemParameters.WorkArea, areas, scales);
+    }
+
+    /// <summary>Whether at least half of it is still on the monitors there are.</summary>
+    internal static bool IsOnScreens(WindowPlacement placement)
+    {
+        (List<Rect> areas, List<double> scales) = Monitors();
+        return areas.Zip(scales, placement.ShareOn).Sum() >= 0.5;
+    }
+
+    /// <summary>Puts a window, shown or not yet, on its place, maximised there if it was.</summary>
+    internal static void Put(Window window, WindowPlacement placement)
+    {
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.WindowState = WindowState.Normal; // a stale window.json may have started it maximised (M-4)
+        if (Monitors().Scales.TrueForAll(scale => scale == 1))
+        {
+            window.Left = placement.Left;
+            window.Top = placement.Top;
+            window.Width = placement.Width;
+            window.Height = placement.Height;
+            Maximize();
+        }
+        else if (new WindowInteropHelper(window).Handle != IntPtr.Zero)
+        {
+            PutOnPixels(window, placement);
+            Maximize();
+        }
+        else
+        {
+            window.SourceInitialized += OnSourceInitialized;
+        }
+
+        void OnSourceInitialized(object? sender, EventArgs e)
+        {
+            window.SourceInitialized -= OnSourceInitialized;
+            PutOnPixels(window, placement);
+            Maximize();
+        }
+
+        void Maximize()
+        {
+            if (placement.Maximized)
+            {
+                window.WindowState = WindowState.Maximized;
+            }
+        }
+    }
+
+    /// <summary>
+    /// With monitors of different scaling Left and Top mean another place on each. A window that comes from one with another
+    /// scaling is first brought to its monitor, as small as it can be, and WPF scales it to that; then it gets its place and size.
+    /// </summary>
+    private static void PutOnPixels(Window window, WindowPlacement placement)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        (List<Rect> areas, List<double> scales) = Monitors();
+        (Rect work, double scale) = placement.MostlyOn(areas, scales);
+        Rect place = placement.At(scale);
+        if (Math.Abs(VisualTreeHelper.GetDpi(window).DpiScaleX - (scale * SystemScale)) > 0.001)
+        {
+            Move(new Rect(work.Left, work.Top, 0, 0));
+        }
+
+        Move(place);
+
+        void Move(Rect to) => _ = SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            (int)Math.Round(to.Left * SystemScale),
+            (int)Math.Round(to.Top * SystemScale),
+            (int)Math.Round(to.Width * SystemScale),
+            (int)Math.Round(to.Height * SystemScale),
+            SwpNoZOrder | SwpNoActivate);
+    }
+
+    private static bool ComesBackMaximized(Window window)
+    {
+        var native = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
+        return GetWindowPlacement(new WindowInteropHelper(window).Handle, ref native) && (native.Flags & RestoreToMaximized) != 0;
+    }
+
+    /// <summary>The rectangle in the system's units, on a monitor whose scaling against the system's is <paramref name="scale"/>.</summary>
+    private Rect At(double scale) => new(Left, Top, Width * scale, Height * scale);
+
+    /// <summary>How much of it, 0 to 1, is on a monitor: not the area, as it is bigger on one with a bigger scaling.</summary>
+    private double ShareOn(Rect area, double scale) => Shared(At(scale), area) / (Width * Height * scale * scale);
+
+    /// <summary>The monitor that most of it is on, or the first one.</summary>
+    private (Rect Work, double Scale) MostlyOn(IReadOnlyList<Rect> areas, IReadOnlyList<double>? scales)
+    {
+        (Rect Work, double Scale) best = (areas[0], ScaleAt(0));
+        double most = 0;
+        for (int i = 0; i < areas.Count; i++)
+        {
+            double share = ShareOn(areas[i], ScaleAt(i));
+            if (share > most)
+            {
+                (most, best) = (share, (areas[i], ScaleAt(i)));
+            }
+        }
+
+        return best;
+
+        double ScaleAt(int index) => scales is not null && index < scales.Count ? scales[index] : 1;
+    }
+
+    private static double Shared(Rect one, Rect other) => Rect.Intersect(one, other) is { IsEmpty: false } shared ? shared.Width * shared.Height : 0;
 
     /// <summary>
     /// Raises a tiny size to the minimum; a mostly visible rectangle is shrunk to
     /// the work area of the monitor it is mostly on (<paramref name="workAreas"/>,
     /// else <paramref name="workArea"/>) and kept inside it; else the default,
     /// centred and fitted to the primary <paramref name="workArea"/> (PLAN.md).
+    /// <paramref name="scales"/> is each monitor's scaling against the system's (1 without it).
     /// </summary>
-    public static WindowPlacement Clamp(WindowPlacement placement, Rect virtualScreen, Rect workArea, IReadOnlyList<Rect>? workAreas = null)
+    public static WindowPlacement Clamp(WindowPlacement placement, Rect virtualScreen, Rect workArea, IReadOnlyList<Rect>? workAreas = null, IReadOnlyList<double>? scales = null)
     {
         ArgumentNullException.ThrowIfNull(placement);
-        double width = Math.Max(placement.Width, MinWidth);
-        double height = Math.Max(placement.Height, MinHeight);
-        var rect = new Rect(placement.Left, placement.Top, width, height);
-        Rect visible = Rect.Intersect(rect, virtualScreen);
-        if (visible.IsEmpty || visible.Width * visible.Height < rect.Width * rect.Height / 2)
+        IReadOnlyList<Rect> areas = workAreas is { Count: > 0 } ? workAreas : [workArea];
+        WindowPlacement raised = placement with { Width = Math.Max(placement.Width, MinWidth), Height = Math.Max(placement.Height, MinHeight) };
+        (Rect work, double scale) = raised.MostlyOn(areas, scales);
+        Rect rect = raised.At(scale);
+        if (Shared(rect, virtualScreen) < rect.Width * rect.Height / 2)
         {
-            return Centered(workArea);
+            int primary = areas.ToList().IndexOf(workArea);
+            return Centered(workArea, scales is not null && primary >= 0 && primary < scales.Count ? scales[primary] : 1);
         }
 
-        Rect work = workArea;
-        double most = -1;
-        foreach (Rect candidate in workAreas ?? [workArea])
-        {
-            Rect shared = Rect.Intersect(rect, candidate);
-            double area = shared.IsEmpty ? 0 : shared.Width * shared.Height;
-            if (area > most)
-            {
-                most = area;
-                work = candidate;
-            }
-        }
-
-        width = Fit(width, work.Width, MinWidth);
-        height = Fit(height, work.Height, MinHeight);
-        double left = Math.Clamp(rect.Left, work.Left, Math.Max(work.Left, work.Right - width));
-        double top = Math.Clamp(rect.Top, work.Top, Math.Max(work.Top, work.Bottom - height));
+        double width = Fit(raised.Width, work.Width / scale, MinWidth);
+        double height = Fit(raised.Height, work.Height / scale, MinHeight);
+        double left = Math.Clamp(rect.Left, work.Left, Math.Max(work.Left, work.Right - (width * scale)));
+        double top = Math.Clamp(rect.Top, work.Top, Math.Max(work.Top, work.Bottom - (height * scale)));
         return placement with { Left = left, Top = top, Width = width, Height = height };
     }
 
     /// <summary>The default size, shrunk to a smaller <paramref name="workArea"/> (not below the minimum), centred on it.</summary>
-    public static WindowPlacement Centered(Rect workArea)
+    public static WindowPlacement Centered(Rect workArea, double scale = 1)
     {
-        double width = Fit(DefaultWidth, workArea.Width, MinWidth);
-        double height = Fit(DefaultHeight, workArea.Height, MinHeight);
+        double width = Fit(DefaultWidth, workArea.Width / scale, MinWidth);
+        double height = Fit(DefaultHeight, workArea.Height / scale, MinHeight);
         return new(
-            workArea.Left + Math.Max(0, (workArea.Width - width) / 2),
-            workArea.Top + Math.Max(0, (workArea.Height - height) / 2),
+            workArea.Left + Math.Max(0, (workArea.Width - (width * scale)) / 2),
+            workArea.Top + Math.Max(0, (workArea.Height - (height * scale)) / 2),
             width,
             height,
             false);
@@ -127,17 +253,13 @@ public sealed record WindowPlacement(
 
     /// <summary>
     /// Every monitor's work area in DIPs at the system DPI, the unit of
-    /// <see cref="SystemParameters.WorkArea"/>; empty when Windows does not say.
+    /// <see cref="SystemParameters.WorkArea"/>, and its own scaling against the system's; empty when Windows does not say.
     /// </summary>
-    internal static List<Rect> MonitorWorkAreas()
+    private static (List<Rect> Areas, List<double> Scales) Monitors()
     {
-        var areas = new List<Rect>();
-        double scale = GetDpiForSystem() / 96.0;
-        if (scale <= 0)
-        {
-            return areas;
-        }
-
+        List<Rect> areas = [];
+        List<double> scales = [];
+        double scale = SystemScale;
         _ = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
         {
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
@@ -148,12 +270,17 @@ public sealed record WindowPlacement(
                     info.Work.Top / scale,
                     (info.Work.Right - info.Work.Left) / scale,
                     (info.Work.Bottom - info.Work.Top) / scale));
+                scales.Add(ScaleOf(monitor));
             }
 
             return true;
         }, IntPtr.Zero);
-        return areas;
+        return (areas, scales);
     }
+
+    /// <summary>A monitor's scaling against the system's.</summary>
+    internal static double ScaleOf(IntPtr monitor) =>
+        GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 / SystemScale : 1;
 
     /// <summary>The whole virtual screen in DIPs at the system DPI (PLAN.md 7.2).</summary>
     internal static Rect VirtualScreen() => new(
@@ -192,4 +319,37 @@ public sealed record WindowPlacement(
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForSystem();
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+    private const int RestoreToMaximized = 0x0002; // WPF_RESTORETOMAXIMIZED
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePlacement
+    {
+        public int Length;
+        public int Flags;
+        public int Show;
+        public int MinimizedX;
+        public int MinimizedY;
+        public int MaximizedX;
+        public int MaximizedY;
+        public NativeRect Normal;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowPlacement(IntPtr hwnd, ref NativePlacement placement);
 }

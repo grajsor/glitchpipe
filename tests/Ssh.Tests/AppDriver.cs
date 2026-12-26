@@ -3981,6 +3981,13 @@ internal sealed class AppDriver : IAsyncDisposable
             {
                 _process.Kill(entireProcessTree: true);
                 await _process.WaitForExitAsync();
+
+                // The next start would say that this one ended without closing.
+                string crash = _process.StartInfo.Environment["SSH_CRASH_DIR"] ?? Path.Combine(Directory_, "crash");
+                foreach (string mark in Directory.Exists(crash) ? Directory.GetFiles(crash, "running-*.txt") : [])
+                {
+                    File.Delete(mark);
+                }
             }
 
             _process.Dispose();
