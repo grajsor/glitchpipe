@@ -251,6 +251,9 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Done once the startup tabs are built, or wait for a notice; a handoff before that waits for it.</summary>
     private readonly TaskCompletionSource _startupBegun = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Done while no recorded tabs are being built: a tab in the middle would keep a terminal from loading.</summary>
+    private static Task s_restoring = Task.CompletedTask;
+
     /// <summary>
     /// The window's first drawing: the key trace's <c>window-shown</c> phase.
     /// Only then the start's own work begins (PLAN.md 7): the crash notice,
@@ -1017,12 +1020,15 @@ public partial class MainWindow : Window, ITabDragSink
             // A notice may have stood for hours: the sessions as they are now.
             loaded = SavedSessionStore.Shared.Read();
             s_startWaitsForSessions = loaded.Error is not null;
-            _reopenAfterCrash = s_startWaitsForSessions && s_toReopen is { NamesSessions: true } ? null : s_toReopen;
+            waits = s_startWaitsForSessions && s_toReopen is { NamesSessions: true };
+            s_toReopen = waits || (s_toReopen is { } last && AnyOpenable(last, loaded.Sessions)) ? s_toReopen : null;
+            _reopenAfterCrash = waits ? null : s_toReopen;
+            bool connects = false;
             Task restored = Task.CompletedTask;
             if (_commandTargets.Count > 0)
             {
                 await OpenCommandTargetsAsync(RestoreBesideAsync);
-                if (s_startWaitsForSessions)
+                if (s_startWaitsForSessions && !connects)
                 {
                     OpenLauncherOrDialog(); // a session's name means nothing now: this says why
                 }
@@ -1044,8 +1050,9 @@ public partial class MainWindow : Window, ITabDragSink
             return;
 
             // The last tabs, up to where they connect; what the user asked for keeps the keyboard.
-            async Task RestoreBesideAsync(IEnumerable<LastTab> asked)
+            async Task RestoreBesideAsync(IReadOnlyList<LastTab> asked)
             {
+                connects = asked.Count > 0;
                 if (_reopenAfterCrash is { } left)
                 {
                     var built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1151,6 +1158,7 @@ public partial class MainWindow : Window, ITabDragSink
         var starts = new Dictionary<SessionView, Task>();
         var openings = new List<Task>();
         var byRecord = new Dictionary<int, MainWindow>();
+        IAppTab? inFront = front is null ? null : _active; // stays so here when the keyboard is for another window
         WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
         // An unused first window in the record (no openable entry) does not take the first window.
         // Nor is a later one taken for it when it has tabs already.
@@ -1171,7 +1179,7 @@ public partial class MainWindow : Window, ITabDragSink
         // The ones it records itself too: the marked one gets the keyboard when the record names no tab.
         List<SavedSession> startupForFirst = [.. startup.Where(session =>
             Records(firstRecord, session) || (!session.OwnWindow && unrecorded.Contains(session)))];
-        if (firstRecordOpensNothing && startupForFirst.Count == 0 && ownStartup.Count > 0)
+        if (firstRecordOpensNothing && startupForFirst.Count == 0 && ownStartup.Count > 0 && Tabs.Count == 0)
         {
             SavedSession own = ownStartup[0];
             startupForFirst.Add(own);
@@ -1186,6 +1194,8 @@ public partial class MainWindow : Window, ITabDragSink
         bool openedOwnWindows = false;
         // Every window's connects wait until the last window is built (PLAN.md 7.2).
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s_restoring = restoring.Task;
         try
         {
             RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
@@ -1269,6 +1279,11 @@ public partial class MainWindow : Window, ITabDragSink
                 active = startupWindow;
             }
 
+            if (inFront is not null && Tabs.Contains(inFront))
+            {
+                SelectTab(inFront);
+            }
+
             if (front is not null && AppWindows.Holding(front) is { } holder)
             {
                 holder.SelectTab(front);
@@ -1293,6 +1308,7 @@ public partial class MainWindow : Window, ITabDragSink
             Reopened();
             s_tabsRecordable = true;
             _startupBegun.TrySetResult();
+            restoring.TrySetResult();
             built?.TrySetResult();
         }
 
@@ -1556,7 +1572,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (tabsByIndex.Count == 0 && Tabs.Count == created)
         {
-            if (!fromLayout)
+            if (!fromLayout && Tabs.Count == 0)
             {
                 OpenLauncherOrDialog();
             }
@@ -1842,7 +1858,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
     /// <param name="beforeConnects">What else is to be built before any of them connects; gets those that will.</param>
-    private async Task OpenCommandTargetsAsync(Func<IEnumerable<LastTab>, Task> beforeConnects)
+    private async Task OpenCommandTargetsAsync(Func<IReadOnlyList<LastTab>, Task> beforeConnects)
     {
         IReadOnlyList<CommandTarget> targets = _commandTargets;
         if (_reopenAfterCrash is { } crash)
@@ -1878,11 +1894,12 @@ public partial class MainWindow : Window, ITabDragSink
     {
         try
         {
-            if (!_startupBegun.Task.IsCompleted)
+            Task first = _startupBegun.Task.IsCompleted ? s_restoring : _startupBegun.Task;
+            if (!first.IsCompleted)
             {
                 // The window is drawn before its own tabs are made: what a second
                 // start hands over comes after them, as it always did.
-                _ = _startupBegun.Task.ContinueWith(
+                _ = first.ContinueWith(
                     _ => Dispatcher.BeginInvoke(() => Handoff(args)),
                     TaskScheduler.Default);
                 return;
@@ -1985,7 +2002,7 @@ public partial class MainWindow : Window, ITabDragSink
         return ownWindow && CanTakeThisWindowForOwn();
     }
 
-    private async Task OpenTargetsAsync(IReadOnlyList<CommandTarget> targets, Func<IEnumerable<LastTab>, Task>? beforeConnects = null)
+    private async Task OpenTargetsAsync(IReadOnlyList<CommandTarget> targets, Func<IReadOnlyList<LastTab>, Task>? beforeConnects = null)
     {
         var pending = new PendingOpens();
         var decisions = new SavedOpenDecision?[targets.Count];
@@ -2042,9 +2059,8 @@ public partial class MainWindow : Window, ITabDragSink
         if (beforeConnects is not null)
         {
             // A tab has no name in the record before it connects.
-            await beforeConnects(pending.Connects
-                .Select(one => one.Session.Name.Length > 0 ? LastTab.OfSession(one.Session.Name) : LastTab.OfTyped(one.Session))
-                .OfType<LastTab>());
+            await beforeConnects([.. pending.Connects
+                .Select(one => one.Session.Name.Length > 0 ? LastTab.OfSession(one.Session.Name) : LastTab.OfTyped(one.Session) ?? LastTab.Missing)]);
         }
 
         // The start's own targets are built: a second start's may come. Their logins may wait for the user.
