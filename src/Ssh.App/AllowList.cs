@@ -58,8 +58,8 @@ public static class AllowList
 
     /// <summary>
     /// What a user key may sign with, and certificates for those keys (PLAN.md
-    /// 2.3). SSH.NET would also offer <c>ssh-rsa</c> and
-    /// <c>ssh-rsa-cert-v01@openssh.com</c> (SHA-1) after a refusal.
+    /// 2.3). For an RSA key SSH.NET would also offer <c>ssh-rsa</c>, and that first,
+    /// and for a certified one <c>ssh-rsa-cert-v01@openssh.com</c> (both SHA-1).
     /// </summary>
     public static readonly string[] UserKey =
     [

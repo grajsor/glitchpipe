@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -81,6 +82,8 @@ internal sealed class AppDriver : IAsyncDisposable
     private readonly Process _process;
     private string _instanceName = string.Empty;
     private string _exe = string.Empty;
+    private string _test = "this test";
+    private string[] _reportsBefore = [];
     private readonly string _keyTracePath;
     private bool _closing;
 
@@ -586,6 +589,8 @@ internal sealed class AppDriver : IAsyncDisposable
             info.Environment[pair.Key] = pair.Value;
         }
 
+        // A test writes reports itself, and an app before this one may have left one.
+        string[] reportsBefore = Reports(info);
         Process process = Process.Start(info) ?? throw new InvalidOperationException("app did not start");
         // The app answers its message queue before the first window is up; that
         // is sooner than a 250 ms poll would notice, and the short first poll
@@ -610,6 +615,11 @@ internal sealed class AppDriver : IAsyncDisposable
             await WaitAsync(
                 () =>
                 {
+                    if (process.HasExited)
+                    {
+                        throw new InvalidOperationException($"the app ended before its window was up (exit code {process.ExitCode})");
+                    }
+
                     // The window's own handle first: the handle exists before UI
                     // Automation lists the window under the desktop, so a launch
                     // need not wait for the next 250 ms poll.
@@ -647,6 +657,7 @@ internal sealed class AppDriver : IAsyncDisposable
         {
             // A failed start must not leave the app (and its children) running.
             Elapsed();
+            bool ended = process.HasExited;
             try
             {
                 process.Kill(entireProcessTree: true);
@@ -656,6 +667,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 // Already gone.
             }
 
+            KeepCrash(process, ended, reportsBefore, testName ?? "this test");
             process.Dispose();
 
             // A password this test saved for the app it could not start is not
@@ -667,6 +679,8 @@ internal sealed class AppDriver : IAsyncDisposable
         var driver = new AppDriver(process, directory, window!, keyTracePath);
         driver._instanceName = instanceName;
         driver._exe = exe;
+        driver._test = testName ?? "this test";
+        driver._reportsBefore = reportsBefore;
 
         // The startup screen is ready: a tab, the launcher drawer, the empty
         // state, or the crash notice's question (a popup, so outside the main
@@ -3993,7 +4007,8 @@ internal sealed class AppDriver : IAsyncDisposable
         long began = Stopwatch.GetTimestamp();
         try
         {
-            if (!_process.HasExited)
+            bool ended = _process.HasExited;
+            if (!ended)
             {
                 _process.Kill(entireProcessTree: true);
                 await _process.WaitForExitAsync();
@@ -4006,6 +4021,7 @@ internal sealed class AppDriver : IAsyncDisposable
                 }
             }
 
+            KeepCrash(_process, ended, _reportsBefore, _test);
             _process.Dispose();
             DeleteCredentials(CredentialPrefix);
         }
@@ -4016,6 +4032,65 @@ internal sealed class AppDriver : IAsyncDisposable
             // this one.
             WaitTrace.Add("dispose", (long)Stopwatch.GetElapsedTime(began).TotalMilliseconds, WaitTrace.Test);
             WaitTrace.Test = "?";
+        }
+    }
+
+    /// <summary>What the apps of this test left at their end: a crash, or the report of a fault that ended nothing.</summary>
+    private static readonly ConcurrentQueue<(bool Crash, string Text)> s_left = new();
+
+    /// <summary>The crash and fault reports in the folder an app writes them to (CrashReport).</summary>
+    private static string[] Reports(ProcessStartInfo info) =>
+        info.Environment["SSH_CRASH_DIR"] is { } folder && Directory.Exists(folder)
+            ? [.. Directory.GetFiles(folder, "crash-*.txt"), .. Directory.GetFiles(folder, "fault-*.txt")]
+            : [];
+
+    /// <summary>
+    /// Reads, while the test's folder is still there, what tells of a crash: a report that was not there before the start, or the
+    /// exit code of an app that ended by itself (0 is the only right one). To a test an app that crashed as it closed has closed.
+    /// An app started with SSH_TEST_CRASH is meant to crash.
+    /// </summary>
+    private static void KeepCrash(Process process, bool ended, string[] reportsBefore, string test)
+    {
+        if (process.StartInfo.Environment.TryGetValue("SSH_TEST_CRASH", out string? meant) && meant is { Length: > 0 })
+        {
+            return;
+        }
+
+        string app = $"the app of {test} ({(ended ? $"exit code {process.ExitCode}" : "ended by the test")})";
+        bool told = false;
+        foreach (string report in Reports(process.StartInfo).Except(reportsBefore))
+        {
+            bool crash = Path.GetFileName(report).StartsWith("crash-", StringComparison.Ordinal);
+            told |= crash;
+            s_left.Enqueue((crash, $"{app} left {Path.GetFileName(report)}:\n{ReadShared(report)}"));
+        }
+
+        if (ended && process.ExitCode != 0 && !told)
+        {
+            s_left.Enqueue((true, $"{app} left no crash report"));
+        }
+    }
+
+    /// <summary>After each test (<see cref="TestSetup"/>): prints the faults, and fails the test when one of its apps crashed.</summary>
+    public static void FailOnCrash(TestContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var crashes = new List<string>();
+        while (s_left.TryDequeue(out (bool Crash, string Text) left))
+        {
+            if (left.Crash)
+            {
+                crashes.Add(left.Text);
+            }
+            else
+            {
+                context.WriteLine(left.Text);
+            }
+        }
+
+        if (crashes.Count > 0)
+        {
+            throw new AssertFailedException(string.Join('\n', crashes));
         }
     }
 

@@ -4553,8 +4553,9 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private void GiveTabKeyboard()
     {
-        // A native window's host counts as nobody: the window in it may not have the keyboard that the host was given.
-        if (Keyboard.FocusedElement is null or MainWindow or HwndHost || (!TabMenuButton.IsPressed && ReferenceEquals(Keyboard.FocusedElement, TabMenuButton)))
+        // A native window's host counts as nobody: the window in it may not have the keyboard that the host was given. Nor
+        // does a remote desktop's surface, which holds it only until the desktop is back.
+        if (Keyboard.FocusedElement is null or MainWindow or HwndHost or RdpView || (!TabMenuButton.IsPressed && ReferenceEquals(Keyboard.FocusedElement, TabMenuButton)))
         {
             KeyboardBackToTab();
         }
@@ -4937,8 +4938,9 @@ public partial class MainWindow : Window, ITabDragSink
 
         // A question moved in from another window remembers that window's focus (M-8);
         // a dialog this window owns (the connection form, Settings) is its own.
-        // The window itself is nobody's place to type: then the tab has it.
-        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element and not Window && ReferenceEquals(MainWindowOf(element), this) &&
+        // The window itself is nobody's place to type, nor is a remote desktop's surface, which only holds the keyboard
+        // until the desktop is back: then the tab has it.
+        if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element and not Window and not RdpView && ReferenceEquals(MainWindowOf(element), this) &&
             !InAnotherTab(element)) // the action went to another tab
         {
             _ = element.Focus();

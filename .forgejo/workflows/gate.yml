@@ -121,7 +121,7 @@ jobs:
 
       - name: Keep the log, test results and screenshots
         if: always() && steps.plan.outputs.skip != 'true'
-        uses: https://code.forgejo.org/actions/upload-artifact@v3
+        uses: https://code.forgejo.org/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5  # v3.2.1
         with:
           name: gate-${{ steps.plan.outputs.id }}
           path: out/gate-*.zip

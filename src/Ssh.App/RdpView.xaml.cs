@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -31,6 +32,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     private static readonly TimeSpan AutoReconnectCheck = TimeSpan.FromMilliseconds(250);
     private const int AutoReconnectChecks = 60;
 
+    // After the last key, or the drop, what is typed still counts as meant for the desktop.
+    private const int TypedOnMs = 1000;
+
     // SSH_RDP_RESIZE=reconnect is a test hook: it makes every resize take the
     // reconnect path, as a server with no display-control channel would.
     private static readonly bool ReconnectForEveryResize =
@@ -52,6 +56,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     private readonly CbtProc _focusProc; // kept alive while the hook may call it
     private IntPtr _focusHook;
     private IntPtr _reconnectBox;
+    private long _typedAt;
 
     public RdpView()
     {
@@ -97,6 +102,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>The desktop is on screen: at the connect, and again after a reconnect, which hides it.</summary>
     public event Action? DesktopShown;
+
+    /// <summary>The desktop reconnects, and had the keyboard.</summary>
+    public event Action? DesktopLeft;
 
     /// <summary>The logon wait expired without the server confirming it.</summary>
     public event Action? LogonAssumed;
@@ -210,8 +218,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>
     /// For each reconnect the control makes a box of its own, unseen here (<see cref="ShowOverlay"/>), that takes the
     /// keyboard from wherever the user is typing, and Enter or Escape in it ends the connection. Windows asks this hook
-    /// before the focus moves, so what has it notices nothing. Only when the desktop itself had it does the box get it:
-    /// the app's own keys work there, and in the desktop's window they would not (PLAN.md 3.13).
+    /// before the focus moves, so what has it notices nothing. When the desktop itself had it, the tab takes it: it is in
+    /// a window that the control has put aside, where the app's own keys do not work (PLAN.md 3.13).
     /// </summary>
     private IntPtr KeepKeyboardFromBox(int code, IntPtr wParam, IntPtr lParam)
     {
@@ -223,7 +231,11 @@ public sealed partial class RdpView : UserControl, IDisposable
             CreateStruct made = Marshal.PtrToStructure<CreateStruct>(Marshal.ReadIntPtr(lParam));
             if ((made.Style & (PopupStyle | CaptionStyle)) == (PopupStyle | BorderStyle) && IsInControl(made.Parent))
             {
-                _reconnectBox = DesktopHadKeyboard() ? IntPtr.Zero : wParam;
+                _reconnectBox = wParam;
+                if (DesktopHadKeyboard())
+                {
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Send, () => DesktopLeft?.Invoke());
+                }
             }
         }
 
@@ -232,6 +244,34 @@ public sealed partial class RdpView : UserControl, IDisposable
         IntPtr answer = refused ? 1 : CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
         Marshal.SetLastSystemError(error);
         return answer;
+    }
+
+    /// <summary>Holds the keyboard of a desktop that reconnects.</summary>
+    public void HoldKeyboard()
+    {
+        _typedAt = Environment.TickCount64; // somebody may be in the middle of a word
+        _ = Focus();
+    }
+
+    /// <summary>
+    /// What is typed on for the desktop ends here: a Tab or an arrow would go to Cancel, and the next Space or Enter press
+    /// it. A Tab goes there once nothing else has been typed for a second. With Alt the keys are Windows'.
+    /// </summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnKeyDown(e);
+        if (!IsKeyboardFocused || e.Key == Key.System)
+        {
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        e.Handled = e.Key != Key.Tab || now - _typedAt < TypedOnMs;
+        if (e.Key != Key.Tab)
+        {
+            _typedAt = now;
+        }
     }
 
     /// <summary>As the box is made, the control has already taken the desktop's input window out of its own, with the keyboard.</summary>
@@ -454,6 +494,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         LoggedOn = null;
         LogonAssumed = null;
         DesktopShown = null;
+        DesktopLeft = null;
         StatusChanged = null;
         RoundTripMeasured = null;
         Ended = null;

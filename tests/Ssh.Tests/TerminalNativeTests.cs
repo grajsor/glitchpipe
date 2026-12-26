@@ -90,8 +90,10 @@ public sealed class TerminalNativeTests
             host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true));
         }
 
-        WaitUntil(() => host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 2_000);
-        Assert.IsTrue(host.Invoke(() => TerminalNative.ScrolledBack(host.Control)) > 2_000, "the first match was scrolled into view");
+        // The bar follows every step above through the window's queue, and a plain Invoke reads ahead of that queue: it
+        // could meet the place of an earlier step. Behind the queue the bar is where the last one left it.
+        int back = host.Control.Dispatcher.Invoke(() => TerminalNative.ScrolledBack(host.Control), DispatcherPriority.Background);
+        Assert.IsTrue(back > 2_000, $"the first match was scrolled into view: {back} lines back");
 
         Assert.AreEqual((0, 0), host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: true, step: true)), "case-sensitive: no match");
         Assert.AreEqual(3, host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: false, step: true)).Total, "case-insensitive: three");

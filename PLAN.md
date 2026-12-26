@@ -80,7 +80,7 @@ a change to this table first.
 | Cipher | `aes256-gcm@openssh.com`, `aes128-gcm@openssh.com`, `chacha20-poly1305@openssh.com` on CPUs with AES instructions; ChaCha20 first otherwise |
 | MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com` (only for a non-AEAD cipher; none is allowed) |
 | Compression | `none`; a connection that asks for compression (3.4): `zlib@openssh.com`, then `none` |
-| User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`), and their OpenSSH certificates (`ssh-ed25519-cert-v01@openssh.com`, `ecdsa-sha2-nistp256/384/521-cert-v01@openssh.com`, `rsa-sha2-512/256-cert-v01@openssh.com`) first. Never `ssh-rsa` or `ssh-rsa-cert-v01@openssh.com` (SHA-1), which SSH.NET would offer after a refusal |
+| User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`), and their OpenSSH certificates (`ssh-ed25519-cert-v01@openssh.com`, `ecdsa-sha2-nistp256/384/521-cert-v01@openssh.com`, `rsa-sha2-512/256-cert-v01@openssh.com`) first. Never `ssh-rsa` or `ssh-rsa-cert-v01@openssh.com` (SHA-1), which SSH.NET would offer too |
 
 ### 2.3 Authentication
 
@@ -1435,8 +1435,10 @@ without reconnecting the jump); cancelling the target's login closes it.
   wherever the user is typing (`GrabFocusOnConnect`, off). It gets it when that
   closes, or when its window is in front again. For each reconnect the control makes a box of its own, which the app does not show, and
   gives it the keyboard. The app refuses that (`RdpView`, a hook on the window's thread), so that what has the keyboard keeps it without a
-  break: a terminal, a field, a dialog, another remote desktop, another window or another program. Only when the desktop that reconnects
-  had it itself does the box get it: the app's own keys work there until the desktop is back (measured 2026-12-26). Whoever goes from a
+  break: a terminal, a field, a dialog, another remote desktop, another window or another program. When the desktop that reconnects
+  had it itself, its tab holds the keyboard until the desktop is back: what was meant for the desktop goes nowhere, Enter and Escape too, which
+  end the connection in that box. The app's own keys work meanwhile, and Tab goes to the card's `Cancel`, if there is one,
+  once nothing else has been typed for a second. Whoever goes from a
   terminal to a tab whose desktop is connecting or reconnecting has the keyboard on that tab's pill until the desktop is there.
 - **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
   `SSH_WINRDP_HOST`, ACCEPTANCE.md): what a tab does at a logon, a resize, a drop

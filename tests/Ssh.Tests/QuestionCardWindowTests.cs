@@ -9,7 +9,7 @@ using Ssh.App;
 
 namespace Ssh.Tests;
 
-/// <summary>The question card's window among other apps' windows, and the notice it shows once.</summary>
+/// <summary>The question card's window among other apps' windows.</summary>
 public sealed partial class AcceptanceTests
 {
     /// <summary>
@@ -78,20 +78,6 @@ public sealed partial class AcceptanceTests
         string order = Order(main, other.Handle, card);
         Assert.IsTrue(IsAbove(other.Handle, card), $"the notice stays behind the app in front: {order}");
         Assert.IsTrue(IsAbove(card, main), $"the notice is above shh's own window: {order}");
-    }
-
-    /// <summary>The clipboard notice stays answered after a run that connected to no remote desktop.</summary>
-    [TestMethod]
-    public async Task The_clipboard_notice_stays_answered_after_a_run_without_rdp()
-    {
-        await using (AppDriver app = await StartAsync())
-        {
-            Assert.IsTrue(WindowPlacement.Load(Path.Combine(_directory, "window.json"))!.RdpClipboardNoticed, "answered before this run");
-            app.Close();
-            await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
-        }
-
-        Assert.IsTrue(WindowPlacement.Load(Path.Combine(_directory, "window.json"))!.RdpClipboardNoticed, "still answered after it");
     }
 
     /// <summary>The visible windows from the top down to shh's own, and which has the front.</summary>
