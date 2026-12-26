@@ -925,6 +925,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         RemoteFiles files = _files;
         Task renaming = _renameWork;
+        UnsentEditStore.Add(UnsentEdits); // whoever closed the tab asked before: one saved in its editor since then
         _edits?.Dispose();
         _edits = null;
         _ = Task.Run(async () =>

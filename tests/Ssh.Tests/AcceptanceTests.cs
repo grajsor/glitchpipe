@@ -14499,7 +14499,7 @@ public sealed partial class AcceptanceTests
                 () => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal),
                 Short,
                 "the read error");
-            Assert.IsFalse(app.IsShown("DrawerNewSession"), "nothing writes");
+            Assert.IsTrue(app.IsShown("DrawerNewSession"), "a connection needs no saved sessions");
 
             // Both sheets open and say why they cannot do anything.
             await app.OpenDrawerMoreAsync();

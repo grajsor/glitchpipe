@@ -141,8 +141,11 @@ public partial class SessionDrawer : UserControl
 
     public event Action? ExportRequested;
 
-    /// <summary>The store reads and has at least one session (the launcher rule, PLAN.md 7).</summary>
-    public bool HasSessions => _error is null && _sessions.Count > 0;
+    /// <summary>The store has at least one session (the launcher rule, PLAN.md 7), or cannot be read, which only the drawer explains.</summary>
+    public bool HasSessionsOrReason => _error is not null || _sessions.Count > 0;
+
+    /// <summary>The saved sessions were read: a start that could not goes on.</summary>
+    public event Action? SessionsRead;
 
     /// <summary>Reads the store and shows it; the first session is kept selected.</summary>
     public void Reload()
@@ -154,11 +157,16 @@ public partial class SessionDrawer : UserControl
         HideLayoutNameField();
         LoadLayouts();
         SavedSessionLoadResult result = _store.LoadIfChanged();
+        if (result.Error is null)
+        {
+            _ = Dispatcher.BeginInvoke(() => SessionsRead?.Invoke()); // after whoever reloads is done with its message
+        }
+
         _sessions = result.Sessions;
         _error = result.Error;
         ShowRows(selectFirst: true);
         Visibility shown = _error is null ? Visibility.Visible : Visibility.Collapsed;
-        DrawerNewSession.Visibility = shown;
+        DrawerNewSession.Visibility = Visibility.Visible; // it connects without the saved sessions; the form says why it cannot save
         DrawerNewFolder.Visibility = shown;
         DrawerImport.Visibility = Visibility.Visible;
         DrawerExport.Visibility = Visibility.Visible;
@@ -1672,12 +1680,11 @@ public partial class SessionDrawer : UserControl
     {
         try
         {
-            _store.UseBackup();
+            string done = _store.UseBackup();
             Reload();
-            const string InUse = "backup in use · the unreadable file is kept as sessions.json.bad";
             List<string> failed = SavedPasswords.FollowReturnedJumpHosts(_sessions).Failed;
             SetMessage(
-                failed.Count == 0 ? InUse : $"{InUse} · the password for {string.Join(", ", failed)} could not be saved",
+                failed.Count == 0 ? done : $"{done} · the password for {string.Join(", ", failed)} could not be saved",
                 failed.Count == 0 ? "Dim" : "Warn");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

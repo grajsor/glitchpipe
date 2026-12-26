@@ -1088,31 +1088,75 @@ public sealed class SavedSessionStore
     public string BadFilePath => FilePath + ".bad";
 
     /// <summary>True when the backup loads with no error.</summary>
-    public bool HasUsableBackup()
+    public bool HasUsableBackup() => File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
+
+    /// <summary>
+    /// The file is not there, and the sessions that were in it are in the backup: something took it away. Taken for an
+    /// empty list, its next two saves would replace the backup too (PLAN.md 4.1).
+    /// </summary>
+    private bool IsGone()
     {
-        if (!File.Exists(BackupFilePath))
+        if (File.Exists(FilePath) || !File.Exists(BackupFilePath))
         {
             return false;
         }
 
-        return new SavedSessionStore(BackupFilePath).Load().Error is null;
+        try
+        {
+            // Open to nobody's writes while it is read below.
+            using var backup = new FileStream(BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // whoever took the file has the backup too: what is in it nobody knows yet
+        }
     }
 
-    /// <summary>Keeps the unreadable file as .bad and makes the backup the file (PLAN.md 4.1).</summary>
-    public void UseBackup()
+    /// <summary>
+    /// Makes the backup the file (PLAN.md 4.1), keeping an unreadable one as .bad. Not when the file can be read by now:
+    /// another window or copy of the app may have used the backup and saved since. Returns what to say.
+    /// </summary>
+    public string UseBackup()
     {
+        string done;
         using (SafeFile.Lock(FilePath))
         {
-            if (File.Exists(FilePath))
+            bool there = File.Exists(FilePath);
+            if (there && new SavedSessionStore(FilePath).Load().Error is null)
             {
-                File.Move(FilePath, BadFilePath, overwrite: true);
+                done = "sessions.json can be read again";
             }
+            else
+            {
+                string backup = File.ReadAllText(BackupFilePath, Encoding.UTF8);
+                if (there)
+                {
+                    KeepBad();
+                }
 
-            File.Copy(BackupFilePath, FilePath, overwrite: true);
+                SafeFile.WriteAllText(FilePath, backup);
+                done = there ? "backup in use · the unreadable file is kept as sessions.json.bad" : "backup in use";
+            }
         }
 
         Load();
         JumpListBuilder.RequestRefresh();
+        return done;
+    }
+
+    private void KeepBad()
+    {
+        MakeWritable(BadFilePath);
+        try
+        {
+            File.Copy(FilePath, BadFilePath, overwrite: true);
+            MakeWritable(FilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            File.Move(FilePath, BadFilePath, overwrite: true); // it may be moved, though not read
+        }
     }
 
     /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
@@ -1228,30 +1272,11 @@ public sealed class SavedSessionStore
         // The stamp is taken before the read and is what this load records: a
         // save by another window between the two is then a change this window
         // sees, instead of an old file under a new stamp (V19).
-        FileStamp before = Stamp();
-        if (!before.Exists)
+        (FileStamp before, string? text, string? unread) = ReadText();
+        if (text is null)
         {
-            ResetState(before, error: null);
-            return new SavedSessionLoadResult([], null, FileExists: false);
-        }
-
-        string text;
-        try
-        {
-            if (new FileInfo(FilePath).Length > MaxFileBytes)
-            {
-                string tooLarge = $"{FileName} is too large (over 8 MiB)";
-                ResetState(before, tooLarge);
-                return new SavedSessionLoadResult([], tooLarge, FileExists: true);
-            }
-
-            text = File.ReadAllText(FilePath, Encoding.UTF8);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            string message = $"could not read {FileName}: {ex.Message}";
-            ResetState(before, message);
-            return new SavedSessionLoadResult([], message, FileExists: true);
+            ResetState(before, unread);
+            return new SavedSessionLoadResult([], unread, FileExists: before.Exists);
         }
 
         _loaded = before;
@@ -1354,6 +1379,56 @@ public sealed class SavedSessionStore
         return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours, Unknown = file.Unknown };
     }
 
+    /// <summary>The files whose last read failed: who waited for one in vain does not wait again before it was read once.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> s_unread = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The file's text with the stamp from before the read; neither text nor error: there is none. Another program (a
+    /// backup, a sync client) may hold it for a moment, or put a new one in its place by taking the old one away first:
+    /// that is waited for, up to a second.
+    /// </summary>
+    private (FileStamp Stamp, string? Text, string? Error) ReadText()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            FileStamp before = Stamp();
+            string error;
+            try
+            {
+                if (new FileInfo(FilePath).Length > MaxFileBytes)
+                {
+                    return (before, null, $"{FileName} is too large (over 8 MiB)");
+                }
+
+                string text = File.ReadAllText(FilePath, Encoding.UTF8);
+                _ = s_unread.TryRemove(FilePath, out _);
+                return (before, text, null);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                if (!IsGone())
+                {
+                    return (before, null, null);
+                }
+
+                error = $"{FileName} is gone · its backup is still there";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                error = $"could not read {FileName}: {ex.Message}";
+            }
+
+            if (watch.Elapsed >= SafeFile.HeldFileWait || s_unread.ContainsKey(FilePath))
+            {
+                s_unread[FilePath] = true;
+                return (before, null, error);
+            }
+
+            Thread.Sleep(50);
+        }
+    }
+
     private void ResetState(FileStamp? stamp, string? error)
     {
         _loaded = stamp;
@@ -1380,7 +1455,7 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException($"at most {MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} saved sessions are supported");
         }
 
-        if (_loadError is not null && File.Exists(FilePath))
+        if (_loadError is not null && (File.Exists(FilePath) || IsGone()))
         {
             // The file did not load: writing here would replace every session
             // it still holds with the ones in hand (vetting H-8). Restore and

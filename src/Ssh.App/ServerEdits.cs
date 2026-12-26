@@ -279,6 +279,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private static bool IsSameFolder(string realFolder, Edit edit) =>
         string.Equals(realFolder, edit.RealFolder, CopyQueue.ServerPathCase(realFolder));
 
+    /// <summary>The start's list of edits that are only here, for the user to read.</summary>
+    internal const string NotSavedList = "not saved.txt";
+
     /// <summary>
     /// Deletes edit folders older than <paramref name="age"/>, except one that
     /// holds a copy in <paramref name="keep"/> (an unsent edit the next start
@@ -326,6 +329,19 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // No edit folder to clean is not a failure.
+        }
+
+        try
+        {
+            string list = Path.Combine(root, NotSavedList);
+            if (File.Exists(list) && File.GetLastWriteTimeUtc(list) < DateTime.UtcNow - age)
+            {
+                File.Delete(list);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Somebody has it open: the next start.
         }
     }
 

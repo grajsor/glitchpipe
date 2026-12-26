@@ -358,7 +358,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The xrdp fixture listens on 3390 | `LiveTests.The_xrdp_fixture_listens` |
 | Save a password and a key session, restart, edit one, delete the other (Cancel, then Delete) | `Saved_sessions_round_trip_edit_and_delete` |
 | The drawer over a connected RDP tab opens and closes without the status size changing and never `resizing` | `Rdp_opens_a_saved_session_and_fits_the_tab` |
-| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Connection/New Folder, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
+| Version 1 and 2 files list in the drawer; an unreadable file shows its sentence, hides New Folder but not New Connection, and Import… and Export… open with their own sentence and action off; the empty state says what to do | `Drawer_lists_version_1_and_2_files` |
 | Edit fills the form and Save writes it (folder kept); a bad port is refused and nothing is written; New Connection takes the selected folder; an empty host and a taken name say so | `Edit_from_the_drawer_saves_through_the_form` |
 | Alt+Up/Alt+Down move a session within its group and keep it selected; the order is written and survives a restart; at the edge it stays; a filter refuses with `clear the filter to move sessions`; on a folder the same keys move it among the folders, and the file keeps their order | `Alt_up_and_down_move_a_session_and_keep_it`, `A_folder_sorts_its_sessions_on_demand` |
 | A folder's menu sorts its sessions A–Z and Z–A, ignoring case; other rows keep their places | `A_folder_sorts_its_sessions_on_demand` |

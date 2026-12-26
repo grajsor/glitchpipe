@@ -11,7 +11,8 @@ public enum QuestionSource
 }
 
 /// <summary>One of a question's extra buttons, between its action and Cancel.</summary>
-public sealed record QuestionChoice(string Label, Action Run);
+/// <param name="Answers">False: the question stays on screen after it.</param>
+public sealed record QuestionChoice(string Label, Action Run, bool Answers = true);
 
 /// <summary>One question the app wants answered, and what its answer runs.</summary>
 public sealed class Question

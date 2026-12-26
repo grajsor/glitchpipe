@@ -49,12 +49,88 @@ public partial class App : Application, IDisposable
     /// close does, so the close question asks nothing, tabs are recorded, the
     /// window is saved and every tab is disposed (B-1).
     /// </summary>
+    private static void EndWithSession()
+    {
+        Ssh.App.MainWindow.QuitAll(sessionEnd: true);
+        SessionView.FinishForwardWrites(); // Windows may not wait for OnExit
+        Current.Shutdown();
+    }
+
+    /// <summary>Only when <see cref="WaitForSessionEnd"/> found no window to hear it on: WPF's own way, at the question already.</summary>
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
-        Ssh.App.MainWindow.QuitAll(sessionEnd: true);
-        SessionView.FinishForwardWrites(); // Windows may not wait for OnExit
+        EndWithSession();
     }
+
+    /// <summary>
+    /// WPF ends the app when Windows only asks whether the session may end, and another program can still stop it. Its
+    /// hidden window, which hears the question, answers yes here, and the app ends when Windows says that the session does.
+    /// </summary>
+    private static void WaitForSessionEnd()
+    {
+        // After ordinary programs (0x280): an editor's last save of a server file is still seen.
+        _ = SetProcessShutdownParameters(0x200, 0);
+        _ = EnumThreadWindows(
+            GetCurrentThreadId(),
+            static (hwnd, unused) =>
+            {
+                char[] name = new char[16];
+                if (GetClassNameW(hwnd, name, name.Length) > 0 && new string(name).StartsWith("HwndWrapper[", StringComparison.Ordinal) &&
+                    System.Windows.Interop.HwndSource.FromHwnd(hwnd) is null)
+                {
+                    _ = SetWindowSubclass(hwnd, s_sessionEnd, 1, 0);
+                }
+
+                return true;
+            },
+            0);
+    }
+
+    private static readonly SubclassProc s_sessionEnd = static (hwnd, message, wParam, lParam, id, unused) =>
+    {
+        const uint destroyed = 0x0082, asks = 0x0011, ends = 0x0016; // WM_NCDESTROY, WM_QUERYENDSESSION, WM_ENDSESSION
+        switch (message)
+        {
+            case asks:
+                return 1;
+            case ends when wParam != 0:
+                EndWithSession();
+                return 0;
+            case destroyed:
+                _ = RemoveWindowSubclass(hwnd, s_sessionEnd!, id);
+                break;
+            default:
+                break;
+        }
+
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    };
+
+    private delegate nint SubclassProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+    private delegate bool ThreadWindowProc(nint hwnd, nint parameter);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetProcessShutdownParameters(uint level, uint flags);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint thread, ThreadWindowProc callback, nint parameter);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(nint hwnd, [Out] char[] name, int length);
+
+    [DllImport("comctl32.dll")]
+    private static extern bool SetWindowSubclass(nint hwnd, SubclassProc callback, nuint id, nuint data);
+
+    [DllImport("comctl32.dll")]
+    private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc callback, nuint id);
+
+    [DllImport("comctl32.dll")]
+    private static extern nint DefSubclassProc(nint hwnd, uint message, nint wParam, nint lParam);
 
     /// <summary>The thread pool's minimum worker threads (PLAN.md 3.6).</summary>
     internal const int MinWorkerThreads = 64;
@@ -80,6 +156,7 @@ public partial class App : Application, IDisposable
     {
         StartupTrace.Mark("on-startup");
         RaiseThreadPoolMinimum();
+        WaitForSessionEnd();
         base.OnStartup(e);
 
         // The handlers go in before anything else that could fault, so a fault
