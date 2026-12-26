@@ -1016,6 +1016,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (s_skipsStartup)
         {
             await WaitForNoticesAsync();
+            await s_restoring;
 
             // A notice may have stood for hours: the sessions as they are now.
             loaded = SavedSessionStore.Shared.Read();
@@ -1070,6 +1071,7 @@ public partial class MainWindow : Window, ITabDragSink
         if (waits || (startup.Count == 0 && s_toReopen is null))
         {
             await WaitForNoticesAsync();
+            await GoOnWithStartAsync(); // a notice may have stood for hours: perhaps they can be read by now
             if (Tabs.Count == 0)
             {
                 OpenLauncherOrDialog();
@@ -1088,6 +1090,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The saved sessions can be read after a start that could not: what that start could not open.</summary>
     private async Task GoOnWithStartAsync()
     {
+        await s_restoring; // a tab that does not connect yet has no name in the record, and would come twice
         if (!s_startWaitsForSessions)
         {
             return;
@@ -1105,11 +1108,12 @@ public partial class MainWindow : Window, ITabDragSink
         if (startup.Count > 0 || AnyOpenable(recorded, loaded.Sessions))
         {
             bool drawer = _drawer.IsOpen;
+            bool underPlus = _drawerPlacement != DrawerPlacement.Window;
             var built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = await Task.WhenAny(RestoreWindowsAsync(recorded, loaded.Sessions, startup, front: FrontTab(), built: built), built.Task);
-            if (drawer && ReferenceEquals(AppWindows.Last, this))
+            if (drawer && IsEnabled && ReferenceEquals(AppWindows.Last, this))
             {
-                ReopenDrawer(reload: false); // the tabs closed it, and the user was in it: with its message
+                ReopenDrawer(reload: false, underPlus); // the tabs closed it, and the user was in it: with its message
             }
         }
         else
@@ -1211,7 +1215,7 @@ public partial class MainWindow : Window, ITabDragSink
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var restoring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         s_restoring = restoring.Task;
-        Closed += (_, _) => restoring.TrySetResult(); // what is left of it opens nowhere
+        Closed += (_, _) => restoring.TrySetResult(); // nobody waits for the rest of a closed window
         try
         {
             RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
@@ -6378,7 +6382,7 @@ public partial class MainWindow : Window, ITabDragSink
         dialog.ShowOver();
     }
 
-    private void ReopenDrawer(bool reload = true)
+    private void ReopenDrawer(bool reload = true, bool newTab = false)
     {
         _openingOverlay = true;
         try
@@ -6389,7 +6393,7 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             LeaveFullScreen();
-            OpenDrawer();
+            OpenDrawer(newTab);
             SetDrawerOpen(true);
             _drawerContent.FocusFilter();
         }
