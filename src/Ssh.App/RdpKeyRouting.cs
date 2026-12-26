@@ -239,6 +239,12 @@ internal sealed class RdpKeyHook
     private const int WmSysKeyUp = 0x0105;
     private const uint LlkhfExtended = 0x01;
 
+    /// <summary>Windows waits this long for a hook (its default). Then the key goes its own way, and the hook may be dropped.</summary>
+    private const int PassedByAfterMs = 300;
+
+    /// <summary>A key that is held repeats within a second.</summary>
+    private const int OwnKeyQuietMs = 2000;
+
     private readonly Window _window;
     private readonly Action _onFullScreenKey;
     private readonly Func<IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)>, bool> _send;
@@ -250,6 +256,8 @@ internal sealed class RdpKeyHook
     private readonly List<int> _heldOrder = [];
     private IntPtr _hook;
     private bool _active;
+    private long _answeredAt;
+    private long _ownKeyAt;
     private long _seamOffset;
     private string _seamPartial = string.Empty;
 
@@ -290,6 +298,7 @@ internal sealed class RdpKeyHook
         }
 
         ClearHeld();
+        _answeredAt = Environment.TickCount64;
         _hook = SetWindowsHookExW(WhKeyboardLowLevel, _proc, GetModuleHandleW(null), 0);
         if (_hook == IntPtr.Zero)
         {
@@ -299,6 +308,54 @@ internal sealed class RdpKeyHook
 
         _active = true;
         RdpTrace.Write("keys hook on");
+    }
+
+    /// <summary>The window's timer, ten times a second: a hook that Windows may have passed by, and dropped, starts afresh.</summary>
+    public void Tick()
+    {
+        if (_active && PassedBy())
+        {
+            Stop("window was busy");
+            Start();
+        }
+    }
+
+    /// <summary>
+    /// True when this thread was busy for so long that Windows may have let keys go by: a release among them would leave its
+    /// key held for good, so none counts as held any more, and those sent to the remote desktop are released there.
+    /// </summary>
+    private bool PassedBy()
+    {
+        long now = Environment.TickCount64;
+        bool passed = now - _answeredAt >= PassedByAfterMs;
+        _answeredAt = now;
+        if (passed)
+        {
+            foreach (int vk in _heldOrder.AsEnumerable().Reverse().Where(held => _held[held].Remote))
+            {
+                QueueSend(_held[vk].ScanCode, _held[vk].Extended, up: true, RdpKeyRouting.Name(vk));
+            }
+
+            ClearHeld();
+        }
+
+        return passed;
+    }
+
+    /// <summary>
+    /// Windows' own desktop (the lock screen, Ctrl+Alt+Del, a UAC prompt) has the keyboard: the hook sees no key there, and
+    /// not the release of one that was held before.
+    /// </summary>
+    internal static bool AnotherDesktopHasKeyboard()
+    {
+        IntPtr desktop = OpenInputDesktop(0, false, DesktopReadObjects);
+        if (desktop != IntPtr.Zero)
+        {
+            _ = CloseDesktop(desktop);
+            return false;
+        }
+
+        return Marshal.GetLastWin32Error() == ErrorAccessDenied;
     }
 
     /// <summary>The routing without <c>SetWindowsHookExW</c>, for tests: a real hook would take the desktop's keyboard.</summary>
@@ -366,6 +423,7 @@ internal sealed class RdpKeyHook
         KbdLlHookStruct data = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
         int vk = (int)data.VkCode;
         bool extended = (data.Flags & LlkhfExtended) != 0;
+        _ = PassedBy();
         bool swallow = ProcessKey(vk, down.Value, (ushort)data.ScanCode, extended);
         return swallow ? (IntPtr)1 : CallNextHookEx(_hook, code, wParam, lParam);
     }
@@ -380,6 +438,15 @@ internal sealed class RdpKeyHook
         if (!_active)
         {
             return false;
+        }
+
+        if (Environment.TickCount64 - _ownKeyAt >= OwnKeyQuietMs)
+        {
+            // Win and L of a Win+L among them: they are let go on the lock screen, where no hook sees it.
+            foreach (int gone in _heldOrder.Where(held => _held[held].Own).ToArray())
+            {
+                RemoveHeld(gone);
+            }
         }
 
         bool altDown = false;
@@ -422,12 +489,14 @@ internal sealed class RdpKeyHook
         {
             _held[vk] = new HeldKey(scanCode, extended, Remote: false, ReachedRemote: false, Own: true);
             _heldOrder.Add(vk);
+            _ownKeyAt = Environment.TickCount64;
             _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, _onFullScreenKey);
             return true;
         }
 
         if (existing is { Own: true })
         {
+            _ownKeyAt = Environment.TickCount64;
             if (!down)
             {
                 RemoveHeld(vk);
@@ -460,6 +529,7 @@ internal sealed class RdpKeyHook
 
             _held[vk] = new HeldKey(scanCode, extended, Remote: false, ReachedRemote: false, Own: true);
             _heldOrder.Add(vk);
+            _ownKeyAt = Environment.TickCount64;
 
             // One operation, not gated on _active as QueueSend is: a Stop before it
             // runs (the lock taking the front) must not leave Win held remotely.
@@ -680,6 +750,16 @@ internal sealed class RdpKeyHook
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool LockWorkStation();
+
+    private const uint DesktopReadObjects = 0x0001;
+    private const int ErrorAccessDenied = 5;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr OpenInputDesktop(uint flags, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint access);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseDesktop(IntPtr desktop);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? name);

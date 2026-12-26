@@ -109,7 +109,11 @@ public sealed class WindowsRdpTests
         app.Invoke("RdpLoginConnect");
         Assert.IsTrue(await WatchAsync(app, Connect, () => TraceText().Contains("login-complete", StringComparison.Ordinal)),
             "Windows confirms the logon");
-        Assert.IsTrue(app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)) == Password, "the password is saved after the confirmed logon");
+        // The app traces the logon first and saves a moment after it.
+        await AppDriver.WaitAsync(
+            () => app.SavedPassword(SavedSession.RdpCredentialTargetOf(User, Host, RdpPort)) == Password,
+            TimeSpan.FromSeconds(5),
+            "the password to be saved after the confirmed logon");
     }
 
     /// <summary>The fixture's sshd is the jump host; only Windows refuses the password in a way the app sees.</summary>
@@ -163,7 +167,11 @@ public sealed class WindowsRdpTests
         await using AppDriver app = await StartAsync(Host, RdpPort, User, Password);
         await ConnectedAsync(app);
         await LoggedOnAsync(app);
-        StringAssert.Contains(TraceText(), "can-auto-reconnect ", "the logon reports whether the control can reconnect");
+        // Its own line, written a moment after the logon's.
+        await AppDriver.WaitAsync(
+            () => TraceText().Contains("can-auto-reconnect ", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(5),
+            "the logon to report whether the control can reconnect");
 
         foreach ((int width, int height) in Sizes)
         {
@@ -738,7 +746,7 @@ public sealed class WindowsRdpTests
         }
     }
 
-    private string TraceText() => File.Exists(_trace) ? File.ReadAllText(_trace) : string.Empty;
+    private string TraceText() => AppDriver.ReadShared(_trace);
 
     private void Log(string line)
     {

@@ -490,7 +490,7 @@ public sealed class SavedSessionStoreTests
         var store = Store;
         SavedSession session = Rdp() with
         {
-            Rdp = new RdpSettings { Drives = true, Audio = RdpAudio.Off, Keys = RdpKeys.FullScreen },
+            Rdp = new RdpSettings { Drives = true, Audio = RdpAudio.Off, Keys = RdpKeys.FullScreen, LeaveKeys = true },
         };
         store.Save([session]);
 

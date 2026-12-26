@@ -479,7 +479,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   own window` (shown for SSH and RDP) and `log to file`.
 - Under `host`, when `known_hosts` has keys for it: `host keys known ·
   ED25519, RSA` (`Status`) and `Forget host keys` (`Button.Small`), at the
-  value edge.
+  value edge. For rdp, when a certificate is pinned for it and its jump host:
+  `certificate known` and `Forget certificate`.
 - The password row's state line is a `Status` sentence in a horizontal
   `PasswordStateRow` (margin `144,3,0,0`, below the password row): `saved · leave empty to use it` with
   `Forget saved password`, or `never offered` with `ask again`, both
@@ -492,7 +493,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - `Show Advanced` reveals the network, forwarding, environment, after-login
   and saved-commands cards; the button then reads `Hide Advanced`.
 - RDP shows the `rdp` card instead of `terminal` (four `FormCheck` boxes 26
-  apart, then `audio` and `keys` as choice fields), and in `network` only the
+  apart, then `audio` and `keys` as choice fields, then the `FormCheck` `leave with
+  Ctrl+Alt+arrows`), and in `network` only the
   jump host and wake rows.
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
@@ -960,11 +962,18 @@ Its other states share the row:
 - **Ended RDP tab:** also a card in the middle of the tab, at most 480 wide,
   padded 16: a 15 px title, the cause, a `Dim` detail, then `Reconnect` and
   `Edit Session…` (`Button.Small`, 8 px apart).
+- **Reconnecting RDP tab:** the same card with its one line in `Fg`
+  (`reconnecting · attempt 1 of 3`) and `Cancel` (`Button.Small`) under it; a
+  resize by reconnecting has the line only.
 - **RDP login dialog:** the connection dialog's frame, title `rdp login`, with
   the target in `Dim` 12 px, `user` and `password` rows, `save password` in the
-  value column when the session can keep one, and `Connect`/`Cancel` at the
+  value column when the session can keep one (greyed while another user than the
+  session's is typed), and `Connect`/`Cancel` at the
   bottom right. It centres over the window; Cancel, Escape and × all end
-  the tab the same way. What a jump host's server asks besides a password (a code)
+  the tab the same way. The message line is above the target, 12 px, and gone when
+  empty: what went wrong in `Bad`, `saved only for <user>` alone in `Dim`, after
+  a problem joined to it by ` · `. A screen reader hears the target with the field that
+  has the keyboard, and the message line when it changes. What a jump host's server asks besides a password (a code)
   comes on the same page: its instruction and its question stand in `Fg` 12 px over the
   full width between `user` and the box, at most 154 high (11 lines); longer ones scroll
   and open at the end, where the question is. The box's label is `answer`, and the box is

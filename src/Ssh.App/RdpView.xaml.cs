@@ -61,6 +61,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.AutoReconnected += OnAutoReconnected;
         _control.Events.RequestGoFullScreen += OnRequestGoFullScreen;
         _control.Events.RequestLeaveFullScreen += OnRequestLeaveFullScreen;
+        _control.Events.FocusReleased += OnFocusReleased;
         _control.Events.FatalError += OnFatalError;
         _control.Events.RoundTripMeasured += OnRoundTripMeasured;
         _life.PhaseChanged += OnPhaseChanged;
@@ -74,6 +75,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>The session's <c>keys</c> setting.</summary>
     public RdpKeys Keys => _keys;
+
+    /// <summary>Whether the control was told to share this PC's drives.</summary>
+    public bool SharesDrives { get; private set; }
 
     /// <summary>True while the desktop is connected (not connecting, reconnecting or ended).</summary>
     public bool DesktopConnected => !_disposed && _life.Phase == RdpPhase.Connected;
@@ -126,6 +130,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         _currentFit = FitNow();
         _keys = connection.Settings.Keys;
+        SharesDrives = connection.Settings.Drives;
         RdpTrace.Write($"connect {_currentFit.Width}x{_currentFit.Height} clipboard={(connection.Settings.Clipboard ? "on" : "off")}");
         _control.Apply(connection with { Size = _currentFit });
         _control.Connect();
@@ -316,6 +321,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.AutoReconnected -= OnAutoReconnected;
         _control.Events.RequestGoFullScreen -= OnRequestGoFullScreen;
         _control.Events.RequestLeaveFullScreen -= OnRequestLeaveFullScreen;
+        _control.Events.FocusReleased -= OnFocusReleased;
         _control.Events.FatalError -= OnFatalError;
         _control.Events.RoundTripMeasured -= OnRoundTripMeasured;
         _life.PhaseChanged -= OnPhaseChanged;
@@ -345,6 +351,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         // every event a subscriber may have left on it.
         Host.Dispose();
         FullScreenRequested = null;
+        LeaveRequested = null;
         LoggedOn = null;
         LogonAssumed = null;
         DesktopShown = null;
@@ -723,6 +730,13 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     private void OnRequestLeaveFullScreen() => FullScreenRequested?.Invoke(false);
 
+    /// <summary>Ctrl+Alt with an arrow: the keyboard is to leave on that side (<c>leaveKeys</c>, PLAN.md 3.13).</summary>
+    public event Action<DropSide>? LeaveRequested;
+
+    // Posted: the control's input thread waits in this call, and the keyboard is taken from its window.
+    private void OnFocusReleased(int direction) => _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => LeaveRequested?.Invoke(
+        direction switch { -1 => DropSide.Left, 1 => DropSide.Right, 2 => DropSide.Top, _ => DropSide.Bottom }));
+
     private void OnAutoReconnected()
     {
         if (_disposed)
@@ -752,17 +766,19 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         int extended = _control.ExtendedDisconnectReason;
         RdpTrace.Write($"extended-reason {extended}");
-        string description = RdpLifecycle.IsNormalEnd(reason) && RdpLifecycle.NormalEndText(extended) is { } normal
+        string description = RdpLifecycle.IsNormalEnd(reason, extended) && RdpLifecycle.NormalEndText(extended) is { } normal
             ? normal
-            : RdpLifecycle.FailureText(reason) ?? _control.DescribeDisconnect(reason);
-        _life.Disconnected(reason, description);
+            : RdpLifecycle.FailureText(reason, extended, _control.HeldToCredSsp) ?? _control.DescribeDisconnect(reason);
+        _life.Disconnected(reason, description, extended);
     }
 
     private void OnFatalError(int errorCode)
     {
         if (!_disposed)
         {
-            _life.FatalError(_control.DescribeDisconnect(errorCode));
+            // Not DescribeDisconnect: these codes are a list of their own (3 is
+            // "a window-creation error"), not disconnect reasons.
+            _life.FatalError($"the remote desktop control failed (code {errorCode})");
         }
     }
 

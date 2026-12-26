@@ -304,6 +304,10 @@
                                                 <ComboBoxItem Content="full screen only" />
                                             </ComboBox>
                                         </DockPanel>
+                                        <CheckBox x:Name="RdpLeaveKeysCheck"
+                                                  Style="{StaticResource FormCheck}"
+                                                  Content="leave with Ctrl+Alt+arrows"
+                                                  automation:AutomationProperties.AutomationId="RdpLeaveKeysCheck" />
                                     </StackPanel>
                                 </HeaderedContentControl>
 

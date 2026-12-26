@@ -302,7 +302,7 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - A password may be saved: only in Windows Credential
   Manager, one generic credential per target named `ssh:user@host[:port]`,
   for this Windows user (DPAPI). A proxy's password likewise, as
-  `ssh:proxy:user@host:port`, and an RDP session's as `rdp:user@host:port`,
+  `ssh:proxy:user@host:port`, and an RDP session's as `ssh:rdp:user@host:port`,
   with ` via jump:port` after it behind a jump host (3.13). Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
 - Every export (4.4) is encrypted whole under a passphrase; a profile export
@@ -367,7 +367,7 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
 - **The form:** every option of the connection, in section cards (SCREENS.md
   7.3), one label column: `connection` (protocol, host with its port, user with `if empty` on the same row),
   `authentication` (method, password with `save password`, key with `Browse…`), `terminal` (type, font
-  and size; an SSH session), `rdp` (its six settings, 3.13; an RDP session),
+  and size; an SSH session), `rdp` (its seven settings, 3.13; an RDP session),
   `saved session` (name, folder, colour, `connect at startup`, `open in its own window`, `log to file`); then
   `Show Advanced` (3.4, 3.5: `network` with the jump host and the wake rows;
   `forwarding`, the session's forwards as a list under `ports` with `Edit
@@ -453,8 +453,9 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   is, since a refused key goes on to it (2.4).
 - The host row says which keys `known_hosts` holds for the host and port:
   `host keys known · ED25519, RSA` with `Forget host keys`, which removes every
-  entry for that host at once (not on Save). No entries, no row. An ssh session
-  only.
+  entry for that host at once (not on Save). No entries, no row. For a remote
+  desktop with a jump host it is the certificate pinned for the two (3.13):
+  `certificate known` with `Forget certificate`.
 - **Save & Connect** saves, closes the dialog at once, then connects with what
   was typed as the drawer's Open connects: progress and any question show in
   the tab, and a failure ends the tab like Open's.
@@ -462,7 +463,7 @@ state: `no connections`, **New Connection** and **Saved Sessions**.
   for the tab's own session (on an SSH or RDP tab; not on a tab that is still
   making its first connection; a local tab's opens the `local program` box,
   3.15). `Save` there saves and says ` · the font changes now, the rest at the
-  next connect`; `Connect` or `Save & Connect` asks
+  next connect` (a remote desktop has no font: ` · in use at the next connect`); `Connect` or `Save & Connect` asks
   `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
   default) instead of dropping the live connection. Cancel keeps the form and
   the connection; Reconnect closes the form and connects again in the same tab
@@ -697,7 +698,8 @@ a startup session's place; a newly ticked session joins the end (any startup
 session without a place is numbered first, in its old order). Each tab is
 selected
 while its native terminal is prepared (a terminal created while its tab is in
-the background never gets WPF's `Loaded`), then the tab of the session
+the background never gets WPF's `Loaded`; an RDP tab makes no terminal and is only
+laid out), then the tab of the session
 marked active on Settings' Startup page is selected (`startupActive`, at
 most one session), else the **right-most** one, and all connections start
 concurrently, so a slow host does not hold the others. A startup session with
@@ -1133,17 +1135,24 @@ of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
 instead of stretched: a resize sets the remote resolution. A saved RDP
 session opened outside the form with no stored password asks in a centred
 dialog over the window: the target, `User` (pre-filled when known), `Password`,
-`save password` when the session is saved with a user, and Connect/Cancel. It
+`save password` when the session is saved with a user, and Connect/Cancel. The
+password is saved for that user only: while another one is typed (capitals and
+spaces around it do not count; `DOMAIN\user`, `user@domain` and `user` are three users) the
+tick is greyed and the message line says `saved only for <user>`; back at that
+user the tick is as it was. It
 opens when its tab is shown; a background RDP tab waits with the `Warn` `!` on
 its pill. Cancel, Escape and × all end the tab as `login cancelled` with
-Reconnect (Edit Session… opens the form); the password is written under the
-`rdp:` credential target only after the RDP login succeeds. A Connect pressed
+Reconnect, which has the keyboard (Edit Session… opens the form); the password is written under the
+`ssh:rdp:` credential target only after the RDP login succeeds. A Connect pressed
 in the form keeps the form's password question. The real signal is the
-control's `OnLoginComplete`: a ticked dialog password is saved then, and until
-then the status line says it is not saved yet (`Warn`). The 3 s assumed logon
-keeps the pending copy and decides nothing; a connection that ends without the
-confirmation saves nothing. xrdp never confirms, so it never saves and keeps
-the warning while connected.
+control's `OnLoginComplete`: a ticked dialog password is saved then. The 3 s
+assumed logon keeps the pending copy and decides nothing; from then on, until the
+confirmation, the connected line ends with ` · password not saved yet: the server
+has not confirmed the logon` (`Warn`), through every resize and reconnect. A
+connection that ends without the confirmation saves nothing, nor does one whose
+session was changed or deleted in another tab or window meanwhile (`password not
+saved: the saved session was changed meanwhile`). xrdp never confirms, so it never
+saves and keeps the warning while connected.
 
 A jump host whose key is unknown asks in the same dialog, as the `rdp host
 key` page: the SSH terminal's own words, `Accept and save`/`Cancel` with
@@ -1177,12 +1186,18 @@ without reconnecting the jump); cancelling the target's login closes it.
   normalised, must equal `%SystemRoot%\System32\mstscax.dll`
   (case-insensitive). Anything else — a per-user `HKCU` hijack, a network path
   — fails the tab before the password is set:
-  `the RDP control is not the system's (…) · not connecting`. System32 is
+  `the RDP control is not the system's (…) · not connecting`. The path says what
+  COM should load. What it made is looked at as well, since a class can be sent
+  on to another one (`TreatAs`): the code of the made control must be in that
+  same file, or it is handed nothing, no server, user or password, and the tab
+  ends `rdp could not start: ` and the same line. System32 is
   writable by administrators only; no runtime signature check is needed.
 - **Risks on screen:** with clipboard sharing on, the status line says
-  `clipboard shared`; the first such connection per window state shows in the
-  header `clipboard shared with <host> · the remote desktop can read what you
-  copy`, action `OK`, remembered as `rdpClipboardNoticed` in `window.json`.
+  `clipboard shared`, and beside it `drives shared` when the session shares this
+  PC's drives (the line only: no notice, no question). The first connection with
+  the clipboard shared per window state shows in the header `clipboard shared
+  with <host> · the remote desktop can read what you copy`, action `OK`,
+  remembered as `rdpClipboardNoticed` in `window.json`.
   An RDP connection through an SSH tunnel whose certificate the app could not
   read (the server has no TLS, or the read failed) says `certificate not
   verified` in `Warn`: the control checks the certificate against
@@ -1193,8 +1208,10 @@ without reconnecting the jump); cancelling the target's login closes it.
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
   `{clipboard, drives, printers, smartCards, audio: here|remote|off, keys:
-  here|remote|fullScreen}`. The defaults follow `mstsc` (clipboard and
+  here|remote|fullScreen, leaveKeys}`. The defaults follow `mstsc` (clipboard and
   printers on, drives and smart cards off, audio here, keys **remote**).
+  `leaveKeys` (off; the form's `leave with Ctrl+Alt+arrows`) gives a key that leaves
+  the remote desktop (Keyboard, below); it is in the file only when it is on.
   `keys` decides where Windows' key combinations (Alt+Tab, the Windows key)
   go while the remote desktop has the keyboard; `fullScreen` is kept because
   `mstsc` and SecureCRT use it and imported sessions keep it. With
@@ -1206,14 +1223,20 @@ without reconnecting the jump); cancelling the target's login closes it.
   they go here. Ctrl+Alt+Del and Win+L are never sent this way. Win+L locks
   this PC: the keys already sent to the remote desktop are released there
   (after a Ctrl press, so a released Windows key opens no Start menu), and
-  the L and those keys are swallowed here until they are released. The app's
+  the L and those keys are swallowed here until they are released. A key
+  whose release the hook never saw does not stay held: those of Win+L are
+  forgotten when nothing came from them for 2 s; the hook is off while
+  another of Windows' desktops has the keyboard (the lock screen, Ctrl+Alt+Del,
+  a UAC prompt) and starts afresh after it, with no key held; and when the app
+  was busy for 300 ms or more, after which Windows no longer waits for a hook, the
+  keys sent to the remote desktop are released there and it starts afresh too. The app's
   own keys (the `fullScreen` key and the full-screen strip's buttons) still
   act here, so full screen can always be left.
   Auth is a password only; key path, terminal, font and the SSH-only advanced
   options are refused for an RDP session, not silently cleared.
-- **Password:** Windows Credential Manager, target `rdp:user@host:port` with
+- **Password:** Windows Credential Manager, target `ssh:rdp:user@host:port` with
   the user exactly as typed, trimmed and with its domain:
-  `rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
+  `ssh:rdp:CORP\bmr@dc.lan:3389`, so it never collides with the SSH password of
   the same target. Behind a jump host the target ends in ` via jump:port`, as the
   certificate's line does: the same private address behind two jump hosts is two
   computers. It goes along when the jump host's own address is changed, and when a jump host
@@ -1260,13 +1283,14 @@ without reconnecting the jump); cancelling the target's login closes it.
   gives up in about 70 s instead of the control's 2½ minutes; a short one
   came back on the first attempt in every Windows run). While it retries, the
   control's surface is hidden, and with it Windows' own "Reconnecting" box: the
-  tab shows one line, `reconnecting · attempt {n} of 3`, and a `cancel` that
+  tab shows a card with the look of the ended one's (below) with one line,
+  `reconnecting · attempt {n} of 3`, and a `Cancel` that
   ends the tab `closed` with `you stopped reconnecting`; `auto-reconnected` (or
   a second `connected` / `login-complete`) returns the tab to `connected · rdp
   · …`. A resize by reconnecting is worded as a resize while the control's
-  first attempt runs, with no `cancel`; only from the second attempt
+  first attempt runs, with no `Cancel`; only from the second attempt
   (`reconnecting · attempt {n} of 3`, the first attempt failed) does it show
-  the cancel. A drop the control gives up on fires `disconnected` while
+  the button. A drop the control gives up on fires `disconnected` while
   reconnecting: the tab ends with a `failed` badge and the control's one-line
   description, and any tunnel port closes. A lost jump host ends a tunneled tab
   at once, `failed`, as `jump host {name}: {reason}` — the jump client's last
@@ -1277,7 +1301,14 @@ without reconnecting the jump); cancelling the target's login closes it.
   extended reason (`you signed out of the remote session`, `the remote session
   was disconnected from inside it`, `another connection took over the remote
   session`, …), because Windows describes a log-off as "An internal error has
-  occurred."; every other reason is `failed`. The exception is a resize
+  occurred."; every other reason is `failed`. So is an end in which the server
+  turned the user down, whatever its reason number is: the extended reasons 6 to 10
+  (out of memory, connection denied, account not allowed, no password from an
+  app accepted) and 256 to 267 (its licences), in Windows' words where it has any.
+  Extended reason 4 is the server's time limit for a session, and `closed` like the
+  idle one (3). A fatal error of the control (`OnFatalError`) ends the tab `failed` as
+  `the remote desktop control failed (code {n})`: its codes are a list of their own,
+  for which Windows has no words. An exception to all this is a resize
   reconnect in flight: that `disconnected` is the reconnect itself, the tab
   does not end, and the 30 s guard for the first attempt decides. When a
   disconnect ends the tab, it puts its own description on the status line and
@@ -1311,7 +1342,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   connection whose SSH tunnel is cut ends at once as `jump host {name}:
   {reason}` (see Connection and events), so the long retry is measured on the
   direct drop. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
-  extended 11. With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
+  extended 11, another connection that takes over 3 / 5, and an account that may
+  not log on remotely 3 / 9, before any `connected` (2026-12-26).
+  With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
   size in about 10 s; the control runs it as an auto-reconnect (what the tab
   shows then: Connection and events).
   `CanAutoReconnect` can still be false at `login-complete` and turn true a few
@@ -1320,14 +1353,33 @@ without reconnecting the jump); cancelling the target's login closes it.
   therefore sets `AllowPromptingForCredentials` false, so a wrong password or
   an unknown user ends the tab `failed` and the dialog asks again. That is
   reason 2055, for which Windows has no description: the app says `login
-  failed`.
+  failed`. It has none either for four other refused logons in Microsoft's list,
+  and calls a fifth an internal error (mstscax 10.0.26100, 2026-12-26). The app
+  says what to do: 5639 (a policy of this PC forbids sending the password), 5895
+  (it allows that only to a server that proved its identity), 6151 (no domain
+  controller reached), 7175 (wrong smart card PIN), and 8455 or extended reason 10
+  (the server takes no password from an app: Microsoft says a saved one, and the control
+  calls every password it is handed that, a typed one too).
 - **Keyboard:** the control reads keys in its own input window
   (`IHWindowClass`), which runs on the control's own thread, not the app's.
   While it has the keyboard, Ctrl+Tab and the app's other shortcuts go to the
-  remote desktop, and the app cannot see them. There is no release key: the
-  control never raised `OnFocusReleased` for its release keys in this host
-  (measured 2026-11-26, `keys` here and remote). Clicking a tab pill or the
-  header, or moving the window, takes the keyboard back. Switching to a
+  remote desktop, and the app cannot see them. Clicking another tab's pill or the
+  header, or moving the window, takes the keyboard back. Without a mouse the app gets it back
+  only in a session with `leaveKeys`: Ctrl+Alt and an arrow then give it to the
+  neighbouring group on that side, as from a terminal; without one, left and right
+  go to the previous and next tab of the group (to its pill, while it has nothing yet that
+  takes the keyboard), and where there is none (one tab,
+  or up and down) the keyboard goes to the tab's own pill, where the app's
+  keys work and Enter or Space goes back into the remote desktop (the status line says
+  for a few seconds, while the pill has the keyboard, `the keyboard left the remote desktop · Enter goes back`). Full screen ends
+  with it (a server that is resized only by reconnecting then takes the keyboard back
+  once, as after any reconnect). The remote desktop then gets none of the four, with Shift held neither
+  (nor with AltGr, which Windows takes for Ctrl+Alt): that is why it is off. The keys are the control's
+  own, whatever `focusGroup` is set to: it raises `OnFocusReleased` (-1 left, 1 right,
+  2 up, -2 down) when `AllowAxToContainerEvents` is set before the connect. Since Windows 11
+  22H2 that is off by default, which is why the event never came on 2026-11-26
+  (measured 2026-12-26 against xrdp with each `keys` and Windows 11 with `here` and
+  `remote`; off, all four arrows reach the remote desktop). Switching to a
   connected RDP tab (a pill, Ctrl+Tab, Alt+1…9) gives the remote desktop the
   keyboard, so typing goes there without a click: once the tab is shown, the
   view focuses its host and then that input window (`SetFocus` works across
@@ -1337,14 +1389,15 @@ without reconnecting the jump); cancelling the target's login closes it.
   wherever the user is typing (`GrabFocusOnConnect`, off). It gets it when that
   closes, or when its window is in front again.
 - **Checked by `WindowsRdpTests`** (`TestCategory=WindowsRdp`, opt-in with
-  `SSH_WINRDP_HOST`, ACCEPTANCE.md): each measurement above that the fixture
-  cannot show.
+  `SSH_WINRDP_HOST`, ACCEPTANCE.md): what a tab does at a logon, a resize, a drop
+  and an end of a real Windows. What is dated 2026-12-26 was measured by hand.
 - **Diagnostics:** setting `SSH_RDP_TRACE` to a file path appends timestamped
   lines for the control's events (`connected`, `login-complete`,
   `disconnected reason=n`, `extended-reason n`, `fatal-error code=n`,
   `auto-reconnecting reason=n attempt=k`, `auto-reconnected`,
   `can-auto-reconnect true|false`, `request-go-full-screen`,
-  `request-leave-full-screen`, `enter-full-screen`, `leave-full-screen`), the
+  `request-leave-full-screen`, `enter-full-screen`, `leave-full-screen`,
+  `focus-released direction=n`), the
   size a connect starts at (`connect {W}x{H} clipboard=on|off`), the control's
   network reports (`rdp-network …`), every fit with the control's reported
   desktop and the visual layout chain (`fit {W}x{H} … control={W}x{H} …`), size
@@ -1386,7 +1439,9 @@ after it leaves, stays while pinned (`rdpStripPinned` in `window.json`) and
 hides while the window is not the active one. Full screen ends by itself when
 the tab ends, another tab is selected, a question or a dialog needs the user,
 or the window is minimised; it stays while the control reconnects. After
-leaving, the window is where it was, maximised if it was, and inside the monitors there are by then. When its monitor
+leaving, the window is where it was, maximised if it was, and inside the monitors there are by then. A minimised
+one stays minimised, and is there when it comes back. With a notice up that has only an `OK`, and nothing waiting behind it, `Full Screen`
+answers it and goes on; with any other question it only says `answer the question first` on the status line. When its monitor
 goes away or changes its size, the window covers the one it is on now and the strip follows. Never remembered.
 Ctrl+Alt+Break enters and leaves full screen while the remote desktop has the
 keyboard, however full screen was entered (each press toggles the app's full
@@ -1412,7 +1467,9 @@ combinations to the remote desktop itself while its tab is full screen (above).
   ask again".
 - **Through an SSH session:** `jump` must name an `ssh` session (an SSH session
   cannot jump through an RDP one, and an RDP session tunnels only through an
-  SSH one; validation says `jump host must be an ssh session`). The tab opens
+  SSH one; validation says `jump host must be an ssh session`, and a save that turns
+  a jump host into an RDP session names the session that needs it: `saved sessions
+  could not be written · inner: jump host must be an ssh session`). The tab opens
   the jump session with the same rules as 3.9, forwards a local port to the
   RDP host, and the control dials `127.0.0.1:<port>`. The tunnel lives exactly
   as long as the tab's RDP connection: if the tunnel drops, the tab ends
@@ -1422,35 +1479,73 @@ combinations to the remote desktop itself while its tab is full screen (above).
   certificate through the tunnel: `RdpProbe` sends the X.224 connection
   request and reads the negotiation response, and on TLS, CredSSP or hybrid
   follows it with a TLS handshake (ten seconds at most, every certificate
-  accepted and kept, `TargetHost` the session's host). The probe's connection
+  accepted and kept, `TargetHost` the session's host; no certificate is
+  downloaded for it, whatever address the server's names). The probe's connection
   is closed before the control connects. The certificate is pinned in
   `rdp_known_hosts` beside `sessions.json` (`SSH_RDP_KNOWN_HOSTS` overrides it,
   as the SSH file's variable does), one line per target and jump host:
   `[host]:port via [jump]:port SHA256:… key-SHA256:…`, names as the sessions
-  have them; every other line, comments included, stays byte for byte, a
-  replaced pin keeps its place, and a new one is appended. No stored pin asks
+  have them, with `,CredSSP` at the end of the key when the server chose CredSSP
+  (below; an older version of the app reads past it); every other line, comments
+  included, stays byte for byte, a replaced pin keeps its place, and a new one is
+  appended. No stored pin asks
   in the tab's card `<tab>: first connection to host:port through jump ·
   certificate SHA256:… · trust it?` (`Trust`); a different one asks
   `<tab>: the certificate of host:port through jump changed · stored …, now …
-  · replace the stored certificate?` (`Replace`), and Cancel ends the tab
+  · replace the stored certificate?` (`Replace`), and the card's Cancel ends the tab
   `disconnected · certificate not trusted` or `disconnected · certificate
-  changed · not connecting`. A pin file that exists but cannot be read asks
+  changed · not connecting`. A different certificate with the pinned key is the
+  same server, whose certificate was renewed: it takes the old one's place in the
+  file without a question, and the tab connects. The tab's own Cancel takes the
+  question away and ends the attempt with `connect cancelled`; a tunnel that goes
+  meanwhile takes it away too. A pin file that exists but cannot be read asks
   nothing: the tab ends `failed` with `rdp_known_hosts could not be read: …`,
   as an unreadable `known_hosts` refuses an SSH connect. Trust and Replace
   save the pin, and only then does the control connect with
   `AuthenticationLevel` 0, so Windows shows no warning. A certificate the app
   could not read leaves level 2 and `certificate not verified`, unless the
   target is pinned: then the tab ends `failed` with `the certificate of
-  host:port could not be read · it is pinned · not connecting`. After the probe
+  host:port could not be read · it is pinned · not connecting`, or, when nothing
+  came back at all, `host:port did not answer through jump`. A pinned server that
+  has no TLS any more ends it with `host:port offers no TLS any more · the
+  password could be read on the way · not connecting · Forget certificate in Edit
+  Session… lets it connect all the same` (3.1). An answer to a question holds for the pin
+  it was about: when another tab changed it meanwhile, what then applies is asked. After the probe
   and any question the tunnel must still be the tab's and connected, or the tab
   ends without the control dialling the old port. The probe checks the
   certificate on its own connection, not on the control's: an active attacker
   between the jump host and the target who relays the probe and answers the
-  control with another certificate is not caught by it, and against such an
-  attacker only CredSSP (which the control offers first) keeps the password
-  from going out readable. The control's own reconnects (an auto-reconnect, a
+  control with another certificate is not caught by it. Against that the control
+  is held to what the server chose for the probe: when that was CredSSP, which
+  binds the login to the server's own key, the control takes nothing less
+  (`allowed security protocols` = `CredSSP`), at the connect and at every
+  reconnect of its own, and the password never goes out readable. A Windows
+  before 11 24H2 does not know that setting and offers CredSSP first, no more.
+  The server names its choice before any encryption, so the pin remembers
+  CredSSP: a new pin, a Replace and a renewed certificate keep what the server
+  chose for the probe, and a pin without the mark gets it, without a question, the
+  first time its server chooses CredSSP. When a pin has the mark and the server
+  chooses less, with the pinned certificate or a renewed one with its key, the
+  card asks `<tab>: host:port through jump offers no protected login (CredSSP) any
+  more · the password could be read on the way · connect without it?` (`Connect`):
+  yes takes the mark away and connects, and the card's Cancel ends the tab
+  `disconnected · the login is not protected any more · not connecting`. When its
+  certificate has changed too there is one question, the changed certificate's,
+  with `it offers no protected login (CredSSP) any more, the password could be
+  read on the way` before `replace the stored certificate?`. What this does not
+  cover: a first contact is asked about by its fingerprint alone, and what the
+  server seems to offer then is what is remembered; a pin from before the mark
+  holds the server to nothing until it has chosen CredSSP once; a server
+  without CredSSP (xrdp) is never asked about it and gets the password inside TLS
+  whoever answers the control; and with CredSSP whoever answers the control still gets
+  the user name and an NTLM answer, from which a weak password can be guessed. A control
+  that is held and is offered less ends the tab with `the server offered no protected
+  login (CredSSP) this time · not connecting`. The control's own reconnects (an auto-reconnect, a
   resize by reconnecting) go through the same tunnel with no new probe: the
   probe before the connect is the check.
+- **A server that sends its users on** to another computer (a farm with a
+  connection broker) gives the control that computer's address, and the control
+  dials it from this PC: a jump host's tunnel leads to one computer only.
 
 ### 3.14 Wake a sleeping host
 
@@ -1644,7 +1739,7 @@ read: <error>`); Use Backup still works.
 | `folder` | trimmed, 0–40 characters, no control characters; empty is no folder, else one of `folders` (compared ignoring case) |
 | `host` | 1–253 characters, what `Session.ParseTarget` accepts; IPv6 without brackets |
 | `port` | 1–65535, default 22 |
-| `user` | 0–64 characters; no whitespace, `:` or control characters; no `@` for an SSH session (an RDP user may be `user@domain`, 3.13). Empty: `askUser` decides (3.2) |
+| `user` | for an SSH session 0–64 characters; no whitespace, `@`, `:` or control characters. For an RDP session 0–256: it may be `user@domain` (3.13) and have spaces in it, as a Windows account made with a full name has (`PC\John Smith`); no other whitespace, `:` or control characters. Empty: `askUser` decides (3.2) |
 | `askUser` | false: the Windows user name; true: ask. False when missing |
 | `auth` | `key`, `password`, `kerberos` or `agent`; any other value, an out-of-range number included, is refused |
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
@@ -1668,7 +1763,7 @@ read: <error>`); Use Backup still works.
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
 | `protocol` | `ssh` (default when missing) or `rdp` (3.13); any other value, an out-of-range number included, is refused |
-| `rdp` | for `rdp` only: the six settings of 3.13 (`audio`: `here`, `remote` or `off`; `keys`: `here`, `remote` or `fullScreen`; any other value is refused); absent for `ssh` |
+| `rdp` | for `rdp` only: the seven settings of 3.13 (`audio`: `here`, `remote` or `off`; `keys`: `here`, `remote` or `fullScreen`; any other value is refused; `leaveKeys`: true, or absent when off); absent for `ssh` |
 
 **Session logs:** a session with `log`, or `Log to File` ticked in a connected
 SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
@@ -3161,6 +3256,10 @@ the defaults; a bad one, as above.
   again and again counts after three seconds. One that follows an answer (the next
   file of a copy) takes Tab and the arrows at once, and then Enter and Space, unless
   a key went elsewhere before it was there. One the user caused takes them all at once.
+  Alt+F4 in the card, or any other close of its window, answers nothing: it closes the
+  app's window, which asks its own question first when it has one, or asks it again. Held on,
+  it does nothing further. A close that reaches the window of the paste box, the drawer, a
+  card or the layout picker does what Escape does there.
   The window's own questions hang at the right,
   under the caption buttons, so the answer to the window's × is a short move
   away. The card stays until answered (a click elsewhere does not cancel it),
@@ -3170,8 +3269,8 @@ the defaults; a bad one, as above.
   the pill can still be dragged with it open (the user, 2026-12-21). The card
   follows the window when it moves or resizes, and hides while the window is
   minimized; closing a minimized window from the taskbar brings it back first when there is something to ask. Questions are asked one at a time: a new one never replaces the one on
-  screen. One the user just caused (a close, a paste) opens at once and the
-  one it covers waits first in line; the
+  screen. One the user just caused (a close, a paste) opens at once, in the place of the
+  same one that still waits, and the one it covers waits first in line; the
   app's own questions wait at the back; while a question waits, its tab's pill shows
   a small `?` in `Warn`, and the pill whose question is on the card has its
   border in `Warn`. Behind a modal dialog (the connection form, Settings, an
@@ -4483,7 +4582,9 @@ the copies no one has started for a day.
 An unhandled UI or AppDomain exception writes
 `%LOCALAPPDATA%\ssh\crash-<UTC stamp>.txt`: app version, OS, UTC time, exception
 type, message and stack (inner exceptions included), **nothing else** — no
-session options, environment, command line or window text.
+session options, environment, command line or window text. One in the app's own
+code for an event of the remote desktop control counts too: the control would
+swallow it.
 The unsent file edits are listed for the next start (7.1). The app
 then exits with code 3, with no dialog because the UI may be broken. An
 unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same

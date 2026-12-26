@@ -133,7 +133,7 @@ public sealed class SessionValidationTests
 
         Assert.IsTrue(SavedSession.TryValidate(Rdp() with { User = "bmr@corp.lan" }, out string rdpError), rdpError);
         Assert.IsFalse(SavedSession.TryValidate(Rdp() with { User = "bmr:x" }, out string colonError));
-        Assert.AreEqual("user must be 0–64 characters without whitespace or :", colonError);
+        Assert.AreEqual("user must be 0–256 characters without : or whitespace other than a space", colonError);
         SavedSession ssh = new() { Name = "w", Host = "win.lan", User = "bmr@corp.lan" };
         Assert.IsFalse(SavedSession.TryValidate(ssh, out string sshError));
         Assert.AreEqual("user must be 0–64 characters without whitespace, @ or :", sshError);

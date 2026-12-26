@@ -11,25 +11,30 @@
         <wfi:WindowsFormsHost x:Name="Host" />
 
         <!-- While the control reconnects its surface is hidden, and with it
-             Windows' own "Reconnecting" box: the app says it in one line. -->
-        <StackPanel x:Name="Reconnecting"
-                    Visibility="Collapsed"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Orientation="Horizontal">
-            <TextBlock x:Name="ReconnectingText"
-                       automation:AutomationProperties.AutomationId="RdpReconnectingText"
-                       FontFamily="{StaticResource Mono}"
-                       FontSize="13"
-                       Foreground="{StaticResource Warn}"
-                       VerticalAlignment="Center" />
-            <Button x:Name="CancelReconnectButton"
-                    automation:AutomationProperties.AutomationId="RdpCancelReconnectButton"
-                    automation:AutomationProperties.Name="cancel reconnecting"
-                    Style="{StaticResource Button.Small}"
-                    Content="cancel"
-                    Margin="12,0,0,0"
-                    Click="CancelReconnectButton_Click" />
-        </StackPanel>
+             Windows' own "Reconnecting" box: the app says it in one line, in a
+             card like the ended tab's (SessionView's RdpEndedCard), because the
+             theme's text cannot be read on the black behind it. -->
+        <Border x:Name="Reconnecting"
+                Style="{StaticResource Card}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="480"
+                Padding="16"
+                Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="ReconnectingText"
+                           Foreground="{StaticResource Fg}"
+                           TextWrapping="Wrap"
+                           automation:AutomationProperties.AutomationId="RdpReconnectingText" />
+                <Button x:Name="CancelReconnectButton"
+                        Content="Cancel"
+                        Style="{StaticResource Button.Small}"
+                        HorizontalAlignment="Left"
+                        Margin="0,14,0,0"
+                        Click="CancelReconnectButton_Click"
+                        automation:AutomationProperties.Name="cancel reconnecting"
+                        automation:AutomationProperties.AutomationId="RdpCancelReconnectButton" />
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>

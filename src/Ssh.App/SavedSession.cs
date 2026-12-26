@@ -50,6 +50,9 @@ public sealed record RdpSettings
 
     public RdpKeys Keys { get; init; } = RdpKeys.Remote;
 
+    /// <summary>Ctrl+Alt with an arrow leaves the remote desktop instead of reaching it.</summary>
+    public bool LeaveKeys { get; init; }
+
     /// <summary>The fields of <c>rdp</c> this build does not know, written back as they were (PLAN.md 4.1).</summary>
     public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 }
@@ -571,13 +574,14 @@ public sealed record SavedSession
             return false;
         }
 
+        // A Windows account may have a full name, with spaces, and up to 256 characters with its domain (PLAN.md 4.1).
         string user = session.User.Trim();
         bool rdpUser = session.Protocol == SessionProtocol.Rdp;
-        if (user.Length > 64 || user.Any(char.IsWhiteSpace) || user.Contains(':') ||
+        if (user.Length > (rdpUser ? 256 : 64) || user.Any(c => char.IsWhiteSpace(c) && !(rdpUser && c == ' ')) || user.Contains(':') ||
             user.Any(char.IsControl) || (!rdpUser && user.Contains('@')))
         {
             error = rdpUser
-                ? "user must be 0–64 characters without whitespace or :"
+                ? "user must be 0–256 characters without : or whitespace other than a space"
                 : "user must be 0–64 characters without whitespace, @ or :";
             return false;
         }
@@ -2152,7 +2156,8 @@ public sealed class SavedSessionStore
 
     /// <summary>
     /// The same checks; <paramref name="filePlaces"/> gives each session's place
-    /// in the file, so a load names a session that breaks a rule (PLAN.md 4.1).
+    /// in the file. A load and a save both name the session that breaks a rule: a
+    /// save may do so by a change of another one, its jump host (PLAN.md 3.13, 4.1).
     /// </summary>
     private static bool TryPrepare(
         IReadOnlyList<SavedSession> sessions,
@@ -2185,7 +2190,7 @@ public sealed class SavedSessionStore
             {
                 prepared = [];
                 folders = [];
-                error = filePlaces is null ? reason : SessionPlace(filePlaces[index], normalized.Name) + reason;
+                error = (filePlaces is null ? $"{normalized.Name}: " : SessionPlace(filePlaces[index], normalized.Name)) + reason;
                 return false;
             }
 
@@ -2416,6 +2421,7 @@ public sealed class SavedSessionStore
         SmartCards = json?.SmartCards ?? false,
         Audio = json?.Audio ?? RdpAudio.Here,
         Keys = json?.Keys ?? RdpKeys.Remote,
+        LeaveKeys = json?.LeaveKeys ?? false,
         Unknown = json?.Unknown,
     };
 
@@ -2427,6 +2433,7 @@ public sealed class SavedSessionStore
         SmartCards = settings.SmartCards,
         Audio = settings.Audio,
         Keys = settings.Keys,
+        LeaveKeys = settings.LeaveKeys ? true : null,
         Unknown = AsJson(settings.Unknown),
     };
 
@@ -2443,6 +2450,9 @@ public sealed class SavedSessionStore
         public RdpAudio? Audio { get; init; }
 
         public RdpKeys? Keys { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LeaveKeys { get; init; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Unknown { get; init; }

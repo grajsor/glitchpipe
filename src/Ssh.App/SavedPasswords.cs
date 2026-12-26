@@ -246,7 +246,16 @@ public static class SavedPasswords
     /// <summary>The name without the jump host, which every remote desktop's password had before 2026-12-24; null when there is none in it.</summary>
     private static string? OlderTargetOf(string target)
     {
-        int via = target.StartsWith("rdp:", StringComparison.Ordinal) ? target.IndexOf(Via, StringComparison.Ordinal) : -1;
+        const string rdp = "rdp:";
+        if (!target.StartsWith(rdp, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Behind the host: a user may have " via " in it, or an @, but no colon.
+        int colon = target.IndexOf(':', rdp.Length);
+        int host = target.LastIndexOf('@', colon < 0 ? target.Length - 1 : colon);
+        int via = host < 0 ? -1 : target.IndexOf(Via, host, StringComparison.Ordinal);
         return via < 0 ? null : target[..via];
     }
 
