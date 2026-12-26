@@ -21,6 +21,11 @@ public static class CommandLine
     /// <summary>The command line's words for a typed password; the drawer words its own.</summary>
     public const string PasswordRefusal = "a password cannot go on the command line · type it in the tab";
 
+    /// <summary>
+    /// The start line's targets and switches. With an unknown option nothing on
+    /// it is opened: a word that belongs to the option would be taken for a
+    /// target, and a target could be another machine than was meant.
+    /// </summary>
     public static ParsedCommandLine Parse(
         IReadOnlyList<string> args, Func<string, SavedSession?> findSaved)
     {
@@ -31,6 +36,7 @@ public static class CommandLine
         bool openDrawer = false;
         bool newConnection = false;
         bool afterUpdate = false;
+        string? unknown = null;
         int positional = 0;
         bool onlyTargets = false;
         for (int i = 0; i < args.Count; i++)
@@ -75,18 +81,28 @@ public static class CommandLine
 
             if (!onlyTargets && argument.StartsWith("--", StringComparison.Ordinal))
             {
-                targets.Add(Error($"unknown option {argument}"));
+                unknown ??= argument;
+                continue;
+            }
+
+            SavedSession? saved = findSaved(argument);
+            if (!onlyTargets && saved is null && argument.StartsWith('-'))
+            {
+                unknown ??= argument;
                 continue;
             }
 
             positional++;
             if (positional > MaxTargets)
             {
-                targets.Add(Error($"too many targets (at most {MaxTargets})"));
-                break;
+                if (positional == MaxTargets + 1)
+                {
+                    targets.Add(Error($"too many targets (at most {MaxTargets})"));
+                }
+
+                continue; // an unknown option may still follow
             }
 
-            SavedSession? saved = findSaved(argument);
             if (saved is not null)
             {
                 targets.Add(new CommandTarget(saved, null, null));
@@ -111,8 +127,16 @@ public static class CommandLine
             }
         }
 
-        return new ParsedCommandLine(targets, openDrawer, newConnection, afterUpdate);
+        return unknown is null
+            ? new ParsedCommandLine(targets, openDrawer, newConnection, afterUpdate)
+            : new ParsedCommandLine([Error(UnknownOption(unknown))], OpenDrawer: false, NewConnection: false, afterUpdate);
     }
+
+    /// <summary>What is wrong, and for <c>-p</c>, as ssh and PuTTY take a port (<c>-p2222</c> too), how to write it here.</summary>
+    private static string UnknownOption(string option) =>
+        option.StartsWith("-p", StringComparison.OrdinalIgnoreCase) && option.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0
+            ? $"unknown option {option} · the port goes behind the host: bob@host:2222"
+            : $"unknown option {option}";
 
     /// <summary>
     /// One typed <c>[ssh://]user@host[:port]</c>, the positional rule both the

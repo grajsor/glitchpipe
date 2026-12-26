@@ -843,7 +843,7 @@ public sealed partial class AcceptanceTests
             Inside(id);
         }
 
-        Assert.AreEqual("Ctrl+Alt+Shift+PageUp Copy", app.Text("FilesCopy"), "the key row names copy's key");
+        Assert.AreEqual("Ctrl+Alt+Shift+PageUp Copy…", app.Text("FilesCopy"), "the key row names copy's key");
         Assert.IsTrue(
             app.Get("FilesDelete").Current.BoundingRectangle.Top > app.Get("FilesRename").Current.BoundingRectangle.Top,
             "the long keys wrap the row");
@@ -1307,7 +1307,7 @@ public sealed partial class AcceptanceTests
             await WaitRowAsync(app, "RemoteFiles", "new/");
             SelectRow(app, "RemoteFiles", "new/");
             await app.OpenContextMenuAsync(Row(app, "RemoteFiles", "new/"));
-            AppDriver.Click(await app.WaitMenuItemAsync("New Folder", Short));
+            AppDriver.Click(await app.WaitMenuItemAsync("New Folder…", Short));
             await AppDriver.WaitAsync(() => app.Get("FilesName").Current.HasKeyboardFocus, Short, "the name field from the menu");
             await app.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => !app.IsShown("FilesName"), Short, "the name row gone");
@@ -1316,7 +1316,7 @@ public sealed partial class AcceptanceTests
             await app.KeyAsync(0x2D); // Insert: mark new/, cursor keep
             await app.KeyAsync(0x2D); // Insert: mark keep
             await app.KeyAsync(0x5D); // VK_APPS: the menu key, which does not move the focus
-            AutomationElement rename = await app.WaitMenuItemAsync("Rename", Short);
+            AutomationElement rename = await app.WaitMenuItemAsync("Rename…", Short);
             AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
             AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
             Assert.IsTrue(rename.Current.IsEnabled, "Rename takes several");
@@ -1373,7 +1373,7 @@ public sealed partial class AcceptanceTests
 
             // A copy whose save was cancelled is the user's work: closing the
             // tab asks for it, and Save and Close uploads it (vetting F-7).
-            string closeText = $"keep.txt is not saved to {FixtureHost.Address} yet · save it and close the tab?";
+            string closeText = $"1 file is open for editing · what the editor saves later no longer reaches {FixtureHost.Address} · keep.txt is not saved to {FixtureHost.Address} yet · save it and close the tab?";
             string conflictText = $"keep.txt changed on {FixtureHost.Address} since it was opened here · replace it with your copy?";
             string cancelledLine = $"keep.txt was not saved to {FixtureHost.Address} · the save was cancelled";
             AppDriver.Click(app.Pills()[0]);
@@ -1509,7 +1509,7 @@ public sealed partial class AcceptanceTests
             reopened.ConfirmCancel();
             await AppDriver.WaitAsync(() => VisibleStatus(reopened) == cancelledLine, Short, "the watcher uploaded nothing");
             reopened.PostClose();
-            await WaitQuestionAsync(reopened, "1 session open, 1 edit not saved · save and close all?", "the window's close question saves the edit");
+            await WaitQuestionAsync(reopened, "1 session open, 1 file open for editing, 1 edit not saved · what the editor saves later no longer reaches the server · save and close all?", "the window's close question saves the edit");
             Assert.AreEqual("Save and Close", reopened.Get("ConfirmYesButton").Current.Name, "the action saves");
             Assert.AreEqual("Close Without Saving", reopened.Text("ConfirmMore1"), "after a failed save the window's question offers Close Without Saving");
             reopened.ConfirmYes();

@@ -254,6 +254,8 @@ public partial class App : Application, IDisposable
 
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
 
+        _ = Task.Run(LocalShell.NoteEnvironment); // now, or a change to Windows' own would count as the app's
+
         // Edit copies older than a week go; one still in use waits for the next
         // start (PLAN.md 7.1). Off the window's thread, so the first paint does
         // not wait for the walk (B-6).

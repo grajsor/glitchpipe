@@ -106,7 +106,10 @@ public sealed class SingleInstance : IDisposable
     public static string DefaultName() =>
         Environment.GetEnvironmentVariable(NameVariable) is { Length: > 0 } name
             ? name.Trim()
-            : NameForExe(Environment.ProcessPath ?? "ssh");
+            : ThisExe;
+
+    /// <summary>This exe's own <see cref="NameForExe"/>.</summary>
+    internal static string ThisExe => NameForExe(Environment.ProcessPath ?? "ssh");
 
     /// <summary>A short, stable name for an exe path, ignoring case.</summary>
     public static string NameForExe(string path)

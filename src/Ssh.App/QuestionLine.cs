@@ -86,7 +86,7 @@ public sealed class QuestionLine
     /// screen back to the front; an app's question waits at the back. False
     /// when the same tab and text is already asked or waiting. One that the
     /// user asks again gives way to the new one, on screen or not: what its
-    /// button does may have changed since (the text of a paste, one window or all).
+    /// button does may have changed since (the text of a paste).
     /// </summary>
     public bool Add(Question question)
     {

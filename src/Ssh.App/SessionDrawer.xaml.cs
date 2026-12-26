@@ -37,6 +37,8 @@ public partial class SessionDrawer : UserControl
     /// sessions on each opening of the drawer (build VM, 2026-12-13).
     /// </summary>
     private List<SessionTreeRow> _rows = [];
+    /// <summary>The selected row is one the user picked, not one the drawer selected by itself: New Connection takes its folder.</summary>
+    private bool _picked;
     private string? _error;
     private IReadOnlyList<SavedSession>? _undoSessions;
     private IReadOnlyList<string>? _undoFolders;
@@ -131,7 +133,7 @@ public partial class SessionDrawer : UserControl
 
     public event Action<SavedSession>? EditRequested;
 
-    /// <summary>New Session was asked for, with the selected folder or <c>""</c>.</summary>
+    /// <summary>New Session was asked for, with the picked row's folder or <c>""</c>.</summary>
     public event Action<string>? NewSessionRequested;
 
     /// <summary>The footer's own actions: the settings card and the two sheets.</summary>
@@ -147,8 +149,8 @@ public partial class SessionDrawer : UserControl
     /// <summary>The saved sessions were read: a start that could not goes on.</summary>
     public event Action? SessionsRead;
 
-    /// <summary>Reads the store and shows it; the first session is kept selected.</summary>
-    public void Reload()
+    /// <summary>Reads the store and shows it; the first session is kept selected, or the row that was.</summary>
+    public void Reload(bool selectFirst = true)
     {
         _drag.Cancel();
         CancelRename();
@@ -164,7 +166,7 @@ public partial class SessionDrawer : UserControl
 
         _sessions = result.Sessions;
         _error = result.Error;
-        ShowRows(selectFirst: true);
+        ShowRows(selectFirst);
         Visibility shown = _error is null ? Visibility.Visible : Visibility.Collapsed;
         DrawerNewSession.Visibility = Visibility.Visible; // it connects without the saved sessions; the form says why it cannot save
         DrawerNewFolder.Visibility = shown;
@@ -234,7 +236,7 @@ public partial class SessionDrawer : UserControl
             }
         }
 
-        return name.Length > 0 ? $"Launch {name}" : "Launch local";
+        return name.Length > 0 ? $"Launch {name}" : "Launch Local";
     }
 
     /// <summary><c>local · program</c>, or <c>local · default shell</c> while the program is empty.</summary>
@@ -272,20 +274,24 @@ public partial class SessionDrawer : UserControl
         string filter = DrawerFilter.Text;
         RefreshLocalTip();
         ShowLayouts();
-        List<SessionTreeRow> fresh = [.. SessionTree.WithCards(SessionTree.Build(_sessions, _store.Folders, filter, _collapsed))
+        SavedSession? addressed = AddressedSession(filter);
+        List<SessionTreeRow> fresh = [.. SessionTree.WithCards(SessionTree.Build(_sessions, _store.Folders, filter, _collapsed, addressed))
             .Select(row => row.Kind == SessionTreeRowKind.Session && row.Session is { } session
                 ? row with { Colour = _store.ColourOf(session) }
                 : row.Kind == SessionTreeRowKind.Folder && _store.FolderColours.TryGetValue(row.Folder, out string? folderColour)
                     ? row with { FolderColour = folderColour }
                     : row)];
+        bool picked = _picked;
         _loading = true;
         bool swapped = UpdateRows(fresh);
         _loading = false;
 
         SessionTreeRow? selected = selectFirst ? null : FindSelected(before);
-        selected ??= _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session);
+        picked &= selected is not null;
+        selected ??= FirstSessionRow(addressed);
         bool moved = !ReferenceEquals(DrawerTree.SelectedItem, selected);
         DrawerTree.SelectedItem = selected;
+        _picked = picked; // set last: the changes above are none of the user's
         if (selected is not null && (swapped || moved))
         {
             // Only when the selection or the list changed: it lays the tree out
@@ -301,7 +307,7 @@ public partial class SessionDrawer : UserControl
             DrawerEmpty.Text = typed?.Target is { } target
                 ? $"no session matches · Enter connects to {TargetText(target)}"
                 : filter.Trim().Length == 0 && _sessions.Count == 0
-                    ? "no saved sessions yet · New Connection or Import…"
+                    ? "no saved sessions yet · New Connection… or Import…"
                     : $"no session matches “{filter.Trim()}”";
         }
 
@@ -354,6 +360,25 @@ public partial class SessionDrawer : UserControl
             : $"{target.User}@{host}:{target.Port}";
     }
 
+    /// <summary>The one saved session whose whole address is typed; null when none has it, or more than one (PLAN.md 4.2).</summary>
+    private SavedSession? AddressedSession(string typed)
+    {
+        if (CommandLine.TypedTarget(typed)?.Target is not { } target)
+        {
+            return null;
+        }
+
+        List<SavedSession> same = [.. _sessions.Where(session => session.Protocol == SessionProtocol.Ssh && session.Port == target.Port &&
+            string.Equals(session.Host, target.Host, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(session.EffectiveUser, target.User, StringComparison.Ordinal))];
+        return same.Count == 1 ? same[0] : null;
+    }
+
+    /// <summary>The row of <paramref name="addressed"/>, else the first session's.</summary>
+    private SessionTreeRow? FirstSessionRow(SavedSession? addressed) =>
+        _rows.FirstOrDefault(row => addressed is not null && ReferenceEquals(row.Session, addressed))
+            ?? _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session);
+
     private SessionTreeRow? FindSelected((SessionTreeRowKind Kind, string Folder, string Name)? before) =>
         before is not { } want
             ? null
@@ -385,7 +410,7 @@ public partial class SessionDrawer : UserControl
         {
             e.Handled = true;
             FlushFilter();
-            if (SessionTree.FirstSession(_rows) is { } session)
+            if ((AddressedSession(DrawerFilter.Text) ?? SessionTree.FirstSession(_rows)) is { } session)
             {
                 OpenRequested?.Invoke(session);
             }
@@ -422,13 +447,14 @@ public partial class SessionDrawer : UserControl
 
     private void MoveIntoTree()
     {
-        SessionTreeRow? first = _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session) ?? (_rows.Count > 0 ? _rows[0] : null);
+        SessionTreeRow? first = FirstSessionRow(AddressedSession(DrawerFilter.Text)) ?? (_rows.Count > 0 ? _rows[0] : null);
         if (first is null)
         {
             return;
         }
 
         DrawerTree.SelectedItem = first;
+        _picked = true;
         DrawerTree.ScrollIntoView(first);
         if (DrawerTree.ItemContainerGenerator.ContainerFromItem(first) is ListBoxItem item)
         {
@@ -519,6 +545,18 @@ public partial class SessionDrawer : UserControl
                 e.Handled = true;
                 SetCollapsed(row.Folder, true);
                 break;
+        }
+    }
+
+    private void DrawerTree_SelectionChanged(object sender, SelectionChangedEventArgs e) => _picked = true;
+
+    /// <summary>A press on the row that is selected already changes no selection, but picks it; a folder's arrow does not.</summary>
+    private void DrawerTree_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && FindAncestor<ToggleButton>(source) is null &&
+            ItemsControl.ContainerFromElement(DrawerTree, source) is ListBoxItem { IsSelected: true })
+        {
+            _picked = true;
         }
     }
 
@@ -873,6 +911,9 @@ public partial class SessionDrawer : UserControl
         }
 
         EndUndo();
+        IReadOnlyList<SavedSession> before = _sessions;
+        IReadOnlyList<string> foldersBefore = _store.Folders;
+        IReadOnlyDictionary<string, string> coloursBefore = _store.FolderColours;
         bool merged = !string.Equals(name, old, StringComparison.OrdinalIgnoreCase) && _store.Folders.Contains(name, StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -881,13 +922,19 @@ public partial class SessionDrawer : UserControl
                 .Select(session => session.Folder)
                 .FirstOrDefault(folder => folder.Length > 0 && string.Equals(folder, name, StringComparison.OrdinalIgnoreCase))
                 ?? name;
-            if (_collapsed.Remove(old) && !merged)
+            if (!merged && _collapsed.Remove(old))
             {
                 _ = _collapsed.Add(target); // closed as it was
             }
 
             Reload();
             SelectFolder(target);
+            if (merged)
+            {
+                BeginUndo(before, foldersBefore, null, old, $"{old} merged into {target}", coloursBefore);
+                return;
+            }
+
             SetMessage($"renamed {old} to {target}", "Dim");
         }
         catch (InvalidOperationException ex)
@@ -966,6 +1013,7 @@ public partial class SessionDrawer : UserControl
         if (row is not null)
         {
             DrawerTree.SelectedItem = row;
+            _picked = true;
             DrawerTree.ScrollIntoView(row);
         }
     }
@@ -1049,6 +1097,8 @@ public partial class SessionDrawer : UserControl
         }
 
         EndUndo();
+        IReadOnlyList<SavedSession> before = _sessions;
+        IReadOnlyList<string> foldersBefore = _store.Folders;
         try
         {
             _ = _store.SaveFolders(sorted);
@@ -1060,6 +1110,7 @@ public partial class SessionDrawer : UserControl
         }
 
         Reload();
+        BeginUndo(before, foldersBefore, null, null, "folders sorted A–Z");
     }
 
     private void SortSessionFolder(SessionTreeRow? row, bool descending)
@@ -1086,12 +1137,17 @@ public partial class SessionDrawer : UserControl
 
     private void SortFolder(string folder, bool descending)
     {
-        if (!Write(SavedSessionStore.SortFolder(_sessions, folder, descending)))
+        IReadOnlyList<SavedSession> before = _sessions;
+        IReadOnlyList<string> foldersBefore = _store.Folders;
+        IReadOnlyList<SavedSession> sorted = SavedSessionStore.SortFolder(before, folder, descending);
+        if (sorted.SequenceEqual(before) || !Write(sorted))
         {
             return;
         }
 
         Reload();
+        string what = folder.Length == 0 ? "sorted" : $"{folder} sorted";
+        BeginUndo(before, foldersBefore, null, null, $"{what} {(descending ? "Z–A" : "A–Z")}");
     }
 
     /// <summary>
@@ -1141,7 +1197,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>Move to, the keyboard path for a drag: one write, and the row follows the session.</summary>
+    /// <summary>Move To, the keyboard path for a drag: one write, and the row follows the session.</summary>
     private void MoveSession(SavedSession session, string folder)
     {
         EndUndo();
@@ -1171,7 +1227,7 @@ public partial class SessionDrawer : UserControl
         SetMessage(folder.Length == 0 ? $"{session.Name} moved to no folder" : $"{session.Name} moved to {folder}", "Dim");
     }
 
-    /// <summary>Move to's submenu: no folder, then every folder by name; the session's own is disabled.</summary>
+    /// <summary>Move To's submenu: no folder, then every folder by name; the session's own is disabled.</summary>
     private void RowMenu_Opened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu { PlacementTarget: FrameworkElement { DataContext: SessionTreeRow { Session: { } session } } } menu)
@@ -1180,7 +1236,7 @@ public partial class SessionDrawer : UserControl
         }
 
         ShowMenuKeys(menu);
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Favorite") is { } favorite)
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Favourite") is { } favorite)
         {
             favorite.IsChecked = session.Favorite;
         }
@@ -1195,7 +1251,7 @@ public partial class SessionDrawer : UserControl
             }
         }
 
-        MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move to");
+        MenuItem? moveTo = menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "Move To");
         if (moveTo is null)
         {
             return;
@@ -1235,7 +1291,7 @@ public partial class SessionDrawer : UserControl
         {
             item.InputGestureText = (item.Header as string) switch
             {
-                "Edit" or "Rename" => keys.Text(KeyCommand.DrawerEdit),
+                "Edit…" or "Rename…" => keys.Text(KeyCommand.DrawerEdit),
                 "Delete" => keys.Text(KeyCommand.DrawerDelete),
                 _ => item.InputGestureText,
             };
@@ -1336,7 +1392,7 @@ public partial class SessionDrawer : UserControl
         ShowRows(selectFirst: true);
     }
 
-    private void DrawerNewSession_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(SelectedFolder);
+    private void DrawerNewSession_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(_picked ? SelectedFolder : string.Empty);
 
     /// <summary>⋯ opens the same menu a right-click on it does, under the button.</summary>
     private void DrawerMore_Click(object sender, RoutedEventArgs e)
@@ -1386,7 +1442,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>A session's favorite mark from its row menu; the session's own field is the source.</summary>
+    /// <summary>A session's favourite mark from its row menu; the session's own field is the source.</summary>
     private void RowFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { Session: { } session })
@@ -1507,6 +1563,7 @@ public partial class SessionDrawer : UserControl
         if (beside is not null)
         {
             SelectSession(beside.Name); // not the first row, which a second Delete would ask about
+            _picked = false;
         }
 
         FocusTree();
@@ -1568,13 +1625,14 @@ public partial class SessionDrawer : UserControl
         if (row is not null)
         {
             DrawerTree.SelectedItem = row;
+            _picked = true;
             DrawerTree.ScrollIntoView(row);
         }
     }
 
     // ------------------------------------------------- message and questions
 
-
+    /// <summary>Offers Undo beside <paramref name="message"/>; <paramref name="select"/> is what comes back, null for an order.</summary>
     private void BeginUndo(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, SavedSession? password, string? select, string message, IReadOnlyDictionary<string, string>? colours = null)
     {
         EndUndo();
@@ -1699,7 +1757,7 @@ public partial class SessionDrawer : UserControl
         }
 
         RememberForget(null);
-        Reload();
+        Reload(selectFirst: name is not null);
         if (name is not null)
         {
             if (password is null)
@@ -1713,7 +1771,7 @@ public partial class SessionDrawer : UserControl
         }
 
         FocusTree();
-        SetMessage($"{name} is back", "Dim");
+        SetMessage(name is null ? "the order is back" : $"{name} is back", "Dim");
     }
 
     private void DrawerUseBackup_Click(object sender, RoutedEventArgs e)
@@ -2144,6 +2202,7 @@ public partial class SessionDrawer : UserControl
         DrawerMessage.Foreground = (Brush)FindResource("Warn");
         DrawerQuestionYes.Content = yes;
         DrawerQuestion.Visibility = Visibility.Visible;
+        DrawerUndo.Visibility = Visibility.Collapsed; // back after a Cancel: the words have the whole width
         Live.Announce(DrawerMessage);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerQuestionCancel.Focus());
     }
@@ -2166,6 +2225,7 @@ public partial class SessionDrawer : UserControl
 
         _confirmed = null;
         DrawerQuestion.Visibility = Visibility.Collapsed;
+        DrawerUndo.Visibility = _undoOffered ? Visibility.Visible : Visibility.Collapsed;
         DrawerMessage.Text = string.Empty;
         DrawerMessage.Foreground = (Brush)FindResource("Dim");
         if (focusTree)

@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The install public key box (PLAN.md 2.3): a key from the key list, New key…
+/// The install public key box (PLAN.md 2.3): a key from the key list, New Key…
 /// included, whose <c>.pub</c> goes into the server's authorized_keys over the
 /// tab's connection; afterwards a saved session may switch to the key.
 /// </summary>
@@ -42,7 +42,7 @@ public partial class InstallKeyPage : UserControl
         _sessions = sessions;
         _install = install;
         _useKey = useKeyName is null ? null : useKey;
-        UseKeyButton.Content = useKeyName is null ? string.Empty : $"Use key for {useKeyName.Replace("_", "__", StringComparison.Ordinal)}";
+        UseKeyButton.Content = useKeyName is null ? string.Empty : $"Use Key for {useKeyName.Replace("_", "__", StringComparison.Ordinal)}";
         KeyField.ItemsSource = _keys;
         KeyChoices.Refresh(_keys, null, _sessions());
         KeyField.DropDownOpened += (_, _) => KeyChoices.Refresh(_keys, KeyField.SelectedItem as string, _sessions());
@@ -58,13 +58,13 @@ public partial class InstallKeyPage : UserControl
 
     private string About => $"adds the key's .pub to {_where}'s ~/.ssh/authorized_keys";
 
-    /// <summary>New key… was picked; the owner shows the new key box.</summary>
+    /// <summary>New Key… was picked; the owner shows the new key box.</summary>
     public event Action? NewKeyRequested;
 
     /// <summary>Cancel or Close was pressed; the owner closes the box.</summary>
     public event Action? CloseRequested;
 
-    /// <summary>A key made with New key…: picked in the list.</summary>
+    /// <summary>A key made with New Key…: picked in the list.</summary>
     public void KeyMade(string path)
     {
         KeyChoices.Remember(path);

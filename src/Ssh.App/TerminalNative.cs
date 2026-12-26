@@ -273,6 +273,15 @@ public static class TerminalNative
         bar.Value = bar.Maximum;
     }
 
+    /// <summary>Moves the view its own height up or down the history, as far as that goes; the wrapper's wheel does it this way.</summary>
+    public static void ScrollPage(TerminalControl control, bool up)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ScrollBar bar = Scrollbar(control);
+        bar.Value += up ? -bar.ViewportSize : bar.ViewportSize;
+        TerminalUserScroll(Handle(control), (int)bar.Value);
+    }
+
     public static IDisposable ScrollChanged(TerminalControl control, Action handler)
     {
         ArgumentNullException.ThrowIfNull(control);

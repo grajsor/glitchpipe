@@ -57,13 +57,13 @@ public sealed record SessionTreeRow(
         }
     }
 
-    /// <summary>What a screen reader says after the name: <c>folder, 5 sessions, closed</c> or <c>in work, favorite, connects at startup</c>.</summary>
+    /// <summary>What a screen reader says after the name: <c>folder, 5 sessions, closed</c> or <c>in work, favourite, connects at startup</c>.</summary>
     public string Help => Session is null
         ? $"folder, {(Count == 1 ? "1 session" : $"{Count} sessions")}, {(Expanded ? "open" : "closed")}"
         : string.Join(", ", new[]
         {
             Folder.Length > 0 ? $"in {Folder}" : string.Empty,
-            Session.Favorite ? "favorite" : string.Empty,
+            Session.Favorite ? "favourite" : string.Empty,
             Session.Startup ? "connects at startup" : string.Empty,
         }.Where(part => part.Length > 0));
 
@@ -95,8 +95,8 @@ public readonly record struct DropSpot(DropKind Kind, string Folder, int Index, 
 /// <summary>
 /// The drawer's rows from the saved sessions, the folders, the filter and the
 /// collapsed folders. Sessions without a folder come first, then folders by
-/// name; a filter shows only matching sessions under always-open folders and
-/// hides empty ones.
+/// name; a filter shows only matching sessions, and the one whose whole address
+/// it is, under always-open folders and hides empty ones.
 /// </summary>
 public static class SessionTree
 {
@@ -104,7 +104,8 @@ public static class SessionTree
         IReadOnlyList<SavedSession> sessions,
         IReadOnlyList<string> folders,
         string filter,
-        IReadOnlySet<string> collapsed)
+        IReadOnlySet<string> collapsed,
+        SavedSession? addressed = null)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(folders);
@@ -116,7 +117,7 @@ public static class SessionTree
         var rows = new List<SessionTreeRow>(sessions.Count + folders.Count);
 
         IEnumerable<SavedSession> topLevel = sessions
-            .Where(session => session.Folder.Length == 0 && Matches(session, wanted));
+            .Where(session => session.Folder.Length == 0 && (Matches(session, wanted) || ReferenceEquals(session, addressed)));
         foreach (SavedSession session in topLevel)
         {
             rows.Add(new SessionTreeRow(SessionTreeRowKind.Session, string.Empty, session, 0, false));
@@ -125,7 +126,8 @@ public static class SessionTree
         foreach (string folder in KnownFolders(sessions, folders))
         {
             List<SavedSession> matches = sessions
-                .Where(session => string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase) && Matches(session, wanted))
+                .Where(session => string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase) &&
+                    (Matches(session, wanted) || ReferenceEquals(session, addressed)))
                 .ToList();
             if (wanted is not null && matches.Count == 0)
             {

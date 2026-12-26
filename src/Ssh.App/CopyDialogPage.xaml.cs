@@ -47,9 +47,9 @@ public partial class CopyDialogPage : UserControl
         ToLabel.Text = _oneItem ? "to" : "to folder";
         FiltersRow.Visibility = _oneItem && !_hasFolder ? Visibility.Collapsed : Visibility.Visible;
         OnlyField.ToolTip = move
-            ? "files to move, such as *.jpg; *.png; empty: all"
-            : "files to copy, such as *.jpg; *.png; empty: all";
-        SkipField.ToolTip = "files to leave out, such as *.log; a folder ends with /, such as node_modules/";
+            ? "whole names of the files to move, such as *.jpg; *.png; empty: all"
+            : "whole names of the files to copy, such as *.jpg; *.png; empty: all";
+        SkipField.ToolTip = "whole names to leave out, such as *.log; a folder ends with /, such as node_modules/";
         ExistingCombo.Items.Add("ask");
         ExistingCombo.Items.Add("overwrite");
         ExistingCombo.Items.Add("skip");

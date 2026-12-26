@@ -23,7 +23,8 @@ public sealed record WindowPlacement(
     bool RdpStripPinned = false,
     bool ImportOffered = false,
     double FilesLineShare = 0,
-    bool JumpHostsNamed = false)
+    bool JumpHostsNamed = false,
+    IReadOnlyDictionary<string, string>? CrashesNoticed = null)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;
@@ -63,6 +64,21 @@ public sealed record WindowPlacement(
         ArgumentNullException.ThrowIfNull(placement);
         SafeFile.WriteAllText(path ?? FilePath, JsonSerializer.Serialize(placement));
     }
+
+    /// <summary>
+    /// Whether the crash report was told of. The names are times: one before the report last told of is no news, also when that
+    /// one was deleted. What another copy of the app told of says nothing about this one's own reports.
+    /// </summary>
+    internal bool CrashTold(string report) => string.CompareOrdinal(
+        report,
+        CrashesNoticed is not null && CrashReport.NamesExe(report) ? CrashesNoticed.GetValueOrDefault(SingleInstance.ThisExe) : CrashNoticed) <= 0;
+
+    /// <summary>With the crash report told of by this copy; one that was, or an empty name, changes nothing.</summary>
+    internal WindowPlacement WithCrashTold(string report) => report.Length == 0 || CrashTold(report) ? this : this with
+    {
+        CrashNoticed = string.CompareOrdinal(CrashNoticed, report) > 0 ? CrashNoticed : report,
+        CrashesNoticed = new Dictionary<string, string>(CrashesNoticed ?? new Dictionary<string, string>()) { [SingleInstance.ThisExe] = report },
+    };
 
     /// <summary>
     /// Left and Top are in the units of the system's scaling, as Windows places its monitors in one; Width and Height in

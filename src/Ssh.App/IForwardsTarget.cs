@@ -14,7 +14,7 @@ internal interface IForwardsTarget
 
     bool CanEdit { get; }
 
-    /// <summary>States and Open in browser belong to a live tab, never to a saved list.</summary>
+    /// <summary>States and Open in Browser belong to a live tab, never to a saved list.</summary>
     bool IsLive { get; }
 
     bool CanSave { get; }

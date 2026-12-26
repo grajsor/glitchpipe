@@ -45,7 +45,7 @@
                      than leave the window (the width is set in FileView.xaml.cs). -->
                 <local:FileKeyRow x:Name="KeyRow">
                     <Button x:Name="RenameButton"
-                            Content="F2 Rename"
+                            Content="F2 Rename…"
                             Style="{StaticResource Button.FileKey}"
                             Focusable="False"
                             automation:AutomationProperties.AutomationId="FilesRename" />
@@ -60,17 +60,17 @@
                             Focusable="False"
                             automation:AutomationProperties.AutomationId="FilesEdit" />
                     <Button x:Name="CopyButton"
-                            Content="F5 Copy"
+                            Content="F5 Copy…"
                             Style="{StaticResource Button.FileKey}"
                             Focusable="False"
                             automation:AutomationProperties.AutomationId="FilesCopy" />
                     <Button x:Name="MoveButton"
-                            Content="F6 Move"
+                            Content="F6 Move…"
                             Style="{StaticResource Button.FileKey}"
                             Focusable="False"
                             automation:AutomationProperties.AutomationId="FilesMove" />
                     <Button x:Name="NewFolderButton"
-                            Content="F7 New Folder"
+                            Content="F7 New Folder…"
                             Style="{StaticResource Button.FileKey}"
                             Focusable="False"
                             automation:AutomationProperties.AutomationId="FilesNewFolder" />
@@ -158,7 +158,7 @@
                         automation:AutomationProperties.Name="Esc Close"
                         automation:AutomationProperties.AutomationId="ViewerClose" />
                 <Button x:Name="ViewerFindOpen"
-                        Content="F Find"
+                        Content="F Find…"
                         Style="{StaticResource Button.FileKey}"
                         Margin="0,0,8,0"
                         Click="ViewerFindOpen_Click"

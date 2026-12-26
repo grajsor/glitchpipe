@@ -65,6 +65,16 @@ public static class UpdateSwap
             WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory,
         };
         start.ArgumentList.Add("--after-update");
+        // A tab's environment, not this copy's own: a value that Windows has changed since would count there as set only for the app (PLAN.md 3.15).
+        if (LocalShell.TabEnvironment([]) is { } variables)
+        {
+            start.Environment.Clear();
+            foreach ((string name, string value) in variables)
+            {
+                start.Environment[name] = value;
+            }
+        }
+
         if (failed is not null)
         {
             start.Environment[FailedVariable] = failed;

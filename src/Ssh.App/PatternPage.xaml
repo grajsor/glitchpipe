@@ -22,7 +22,7 @@
                    Visibility="Collapsed"
                    automation:AutomationProperties.LiveSetting="Polite"
                    automation:AutomationProperties.AutomationId="PatternDialogProblem" />
-        <TextBlock Text="files and folders · *.log;*.bak for several · name/ for folders only"
+        <TextBlock Text="any part of the name, or *.log;*.bak · files and folders · name/ for folders only"
                    Style="{StaticResource FieldNote}"
                    Margin="0,6,0,0"
                    automation:AutomationProperties.AutomationId="PatternDialogNote" />

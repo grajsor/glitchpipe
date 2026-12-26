@@ -136,7 +136,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private sealed class SideSwitch
     {
-        public bool Local;
         public int Version;
     }
 
@@ -173,6 +172,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.DriveRequested += (pane, root) => _ = OpenDriveAsync(pane, root);
         LeftPane.SelectionChanged += _ => OnPaneChanged(LeftPane);
         RightPane.SelectionChanged += _ => OnPaneChanged(RightPane);
+        LeftPane.RightUsed += OnRightUsed;
+        RightPane.RightUsed += OnRightUsed;
         LeftPane.Activated += OnPaneActivated;
         RightPane.Activated += OnPaneActivated;
         LeftPane.DraggedOut += OnDraggedOut;
@@ -457,12 +458,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                     ? $"stop the copy and close {TabTitle}?"
                     : null;
             string? edit = UnsentCloseLine();
-            if (edit is null)
+            string? question = edit is null ? copy : copy is null ? edit : $"{copy} {edit}";
+            return OpenEditCount switch
             {
-                return copy;
-            }
-
-            return copy is null ? edit : $"{copy} {edit}";
+                0 => question,
+                1 => $"1 file is open for editing{CloseQuestions.LaterSaves(_files.Name)} · {question ?? "close?"}",
+                int open => $"{open} files are open for editing{CloseQuestions.LaterSaves(_files.Name)} · {question ?? "close?"}",
+            };
         }
     }
 
@@ -477,6 +479,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     /// <summary>How many edits hold unsent work: the window and Open Layout count edits, not tabs (F6-4).</summary>
     public int UnsentEditCount => _edits?.UnsentCount ?? 0;
+
+    /// <summary>How many files opened with F4 an editor may still have: the close questions count them.</summary>
+    public int OpenEditCount => _edits?.OpenCount ?? 0;
 
     /// <summary>
     /// An unsent edit's save already failed or was cancelled in this run: the
@@ -581,12 +586,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         bool local = pane.Side is LocalFiles;
         _remembered[(pane, local)] = pane.Folder;
-        if (_sideSwitches.TryGetValue(pane, out SideSwitch? state))
-        {
-            // This folder overtook a switch still on its way: the next key goes from the side shown.
-            state.Local = local;
-        }
-
         if (local)
         {
             _lastLocalPane = pane;
@@ -707,12 +706,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private FilePane OtherPane(FilePane pane) => ReferenceEquals(pane, LeftPane) ? RightPane : LeftPane;
 
-    /// <summary>The switch on its way in this pane, or a new one from the side it shows.</summary>
+    /// <summary>The switch on its way in this pane, or a new one.</summary>
     private SideSwitch SwitchOf(FilePane pane)
     {
         if (!_sideSwitches.TryGetValue(pane, out SideSwitch? state))
         {
-            state = new SideSwitch { Local = pane.Side is LocalFiles };
+            state = new SideSwitch();
             _sideSwitches[pane] = state;
         }
 
@@ -723,7 +722,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// Shows a side in the pane: in <paramref name="folder"/>, else the one it last had
     /// there. If that does not open, <paramref name="fallback"/> does, else home.
     /// </summary>
-    private async Task SwitchSideAsync(FilePane pane, bool? toRemote = null, string? folder = null, string? fallback = null)
+    private async Task SwitchSideAsync(FilePane pane, bool toRemote, string? folder = null, string? fallback = null)
     {
         if (_disposed)
         {
@@ -731,8 +730,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         SideSwitch state = SwitchOf(pane);
-        bool local = toRemote is { } remote ? !remote : !state.Local;
-        state.Local = local;
+        bool local = !toRemote;
         int version = ++state.Version;
         if (folder is null && _remembered.TryGetValue((pane, local), out string? remembered) && remembered.Length > 0)
         {
@@ -876,16 +874,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private void ShowKeys()
     {
         KeyMap keys = AppSettings.Current.KeyMap;
-        RenameButton.Content = KeyButtonText(keys, KeyCommand.FileRename, "Rename");
+        RenameButton.Content = KeyButtonText(keys, KeyCommand.FileRename, "Rename…");
         ViewButton.Content = KeyButtonText(keys, KeyCommand.FileView, "View");
         EditButton.Content = KeyButtonText(keys, KeyCommand.FileEdit, "Edit");
-        CopyButton.Content = KeyButtonText(keys, KeyCommand.FileCopy, "Copy");
-        MoveButton.Content = KeyButtonText(keys, KeyCommand.FileMove, "Move");
-        NewFolderButton.Content = KeyButtonText(keys, KeyCommand.FileNewFolder, "New Folder");
+        CopyButton.Content = KeyButtonText(keys, KeyCommand.FileCopy, "Copy…");
+        MoveButton.Content = KeyButtonText(keys, KeyCommand.FileMove, "Move…");
+        NewFolderButton.Content = KeyButtonText(keys, KeyCommand.FileNewFolder, "New Folder…");
         DeleteButton.Content = KeyButtonText(keys, KeyCommand.FileDelete, "Delete");
     }
 
-    /// <summary><c>F5 Copy</c>, or <c>Copy</c> when the command has no key.</summary>
+    /// <summary><c>F5 Copy…</c>, or <c>Copy…</c> when the command has no key.</summary>
     private static string KeyButtonText(KeyMap keys, KeyCommand command, string name) =>
         keys.Text(command) is { Length: > 0 } key ? $"{key} {name}" : name;
 
@@ -962,6 +960,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         UnsentEditStore.Add(UnsentEdits); // whoever closed the tab asked before: one saved in its editor since then
         _edits?.Dispose();
         _edits = null;
+        DeleteViewCopies([.. _viewCopies]);
+        _viewCopies.Clear();
         AddEnd(renaming);
         AddEnd(queue?.Idle ?? Task.CompletedTask);
         _ = Task.Run(async () =>
@@ -2375,6 +2375,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         LeftPane.IsActive = ReferenceEquals(pane, LeftPane);
         RightPane.IsActive = ReferenceEquals(pane, RightPane);
         UpdatePrompt();
+        _holdHint &= !other;
         if (other && SelectionShown)
         {
             // The line names a row: this pane's now.
@@ -2396,6 +2397,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void OnPaneChanged(FilePane pane)
     {
+        _holdHint &= pane.Reloading;
         if ((pane.Reloading || !ReferenceEquals(pane, _activePane)) && !SelectionShown)
         {
             // Nobody selected anything in the pane in use: what a command said, or an edit, can still be read (PLAN.md 7.1).
@@ -2752,6 +2754,64 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             ? given
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
 
+    /// <summary>A server file's copy for the viewer program: as the app wrote it, null when it did not come whole, and when that was.</summary>
+    private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks);
+
+    /// <summary>The copies this tab made for the viewer program; they go with it.</summary>
+    private readonly List<ViewCopy> _viewCopies = [];
+
+    /// <summary>A program gets this long to start and open its copy.</summary>
+    private static readonly TimeSpan ViewerStarts = TimeSpan.FromSeconds(10);
+
+    /// <summary>Off the window's thread; the app's end waits for all but those a program may still be about to open.</summary>
+    private static void DeleteViewCopies(IReadOnlyCollection<ViewCopy> copies)
+    {
+        long old = Environment.TickCount64 - (long)ViewerStarts.TotalMilliseconds;
+        foreach (IGrouping<bool, ViewCopy> group in copies.GroupBy(copy => copy.Ticks > old))
+        {
+            Task deleting = Task.Run(async () =>
+            {
+                if (group.Key)
+                {
+                    await Task.Delay(ViewerStarts).ConfigureAwait(false);
+                }
+
+                foreach (ViewCopy copy in group)
+                {
+                    DeleteViewCopy(copy);
+                }
+            });
+            if (!group.Key)
+            {
+                AddEnd(deleting);
+            }
+        }
+    }
+
+    /// <summary>Only what the app wrote, as it wrote it, and only while no program has it open; the start's clean-up takes the rest.</summary>
+    private static void DeleteViewCopy(ViewCopy copy)
+    {
+        try
+        {
+            // Opens only when nobody else has it open, and nobody else can open it until it is gone.
+            using (var stream = new FileStream(copy.Path, FileMode.Open, FileAccess.Read, FileShare.Delete))
+            {
+                if (copy.Written is { } written && (stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)) != written)
+                {
+                    return;
+                }
+
+                File.Delete(copy.Path);
+            }
+
+            Directory.Delete(Path.GetDirectoryName(copy.Path)!); // not when somebody put something else there
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Open, or gone already.
+        }
+    }
+
     /// <summary>The server's files on their way to the viewer program.</summary>
     private readonly HashSet<string> _fetching = [];
 
@@ -2789,14 +2849,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
         string target = Path.Combine(viewFolder, entry.Name);
+        (long, DateTime)? written = null;
         try
         {
             Directory.CreateDirectory(viewFolder);
-            await Task.Run(() =>
+            written = await Task.Run(() =>
             {
                 using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
-                using FileStream stream = File.Create(target);
-                channel.DownloadFile(remotePath, stream);
+                using (FileStream stream = File.Create(target))
+                {
+                    channel.DownloadFile(remotePath, stream);
+                }
+
+                var info = new FileInfo(target);
+                return (info.Length, info.LastWriteTimeUtc);
             }).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or SshException or System.Net.Sockets.SocketException)
@@ -2807,6 +2873,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         finally
         {
             _ = _fetching.Remove(remotePath);
+            var copy = new ViewCopy(target, written, Environment.TickCount64);
+            if (_disposed)
+            {
+                DeleteViewCopies([copy]); // the tab closed while it came
+            }
+            else
+            {
+                _viewCopies.Add(copy);
+            }
         }
 
         if (!wanted())
@@ -2915,7 +2990,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         (string words, string brush) = _lost ??
             (_files.IsConnected ? ($"connected · {_files.Name}", "Dim") : ($"connection lost · {_files.WhyEnded}", "Warn"));
-        WriteStatus(words + SelectionWords(_activePane), brush);
+        WriteStatus(words + SelectionWords(_activePane) + (_holdHint ? " · hold the right button for the menu" : string.Empty), brush);
         _selectionStatus = StatusLine.Text;
     }
 
@@ -3042,10 +3117,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 BeginDelete();
                 return;
             case KeyCommand.FileLeftSide:
-                _ = SwitchSideAsync(LeftPane);
+                LeftPane.OpenSideMenuByKey();
                 return;
             case KeyCommand.FileRightSide:
-                _ = SwitchSideAsync(RightPane);
+                RightPane.OpenSideMenuByKey();
                 return;
             case KeyCommand.FileSwapSides:
                 SwapSides();
@@ -3417,6 +3492,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
+        if (e.Key == Key.Escape && RowButtonHasKeyboard)
+        {
+            // One press does one thing: the next one, in the list, stops a copy.
+            e.Handled = true;
+            _activePane.FocusRowInSight();
+            return;
+        }
+
         // The file tab's keys are the Keyboard page's (PLAN.md 5); Escape and
         // the command line's Tab stay fixed.
         KeyMap keys = AppSettings.Current.KeyMap;
@@ -3497,8 +3580,51 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (keys.Matches(KeyCommand.FileOtherPane, e))
         {
             e.Handled = true;
-            ActivatePane(ReferenceEquals(_activePane, LeftPane) ? RightPane : LeftPane);
-            _activePane.FocusRowInSight();
+            StepKeyboard(back: false);
         }
+        else if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.Shift && !inConsole && RowButtons().Length > 0)
+        {
+            e.Handled = true;
+            StepKeyboard(back: true);
+        }
+    }
+
+    /// <summary>A button of the rows over the key row has the keyboard.</summary>
+    internal bool RowButtonHasKeyboard => Notices.IsKeyboardFocusWithin;
+
+    /// <summary>
+    /// The buttons of the rows over the key row that can be pressed now, as they stand on the screen. Not the copy row's ×
+    /// before its list is open: Tab and Enter typed on after a copy's questions would stop the copy, or close the row before
+    /// its names were read. Nor a row that has only its ×: Tab would stop there on its way between the panes.
+    /// </summary>
+    private Button[] RowButtons()
+    {
+        static IEnumerable<Button> In(DependencyObject part) => LogicalTreeHelper.GetChildren(part).OfType<DependencyObject>()
+            .SelectMany(child => child is Button button ? [button] : In(child));
+        return [.. Notices.Children.OfType<UserControl>().SelectMany(row =>
+        {
+            Button[] shown = [.. In(row)
+                .Where(button => button is { IsVisible: true, IsEnabled: true } && (CopyRow.ListArea.IsVisible || !ReferenceEquals(button, CopyRow.CloseButton)))
+                .OrderBy(button => button.TranslatePoint(default, row).X)];
+            return shown is [{ Content: "×" }] ? [] : shown;
+        })];
+    }
+
+    /// <summary>The keyboard goes round: the left pane, the right one, the rows' buttons while there are any (PLAN.md 7.1).</summary>
+    private void StepKeyboard(bool back)
+    {
+        Button[] buttons = RowButtons();
+        int button = Array.IndexOf(buttons, Keyboard.FocusedElement);
+        int at = button >= 0 ? 2 + button : ReferenceEquals(_activePane, LeftPane) ? 0 : 1;
+        int stops = 2 + buttons.Length;
+        int to = (at + (back ? stops - 1 : 1)) % stops;
+        if (to >= 2)
+        {
+            _ = buttons[to - 2].Focus();
+            return;
+        }
+
+        ActivatePane(to == 0 ? LeftPane : RightPane);
+        _activePane.FocusRowInSight();
     }
 }

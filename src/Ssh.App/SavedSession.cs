@@ -112,7 +112,7 @@ public sealed record SavedSession
     /// <summary>The active tab after startup, at most one session (PLAN.md 3.6).</summary>
     public bool StartupActive { get; init; }
 
-    /// <summary>In the taskbar menu's Favorites (PLAN.md 7).</summary>
+    /// <summary>In the taskbar menu's Favourites (PLAN.md 7).</summary>
     public bool Favorite { get; init; }
 
     /// <summary>Opens in its own window (PLAN.md 7.2).</summary>

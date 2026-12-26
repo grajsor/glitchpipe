@@ -263,12 +263,12 @@ public sealed class KnownHosts
 
     /// <summary>
     /// Removes this host's entries of <paramref name="keyType"/> (every type
-    /// when it is null) and returns how many entries went. The same per-file
-    /// lock as <see cref="Append"/>, and the file is re-read under it: only the
-    /// host's own names go (plain or hashed; a pattern is not an entry of a
-    /// host and stays), a line naming several hosts keeps the others, and every
-    /// other line — comments and blank lines included — stays byte for byte.
-    /// <c>@revoked</c> and <c>@cert-authority</c> lines are never touched.
+    /// when it is null) and returns how many lines named it. The same per-file
+    /// lock as <see cref="Append"/>, and the file is re-read under it: the
+    /// host's own names go (plain or hashed), a line whose pattern names it gets
+    /// it excluded (<c>*.lan,!db.lan</c>), a line naming several hosts keeps the
+    /// others, and every other line — comments and blank lines included — stays
+    /// byte for byte. <c>@revoked</c> and <c>@cert-authority</c> lines are never touched.
     /// </summary>
     public int Remove(string host, int port, string? keyType = null)
     {
@@ -434,11 +434,7 @@ public sealed class KnownHosts
                 content = content[Utf8BomAsLatin1.Length..];
             }
 
-            // Matched as UTF-8 text, as the checks read it: a host name that is
-            // not ASCII would never match its Latin-1 bytes, and Replace would
-            // leave the old key trusted.
-            string match = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(content));
-            if (!TryRemoveFromLine(match, lookup, wantedType, out string? rewritten))
+            if (!TryRemoveFromLine(content, lookup, wantedType, out string? rewritten))
             {
                 kept.Append(line);
             }
@@ -452,7 +448,7 @@ public sealed class KnownHosts
 
                 if (rewritten is not null)
                 {
-                    kept.Append(Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(rewritten))).Append(ending);
+                    kept.Append(rewritten).Append(ending);
                 }
             }
 
@@ -466,7 +462,7 @@ public sealed class KnownHosts
                 kept.Append('\n');
             }
 
-            kept.Append(Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(added)));
+            kept.Append(ToRaw(added));
             SafeFile.WriteAllText(fullPath, kept.ToString(), Encoding.Latin1);
         }
 
@@ -476,6 +472,11 @@ public sealed class KnownHosts
     /// <summary>The UTF-8 BOM's bytes, as Latin-1 reads and writes them.</summary>
     private const string Utf8BomAsLatin1 = "\u00EF\u00BB\u00BF";
 
+    /// <summary>The text whose UTF-8 bytes are these Latin-1 characters.</summary>
+    private static string FromRaw(string raw) => Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(raw));
+
+    private static string ToRaw(string text) => Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));
+
     /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, <c>\r</c>, or nothing for a last line.</summary>
     private static string EndingOf(string line) =>
         line.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n"
@@ -484,15 +485,21 @@ public sealed class KnownHosts
         : string.Empty;
 
     /// <summary>
-    /// One line against the host: its own names are taken out of the host list,
-    /// and a line left with no name is dropped (<paramref name="rewritten"/>
-    /// null). A pattern, a comment and <c>@revoked</c>/<c>@cert-authority</c>
-    /// are never an entry of a host, so they stay.
+    /// One line, its bytes as Latin-1, against the host: its own names are taken
+    /// out of the host list, and a line left with no name is dropped
+    /// (<paramref name="rewritten"/> null). A pattern that still names the host
+    /// stays for the others and gets this one excluded, as ssh(1) reads it.
+    /// Comments and <c>@revoked</c>/<c>@cert-authority</c> stay.
     /// </summary>
     private static bool TryRemoveFromLine(string rawLine, string lookup, string? wantedType, out string? rewritten)
     {
         rewritten = null;
-        string line = rawLine.Trim();
+
+        // Matched as UTF-8 text, as the checks read it: a host name that is
+        // not ASCII would never match its Latin-1 bytes, and Replace would
+        // leave the old key trusted.
+        string text = FromRaw(rawLine);
+        string line = text.Trim();
         if (line.Length == 0 || line[0] is '#' or '@')
         {
             return false;
@@ -509,11 +516,15 @@ public sealed class KnownHosts
             return false;
         }
 
+        // The host list's place in the line's own bytes: only the list is written anew.
+        int start = ToRaw(text[..text.IndexOf(fields[0], StringComparison.Ordinal)]).Length;
+        int end = rawLine.IndexOfAny([' ', '\t'], start);
+        string names = rawLine[start..end];
         var remaining = new List<string>();
         bool matched = false;
-        foreach (string name in fields[0].Split(','))
+        foreach (string name in names.Split(','))
         {
-            string trimmed = name.Trim();
+            string trimmed = FromRaw(name).Trim();
             if (trimmed.Length == 0)
             {
                 continue;
@@ -528,15 +539,23 @@ public sealed class KnownHosts
             remaining.Add(name);
         }
 
-        if (!matched)
+        if (matched)
+        {
+            names = string.Join(',', remaining);
+        }
+
+        if (HostsFieldMatches(FromRaw(names), lookup))
+        {
+            names += ",!" + ToRaw(lookup);
+        }
+        else if (!matched)
         {
             return false;
         }
 
-        if (remaining.Count > 0)
+        if (names.Length > 0)
         {
-            int end = line.IndexOf(fields[0], StringComparison.Ordinal) + fields[0].Length;
-            rewritten = string.Join(',', remaining) + line[end..];
+            rewritten = rawLine[..start] + names + rawLine[end..];
         }
 
         return true;

@@ -2069,7 +2069,7 @@ public sealed partial class AcceptanceTests
         (_, _, string[] items) = await TabMenuAsync(app);
         Assert.AreEqual("Exit", items[^1], "Exit is the tab menu's last item");
         AppDriver.Click(await app.WaitMenuItemAsync("Exit", Short));
-        Assert.AreEqual("2 sessions open · close all?", await app.WaitConfirmAsync(step: "Exit"), "Exit asks once, counting every window's tabs");
+        Assert.AreEqual("2 sessions open in 2 windows · exit?", await app.WaitConfirmAsync(step: "Exit"), "Exit asks once, counting every window's tabs");
         Assert.IsFalse(fourth.IsShown("ConfirmText"), "the other window asks nothing");
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes every window and the app");
@@ -2324,7 +2324,7 @@ public sealed partial class AcceptanceTests
         second.BringToFront();
         await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == second.MainWindowHandle, Short, "the second window is in front");
         _ = await TabMenuAsync(second);
-        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings…", Short));
         await AppDriver.WaitAsync(() => !second.Window.Current.IsEnabled, Short, "the second window is under its Settings dialog");
         (_, Rect secondRect) = StackWindows(app, second);
         await DragPillToAsync(app, "a tab", TitleBarPoint(secondRect, scale),
@@ -3572,7 +3572,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelSettingsButton");
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "Cancel closes the card");
         (IntPtr menu, _, _) = await TabMenuAsync(app);
-        Assert.AreEqual("Ctrl+Shift+S", (await app.WaitMenuItemAsync("Settings", Short)).Current.AcceleratorKey, "the tab menu names the new key");
+        Assert.AreEqual("Ctrl+Shift+S", (await app.WaitMenuItemAsync("Settings…", Short)).Current.AcceleratorKey, "the tab menu names the new key");
         await CloseTabMenuAsync(app, menu);
     }
 
@@ -4895,7 +4895,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => second.PillNames().FirstOrDefault() == "b tab" && second.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects in the second window");
         await app.OpenSettingsAsync();
         _ = await TabMenuAsync(second);
-        AppDriver.Click(await second.WaitMenuItemAsync("Settings", Short));
+        AppDriver.Click(await second.WaitMenuItemAsync("Settings…", Short));
         await AppDriver.WaitAsync(
             () => app.TopLevelWithId("SettingsDialog") is [var only] && AppDriver.OwnerOf(new IntPtr(only.Current.NativeWindowHandle)) == second.MainWindowHandle,
             Short, "Settings from the second window brings the one dialog to it");
@@ -5833,7 +5833,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task Command_line_errors_end_their_tabs_without_dialogs()
     {
-        await using AppDriver app = await StartAsync(args: ["user:pw@example.invalid", "--bogus"]);
+        await using AppDriver app = await StartAsync(args: ["user:pw@example.invalid", "bare-host"]);
         await AppDriver.WaitAsync(
             () => app.Pills().Length == 2 && app.Pills().All(pill => pill.Current.ItemStatus.Contains("failed", StringComparison.Ordinal)),
             Short,
@@ -5863,8 +5863,8 @@ public sealed partial class AcceptanceTests
             "the refusal on the status line");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the first tab offers Reconnect");
         AppDriver.Click(app.Pills()[1]);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("unknown option --bogus", StringComparison.Ordinal), Short, "the second tab's status");
-        StringAssert.Contains(app.Text("StatusLine"), "unknown option --bogus", "the second message");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("target must be user@host[:port]", StringComparison.Ordinal), Short, "the second tab's status");
+        StringAssert.Contains(app.Text("StatusLine"), "target must be user@host[:port]", "the second message");
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the second tab offers Reconnect");
     }
     private static void Select(AutomationElement item) =>
@@ -6302,7 +6302,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
@@ -6347,7 +6347,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -6360,8 +6360,8 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "no tab: Layouts, Sessions, New Window, Settings and About");
-        AppDriver.Click(await app.WaitMenuItemAsync("Settings", Short));
+        Assert.AreEqual("Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "no tab: Layouts, Sessions, New Window, Settings and About");
+        AppDriver.Click(await app.WaitMenuItemAsync("Settings…", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is not null, Short, "Settings opens from the tab menu");
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is null, Short, "Escape closes Settings");
@@ -6390,7 +6390,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -8598,7 +8598,7 @@ public sealed partial class AcceptanceTests
 
         IntPtr[] before = app.TopLevelWindows();
         await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
-        AutomationElement edit = await app.WaitMenuItemAsync("Edit", Short);
+        AutomationElement edit = await app.WaitMenuItemAsync("Edit…", Short);
         AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
         Assert.AreEqual("F2", edit.Current.AcceleratorKey, "the row menu names Edit's shortcut");
         Assert.AreEqual("Delete", delete.Current.AcceleratorKey, "the row menu names Delete's shortcut");
@@ -8624,7 +8624,7 @@ public sealed partial class AcceptanceTests
         await app.ShowDrawerAsync();
         before = app.TopLevelWindows();
         await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
-        _ = await app.WaitMenuItemAsync("Edit", Short);
+        _ = await app.WaitMenuItemAsync("Edit…", Short);
         menu = await NewWindowAsync(app, before, "the row menu again");
         // A new window may not have painted yet: read until its top edge has.
         (int width, _, IReadOnlyList<string> pixels) = await PixelsAsync(
@@ -9669,7 +9669,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(
             () => AppDriver.ReadShared(opened).TrimEnd('\n') == $"http://localhost:{port}/",
             Short,
-            "Open in browser");
+            "Open in Browser");
 
         AppDriver.Click(ForwardButton(row, "ForwardRemove"));
         await AppDriver.WaitAsync(() => ForwardRow(app, line) is null, Short, "the removed row");
@@ -10278,7 +10278,11 @@ public sealed partial class AcceptanceTests
         }));
         File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { reopenTabs = true }));
         string noStartupTabsPath = Path.Combine(_directory, "tabs.json");
-        File.Delete(noStartupTabsPath);
+        foreach (string record in Directory.GetFiles(_directory, "tabs*.json")) // the exe's own one too
+        {
+            File.Delete(record);
+        }
+
         await using (AppDriver app = await StartAsync())
         {
             await AppDriver.WaitAsync(
@@ -10833,14 +10837,14 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardSave") && !app.IsShown("ForwardUnsaved"), Short, "the saved tab is clean");
 
-        // While the file is held the forward works all the same, and Save to session is offered.
+        // While the file is held the forward works all the same, and Save to Session is offered.
         int heldPort = FreePort();
         string heldLine = $"L {heldPort}:127.0.0.1:2222";
         using (new FileStream(app.SessionsPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             AddLocalForward(app, heldPort);
             await WaitForwardRowAsync(app, heldLine);
-            await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved") && app.IsShown("ForwardSave"), Short, "the note and Save to session");
+            await AppDriver.WaitAsync(() => app.IsShown("ForwardUnsaved") && app.IsShown("ForwardSave"), Short, "the note and Save to Session");
         }
 
         app.Invoke("ForwardSave");
@@ -10848,7 +10852,7 @@ public sealed partial class AcceptanceTests
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             JsonElement saved = document.RootElement.GetProperty("sessions").EnumerateArray().Single(row => row.GetProperty("name").GetString() == "s");
-            Assert.AreEqual($"{saveLine}\n{heldLine}", saved.GetProperty("forwards").GetString(), "Save to session writes the tab's set");
+            Assert.AreEqual($"{saveLine}\n{heldLine}", saved.GetProperty("forwards").GetString(), "Save to Session writes the tab's set");
             Assert.AreEqual("CHANGED=2", saved.GetProperty("environment").GetString(), "and nothing else");
         }
     }
@@ -13370,7 +13374,7 @@ public sealed partial class AcceptanceTests
     /// <summary>Rename from the folder's menu, typed; waits until the file has the new name.</summary>
     internal static async Task RenameFolderFromItsMenuAsync(AppDriver app, string from, string to)
     {
-        await app.DrawerFolderMenuAsync(from, "Rename");
+        await app.DrawerFolderMenuAsync(from, "Rename…");
         await AppDriver.WaitAsync(
             () => app.DrawerFolderRenameField(from) is { } field && !field.Current.IsOffscreen && field.Current.HasKeyboardFocus,
             TimeSpan.FromSeconds(10),
@@ -14037,7 +14041,7 @@ public sealed partial class AcceptanceTests
 
             try
             {
-                await AppDriver.WaitAsync(() => JumpListItem("Quick Connect") is not null, Short, "the jump list");
+                await AppDriver.WaitAsync(() => JumpListItem("Quick Connect…") is not null, Short, "the jump list");
             }
             catch (TimeoutException ex)
             {
@@ -14052,7 +14056,7 @@ public sealed partial class AcceptanceTests
             }
             // The list is rebuilt once the app is idle after a connection, so
             // wait for the connection's entries rather than read once.
-            foreach (string name in new[] { "beta", "alpha", "Saved Sessions" })
+            foreach (string name in new[] { "beta", "alpha", "Saved Sessions…" })
             {
                 await AppDriver.WaitAsync(() => JumpListItem(name) is not null, Short, $"the jump list shows {name}");
             }
@@ -14091,7 +14095,7 @@ public sealed partial class AcceptanceTests
         finally
         {
             // A jump list left open keeps the foreground from every later test.
-            if (JumpListItem("Quick Connect") is not null)
+            if (JumpListItem("Quick Connect…") is not null)
             {
                 await RealInput.KeyAsync(0x1B);
             }
@@ -14130,7 +14134,7 @@ public sealed partial class AcceptanceTests
             ? shown.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowFavorite")) is not null
             : null;
 
-        await app.DrawerMenuAsync(name, "Favorite");
+        await app.DrawerMenuAsync(name, "Favourite");
         await AppDriver.WaitAsync(() => Starred(name) == true, Short, "the row's star");
         await AppDriver.WaitAsync(() => JumpListHolds(name) == true, Short, "a favorite never connected is in the taskbar menu");
 
@@ -14147,7 +14151,7 @@ public sealed partial class AcceptanceTests
         // Save closes the pending edit dialog.
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
 
-        await app.DrawerMenuAsync(renamed, "Favorite");
+        await app.DrawerMenuAsync(renamed, "Favourite");
         await AppDriver.WaitAsync(() => Starred(renamed) == false, Short, "the star goes");
         await AppDriver.WaitAsync(() => JumpListHolds(renamed) == false, Short, "and the taskbar menu drops it");
     }
@@ -14528,7 +14532,16 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("pw", "sshtest", "password"));
+        // Two with one address: typed below, it opens neither of them.
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
+        {
+            version = 2,
+            sessions = new[]
+            {
+                new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+                new { name = "twin", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
+            },
+        }));
         AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the app to open the drawer");
@@ -14720,15 +14733,17 @@ public sealed partial class AcceptanceTests
         StringAssert.StartsWith(app.FindDataItem("two (2)")!.Current.HelpText, "imported as 'two (2)'", "the rename is noted");
         StringAssert.Contains(app.Text("ImportGlobalNotes"), "Match blocks are not imported");
         Assert.AreEqual("ssh config", app.Value("ImportFolderField"));
-        Assert.IsTrue(app.FindButton("Import 4 sessions") is not null);
+        Assert.IsTrue(app.FindButton("Import 4 Sessions") is not null);
         CollectionAssert.AreEqual(configBytes, File.ReadAllBytes(app.ConfigPath));
 
-        // Escape in the folder field keeps the sheet; Escape on the list closes it.
+        // Escape closes the sheet from the folder field too, and imports nothing; opened again, it reads the file again.
         app.Get("ImportFolderField").SetFocus();
         await app.WaitFocusAsync("ImportFolderField", "the folder field");
         await app.EscapeAsync();
-        await AppDriver.PauseAsync(300);
-        Assert.IsTrue(app.IsShown("ImportSheet"), "Escape in a field keeps the sheet");
+        await AppDriver.WaitAsync(() => !app.IsShown("ImportSheet"), Short, "Escape in a field closes the sheet");
+        Assert.AreEqual(existing, File.ReadAllText(app.SessionsPath), "Escape imports nothing");
+        await app.OpenImportAsync();
+        await AppDriver.WaitAsync(() => app.FindButton("Import 4 Sessions") is not null, Short, "the preview again");
         Assert.AreEqual(6, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem)).Count);
@@ -14751,7 +14766,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.IsShown("ImportList"), Short, "the second preview");
         Assert.AreEqual(ToggleState.Off, app.CheckBoxState("Import jump"));
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
-        StringAssert.Contains(app.Text("ImportSessionsButton"), "Import 0 sessions");
+        StringAssert.Contains(app.Text("ImportSessionsButton"), "Import 0 Sessions");
         app.Invoke("ImportCancelButton");
         await AppDriver.WaitAsync(() => !app.IsShown("ImportList"), Short, "cancel");
 
@@ -14792,7 +14807,7 @@ public sealed partial class AcceptanceTests
                 Toggle(app, part);
             }
 
-            Assert.IsNotNull(app.FindButton("Export 3 sessions…"), "every session starts ticked");
+            Assert.IsNotNull(app.FindButton("Export 3 Sessions…"), "every session starts ticked");
             AssertAllControlsNamed(app.Get("ExportSheet"));
 
             // Unticking a jump host says what the other session loses.
@@ -14803,7 +14818,7 @@ public sealed partial class AcceptanceTests
                     new PropertyCondition(AutomationElement.HelpTextProperty, "jump host web not exported")) is not null,
                 Short,
                 "the jump note, on the row's second line");
-            Assert.IsNotNull(app.FindButton("Export 2 sessions…"));
+            Assert.IsNotNull(app.FindButton("Export 2 Sessions…"));
             Toggle(app.FindCheckBox("Export web")!);
 
             AssertAllControlsNamed(app.Get("ExportSheet"));
@@ -14839,7 +14854,7 @@ public sealed partial class AcceptanceTests
 
             app.SetValue("ImportFilePassphraseField", "correct horse");
             app.Invoke("ImportDecryptButton");
-            await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "three sessions");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 3 Sessions") is not null, Short, "three sessions");
             Assert.AreEqual(string.Empty, app.Value("ImportFolderField"), "the sessions bring their folders");
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("web");
@@ -14855,7 +14870,7 @@ public sealed partial class AcceptanceTests
             // The same file again: everything is already saved.
             await OpenShhFileAsync(app, file);
             await DecryptAsync(app);
-            await AppDriver.WaitAsync(() => app.FindButton("Import 0 sessions") is not null, Short, "nothing new");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 0 Sessions") is not null, Short, "nothing new");
             Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
             app.Invoke("ImportCancelButton");
         }
@@ -14880,7 +14895,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.IsShown("ImportPassphraseField"), Short, "the old file's passphrase asks");
             Assert.IsFalse(app.IsShown("ImportDecryptRow"), "a version 2 file is not sealed");
             LayoutTests.AssertPasswordsLabel(app, "ImportSheet", "ImportPasswordsCheck", "import");
-            Assert.IsNotNull(app.FindButton("Import 1 session"));
+            Assert.IsNotNull(app.FindButton("Import 1 Session"));
             app.SetValue("ImportPassphraseField", "correct horse");
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("old");
@@ -14888,7 +14903,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("old-secret-1", app.SavedPassword("bmr@old.lan"));
 
             await OpenShhFileAsync(app, plainFile);
-            await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "plain rows");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 1 Session") is not null, Short, "plain rows");
             Assert.IsFalse(app.IsShown("ImportPassphraseField"), "a plain file asks no passphrase");
             Assert.IsFalse(app.IsShown("ImportDecryptRow"), "a plain file is not sealed");
             Assert.IsTrue(app.Get("ImportSessionsButton").Current.IsEnabled);
@@ -15187,7 +15202,7 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
             Assert.AreEqual("PuTTY", app.ComboSelection("ImportSourceCombo"), "the notice opened Import on its source");
-            await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one ssh session");
+            await AppDriver.WaitAsync(() => app.FindButton("Import 1 Session") is not null, Short, "one ssh session");
             Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import my web"));
             Assert.IsFalse(app.FindCheckBox("Import router")!.Current.IsEnabled, "telnet is refused");
             Assert.AreEqual("telnet session, not ssh", app.FindDataItem("router")!.Current.HelpText);
@@ -15255,7 +15270,7 @@ public sealed partial class AcceptanceTests
         await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
         app.SelectCombo("ImportSourceCombo", "SecureCRT");
-        await AppDriver.WaitAsync(() => app.FindButton("Import 3 sessions") is not null, Short, "two ssh and one rdp session");
+        await AppDriver.WaitAsync(() => app.FindButton("Import 3 Sessions") is not null, Short, "two ssh and one rdp session");
         Assert.IsTrue(app.FindCheckBox("Import desktop")!.Current.IsEnabled, "RDP imports too");
         Assert.IsNull(app.FindCheckBox("Import Default"), "SecureCRT's default session is not offered");
         Assert.IsTrue(app.IsShown("ImportBrowseButton"), "another Config folder can be picked");
@@ -15346,7 +15361,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(app.SessionsPath, many);
         File.WriteAllText(app.ConfigPath, config);
         await app.OpenImportAsync();
-        await AppDriver.WaitAsync(() => app.FindButton("Import 10 sessions") is not null, Short, "ten selected");
+        await AppDriver.WaitAsync(() => app.FindButton("Import 10 Sessions") is not null, Short, "ten selected");
         Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
         StringAssert.Contains(app.Text("ImportMessage"), "2,000 saved sessions is the limit");
     }
@@ -17533,8 +17548,8 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the password reconnects");
     }
     /// <summary>
-    /// New key… opens again after Settings was closed with its × over the new
-    /// key box (D24 review: the box's field stayed set and New key… did nothing
+    /// New Key… opens again after Settings was closed with its × over the new
+    /// key box (D24 review: the box's field stayed set and New Key… did nothing
     /// until the app restarted; Settings' window and page are kept between opens).
     /// </summary>
     [TestMethod]
@@ -17553,7 +17568,7 @@ public sealed partial class AcceptanceTests
             await app.OpenSettingsAsync();
             app.Invoke("SettingsPageConnections");
             await AppDriver.WaitAsync(() => app.IsShown("AgentKeyField"), Short, "the agent keys card");
-            app.SelectCombo("AgentKeyField", "New key…");
+            app.SelectCombo("AgentKeyField", "New Key…");
             await AppDriver.WaitAsync(
                 () => app.IsShown("NewKeyName"),
                 Short,
@@ -17581,9 +17596,9 @@ public sealed partial class AcceptanceTests
         CollectionAssert.Contains(app.ComboItems("KeyPathField"), "~/.ssh/id_rsa");
         CollectionAssert.DoesNotContain(app.ComboItems("KeyPathField"), "~/.ssh/id_ed25519.pub");
 
-        // New key… is last and makes a key in ~/.ssh, picked at once (PLAN.md 2.3).
-        Assert.AreEqual("New key…", app.ComboItems("KeyPathField")[^1], "New key… is last");
-        app.SelectCombo("KeyPathField", "New key…");
+        // New Key… is last and makes a key in ~/.ssh, picked at once (PLAN.md 2.3).
+        Assert.AreEqual("New Key…", app.ComboItems("KeyPathField")[^1], "New Key… is last");
+        app.SelectCombo("KeyPathField", "New Key…");
         await AppDriver.WaitAsync(() => app.IsShown("NewKeyName"), Short, "the new key box");
         Assert.AreEqual("id_ed25519_2", app.Value("NewKeyName"), "the first free name");
         app.SetValue("NewKeyPassphrase", "one");
@@ -17595,7 +17610,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("NewKeyMake");
         await AppDriver.WaitAsync(() => app.IsShown("KeyPathField") && !app.IsShown("NewKeyName"), Short, "back on the form");
         Assert.AreEqual("~/.ssh/id_ed25519_2", app.ComboSelection("KeyPathField"), "the new key is picked");
-        Assert.AreEqual("New key…", app.ComboItems("KeyPathField")[^1], "New key… stays last");
+        Assert.AreEqual("New Key…", app.ComboItems("KeyPathField")[^1], "New Key… stays last");
         Assert.AreEqual("ssh-ed25519", File.ReadAllText(Path.Combine(keyDir, "id_ed25519_2.pub")).Split(' ')[0], "its .pub beside it");
         _ = new Renci.SshNet.PrivateKeyFile(Path.Combine(keyDir, "id_ed25519_2"), "one");
 
@@ -17666,7 +17681,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("InstallKeyInstall");
             await AppDriver.WaitAsync(() => app.Text("InstallKeyMessage") == "pick a key file", Short, "default is no file");
 
-            app.SelectCombo("InstallKeyField", "New key…");
+            app.SelectCombo("InstallKeyField", "New Key…");
             await AppDriver.WaitAsync(() => app.IsShown("NewKeyName"), Short, "the new key box in the install box");
             Assert.AreEqual("id_ed25519", app.Value("NewKeyName"));
             app.Invoke("NewKeyMake");
@@ -17678,7 +17693,7 @@ public sealed partial class AcceptanceTests
                 () => app.Text("InstallKeyMessage") == $"added to sshtestkeys@{FixtureHost.Address}'s authorized_keys",
                 TimeSpan.FromSeconds(15),
                 "the key added");
-            Assert.AreEqual("Use key for inst", app.Get("InstallKeyUse").Current.Name, "a saved password session may switch");
+            Assert.AreEqual("Use Key for inst", app.Get("InstallKeyUse").Current.Name, "a saved password session may switch");
             app.Invoke("InstallKeyUse");
             await AppDriver.WaitAsync(() => app.Find("InstallKeyDialog") is null, Short, "Use key closes the box");
             using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
@@ -17881,11 +17896,12 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("MessageLine") == "port must be 1–65535", Short, "the bad port");
         Assert.AreEqual(before, File.ReadAllText(app.SessionsPath), "invalid edits are not written");
 
-        // New Session in the drawer's folder, saved there; a taken name is refused.
+        // New Session in the picked row's folder, saved there; a taken name is refused.
         await app.ShowDrawerAsync();
+        ((SelectionItemPattern)app.DrawerFolderRow("home")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         app.Invoke("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
-        Assert.AreEqual("home", app.Value("FormFolder"), "the selected session's folder");
+        Assert.AreEqual("home", app.Value("FormFolder"), "the picked folder");
         Assert.AreEqual(string.Empty, app.Value("TargetField"), "the form is empty");
         app.SetValue("TargetField", "inner.lan");
         app.SetValue("FormName", "nas");
@@ -18181,7 +18197,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
-        Assert.AreEqual("Copy|Paste|Select All|Find…|Send Command|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings|About|Exit",
+        Assert.AreEqual("Copy|Paste|Select All|Find…|Send Command|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit",
             string.Join('|', items), "a local tab's menu has no Files, Forwards or Install Public Key");
         await CloseTabMenuAsync(app, menu);
         await term.TypeAsync("exit 3"); await term.EnterAsync();

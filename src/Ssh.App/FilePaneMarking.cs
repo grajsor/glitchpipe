@@ -35,6 +35,9 @@ public partial class FilePane
     /// <summary>True while rows are painted: the tab hears of them once, not once per row.</summary>
     private bool _painting;
 
+    /// <summary>A right click marked a row (false), or the button was held and opened the menu (true).</summary>
+    internal event Action<bool>? RightUsed;
+
     private void InitMarking()
     {
         _markHold.Tick += (_, _) => HoldMark();
@@ -292,7 +295,8 @@ public partial class FilePane
             return;
         }
 
-        if (_markLast < 0 && !row.IsUp)
+        bool click = _markLast < 0 && !row.IsUp;
+        if (click)
         {
             PaintTo(_markFrom);
         }
@@ -304,6 +308,10 @@ public partial class FilePane
         }
 
         CloseEmptyFilter();
+        if (click && _markOn)
+        {
+            RightUsed?.Invoke(false);
+        }
     }
 
     private void List_LostMouseCapture(object sender, MouseEventArgs e)
@@ -333,6 +341,7 @@ public partial class FilePane
         RowMenu.CustomPopupPlacementCallback = PlaceHeldMenu;
         RowMenu.Placement = PlacementMode.Custom;
         RowMenu.IsOpen = true;
+        RightUsed?.Invoke(true);
     }
 
     /// <summary>

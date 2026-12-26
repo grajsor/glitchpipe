@@ -8,7 +8,7 @@
              Background="Transparent"
              PreviewKeyDown="SessionView_PreviewKeyDown"
              automation:AutomationProperties.AutomationId="TabSurface">
-    <Grid x:Name="Surface" SizeChanged="SaveOffer_Room">
+    <Grid x:Name="Surface" SizeChanged="Surface_SizeChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -93,11 +93,11 @@
                                                        VerticalAlignment="Center"
                                                        automation:AutomationProperties.AutomationId="HostKeyState" />
                                             <Button x:Name="ForgetHostKeysButton"
-                                                    Content="Forget host keys"
+                                                    Content="Forget Host Keys"
                                                     Style="{StaticResource Button.Small}"
                                                     Margin="8,0,0,0"
                                                     Click="ForgetHostKeysButton_Click"
-                                                    automation:AutomationProperties.Name="Forget host keys"
+                                                    automation:AutomationProperties.Name="Forget Host Keys"
                                                     automation:AutomationProperties.AutomationId="ForgetHostKeysButton" />
                                         </StackPanel>
                                         <DockPanel Style="{StaticResource FormRow}">
@@ -182,20 +182,20 @@
                                                        VerticalAlignment="Center"
                                                        automation:AutomationProperties.AutomationId="PasswordState" />
                                             <Button x:Name="ForgetPasswordButton"
-                                                    Content="Forget saved password"
+                                                    Content="Forget Saved Password"
                                                     Style="{StaticResource Button.Small}"
                                                     Margin="8,0,0,0"
                                                     Visibility="Collapsed"
                                                     Click="ForgetPasswordButton_Click"
-                                                    automation:AutomationProperties.Name="Forget saved password"
+                                                    automation:AutomationProperties.Name="Forget Saved Password"
                                                     automation:AutomationProperties.AutomationId="ForgetPasswordButton" />
                                             <Button x:Name="AskAgainButton"
-                                                    Content="ask again"
+                                                    Content="Ask Again"
                                                     Style="{StaticResource Button.Small}"
                                                     Margin="8,0,0,0"
                                                     Visibility="Collapsed"
                                                     Click="AskAgainButton_Click"
-                                                    automation:AutomationProperties.Name="ask again"
+                                                    automation:AutomationProperties.Name="Ask Again"
                                                     automation:AutomationProperties.AutomationId="AskAgainButton" />
                                         </StackPanel>
                                         <DockPanel x:Name="KeyRow" Style="{StaticResource FormRow}">
@@ -399,7 +399,7 @@
                                                              automation:AutomationProperties.AutomationId="WakeMacField" />
                                                     <Button x:Name="WakeLookupButton"
                                                             Grid.Column="1"
-                                                            Content="Look up"
+                                                            Content="Look Up"
                                                             Style="{StaticResource Button.Small}"
                                                             Margin="8,0,0,0"
                                                             Click="WakeLookupButton_Click"
@@ -448,17 +448,41 @@
                                                              Width="{StaticResource NameWidth}"
                                                              HorizontalAlignment="Left"
                                                              ToolTip="socks5://host:1080, socks4://host:1080 or http://[user@]host:3128; empty connects directly"
+                                                             TextChanged="ProxyField_TextChanged"
                                                              automation:AutomationProperties.Name="Proxy"
                                                              automation:AutomationProperties.AutomationId="ProxyField" />
                                                 </DockPanel>
                                                 <DockPanel Style="{StaticResource FormRow}">
                                                     <TextBlock Text="proxy password" Style="{StaticResource FormLabel}" />
-                                                    <PasswordBox x:Name="ProxyPasswordField"
-                                                                 Width="{StaticResource NameWidth}"
-                                                                 HorizontalAlignment="Left"
-                                                                 ToolTip="only for a proxy with a user; Save keeps it in Windows Credential Manager"
-                                                                 automation:AutomationProperties.Name="Proxy password"
-                                                                 automation:AutomationProperties.AutomationId="ProxyPasswordField" />
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Grid>
+                                                            <PasswordBox x:Name="ProxyPasswordField"
+                                                                         Width="{StaticResource NameWidth}"
+                                                                         ToolTip="only for a proxy with a user; Save keeps it in Windows Credential Manager"
+                                                                         PasswordChanged="ProxyPasswordField_PasswordChanged"
+                                                                         automation:AutomationProperties.Name="Proxy password"
+                                                                         automation:AutomationProperties.AutomationId="ProxyPasswordField" />
+                                                            <TextBlock x:Name="ProxyPasswordHint"
+                                                                       Margin="8,0,0,0"
+                                                                       VerticalAlignment="Center"
+                                                                       Text="saved · leave empty to use it"
+                                                                       Foreground="{StaticResource Dim}"
+                                                                       FontSize="12"
+                                                                       IsHitTestVisible="False"
+                                                                       Visibility="Collapsed"
+                                                                       automation:AutomationProperties.AutomationId="ProxyPasswordHint" />
+                                                        </Grid>
+                                                        <Button x:Name="ForgetProxyPasswordButton"
+                                                                Content="Forget"
+                                                                Style="{StaticResource Button.Small}"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="Collapsed"
+                                                                ToolTip="the saved password is used by every session with this proxy"
+                                                                Click="ForgetProxyPasswordButton_Click"
+                                                                automation:AutomationProperties.Name="Forget saved proxy password"
+                                                                automation:AutomationProperties.AutomationId="ForgetProxyPasswordButton" />
+                                                    </StackPanel>
                                                 </DockPanel>
                                             </StackPanel>
                                         </StackPanel>
@@ -479,12 +503,12 @@
                                                                    Margin="0,0,0,0"
                                                                    automation:AutomationProperties.AutomationId="FormForwardsNone" />
                                                         <Button x:Name="EditForwardsButton"
-                                                                Content="Edit forwards…"
+                                                                Content="Edit Forwards…"
                                                                 Style="{StaticResource Button.Small}"
                                                                 HorizontalAlignment="Left"
                                                                 Margin="0,6,0,0"
                                                                 Click="EditForwardsButton_Click"
-                                                                automation:AutomationProperties.Name="Edit forwards"
+                                                                automation:AutomationProperties.Name="Edit Forwards"
                                                                 automation:AutomationProperties.AutomationId="EditForwardsButton" />
                                                         <TextBlock x:Name="ForwardsExposure"
                                                                    Style="{StaticResource FieldWarning}"
@@ -825,6 +849,7 @@
             <local:ViewerFindRow x:Name="FindBar"
                                  Grid.Column="0"
                                  PreviewKeyDown="FindBar_PreviewKeyDown"
+                                 SizeChanged="FindBar_SizeChanged"
                                  VerticalAlignment="Center"
                                  Visibility="Collapsed">
                 <TextBox x:Name="FindField"
@@ -905,11 +930,11 @@
                         automation:AutomationProperties.Name="Save password"
                         automation:AutomationProperties.AutomationId="SaveOfferSave" />
                 <Button x:Name="SaveOfferNotNow"
-                        Content="Not now"
+                        Content="Not Now"
                         Style="{StaticResource Button.Bar}"
                         Margin="6,0,0,0"
                         Click="SaveOfferNotNow_Click"
-                        automation:AutomationProperties.Name="Not now"
+                        automation:AutomationProperties.Name="Not Now"
                         automation:AutomationProperties.AutomationId="SaveOfferNotNow" />
                 <Button x:Name="SaveOfferNever"
                         Content="Never"
@@ -937,6 +962,13 @@
                         Click="StatusEditSession_Click"
                         automation:AutomationProperties.Name="Edit Session"
                         automation:AutomationProperties.AutomationId="StatusEditSession" />
+                <Button x:Name="StatusStop"
+                        Content="Stop"
+                        Style="{StaticResource Button.Bar}"
+                        Margin="6,0,0,0"
+                        Click="StatusStop_Click"
+                        automation:AutomationProperties.Name="Stop reconnecting"
+                        automation:AutomationProperties.AutomationId="StatusStop" />
             </StackPanel>
             <Button x:Name="CancelConnectButton"
                     Grid.Column="2"

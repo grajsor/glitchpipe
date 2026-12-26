@@ -740,6 +740,7 @@ public partial class FilePane : UserControl
         _builtSide = Side;
         _builtSort = _sort;
         _builtDescending = _descending;
+        ShowSort();
 
         // The strip goes with its folder, and the keyboard from its field to the list.
         bool hadFocus = List.IsKeyboardFocusWithin || (!sameFolder && FilterHasKeyboard);
@@ -1548,10 +1549,10 @@ public partial class FilePane : UserControl
 
                 item.IsEnabled = item.Header switch
                 {
-                    "Copy" or "Move" or "Rename" or "Delete" or "Copy Name" or "Name to Command Line" => selected,
-                    "Permissions" => selected && Side is RemoteFiles,
+                    "Copy…" or "Move…" or "Rename…" or "Delete" or "Copy Name" or "Name to Command Line" => selected,
+                    "Permissions…" => selected && Side is RemoteFiles,
                     "View" or "Edit" => _menuRow is { Kind: FileKind.File or FileKind.Link },
-                    "New Folder" or "New File" => !drives,
+                    "New Folder…" or "New File…" => !drives,
                     _ => item.IsEnabled,
                 };
             }
@@ -1645,10 +1646,34 @@ public partial class FilePane : UserControl
 
     private void SideLabel_Click(object sender, RoutedEventArgs e)
     {
+        OpenSideMenu();
+        e.Handled = true;
+    }
+
+    private void OpenSideMenu()
+    {
         SideMenu.PlacementTarget = SideLabel;
         SideMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SideMenu.IsOpen = true;
-        e.Handled = true;
+    }
+
+    /// <summary>The menu by its key: on the place the pane shows, from where the arrows go on (PLAN.md 7.1).</summary>
+    internal void OpenSideMenuByKey()
+    {
+        // Before the menu, as for the favourites: the command line's window would take its keys.
+        KeepKeyboard();
+        OpenSideMenu();
+        SideMenu.UpdateLayout();
+        MenuItem[] places = [.. SideMenu.Items.OfType<MenuItem>()];
+        _ = (Array.Find(places, place => place.IsChecked) ?? places[0]).Focus();
+    }
+
+    /// <summary>The tooltip names the key as the Keyboard page has it when it opens.</summary>
+    private void SideLabel_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        string key = AppSettings.Current.KeyMap.Text(
+            ReferenceEquals(Owner?.RightPane, this) ? KeyCommand.FileRightSide : KeyCommand.FileLeftSide);
+        SideLabel.ToolTip = key.Length > 0 ? $"drives and server · {key}" : "drives and server";
     }
 
     private void StarButton_Click(object sender, RoutedEventArgs e)
@@ -1700,6 +1725,17 @@ public partial class FilePane : UserControl
         }
     }
 
+    /// <summary>Home and End, which WPF's menus do not know: the first drive, and the server as the last.</summary>
+    private void SideMenu_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Home or Key.End)
+        {
+            e.Handled = true;
+            MenuItem[] places = [.. SideMenu.Items.OfType<MenuItem>()];
+            _ = places[e.Key == Key.End ? ^1 : 0].Focus();
+        }
+    }
+
     private async Task AskDriveAsync(MenuItem item, TextBlock name, string letter, string root)
     {
         DriveNote note = await LocalDrives.AskAsync(root).ConfigureAwait(true);
@@ -1721,6 +1757,7 @@ public partial class FilePane : UserControl
 
     private void SideMenu_Closed(object sender, RoutedEventArgs e)
     {
+        MenuClosed?.Invoke();
         if (!_stopped)
         {
             TakeKeyboard();
@@ -1905,15 +1942,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        FileSort sort = column.Header?.ToString() switch
-        {
-            "size" => FileSort.Size,
-            "permissions" => FileSort.Permissions,
-            "owner" => FileSort.Owner,
-            "group" => FileSort.Group,
-            "changed" => FileSort.Changed,
-            _ => FileSort.Name,
-        };
+        FileSort sort = SortOf(column);
         _descending = sort == _sort ? !_descending : false;
         _sort = sort;
         await ReloadAsync().ConfigureAwait(true);
