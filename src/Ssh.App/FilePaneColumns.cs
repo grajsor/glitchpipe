@@ -117,7 +117,7 @@ public partial class FilePane
     /// <summary>A cell's tooltip is its whole text: not for one that can be read as it is.</summary>
     private void Cell_ToolTipOpening(object sender, ToolTipEventArgs e) => e.Handled = sender is TextBlock cell && !IsCut(cell);
 
-    private static bool IsCut(TextBlock cell)
+    internal static bool IsCut(TextBlock cell)
     {
         // A text block of its own, measured as WPF lays the cell out: a FormattedText comes out a few pixels short.
         var whole = new TextBlock

@@ -154,7 +154,9 @@ The form's authentication `method` is one of:
   `ssh-rsa`; certificates the agent holds go first. Messages: `no SSH agent
   at \\.\pipe\… · start the OpenSSH Authentication Agent, or set
   SSH_AUTH_SOCK`, `the SSH agent has no keys · add one with ssh-add`,
-  `authentication failed: the server refused every key in the agent`, `the
+  `authentication failed: the server refused every key in the agent · add your public
+  key to ~/.ssh/authorized_keys there, or set the session to password` (the password only
+  when the server takes one; the login does not go on to it by itself), `the
   SSH agent did not sign · …`. The agent's pipe is only ever read off the UI
   thread, and it cannot block a connect forever: listing keys has a 5 s
   deadline and a signature 60 s (a Pageant confirmation may be waiting), after
@@ -267,8 +269,12 @@ The form's authentication `method` is one of:
    server's own questions (the user, 2026-12-24): the tab asks in its terminal, and the
    form switches to password and says `no default key in ~/.ssh (id_rsa, id_ecdsa,
    id_ed25519) · enter the password`. If the server takes no password either, the
-   message says both;
+   message says both, and `to use your SSH agent's keys, set the session to agent`;
 4. if the server refuses them all, the message names every key offered.
+
+A refused key that the login does not go on from says what to do: `… · add your public
+key to ~/.ssh/authorized_keys there`, and `, or set the session to password` when the
+server takes one.
 
 **A refused key falls back to the password,** like ssh(1), when the server
 still lists `password` or `keyboard-interactive`. In the connection dialog the
@@ -2090,7 +2096,8 @@ it, so a stray click never loses the preview. It follows the window when it
 moves or resizes and hides while the window is minimized; one that ends
   meanwhile stays closed. After it closes, a
 finished import shows its result as a message (the information icon, the
-heading `imported N session(s)` and what else changed, one line each, and
+heading `imported N session(s)`, with ` · 1 replaced` when one took the file's
+settings, and what else changed, one line each, and
 `OK`); OK, Escape or × reloads the drawer and opens it. A cancelled one just
 reopens the drawer.
 
@@ -2106,17 +2113,75 @@ written when it is shown, so it is offered once; nothing is imported without
 the sheet's `Import N sessions`. A sessions file, even an empty or
 unreadable one, means no offer.
 
-- **Clashes:** a name already saved with the same host, port, user, auth and
-  key (the folder aside) is `already saved` and starts unchecked; so is a
-  numbered copy of it from an earlier import (`already saved as 'db (2)'`).
-  Any other clash, with a saved session or an earlier row, is imported as
-  `name (2)` (`imported as 'db (2)'`), and a jump host in the same import
-  follows the rename, also to its copy already saved (`already saved as
-  'bastion (2)'`). A jump host not in the import is noted: `jump host bastion
-  not in this import · the saved one is used` when a session of that name is
-  saved, `jump host bastion not in this import or saved here` when none is; a
-  jump host that is an RDP session, saved or imported, is refused (`jump host
-  must be an ssh session`).
+- **The preview** has a row for each session: a box, its name, folder, host,
+  port, user, auth and key, and on a second line under them what there is to say
+  about it. For a new one that is first what it does by itself or hands over
+  (Notes, below), then the notes; for a refused one the reason comes first. An `already saved` one
+  says what the session would do only while it is ticked. The notes follow the ticks.
+  A source with nothing to offer says why where the rows would be, not only under the
+  table. The table is never lower than four rows: the notes under it scroll before that.
+- **Ticks:** the box in the table's header (`all sessions`) is about the new
+  sessions only. It ticks them all, or unticks them all when all are ticked, and shows on, off or in
+  between for them. A row that would put the file's settings over a saved
+  session's is ticked by hand, with its box or Space, never by that one. Space on a
+  row ticks or unticks all selected rows, as it does the one with the keyboard, or, when that one cannot be ticked, the first of them that can.
+- **The action says what a click does:** `Import 3 sessions`, or `Import 3
+  sessions · 1 replaced` when one of them is already saved and takes the file's settings
+  (`Import Profile · 1 replaced` with a profile part). With no session
+  ticked it brings the passwords the file has for sessions that are already
+  saved and have none here: `Import 2 passwords`. In a version 1 or 2 file
+  they are only known after the passphrase: `Import passwords`. The result then says
+  `imported the passwords`, or `no password imported` when none was saved.
+  It is off with nothing to import and when more than 2,000 sessions would be saved (4.1).
+- **When the saved sessions changed** while the sheet was open, a click writes
+  nothing. It plans the rows again next to the sessions there are now, off the UI thread as at first
+  (`reading the saved sessions…`), with the ticks
+  as they were (a row that has become new, already saved or refused starts as such a row does), and
+  says `the saved sessions changed · look at the preview again`. What was
+  decrypted, the folder and the passphrase stay, and the next click imports.
+- **Clashes:** a name already saved with the same protocol, host, port and user
+  is `already saved` and starts unchecked; so is a numbered copy of it from an
+  earlier import (`already saved as 'db (2)'`, and `db (3)` is the copy of a
+  `db (2)` in the file), so the same file again adds nothing, twins in it aside.
+  A numbered name in a source that is no export file is also the saved one
+  without the number. With several of them here, an identical one comes before
+  one that differs. Any other clash, with a saved session or an earlier row, is
+  imported as `name (2)` (`imported as 'db (2)'`), the first number that no
+  saved session, no other one in the file and no jump host of either has, and a
+  jump host in the same import follows the rename, also to its copy already
+  saved (`already saved as 'bastion (2)'`).
+- **Already saved, but different:** the row says in what: `already saved · the
+  file's has another jump host, forwards`, `… another login, another key`, `… no
+  jump host`, `… no proxy` (`the source's` for one that is no export file). A key path is compared as the file
+  it names: `~/.ssh/id` is the same key as its full path. It cannot be ticked when nothing differs; else it can, starts
+  unticked, and importing it puts the file's settings over the saved ones. The
+  name, folder, colour, startup, favourite and own window here stay. An export file
+  holds whole sessions, so what is empty in it counts; another source has only
+  some of the settings, and what it does not say stays and does not differ.
+- **Jump hosts** follow what is really imported: the notes are for the rows
+  ticked at the moment, and the import does the same. A jump host whose row is
+  not imported, or that is not in the file, is the saved session of that name,
+  noted `jump host bastion not in this import · the saved one is used`; with no
+  such session, `jump host bastion not in this import or saved here`. When one
+  on the way is already saved, not ticked, and goes another way than the file's,
+  the row says `jump host inner is the saved one here · it goes another way than
+  the file's`. A way is the address and port of each jump host (2.4), then the
+  session's own proxy without its user (a jump host's own is not used, 3.9): another name for the same
+  computer, or another user on it, is no other way. A source's own note names
+  the jump host that is really used (`goes through jump host bastion (2)`). Layouts follow the same names. One that cannot work is noted in the words the
+  connection would say (3.9): no user, a loop, more than 4 in a chain. A jump
+  host that is an RDP session, saved or imported, is refused (`jump host must
+  be an ssh session`), and so is an RDP session with a name that a session here
+  has as its jump host (`x here uses this name as its jump host`). A new ssh session with such a name, which
+  is none's here until now, says `becomes the jump host of prod here`.
+- **Startup:** imported startup sessions open after the ones here, and the
+  active tab after startup stays the one marked here.
+- **Characters that do not show**, or that turn the direction of the text, in
+  a name, folder, host, user, jump host or proxy make a refused row, which
+  shows them: `host has characters that do not show or turn the text around:
+  h\u202E.moc`. A joiner or one variation selector after a character beyond ASCII,
+  or a joiner after that selector, is none of them, nor the selector of a keycap: emoji and some scripts are
+  written with them.
 - **Folder field:** the folder for sessions that come without one; a session
   that brings its folder keeps it.
 - **Notes:** a key file that does not exist on this machine is noted (`key not
@@ -2126,21 +2191,28 @@ unreadable one, means no offer.
   `key path not supported: …`. SecureCRT's own key lookup notes a device path
   as `SecureCRT key path not supported: …`, and a `~/.ssh/config` `Include`
   that is a network or device path is not followed and is noted `include not
-  followed: …`.
-  What a session does by itself once saved is noted too, since a file from
-  someone else can set any of it: `connects at every start`, `forwards the
-  agent` (`forwards every agent key`), `runs commands after login`, `opens port
-  forwards`, `goes through proxy …`, `forwards X11`, `wakes a host`, `delegates
-  the Kerberos ticket` and, for RDP, `shares this PC's drives, printers or smart cards`. A session that wakes
+  followed: …`. A mapped drive counts as local in all of these.
+  What a session does by itself or hands over once saved is named too, before
+  the other notes, since a file from someone else can set any of it: `connects
+  at every start`, `forwards the agent` (`forwards every agent key`),
+  `delegates the Kerberos ticket`, `runs commands after login`, `opens port
+  forwards` (ones that listen on this PC, for this PC), `opens ports here for
+  your network`, `opens ports on the server that lead back here`, `goes
+  through proxy …`, `forwards X11`, `sets environment variables`, `logs to a
+  file`, `wakes a host` and, for RDP, `shares this PC's drives` and `shares
+  smart cards` (the clipboard and printers are on by default and not named).
+  Saved commands, which only the tab menu sends, are `brings 3 saved
+  commands`. A session that wakes
   a host the wake program would not be given (3.14) is refused: `the host has
   characters no host name has`.
 
 The sheet opens before it scans. Its message line says `reading ~/.ssh/config…`,
 `reading PuTTY…` or `reading SecureCRT…` while the read and plan run off the
 UI thread, and the import action stays off; Cancel or Escape drops the late
-result. SecureCRT enumeration skips inaccessible folders and reparse points,
-stops at 16 levels, and skips files over 1 MiB with one `some SecureCRT files
-could not be read · skipped` note.
+result. SecureCRT enumeration skips reparse points, stops at 16 levels, and
+skips folders it cannot read and files over 1 MiB with one `some SecureCRT files
+could not be read · skipped` note. A SecureCRT file or a PuTTY session that cannot
+be read is a refused row, `could not read: …`, a SecureCRT one with that note too.
 
 #### `~/.ssh/config`
 
@@ -2148,34 +2220,63 @@ could not be read · skipped` note.
 
 - **Parsing follows `ssh_config(5)`:** `keyword value` or `keyword=value`,
   any case, quotes, comments, CRLF, BOM; `Host` patterns with `*`, `?` and
-  `!`; for each concrete alias every block applies in file order and the
-  **first** value wins, as `ssh -G`.
-- **Read:** `HostName`, `User`, `Port`, the first `IdentityFile`; tokens `%h`,
-  `%%` (and `~`, `%d`, `%u`, `%r` in `IdentityFile`); `Include` with globs,
-  relative to `~/.ssh`, 16 levels deep, missing files ignored.
+  `!`, compared with their case; a quoted value is one word; for each concrete
+  alias every block applies in file order and the **first** value wins, as
+  `ssh -G`. An `Include` inside a `Host` block counts only for the hosts of that
+  block, one inside a `Match` block not at all; a name that stands only in such a
+  file, under a block that is not for it, is not offered. Two names that differ
+  only in case are two hosts to ssh and one name here: the later one gets a free
+  name (`imported as 'gw (2)'`), and the jump hosts that are spelled like it follow; when
+  it is the same session it is offered once.
+- **Read:** `HostName`, `User`, `Port`, the first `IdentityFile` (a `~/` at its
+  start is kept as typed, `${NAME}` becomes `%NAME%`, `none` names no key); tokens
+  `%h`, `%%` (and `%d`, `%u`, `%r` in `IdentityFile`); `Include` with globs, in
+  folder names too (there a folder that is a link is left out), in ssh's order
+  (by the full path, capitals first) and without names that start with a dot
+  unless the pattern does, relative to
+  `~/.ssh`, 16 levels deep, missing files ignored; one that cannot be read is
+  noted `could not read <path>`. When the config itself cannot be read the notes
+  say why, and without a host in it `no hosts in ~/.ssh/config`.
 - **Options imported:** `LocalForward`, `RemoteForward` and `DynamicForward`
   become the app's own lines (`L 127.0.0.1:8080:web:80`, `R …`, `D …`; every
-  occurrence counts; a Unix socket or bad port is noted
-  `forward not imported: <line>`); `ServerAliveInterval` (clamped to the
-  setting's maximum; `0` is keepalive off), `Compression`, `SetEnv` (every
-  occurrence), `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note;
+  occurrence counts, an exact repeat once; a bind address `*` is `0.0.0.0`; a Unix
+  socket or bad port is noted
+  `forward not imported: <line>`); `ServerAliveInterval` (`90` or `1m30s`, clamped to the
+  setting's maximum; `0` is keepalive off), `Compression` (without one, Settings'), `SetEnv` (the
+  first line that applies, as ssh), `ForwardAgent`, and `ForwardX11` → `localhost:0` with its note;
   `Compression`, `ForwardAgent` and `ForwardX11` count as on for `yes`, `true`,
   `on` or `1`, case ignored.
+- **Logging in:** ssh tries one method after the other, a session has one. It is `key` (2.3), which goes
+  on to the password by itself, also for a host that names no key and wherever `publickey` stands in
+  `PreferredAuthentications`. It is `password` when that list has `password` or `keyboard-interactive`
+  without `publickey`, with `PubkeyAuthentication no` and with `IdentityFile none`.
+  `kerberos` goes on to nothing: it is only for a host whose list
+  names `gssapi-with-mic` and none of those three, with
+  `GSSAPIAuthentication yes` and for a Windows user of a domain. The SSH agent is not asked and never
+  chosen; on a PC without a default key one line under the table says so: `no default key in ~/.ssh: 3 hosts that name
+  no key ask for the password · to use your SSH agent's keys, pick agent in the session`. A method other than `key` is noted with its reason: `PubkeyAuthentication no: password auth`,
+  `PreferredAuthentications: kerberos auth`.
 - **Not read:** `Match` blocks are skipped and reported once, so `Match exec`
   never runs. `ProxyJump` with one plain alias, or a chain as in 3.9, becomes the
-  session's jump host (`goes through jump host bastion`); `user@host:port`
-  forms and other chains stay a note. `StrictHostKeyChecking no`/`accept-new` is noted
+  session's jump host (`goes through jump host bastion`), and so does
+  `ProxyCommand ssh -W %h:%p bastion`; a jump host without a `Host` line of its own
+  comes along as a session, noted `named only as a jump host`. `user@host:port`
+  forms and other chains stay a note. Of `ProxyJump` and `ProxyCommand` the
+  first counts, and `none` is neither. `StrictHostKeyChecking no`/`accept-new` is noted
   `host key checking is always on`; `UserKnownHostsFile` is
   `known_hosts location not imported`; `ProxyCommand` is
   `ProxyCommand is not run`; a `CertificateFile` is
   `certificate file not imported · a <key>-cert.pub beside the key is used`.
+  Other settings that change a connection, such as `RemoteCommand`,
+  `HostKeyAlias`, `BindAddress` or `Ciphers`, are named in one note, as they
+  are written: `not imported: RemoteCommand, HostKeyAlias`; so is a
+  `GSSAPIAuthentication yes` that did not become `kerberos`. A name that stands
+  for every one of two or more hosts is said once, in the notes under the table:
+  `not imported, for every host: Ciphers, SendEnv`.
   Values the app would refuse make a row unselectable with the reason.
-- **Defaults:** no `User` is the Windows user name, no `Port` 22, no
-  `IdentityFile` `default`.
-- **Preview,** in place of the table and editor: one row per alias with a
-  checkbox, the resolved values and notes. A folder field (default
-  `ssh config`), then `Import N sessions` (off at 0 or past 2,000) and `Cancel`. The import is one
-  write.
+- **Defaults:** no `User` is the Windows user name (left empty, which means the
+  same, when that has a space), no `Port` 22, no `IdentityFile` `default`.
+- **Folder:** the field starts as `ssh config`. The import is one write.
 
 #### shh export file
 
@@ -2198,7 +2299,9 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `layouts.json`). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 1 and 2 files (passwords encrypted under `secrets`
   with PBKDF2-SHA256, or none) are still read; another format, a version above 4, a file over
   4 MiB or over 2,000 sessions, or an inner object that breaks a rule below is
-  refused whole; an invalid session is a refused row. The inner object is
+  refused whole; an invalid session is a refused row, and one with a value this
+  version cannot read says which: `session 12 (web-1): port is not a value this
+  version reads`. The inner object is
   refused with `the export file's parts do not match what it holds` when
   `parts` is missing, empty, has an unknown or repeated name, a member has no
   part or a listed part has no member, `passwords` is listed or present without
@@ -2226,8 +2329,14 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   saved passwords` (ticked) and a passphrase box. The passphrase is checked before
   anything is written: a wrong one (or a damaged file) imports nothing and
   asks again. Passwords go to Credential Manager only for imported password
-  sessions and their proxies, and never replace one already saved here
-  (`kept your saved password for …`).
+  sessions, those of the file that are already saved, and their proxies, and
+  never replace one already saved here (`kept your saved password for …`). When
+  the file has one that fits none of its sessions, ticked or not, the result says so:
+  `1 password in the file belongs to none of its sessions here` (one saved for the Windows user of another PC, for example).
+  A session whose way here (Jump hosts, above) is another one than in the file takes none, new or already saved: the same
+  address can be another computer there, and the login asks (2.4). When the file itself lacks a jump host on the way, only
+  an already saved one that differs in its jump host or proxy takes none, and one behind such a jump host. The result says `1 password in the file left out ·
+  its session here goes another way than the file's` (`2 passwords … · their sessions here go another way than the file's`).
 - **Importing a version 3 or 4 file:** the sheet asks for the passphrase first;
   nothing is written before the passphrase opens the file. A wrong passphrase (or a
   damaged file) says `wrong passphrase (or the file is damaged) · nothing was
@@ -2235,10 +2344,20 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   ticks: `everything` starts ticked, a part the file holds is ticked, a part it
   does not hold is unticked and greyed whatever `everything` says, and
   `passwords` is unavailable while `sessions` is unticked. The notes say what
-  changes: `SessionImport.SettingsNote` for settings names (`agentForwarding`,
-  `askBeforeAgentSigns` and `serverSetsClipboard` always named first and never
-  cut, at most six other names plus `and {k} more`), `keys` and `commands`
-  changes, and the layouts added, replaced or skipped at 50. `Import Profile`
+  changes: `SessionImport.SettingsNote` for settings names. `agentForwarding`,
+  `askBeforeAgentSigns`, `serverSetsClipboard`, `checkForUpdates`,
+  `updateInterval`, `editMultiLinePaste`, `rightClickPastes` and `logKeepDays`
+  come first, are never cut and have their new value (`askBeforeAgentSigns off`,
+  `logKeepDays 3: older logs go to the Recycle Bin`); then the lists that are
+  replaced (`renames: your 3 are replaced by 5`, the highlight lines the same
+  way); then at most six other names plus `and {k} more`. All names, of settings
+  and of layouts, are in the note's tooltip, one a line. `keys: your 2 are replaced by 4`. `commands` are merged by name: yours
+  stay, one of the same name gets the file's text and new ones are added, as
+  many as fit in 20 lines (`commands: 1 replaced, 3 added · your other 2 stay`).
+  Empty `commands`, `keys` and `renames` are not written into an export, and
+  change nothing when an older file has them. The layouts are named as added,
+  replaced or skipped at 50, more than three by the first two (`layouts: adds work,
+  home and 48 more`). `Import Profile`
   applies only the ticked parts, at once as a Settings save does, in this
   order: sessions (`SavedSessionStore.Save`, merging exactly as a session
   import does, with the file's colour for each imported folder that has none
@@ -2247,28 +2366,43 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   (`AppSettings.WithProfile` name by name through settings.json's own
   read-and-repair path, then `MainWindow.SettingsChanged`), and layouts
   (`SavedLayouts.Import`: a same-named layout replaced, a new one added up to
-  50, over 50 skipped as `layouts: at most 50 · {n} not imported`, over
+  50, over 50 skipped as `layouts: at most 50 · {n} not imported`, which the result says too, over
   256 KiB refused as `layouts: too large · yours kept`). Programs, local paths
   and `neverOfferSave` never travel. The result is `imported the profile` when
-  sessions are not ticked, else `imported {n} session(s)`, followed by the
-  changed pieces.
+  sessions are not ticked (`the profile was not imported` when nothing of it went in and something failed or was
+  left out), else `imported {n} session(s)`, followed by the
+  changed pieces and what could not be saved.
 
 #### PuTTY
 
 `HKCU\Software\SimonTatham\PuTTY\Sessions` (`SSH_PUTTY_SESSIONS` replaces
 the key for tests); folder field `putty`. Names are `%XX`-decoded; `Default
-Settings` is skipped. PuTTY keeps no passwords there.
+Settings` is skipped. The only password PuTTY keeps there is a proxy's; it is
+not imported.
 
-- **Mapped:** `HostName` (a `user@` in it splits off), `PortNumber`,
-  `UserName` (empty: ask, as PuTTY's `login as:`), `PublicKeyFile` (key auth
+- **Mapped:** `HostName` as PuTTY reads it (a `user@` in it is the user, also
+  when `UserName` has another; what follows a single colon is dropped with a
+  note, since the port is `PortNumber`; an IPv6 address stays whole, without its
+  brackets), `PortNumber`,
+  `UserName` (empty: ask, as PuTTY's `login as:`, or the Windows user, not asked,
+  with `UserNameFromEnvironment`), `PublicKeyFile` (key auth
   with that file; none: password auth), `TerminalType`, `PingInterval`
   (minutes) plus `PingIntervalSecs` (0 is the app's default), `Compression`,
-  `AgentFwd`, `X11Forward` and `X11Display`, `Environment`, `PortForwardings` (`L`/`R`/`D`, a `4`/`6`
-  prefix dropped), `ProxyMethod` 1–3 with `ProxyHost`, `ProxyPort`,
-  `ProxyUsername`.
+  `AgentFwd`, `X11Forward` and `X11Display` (`:0` is `localhost:0`), `Environment`, `PortForwardings` (`L`/`R`/`D`, a `4`/`6`
+  prefix dropped; before the port of an `L` or `D` only a numeric address counts,
+  as in PuTTY, and `*` or a name is dropped; `localhost` in an `R` is `127.0.0.1`;
+  with `LocalPortAcceptAll` an `L` or `D` without an address of its own listens on
+  `*`, or `[::]` after a `6`, with `RemotePortAcceptAll` an `R` on `*`),
+  `ProxyMethod` 1–3 with `ProxyHost`, `ProxyPort`, `ProxyUsername`.
 - **Refused:** another `Protocol` (`telnet session, not ssh`), no host.
 - **Noted:** a terminal type the app does not offer, a telnet, command or
-  ssh proxy, a forward or environment it cannot read.
+  ssh proxy, a proxy without a host, a forward or environment it cannot read. What else changes who
+  logs in, where or how is one note, `not imported: remote command, stored proxy
+  password`, with those of these that are set: remote command, command before
+  connecting, stored proxy password and hosts the proxy is not used for (with an
+  imported proxy), login without authentication, authentication plugin,
+  certificate file, Kerberos delegation, SSH-1 only, host keys set by hand, other
+  name for the host key.
 
 #### SecureCRT
 
@@ -2284,6 +2418,12 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   `Forward X11` (`localhost:0`), `Enable Agent Forwarding`, `Idle NO-OP Check`
   with `Idle NO-OP Timeout` (keepalive), and `Firewall Name` `Session:<path>`: that
   session is the jump host.
+- **One name in several folders:** the first, in the order of the paths, keeps
+  the name; the next become `bastion (2)`, `bastion (3)` (a number no other file
+  has), noted `named 'bastion' in SecureCRT`. A jump host is found by its whole
+  path and is that row under its final name. When the path is not among the
+  sessions that can be imported but another one has the name, the jump host is
+  left out: `jump host 'a/bastion' not imported: not in this import`.
 - **Mapped (RDP):** `Protocol Name=RDP` becomes an `rdp` session with a
   password. SecureCRT has no RDP port
   setting: the port is the `:port` in `Hostname`, else 3389.
@@ -2304,18 +2444,27 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   key cannot connect.
 - **Refused:** a `Protocol Name` other than SSH2 or RDP (`SSH1 session, not
   ssh`), no host. **Noted:** other firewalls, port forward tables, unknown
-  variables, and the RDP credential and admin-console settings above.
+  variables, and the RDP credential and admin-console settings above; for SSH2
+  one note as PuTTY's, `not imported: remote command, …`, for a remote command,
+  an automated logon, a logon script, a saved credential and, with Kerberos,
+  its delegation. A folder with no session says `no SecureCRT sessions in …`, an
+  `SSH2.ini` that cannot be read `could not read SSH2.ini`.
 
 ### 4.4 Export
 
 `Export…` in the drawer closes it and opens a **sheet** like the import's over
 the content area, on the same grid, its rows in one `export` section card: the
 table, the include row (everything, sessions, passwords, settings, keys,
-commands, layouts), the passphrase row (the two boxes with again between them,
+commands, layouts), the `in the file` row, the passphrase row (the two boxes with again between them,
 always) and the notes at the value edge; the message and the two actions are
 under the card. It lists every saved session with a checkbox, all ticked.
-Notes say `has saved password` and, when a ticked session's jump host is
-unticked, `jump host bastion not exported`. `Export N sessions…` opens a Save
+The box in the table's header ticks all, or unticks all when all are ticked, and
+Space on a row does the selected rows, all as the one with the keyboard becomes.
+A session's second line says, when it is ticked and its jump host is not,
+`jump host bastion not exported`, and then `has saved password` and `has saved
+proxy password`. A remote desktop's saved password is kept under a name with the
+jump host's address in it (2.4); when it goes along, the line says so: `jump host
+bastion not exported, but its address is`. `Export N sessions…` opens a Save
 dialog; the file is written through a temporary file, and the passphrase boxes
 are cleared afterwards. An export over the 4 MiB that Import reads is not
 written: the sheet stays and says `the export would be larger than an export
@@ -2328,7 +2477,13 @@ with `Open Folder` and `OK`), and the drawer reloads and opens after it.
 **What goes in.** `everything` starts ticked and every *available* part is
 ticked and disabled; unticking it enables the available parts and keeps their
 ticks; ticking it again ticks every available part. Ticking parts by hand never
-ticks `everything`. A part is unavailable (unticked and disabled, whatever
+ticks `everything`. The moment a session is unticked while `everything` is on,
+`everything` goes off and with it `settings`, `keys`, `commands` and `layouts`:
+a part of the sessions is for somebody else, who gets those sessions and their
+passwords. Only at that moment: what is ticked afterwards stays, and ticking the
+sessions again ticks nothing else. `everything` is about the parts, not the
+sessions: ticked by hand while some are unticked, it ticks the parts and leaves
+those sessions out. A part is unavailable (unticked and disabled, whatever
 `everything` says) when: `sessions` and `passwords` with no saved session;
 `passwords` while `sessions` is unticked; `settings`, `keys` and `commands`
 while `AppSettings.LoadNotice` is not null; `layouts` when
@@ -2336,8 +2491,7 @@ while `AppSettings.LoadNotice` is not null; `layouts` when
 the session table; an unreadable sessions.json still refuses the whole export.
 A profile part ticked shows what a profile never holds. The passphrase is
 always required (at least 8 characters, typed twice); the action is enabled
-when at least one part is ticked (with sessions, at least one row ticked) and
-the passphrase rule holds. The note says the file is encrypted with the
+when the file would hold something and the passphrase rule holds. The note says the file is encrypted with the
 passphrase, and that no saved passwords are in it while `sessions` is ticked
 and `passwords` is not, that settings, keys and commands are left out when
 settings.json was not read whole, and that layouts are left out when
@@ -2346,7 +2500,26 @@ profile part is ticked, else `Export N sessions…` / `Export 1 session…`; the
 Save dialog names a profile `shh-profile-YYYY-MM-DD.json`, else
 `shh-sessions-YYYY-MM-DD.json`. The result's
 heading is `exported the profile` or `exported N session(s)[ with P saved
-password(s)]`; under it the file's name and, for a profile, its pieces.
+password(s)]`; under it the file's name and, for a profile, its pieces, `keys` and
+`commands` only when there are some.
+
+**In the file.** The row under `include` says what the file will hold for the
+ticks as they are, before the action is pressed: `4 sessions · 2 saved passwords
+· environment and after-login lines of 1 session, as they are · 3 saved commands
+· your settings and keys · 2 layouts (home, work)`. What can hold a secret or
+other people's names is in the warning colour: passwords, those lines, commands
+and layouts. Saved passwords are the sessions' and their proxies', each once.
+Saved commands are the app's, with that part ticked, and the ticked sessions' own.
+What the file has none of is not named: keys nobody changed, for example. With
+nothing at all in it the row says `nothing`. At most three layouts are named, then
+`and 4 more`, and fewer when the row would need a third line in the smallest
+window; the tooltip then has all names. While some session is not in the file, the row also
+counts the hosts its layouts still name and no session in it has: sessions left out,
+addresses typed into a tab and their proxies: `2 layouts (home, work), naming 3 other hosts`. With every session in it
+the file is for the user's own next PC, and that would say nothing new.
+The sheet asks Credential Manager once, when it opens, which passwords there are,
+and reads `layouts.json` then; a tick reads nothing. The action takes those and no
+others: a password saved while the sheet is open does not go along.
 
 #### What a profile holds
 
@@ -2356,7 +2529,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces.
 | passwords | Credential Manager passwords of the ticked password sessions and of their proxies (`SavedPasswords.CredentialTargetOf`, `ParsedProxy.CredentialTarget`) | needs `sessions`; a saved password stays in Credential Manager |
 | settings | `AppSettings.ProfileSettingNames` (41 settings.json names) | behaviour and look choices |
 | keys | the settings.json name `keys` | key bindings |
-| commands | the settings.json name `commands` | saved commands |
+| commands | the settings.json name `commands` | saved commands; none are written when there are none, as with `keys` and `renames` |
 | layouts | every layout in `layouts.json`, in its entries' shape | a layout is the portable form of tabs |
 | never | `known_hosts`, `rdp_known_hosts` | a host key is checked on the PC that connects (PLAN.md 2.1) |
 | never | key files and the agent's keys | key material (PLAN.md 2.4) |

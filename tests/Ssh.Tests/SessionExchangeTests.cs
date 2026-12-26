@@ -310,11 +310,11 @@ public sealed class SessionExchangeTests
     }
 
     [TestMethod]
-    public void A_null_session_in_an_export_is_invalid_data()
+    public void A_null_session_in_an_export_is_a_refused_row()
     {
         const string text = """{"format":"shh-sessions","version":2,"sessions":[null]}""";
 
-        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(text));
+        Assert.AreEqual("session 1: not a session", SessionExchange.Read(text).Candidates.Single().Refusal);
     }
 
     /// <summary>A version 3 file as release 261225.2's code writes it, under PBKDF2 (at the least iterations).</summary>
@@ -415,7 +415,7 @@ public sealed class SessionExchangeTests
 
         HashSet<string> names = inner["settings"]!.AsObject().Select(pair => pair.Key).ToHashSet();
         Assert.IsFalse(names.Contains("commands"), "no commands");
-        HashSet<string> expected = [.. AppSettings.ProfileSettingNames, "keys"];
+        HashSet<string> expected = [.. AppSettings.ProfileSettingNames.Where(name => name != "renames"), "keys"]; // the profile has no renames
         CollectionAssert.AreEquivalent(expected.ToArray(), names.ToArray());
     }
 

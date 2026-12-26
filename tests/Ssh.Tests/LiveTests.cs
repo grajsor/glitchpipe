@@ -1790,7 +1790,9 @@ public sealed partial class LiveTests
         using (var stranger = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_cert_other"))))
         {
             SshConnectException? error = await WithAgentPipeAsync(stranger.PipePath, () => ConnectFailureAsync(ModernPort, AgentAuth()));
-            Assert.AreEqual("authentication failed: the server refused every key in the agent", error!.Message);
+            Assert.AreEqual(
+                "authentication failed: the server refused every key in the agent · add your public key to ~/.ssh/authorized_keys there, or set the session to password",
+                error!.Message);
         }
     }
 

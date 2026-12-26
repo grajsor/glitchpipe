@@ -326,8 +326,13 @@ folders, and `Colour`).
 
 ### The session table (Import and Export)
 
-`SessionsList` (a `ListView`) with `SessionsListItem` rows and the quiet
-`SessionsGridViewHeader`: the guide's table (DESIGNGUIDE 6, Tables).
+`SessionsList` (a `ListView`) with `SheetRowItem` rows and the quiet
+`SessionsGridViewHeader`: the guide's table (DESIGNGUIDE 6, Tables). The first
+column is 32 wide with a box in each row and one in the header, which is on when
+all are ticked, off when none is and else neither. What there is to say about a session stands on a
+second line under its columns, from the name's edge over the whole width, 12 px, and wraps:
+in `Warn` what the session does by itself or hands over, then the rest in `Dim`, a
+refusal in `Bad`. A row with nothing to say is 28 high.
 
 ### Empty state
 
@@ -820,13 +825,14 @@ Catalogue: `10-import.png`.
 ╭ import ─────────────────────────────────────────────────────────╮
 │ from      [ ssh config ▾ ]  [Browse…] path                      │
 │ ┌ table ──────────────────────────────────────────────────────┐ │
-│ │ ☐  name    folder  host        port  user  auth  key  notes │ │
-│ │ ☑  nas     home    nas.lan     22    bmr   key        …     │ │
+│ │ ☑  name    folder  host        port  user  auth  key        │ │
+│ │ ☑  nas     home    nas.lan     22    bmr   key   ~/.ssh/nas │ │
+│ │    connects at every start · key not found here             │ │
 │ └─────────────────────────────────────────────────────────────┘ │
 │ notes at the value edge                                         │
 │ passphrase [••••••••]  [Decrypt]                                │
 │ include    [x] everything [x] sessions [x] passwords [x] settings … │
-│ settings: terminalFontSize, colorScheme change · keys change · … │
+│ settings: terminalFontSize, colorScheme change · keys: 1 added · … │
 │ passwords  [x] import saved passwords  passphrase [••••••••]    │
 │ folder     [ home ]                                             │
 ╰─────────────────────────────────────────────────────────────────╯
@@ -839,10 +845,18 @@ message                                   [Cancel] [Import 3 sessions]
 - `from` is a `FormRow`: the 336 name combo, `Browse…` 8 after it (for a file
   source), the path 8 after that.
 - The table is section 6's, in a 1 px `Line` frame with radius 4 (not a
-  card: a card is not nested in the section card): a 32 px checkbox column, name/folder/host/port/
-  user/auth/key and a flexible notes column (`Warn` for what is left behind,
-  `Bad` for refusals).
-- `ImportGlobalNotes` is a `FieldNote` at the value edge.
+  card: a card is not nested in the section card): the checkbox column, then name, folder, host, port,
+  user, auth and key, which share its width: 56 for the port, 80 for auth, and of the
+  rest 20 % name, 14 % folder, 28 % host, 16 % user, the key what is left. A cell that is
+  cut ends in `…` and has its whole text as a tooltip. The table is at least 140 high: the header and
+  four rows.
+- The box in the header, `ImportAllCheck` (`all sessions`), is about the new sessions
+  only and is off and greyed when there are none. Tab stops at it, then at one row
+  and at that row's box.
+- `ImportEmpty` is the `EmptyState` sentence where the first row's name would be, while
+  there are no rows: the source's note, or `no sessions in the file`.
+- `ImportGlobalNotes` is a `FieldNote` at the value edge. It and `ImportProfileNotes` scroll
+  when they are longer than the sheet has room for, six lines in the smallest window.
 - `ImportDecryptRow` is a `FormRow` shown only for a sealed file (version 3 or 4),
   until it is decrypted: the `passphrase` label, the choice `ImportFilePassphraseField`
   (`File passphrase`) and the `Decrypt` button 8 after it; Enter in the field
@@ -857,7 +871,8 @@ message                                   [Cancel] [Import 3 sessions]
   is unavailable while `sessions` is unticked.
 - `ImportProfileNotes` is a `FieldNote` at the value edge, shown while the
   file holds a profile part: one joined line per ticked part (`settings: …`,
-  `keys …`, `commands …`, `layouts: adds … · replaces …`).
+  `keys: …`, `commands: …`, `layouts: adds … · replaces …`). Its tooltip has every
+  name, one a line, in columns at most 400 high: `settings:`, `layouts added:`, `layouts replaced:`.
 - The `passwords` row is a `FormRow` with the `passwords` label, the
   `FormCheck` at the value edge, then the inline `passphrase` label and the
   choice password box. It shows only for a version 1 or 2 export file that has
@@ -865,7 +880,8 @@ message                                   [Cancel] [Import 3 sessions]
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
   It is disabled while the sessions part is unticked.
 - Under the card, 8 px down: the message, then `Cancel` and
-  `Import N sessions` (or `Import Profile` while a profile part is ticked) at
+  `Import N sessions` (`Import N sessions · 1 replaced`, `Import 2 passwords`, `Import
+  passwords`, or `Import Profile` and `Import Profile · 1 replaced` while a profile part is ticked) at
   the right.
 
 ### 7.8 Export
@@ -875,10 +891,12 @@ Catalogue: `11-export.png`.
 ```
 ╭ export ─────────────────────────────────────────────────────────╮
 │ ┌ table ──────────────────────────────────────────────────────┐ │
-│ │ ☑  name    folder  host        port  user  auth  notes      │ │
-│ │ ☑  nas     home    nas.lan     22    bmr   password  …      │ │
+│ │ ☑  name       folder   host             port  user  auth    │ │
+│ │ ☑  nas        home     nas.lan          22    bmr   password│ │
+│ │    has saved password                                       │ │
 │ └─────────────────────────────────────────────────────────────┘ │
 │ include    [x] everything [x] sessions [x] passwords [x] settings … │
+│ in the file 1 session · 1 saved password · your settings · …    │
 │ passphrase [••••••••]  again [••••••••]                         │
 │ the file is encrypted with the passphrase · tell it to whoever … │
 │ never in a profile: known_hosts, rdp_known_hosts, key files, …  │
@@ -886,7 +904,13 @@ Catalogue: `11-export.png`.
 message                                 [Cancel] [Export Profile…]
 ```
 
-- The same sheet frame, one section card (`export`) and framed table.
+- The same sheet frame, one section card (`export`) and framed table. `port`
+  is 60 and `auth` 80 wide; `name`, `folder`, `host` and `user` share the rest. A cell
+  that is cut ends in `…` and has its text as the tooltip. The text of an unticked row is
+  `Dim`, on a selected row `SelFg`. On the second line `jump host … not exported`
+  is `Warn`, `has saved password` and `has saved proxy password` are `Dim`.
+- Tab stops at the header's box (`ExportAllCheck`, `all sessions`), at one row and
+  at that row's box; the arrow keys go from row to row.
 - `ExportPartsRow` is a `FormRow` with the `include` label and a
   `WrapPanel` of `FormCheck`s: `everything`, `sessions`, `passwords`,
   `settings`, `keys`, `commands`, `layouts`. `everything` starts ticked,
@@ -896,7 +920,13 @@ message                                 [Cancel] [Export Profile…]
   or `passwords` has no saved session, `passwords` has `sessions` unticked,
   `settings`/`keys`/`commands` when `AppSettings.LoadNotice` is not null, or
   `layouts` when `SavedLayouts.TryRead()` is null. `sessions` unticked or
-  unavailable disables the table.
+  unavailable disables the table. Unticking a session under `everything` leaves
+  only `sessions` and `passwords` ticked.
+- `in the file` is a `FormRow` whose value (`ExportHolds`) takes the rest of the
+  width, 13 px, and wraps: at 900 wide it is two lines. The number of sessions and
+  `your settings and keys` are `Fg`; saved passwords, environment and after-login
+  lines, saved commands and layouts are `Warn`. It is a polite live region,
+  announced when unticking a session takes `everything` off.
 - The `passphrase` row is always shown: two choice password boxes with the
   inline `again` 12 after the first. Every export requires 8 or more
   characters typed twice; the action stays off until the rule holds.
@@ -1094,7 +1124,7 @@ Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Fold
 the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no
-`SessionsListItem`, the selected row in `RowSel` and its name in `Bright`, a
+`SheetRowItem`, the selected row in `RowSel` and its name in `Bright`, a
 folder or `..` in `Acc`, a hidden name in `Dim` (`SelFg` on a selected row), the keyboard's 1 px `Acc`
 frame laid over the row so it moves nothing) with `FileHeading`s (24 high, on
 the card's colour, with a gripper but for `name`'s). Columns, in this order: `name` the rest less

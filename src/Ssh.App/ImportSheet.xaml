@@ -8,6 +8,21 @@
              PreviewKeyDown="Sheet_PreviewKeyDown"
              automation:AutomationProperties.Name="Import"
              automation:AutomationProperties.AutomationId="ImportSheet">
+    <UserControl.Resources>
+        <!-- Notes that scroll when they are long, and are a tab stop only then. -->
+        <Style x:Key="NotesScroll" TargetType="ScrollViewer">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Focusable" Value="False" />
+            <Style.Triggers>
+                <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+                    <Setter Property="Focusable" Value="True" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
     <!-- PLAN.md 4.3, spec 6: the import sheet on the form's grid, in one section
          card. DialogValueEdgeX counts its 1 px border, its 16 px padding and the
          card's 1 px frame and 10 px padding. -->
@@ -15,7 +30,7 @@
             BorderBrush="{StaticResource Line}"
             BorderThickness="1"
             Padding="16">
-        <Grid>
+        <Grid SizeChanged="Rows_SizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -26,7 +41,8 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <!-- 6, the frame, the header and four rows. -->
+                        <RowDefinition Height="*" MinHeight="146" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -63,39 +79,76 @@
                             BorderBrush="{StaticResource Line}"
                             BorderThickness="1"
                             CornerRadius="4">
-                        <ListView x:Name="ImportList"
-                                  Style="{StaticResource SessionsList}"
-                                  ItemContainerStyle="{StaticResource SessionsListItem}"
-                                  automation:AutomationProperties.Name="Import preview"
-                                  automation:AutomationProperties.AutomationId="ImportList">
-                            <ListView.View>
-                                <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
-                                    <GridViewColumn Header="" Width="32">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
-                                                          IsEnabled="{Binding CanSelect}"
-                                                          automation:AutomationProperties.Name="{Binding Name, StringFormat=Import {0}}" />
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
-                                    <GridViewColumn Header="folder" Width="110" DisplayMemberBinding="{Binding Folder}" />
-                                    <GridViewColumn Header="host" Width="200" DisplayMemberBinding="{Binding HostName}" />
-                                    <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
-                                    <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
-                                    <GridViewColumn Header="auth" Width="80" DisplayMemberBinding="{Binding Auth}" />
-                                    <GridViewColumn Header="key" Width="160" DisplayMemberBinding="{Binding KeyDisplay}" />
-                                    <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
-                                </GridView>
-                            </ListView.View>
-                        </ListView>
+                        <Grid>
+                            <ListView x:Name="ImportList"
+                                      Style="{StaticResource SessionsList}"
+                                      ItemContainerStyle="{StaticResource SheetRowItem}"
+                                      SizeChanged="ImportList_SizeChanged"
+                                      PreviewKeyDown="ImportList_PreviewKeyDown"
+                                      KeyboardNavigation.TabNavigation="Continue"
+                                      automation:AutomationProperties.Name="Import preview"
+                                      automation:AutomationProperties.AutomationId="ImportList">
+                                <ListView.Resources>
+                                    <!-- The columns' cells: one that is cut ends in … and has the whole text as its tooltip. -->
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                        <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                        <EventSetter Event="ToolTipOpening" Handler="Cell_ToolTipOpening" />
+                                    </Style>
+                                </ListView.Resources>
+                                <!-- Tab stops at the header's box, then at one row and its box, never at every row. -->
+                                <ListView.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel KeyboardNavigation.TabNavigation="Once" />
+                                    </ItemsPanelTemplate>
+                                </ListView.ItemsPanel>
+                                <ListView.View>
+                                    <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
+                                        <GridViewColumn Width="32">
+                                            <GridViewColumn.Header>
+                                                <CheckBox x:Name="ImportAllCheck"
+                                                          Margin="-1,0,0,0"
+                                                          Checked="ImportAll_Changed"
+                                                          Unchecked="ImportAll_Changed"
+                                                          automation:AutomationProperties.Name="all sessions"
+                                                          automation:AutomationProperties.AutomationId="ImportAllCheck" />
+                                            </GridViewColumn.Header>
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                              IsEnabled="{Binding CanSelect}"
+                                                              automation:AutomationProperties.Name="{Binding Name, StringFormat=Import {0}}" />
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn x:Name="NameColumn" Header="name" DisplayMemberBinding="{Binding Name}" />
+                                        <GridViewColumn x:Name="FolderColumn" Header="folder" DisplayMemberBinding="{Binding Folder}" />
+                                        <GridViewColumn x:Name="HostColumn" Header="host" DisplayMemberBinding="{Binding HostName}" />
+                                        <GridViewColumn x:Name="PortColumn" Header="port" DisplayMemberBinding="{Binding Port}" />
+                                        <GridViewColumn x:Name="UserColumn" Header="user" DisplayMemberBinding="{Binding User}" />
+                                        <GridViewColumn x:Name="AuthColumn" Header="auth" DisplayMemberBinding="{Binding Auth}" />
+                                        <GridViewColumn x:Name="KeyColumn" Header="key" DisplayMemberBinding="{Binding KeyDisplay}" />
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+                            <!-- Where the first row's name would be. -->
+                            <TextBlock x:Name="ImportEmpty"
+                                       Style="{StaticResource EmptyState}"
+                                       Margin="38,32,8,8"
+                                       TextWrapping="Wrap"
+                                       Visibility="Collapsed"
+                                       automation:AutomationProperties.AutomationId="ImportEmpty" />
+                        </Grid>
                     </Border>
 
-                    <TextBlock x:Name="ImportGlobalNotes"
-                               Grid.Row="2"
-                               Style="{StaticResource FieldNote}"
-                               automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
+                    <ScrollViewer x:Name="ImportGlobalScroll"
+                                  Grid.Row="2"
+                                  Style="{StaticResource NotesScroll}"
+                                  automation:AutomationProperties.Name="Notes on the source">
+                        <TextBlock x:Name="ImportGlobalNotes"
+                                   Style="{StaticResource FieldNote}"
+                                   automation:AutomationProperties.AutomationId="ImportGlobalNotes" />
+                    </ScrollViewer>
 
                     <DockPanel x:Name="ImportDecryptRow"
                                Grid.Row="3"
@@ -189,11 +242,33 @@
                         </WrapPanel>
                     </DockPanel>
 
-                    <TextBlock x:Name="ImportProfileNotes"
-                               Grid.Row="5"
-                               Style="{StaticResource FieldNote}"
-                               Visibility="Collapsed"
-                               automation:AutomationProperties.AutomationId="ImportProfileNotes" />
+                    <ScrollViewer x:Name="ImportProfileScroll"
+                                  Grid.Row="5"
+                                  Style="{StaticResource NotesScroll}"
+                                  Visibility="Collapsed"
+                                  automation:AutomationProperties.Name="What the profile changes">
+                        <TextBlock x:Name="ImportProfileNotes"
+                                   Style="{StaticResource FieldNote}"
+                                   automation:AutomationProperties.AutomationId="ImportProfileNotes">
+                            <TextBlock.ToolTip>
+                                <!-- Every name, one a line, in as many columns as that takes. -->
+                                <ToolTip>
+                                    <ItemsControl x:Name="ImportNamesTip" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Vertical" MaxHeight="400" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" Margin="0,0,16,0" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ToolTip>
+                            </TextBlock.ToolTip>
+                        </TextBlock>
+                    </ScrollViewer>
 
                     <!-- An export file with passwords: they come in only with its passphrase. -->
                     <DockPanel x:Name="ImportPasswordsRow"

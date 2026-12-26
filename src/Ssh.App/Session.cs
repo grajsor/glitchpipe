@@ -2998,19 +2998,28 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             {
                 string method = keyMethod is null ? "password" : "key";
                 return $"{(noKey is null ? string.Empty : noKey + " · ")}the server does not offer {method} authentication" +
-                    (taken.Length > 0 ? $" · it takes {OneLine(string.Join(", ", taken))}" : string.Empty);
+                    (taken.Length > 0 ? $" · it takes {OneLine(string.Join(", ", taken))}" : string.Empty) +
+                    (noKey == NoDefaultKey && taken.Contains("publickey") ? " · to use your SSH agent's keys, set the session to agent" : string.Empty);
             }
 
             string refused = Refused(passwordSent);
+            string wayIn = string.Empty;
             if (keyMethod is not null && (keyMethod.AllowedAuthentications is not null || !passwordSent))
             {
+                // What to do about it, and a password only when the server takes one. After a key file the login
+                // goes on to that: the dialog by asking for it, a tab by the password method alone.
+                string[] left = keyMethod.AllowedAuthentications ?? [];
+                bool takesPassword = left.Any(name => name is "password" or "keyboard-interactive");
+                bool goesOn = auth.Kind != AuthKind.Agent && takesPassword && (auth.PasswordAfterKeyOnly || left.Contains("password"));
+                wayIn = passwordSent || goesOn ? string.Empty
+                    : " · add your public key to ~/.ssh/authorized_keys there" + (takesPassword ? ", or set the session to password" : string.Empty);
                 string key = auth.Kind == AuthKind.Agent
                     ? "every key in the agent"
                     : $"the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
                 refused = passwordSent ? $"{key} and {refused}" : key;
             }
 
-            return $"authentication failed: the server refused {refused}";
+            return $"authentication failed: the server refused {refused}{wayIn}";
         }
     }
 

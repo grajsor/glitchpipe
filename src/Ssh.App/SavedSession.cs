@@ -409,15 +409,7 @@ public sealed record SavedSession
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(isTaken);
-        string baseName = name.Trim();
-        int suffixStart = baseName.LastIndexOf(" (", StringComparison.Ordinal);
-        if (suffixStart > 0 && baseName.EndsWith(')') &&
-            int.TryParse(baseName[(suffixStart + 2)..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
-        {
-            baseName = baseName[..suffixStart];
-        }
-
-        baseName = baseName.Length > 55 ? baseName[..55] : baseName;
+        string baseName = BaseName(name);
         for (int suffix = 2; ; suffix++)
         {
             string candidate = $"{baseName} ({suffix})";
@@ -426,6 +418,20 @@ public sealed record SavedSession
                 return candidate;
             }
         }
+    }
+
+    /// <summary>What <see cref="UniqueName"/> numbers: the name without a <c> (n)</c>, with room for one.</summary>
+    internal static string BaseName(string name)
+    {
+        string baseName = name.Trim();
+        int suffixStart = baseName.LastIndexOf(" (", StringComparison.Ordinal);
+        if (suffixStart > 0 && baseName.EndsWith(')') &&
+            int.TryParse(baseName[(suffixStart + 2)..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            baseName = baseName[..suffixStart];
+        }
+
+        return baseName.Length > 55 ? baseName[..55] : baseName;
     }
 
     /// <summary>The user to log in as; empty when it must be asked for.</summary>
@@ -2024,7 +2030,7 @@ public sealed class SavedSessionStore
     private static string FolderDisplay(string folder) => folder.Length > 40 ? folder[..40] + "…" : folder;
 
     /// <summary>A session's place in the file and its name for a load's message: <c>session 3 (web-1): </c>.</summary>
-    private static string SessionPlace(int place, string name)
+    internal static string SessionPlace(int place, string name)
     {
         string shown = FileWords.Visible(name.Length > 40 ? name[..40] + "…" : name);
         return shown.Length == 0 ? $"session {place}: " : $"session {place} ({shown}): ";

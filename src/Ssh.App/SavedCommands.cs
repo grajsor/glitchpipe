@@ -68,6 +68,16 @@ public static class SavedCommands
         return merged;
     }
 
+    /// <summary>
+    /// The commands here with a profile's (PLAN.md 4.3): each stays in its place, with the profile's text when
+    /// that has one of its name, and the profile's others follow, as many as fit.
+    /// </summary>
+    public static IReadOnlyList<SavedCommand> WithProfile(IReadOnlyList<SavedCommand> here, IReadOnlyList<SavedCommand> profile)
+    {
+        var texts = profile.ToDictionary(command => command.Name, command => command.Text, StringComparer.OrdinalIgnoreCase);
+        return [.. Merge([.. here.Select(command => command with { Text = texts.GetValueOrDefault(command.Name, command.Text) })], profile).Take(MaxLines)];
+    }
+
     public static string ToText(IReadOnlyList<SavedCommand> commands) =>
         string.Join('\n', commands.Select(command => $"{command.Name} = {command.Text}"));
 }

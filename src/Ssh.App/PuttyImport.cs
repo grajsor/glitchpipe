@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Security;
 using System.Text;
 using Microsoft.Win32;
 
@@ -6,8 +9,8 @@ namespace Ssh.App;
 
 /// <summary>
 /// PuTTY's saved sessions, from <c>HKCU\Software\SimonTatham\PuTTY\Sessions</c>
-/// (PLAN.md 4.3). Only read; PuTTY keeps no passwords there, so none come
-/// across. <see cref="Parse"/> maps one session and is all the logic.
+/// (PLAN.md 4.3). Only read; the one password PuTTY keeps there, a proxy's,
+/// is not taken. <see cref="Parse"/> maps one session and is all the logic.
 /// </summary>
 public static class PuttyImport
 {
@@ -34,16 +37,25 @@ public static class PuttyImport
                 continue;
             }
 
-            using RegistryKey? session = sessions.OpenSubKey(keyName, writable: false);
-            if (session is null)
-            {
-                continue;
-            }
-
             var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-            foreach (string value in session.GetValueNames())
+            try
             {
-                values[value] = session.GetValue(value);
+                using RegistryKey? session = sessions.OpenSubKey(keyName, writable: false);
+                if (session is null)
+                {
+                    continue;
+                }
+
+                foreach (string value in session.GetValueNames())
+                {
+                    values[value] = session.GetValue(value);
+                }
+            }
+            catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // One session's: the others still come.
+                candidates.Add(new ImportCandidate(new SavedSession { Name = name }, [], $"could not read: {ex.Message}"));
+                continue;
             }
 
             candidates.Add(Parse(name, values));
@@ -101,23 +113,26 @@ public static class PuttyImport
         string protocol = Text(values, "Protocol", "ssh");
         string host = Text(values, "HostName").Trim();
         string user = Text(values, "UserName").Trim();
+        int port = Number(values, "PortNumber", 22);
         int at = host.LastIndexOf('@');
         if (at >= 0)
         {
-            // PuTTY takes "user@host" in the host box too.
-            user = user.Length == 0 ? host[..at] : user;
+            // As PuTTY's prepare_session: the host box's user goes before the user box.
+            user = host[..at].Trim();
             host = host[(at + 1)..];
         }
 
+        host = HostOnly(host, port, notes);
         string keyFile = Text(values, "PublicKeyFile").Trim();
         var session = new SavedSession
         {
             Name = name,
             Host = host,
-            Port = Number(values, "PortNumber", 22),
+            Port = port,
             User = user,
-            // An empty user: PuTTY asks "login as:", and so does the app.
-            AskUser = user.Length == 0,
+            // An empty user: PuTTY asks "login as:", and so does the app, unless it is
+            // the Windows user: empty and not asked, since a typed user may have no space.
+            AskUser = user.Length == 0 && Number(values, "UserNameFromEnvironment", 0) == 0,
             // No key file: PuTTY users type a password (or use Pageant: switch to agent).
             Auth = keyFile.Length > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password,
             KeyPath = keyFile,
@@ -127,7 +142,11 @@ public static class PuttyImport
             Compression = Number(values, "Compression", 0) != 0 ? true : null,
             ForwardAgent = Number(values, "AgentFwd", 0) != 0,
             Environment = Environment(Text(values, "Environment"), notes),
-            Forwards = Forwards(Text(values, "PortForwardings"), notes),
+            Forwards = Forwards(
+                Text(values, "PortForwardings"),
+                Number(values, "LocalPortAcceptAll", 0) != 0,
+                Number(values, "RemotePortAcceptAll", 0) != 0,
+                notes),
             Proxy = Proxy(values, notes),
             X11 = X11(values, notes),
         };
@@ -142,7 +161,57 @@ public static class PuttyImport
             return new ImportCandidate(session, notes, "no host name");
         }
 
+        bool Has(string value) => Text(values, value).Trim().Length > 0;
+        bool proxied = session.Proxy.Length > 0;
+        NoteNotImported(
+            notes,
+            ("remote command", Has("RemoteCommand")),
+            ("command before connecting", Has("PreConnectCommand")),
+            ("stored proxy password", proxied && Has("ProxyPassword")),
+            ("hosts the proxy is not used for", proxied && Has("ProxyExcludeList")),
+            ("login without authentication", Number(values, "SshNoAuth", 0) != 0),
+            ("authentication plugin", Has("AuthPlugin")),
+            ("certificate file", Has("DetachedCertificate")),
+            ("Kerberos delegation", Number(values, "GssapiFwd", 0) != 0),
+            // 1 was "SSH-1 preferred"; PuTTY reads it as SSH-1 only today.
+            ("SSH-1 only", Number(values, "SshProt", 3) is 0 or 1),
+            ("host keys set by hand", Has("SSHManualHostKeys")),
+            ("other name for the host key", Has("LogHost")));
         return new ImportCandidate(session, notes);
+    }
+
+    /// <summary>One note for the settings a session has that change who logs in, where or how, and that the app does not take.</summary>
+    internal static void NoteNotImported(List<string> notes, params (string Name, bool IsSet)[] settings)
+    {
+        string[] left = [.. settings.Where(setting => setting.IsSet).Select(setting => setting.Name)];
+        if (left.Length > 0)
+        {
+            notes.Add($"not imported: {string.Join(", ", left)}");
+        }
+    }
+
+    /// <summary>
+    /// The host as PuTTY's <c>prepare_session</c> leaves it: what follows a
+    /// single colon outside brackets is dropped and never a port, more than one
+    /// colon is an IPv6 address, and spaces go. The app writes IPv6 without brackets.
+    /// </summary>
+    private static string HostOnly(string value, int port, List<string> notes)
+    {
+        string host = value;
+        int colon = host.IndexOf(':', host.LastIndexOf(']') + 1);
+        if (colon >= 0 && colon == host.LastIndexOf(':'))
+        {
+            string suffix = host[colon..].TrimEnd();
+            if (suffix.Length > 1)
+            {
+                notes.Add($"'{suffix}' after the host is not used, as in PuTTY: port {port}");
+            }
+
+            host = host[..colon];
+        }
+
+        host = host.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("\t", string.Empty, StringComparison.Ordinal);
+        return host.StartsWith('[') && host.EndsWith(']') ? host[1..^1] : host;
     }
 
     private static string Terminal(string value, List<string> notes)
@@ -179,9 +248,10 @@ public static class PuttyImport
 
     /// <summary>
     /// <c>L8080=localhost:80,R2222=host:22,D1080</c>, each optionally after
-    /// <c>4</c> or <c>6</c>, the source optionally <c>bind:port</c>.
+    /// <c>4</c> or <c>6</c>, the source optionally <c>bind:port</c>. PuTTY's
+    /// "accept connections from other hosts" is for the ones without a bind.
     /// </summary>
-    private static string Forwards(string value, List<string> notes)
+    private static string Forwards(string value, bool localAcceptAll, bool remoteAcceptAll, List<string> notes)
     {
         var lines = new List<string>();
         foreach (string raw in SplitList(value))
@@ -203,6 +273,27 @@ public static class PuttyImport
             int equals = body.IndexOf('=', StringComparison.Ordinal);
             string source = equals >= 0 ? body[1..equals] : body[1..];
             string destination = equals >= 0 ? body[(equals + 1)..] : string.Empty;
+            int bind = source.LastIndexOf(':');
+            if (bind >= 0 && !IPAddress.TryParse(source[..bind], out _))
+            {
+                if (kind != 'R')
+                {
+                    // PuTTY listens here on a numeric address only; any other text is as none.
+                    source = source[(bind + 1)..];
+                }
+                else if (source[..bind].Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The server's own; SSH.NET would look the name up on this PC.
+                    source = $"127.0.0.1{source[bind..]}";
+                }
+            }
+
+            if ((kind == 'R' ? remoteAcceptAll : localAcceptAll) && !source.Contains(':', StringComparison.Ordinal))
+            {
+                // The 6 of a remote forward is PuTTY's own way to the target, not where the server listens.
+                source = $"{(entry[0] == '6' && kind != 'R' ? "[::]" : "*")}:{source}";
+            }
+
             string line = kind == 'D' ? $"D {source}" : $"{kind} {source}:{destination}";
             if ((kind == 'D' || destination.Length > 0) && PortForward.TryParse(line, out _))
             {
@@ -228,7 +319,7 @@ public static class PuttyImport
     {
         int method = Number(values, "ProxyMethod", 0);
         string host = Text(values, "ProxyHost").Trim();
-        if (method == 0 || host.Length == 0)
+        if (method == 0)
         {
             return string.Empty;
         }
@@ -273,7 +364,7 @@ public static class PuttyImport
         }
 
         string display = Text(values, "X11Display").Trim();
-        display = display.Length == 0 ? "localhost:0" : display;
+        display = display.Length == 0 ? "localhost:0" : display.StartsWith(':') ? $"localhost{display}" : display;
         if (X11Display.TryParse(display, out _, out _))
         {
             return display;
