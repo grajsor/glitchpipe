@@ -42,6 +42,8 @@ public sealed class ClipboardGuardTests
             ($"{E}\u0000]52;c;x{B}", $"{E}\u0000]52{C}", "a C0 after ESC leaves the escape as it is"),
             ($"{E}]52;c;AAA{E}[31mred", $"{E}]52{C}{E}[31mred", "another escape ends it and passes"),
             ($"{E}]52;c;AA{C}b", $"{E}]52{C}b", "a CAN inside ends it"),
+            ($"{E}[1{E}]52;c;x{B}", $"{E}[1{E}]52{C}", "after a colour that was cut off"),
+            ($"{E}P1{E}]52;c;x{B}", $"{E}P1{E}]52{C}", "after a device control string that was cut off"),
         ];
         foreach ((string input, string output, string what) in cut)
         {

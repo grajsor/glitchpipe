@@ -28,11 +28,13 @@ function Write-Log([string]$text) { $text | Out-File $log -Append -Encoding utf8
 try {
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
     $env:SSH_ACCEPTANCE = '1'
-    $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+    # Not the root's copy: that one stays an older build while somebody runs it.
+    $env:SSH_ACCEPTANCE_EXE = "$PWD\artifacts\publish\Ssh.App.exe"
     $env:SSH_FIXTURE_REMOTE = "$fixtureUser@$fixtureHost"
     $env:SSH_TEST_HOST = $fixtureHost
     $env:SSH_FIXTURE_UP = '1'
-    git fetch -q --force origin 2>&1 | Out-Null
+    git fetch -q --prune --force origin 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
     $n = 0
     foreach ($run in $request.runs) {
         $n++
@@ -45,6 +47,8 @@ try {
         # which is not in git: a new patch version must be built first.
         & .\external\sshnet\build.ps1 *>&1 | Select-Object -Last 1 | ForEach-Object { Write-Log "sshnet: $_" }
         dotnet build ssh.slnx -c Release 2>&1 | Select-String 'Warning\(s\)|Error\(s\)' | ForEach-Object { Write-Log $_.Line.Trim() }
+        # Or the tests would run on the build that the run before left here.
+        if ($LASTEXITCODE -ne 0) { Write-Log "run ${n}: the build failed"; continue }
         & .\build.ps1 -NoTest -NoUpdateCheck *>&1 | Select-String '^built ' | ForEach-Object { Write-Log $_.Line }
 
         Remove-Item tests\sshd\out -Recurse -Force -ErrorAction SilentlyContinue

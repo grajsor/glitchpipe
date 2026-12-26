@@ -156,6 +156,16 @@ public sealed class FolderSyncTests
             list.Follow(way);
             Assert.AreEqual(0, list.Items().Count, way.ToString());
         }
+
+        // One folder inside the other: the inner one would be the outer one's extra folder, and deleted. A junction hides it.
+        Put(@"nested\left\right\in.txt", "mine");
+        LocalFilesTests.MakeJunction(Path.Combine(_directory, @"nested\right"), Path.Combine(_directory, @"nested\left\right"));
+        IOException inside = await Assert.ThrowsExactlyAsync<IOException>(() => ReadAsync("nested"));
+        Assert.AreEqual("one folder is inside the other", inside.Message);
+        Put(@"around\right\left\in.txt", "mine");
+        LocalFilesTests.MakeJunction(Path.Combine(_directory, @"around\left"), Path.Combine(_directory, @"around\right\left"));
+        inside = await Assert.ThrowsExactlyAsync<IOException>(() => ReadAsync("around"));
+        Assert.AreEqual("one folder is inside the other", inside.Message);
     }
 
     private static Task<IReadOnlyList<FileEntry>> Listed(params (string Name, FileKind Kind, int Hour)[] entries) => Task.FromResult<IReadOnlyList<FileEntry>>(

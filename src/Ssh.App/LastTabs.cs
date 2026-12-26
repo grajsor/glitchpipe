@@ -220,7 +220,8 @@ public static class LastTabs
         {
             try
             {
-                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= 64 * 1024
+                // Far more than the app writes: a hundred typed remote desktops take 64 KB.
+                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= 1024 * 1024
                     ? Parse(File.ReadAllText(FilePath))
                     : LastWindowsFile.Empty;
             }

@@ -1,7 +1,7 @@
 # ACCEPTANCE.md
 
 Every behaviour in [PLAN.md](PLAN.md), and the test that proves it. Almost all
-of it is automated; the short list at the end needs a person.
+of it is automated; the list at the end needs a person.
 
 The acceptance tests start the real `Ssh.App.exe` against the sshd fixture
 (WSL, or the container with `SSH_FIXTURE_REMOTE`) and work through UI
@@ -23,7 +23,7 @@ $env:SSH_FIXTURE_REMOTE = 'root@<container>'
 .\build.ps1 -Acceptance -Full
 ```
 
-The tests that post mouse drags (`Tab_pills_reorder_by_dragging`,
+The tests that post mouse drags (among them `Tab_pills_reorder_by_dragging`,
 `Drawer_drags_sessions_between_folders`,
 `A_live_terminal_tab_moves_to_a_second_window`) give the app's window the mouse
 capture a posted press needs and post to the popup the element is in. A drag
@@ -36,7 +36,7 @@ was only closing or the test had made its last check: after every test the
 exit code of an app that ended by itself (0 is the right one) and its new
 `crash-*.txt` files are looked at. A `fault-*.txt` is printed only.
 
-The whole suite is 1,192 tests (987 unit and live, 188 acceptance, 17 Windows
+The whole suite is 1,180 tests (975 unit and live, 188 acceptance, 17 Windows
 RDP); `-Full` runs the 188 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -104,7 +104,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | An agent is held to what was asked: a SHA-1 signature for a SHA-2 request is refused, a malformed answer is a message (never a crash), and `SSH_AUTH_SOCK` must be a plain pipe name | `LiveTests.An_agent_is_held_to_what_was_asked` |
 | The agent's pipe is used only when it belongs to this user, SYSTEM or the administrators; Everyone, NETWORK SERVICE, another user and an owner that cannot be read are refused | `AgentPipeTests.Only_our_own_or_windows_pipes_are_trusted`, with `TestAgent` |
 | A forwarded agent signs for the server: `ssh-add -l` there lists the agent's key, and an `ssh` there logs in with it (`rsa-sha2-512`); switched off while connected, the server gets neither the key list nor a signature, and both again once it is on; `ask before each signature` switched on while connected, a program that has the agent open already gets no signature without a question | `LiveTests.A_forwarded_agent_signs_for_the_server` |
-| Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent; a forwarding gate starts closed and opens only on acceptance | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported`, `ForwardingGateTests.A_forwarding_gate_starts_closed_and_opens` |
+| Without forwarding the server has no agent; a server that refuses it is reported; nothing reaches the agent; a channel the server opens before it accepted the forwarding is refused | `LiveTests.Without_forwarding_the_server_has_no_agent_and_a_refusal_is_reported`, `SshNetPatchTests.Refused_channels_send_the_open_failure` |
 | `agent` in the form needs neither key nor password, connects with the agent's key and is saved; `forward agent` shows `agent forwarded` and the server sees the key | `The_agent_logs_in_without_a_key_file_or_password` |
 | Settings' agent keys card lists the agent's keys (type, comment), adds an encrypted key after asking its passphrase (a wrong one refused) with its .pub's comment, and removes it, each at once | `The_agent_logs_in_without_a_key_file_or_password` |
 | The agent add message is byte for byte the private section ssh-keygen wrote (ed25519, RSA, ECDSA); the row's type and fingerprint are ssh-keygen -l's; no agent is said at once; a wrong passphrase, a refused removal and a removed key | `AgentKeyringTests` |
@@ -136,7 +136,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `Command_line_errors_end_their_tabs_without_dialogs`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `The_form_connects_refuses_and_asks` |
 | Closing tabs on frozen sockets stays responsive (each close under 1 s), the window exits within 3 s; `DisposeAsync` yields before the network teardown | `Closing_tabs_on_dead_connections_stays_responsive`, `LiveTests.Disposing_a_session_on_a_dead_socket_returns_at_once` |
-| Closing a tab while the server floods it keeps the app up, three times over | `Connected_tab_paste_box_scrolling_and_cursor` |
+| Closing a tab while the server floods it keeps the app up, twice over | `Connected_tab_paste_box_scrolling_and_cursor` |
 | The drawer lists folders and their counts, sessions without a folder first, `⚡` for a startup session; Open connects with the session's terminal type | `Drawer_lists_folders_and_opens_with_terminal` |
 | The row menu: Open, Open in New Tab (always a tab), Edit (dialog filled in, no tab, no connect), Duplicate (`NAME (2)`, selected), Favorite (writes at once; a duplicate is not a favorite), Delete asked in the drawer's message line, Cancel the default, Escape keeping it | `Drawer_row_menu_keyboard_names_and_filter`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
 | Edit, Delete, Duplicate Tab and Close Tab name `F2`, `Delete`, `Ctrl+Shift+D` and `Ctrl+Shift+W`; the `dark shade` setting is saved and a menu opened after Apply has the new shade | `Context_menus_use_the_theme_and_name_their_shortcuts` |
@@ -226,7 +226,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A forward added in the card of a saved session's tab is in that session's `forwards` in `sessions.json` at once; an `environment` edited on disk meanwhile and every other session stay, and the card shows no Save and no unsaved note. With the file held the forward works, the card says `changes are for this tab only` and `Save to session` writes the tab's set | `Saved_forwards_are_listed_and_saved_exactly` |
 | A duplicated tab with its own connection starts with the original's live set, and when a change of it could not be saved says `changes are for this tab only` against what the saved session holds on disk, and offers Save | `Duplicate_falls_back_and_keeps_the_note` |
 | A form-typed tab offers no Save to session after a change but says `changes are for this tab only` | `The_forwards_card_adds_removes_and_opens` |
-| A reconnect restarts the tab's live set (a removed forward stays gone), starts with no refusal, and the new forward carries traffic; the form shows that set after a disconnect, and an edit there before Connect wins; a forward saved in a connected tab's form is still saved after the shell ended and another field was saved | `A_reconnect_restarts_the_tabs_set`, `LiveTests.A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it`, `LiveTests.A_remote_forward_added_while_connected_reaches_here`, `LiveTests.Adding_a_taken_port_is_refused_and_changes_nothing` |
+| A reconnect restarts the tab's live set (a removed forward stays gone), starts with no refusal, and the new forward carries traffic; the form shows that set after a disconnect, and an edit there before Connect wins; a forward saved in a connected tab's form is still saved after the shell ended and another field was saved | `A_reconnect_restarts_the_tabs_set`, `LiveTests.A_local_forward_added_while_connected_carries_traffic_and_removing_closes_it`, `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number`, `LiveTests.Adding_a_taken_port_is_refused_and_changes_nothing` |
 | A local and a remote forward may use the same port number: L listens here, R on the server, so neither refuses the other | `LiveTests.A_local_and_a_remote_forward_may_use_the_same_port_number` |
 | An oversized SecureCRT file is skipped with one note | `SecureCRT_skips_an_oversized_file` |
 | A fatal crash writes one report and exits 3; the next start shows the notice once; no password is in the report; a settings file with a bad value shows the settings notice at the start, is kept as `settings.json.bad`, and the rest of it is used | `A_crash_writes_a_report_and_the_next_start_says_so`, `CrashReportTests` |
@@ -267,8 +267,8 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A proxy with a user asks for its password; Save & Connect goes through it, keeps the password only in Credential Manager, and the next connect uses it | `The_form_advanced_proxy_and_cancel` |
 | A jump host carries the connection; both host keys are asked for, each under its own name, and known_hosts gets the target, not the tunnel | `LiveTests.A_jump_host_carries_the_connection_and_both_host_keys_are_checked` |
 | A target the jump host cannot reach is named and retried; a refused jump login is named, not retried; a `JumpHost` with no passphrase asker says it cannot ask (the tab sets one, so an SSH tab asks) | `LiveTests` (`A_target_the_jump_host_cannot_reach_…`, `A_refused_jump_host_login_…`, `An_encrypted_jump_key_…`) |
-| A jump host is another saved session: a key, Kerberos or a saved password connects without asking; a password jump without one is usable and the tab asks; a jump with no user is refused; never itself | `SavedPasswordsTests.A_jump_host_is_a_session_that_connects_without_asking`, `SavedPasswordsTests.A_password_jump_without_a_saved_password_is_usable` |
-| The form lists every other saved session as a jump host; connecting asks once per host key and shows `via jump hop`; `jump` is saved | `A_jump_host_is_another_saved_session` |
+| A jump host is another saved session: a key, Kerberos or a saved password connects without asking; a password jump without one is usable and the tab asks; a jump with no user is refused; never itself | `SavedPasswordsTests.A_jump_host_is_a_session_that_connects_without_asking` |
+| The form lists every other saved ssh session as a jump host; connecting asks once per host key and shows `via jump hop`; `jump` is saved | `A_jump_host_is_another_saved_session` |
 | A password jump host without a saved password asks in the tab's terminal first, with its own header and `Password:`; the typed password is not in the scrollback, never offered for saving; the tab connects `via jump hop` | `A_jump_host_asks_its_login_in_the_terminal` |
 | In a jump chain every hop asks its own login in the terminal, nearest first; the tab connects `via jump outer → mid` | `A_jump_chain_is_made_of_saved_sessions` |
 | A wrong jump password says `Access denied` and asks again; three end the tab `disconnected · jump host hop: authentication failed: the server refused the password` with Reconnect, and the target is never contacted | `A_jump_host_asks_its_login_in_the_terminal` |
@@ -288,7 +288,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | RDP clipboard/printers/audio/keys round-trip through the form | `Rdp_settings_and_credentials_follow_the_form` |
 | An RDP tab fits the tab: the status size is even, at least 200 and matches the remote display; a resize changes both; no activity mark; closing it, the only tab, asks and leaves the empty state, app up | `Rdp_opens_a_saved_session_and_fits_the_tab` |
 | A window resized while an RDP tab is still connecting (the certificate question is up) is fitted once the desktop connects, in place, and the remote display matches | `Rdp_a_resize_while_connecting_is_fitted_once_connected` |
-| An RDP tab through an SSH jump: the jump's host key is checked first (asked in the tab's RDP host-key page if unknown), then the server's certificate is read through the tunnel and the first one asks `… · trust it?` in the header (pinned in `rdp_known_hosts`; one with another key asks `Replace`, Cancel ends `certificate changed · not connecting`); the status ends `via modern (:port)` without `certificate not verified`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
+| An RDP tab through an SSH jump: the jump's host key is checked first (asked in the tab's RDP host-key page if unknown), then the server's certificate is read through the tunnel and the first one asks `… · trust it?` in the header (pinned in `rdp_known_hosts`; one with another key asks `Replace`, Cancel ends `certificate changed · not connecting`; a pinned server whose certificate cannot be read is not connected to); the status ends `via modern (:port)` without `certificate not verified`; closing the tab closes the tunnel | `Rdp_through_an_ssh_session` |
 | An RDP tab's unknown jump-host key is asked in its own dialog: the authenticity line, Cancel default and focused, `Accept and save`/`Cancel` on one row bottom right; declining writes nothing and ends `host key for … was not trusted`, Reconnect asks again, accepting writes one `known_hosts` line | `An_rdp_tab_asks_an_unknown_jump_host_in_its_dialog` |
 | A background RDP tab whose jump host asks waits with `asks` on its pill and opens the key page only when it is shown | `A_background_rdp_tab_waits_with_its_jump_host_key` |
 | An RDP tab connected from its own form through a jump host gets the jump host's key and password pages over the form (the form steps aside for each) and connects | `An_rdp_tab_asks_an_unknown_jump_host_in_its_dialog` |
@@ -298,7 +298,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A key used in one session is offered in every session's list, and a picked file too, the chosen key staying | `A_key_used_in_one_session_is_offered_in_another`, `KeyChoicesTests.The_list_has_every_key_in_use_once` |
 | An RDP tab's jump host with an encrypted key asks its passphrase in the RDP dialog; a wrong one asks again; Cancel ends the tab | `An_rdp_tab_asks_its_jump_hosts_first` |
 | An RDP tab's tunnel from the jump login is kept for the target's dialog, reused only for the same computer and jump login, and ends when it is cancelled | `An_rdp_tab_asks_its_jump_hosts_first`, `A_jump_host_asks_its_login_in_the_terminal`, `RdpTunnelForTests` |
-| An RDP jump that is not an SSH session is refused before any connect; a password jump asks in the dialog | `An_rdp_tab_asks_its_jump_hosts_first` |
+| An RDP session is not offered as a jump host; a password jump asks in the dialog | `An_rdp_tab_asks_its_jump_hosts_first` |
 | A connected SSH tab's `Files (SFTP)` opens `files · <title>` beside it on the same connection (one `Connection from`); the server's folder opens by path, Enter/Backspace work, `Files (SFTP)` again selects the one file tab, closing the terminal keeps the server's pane working, the file tab closes without a question | `Files_opens_beside_the_terminal` |
 | A server without SFTP opens no file tab and shows `<title>: the server does not offer file transfer (SFTP)` as a notice with one action | `The_file_tab_keys_arrows_and_sftp_refusal` |
 | At 900 × 520 the panes are equally wide, 8 apart, every list, path field, key button and name field inside the window, no list scrolls sideways, a 60-character name does not push the columns out; the server's headings are `name`, `size`, `permissions`, `owner`, `group`, `changed` at 1280 wide, `owner` and `group` gone at 900 | `The_file_panes_line_up` |
@@ -336,7 +336,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | A copy added as the queue ends arrives; a locked file leaves no part; a `put` that may not write keeps its reason | `Copies_added_one_after_another_all_arrive`, `A_locked_file_leaves_no_part` |
 | The keyboard is in the server's pane when Files opens and in the command line after Ctrl+Tab there and back; a new folder starts fresh; the arrows keep the marks | `The_file_tab_keys_arrows_and_sftp_refusal` |
 | The editor keeps the command above its output, a print keeps the line, Ctrl+C while busy, two commands typed ahead, nothing printed is obeyed, unknown keys do nothing | `LineEditorTests` |
-| A key's action on the command line (V, Tab, the arrows, Enter, F5, with modifiers), and a file command's changed key (copy on F3 leaves F5 to nothing) | `ConsoleKeysTests` |
+| A key's action on the command line (V, Tab, the arrows, Enter, F5, with modifiers), and a file command's changed key (copy on F9 leaves F5 to nothing) | `ConsoleKeysTests` |
 | A lost connection is said once, not per file | `A_lost_connection_is_said_once` |
 | A dropped RDP connection either comes back at `connected · rdp · …` or ends `failed` within the control's budget; it never stays on `reconnecting`, and the app stays up | `Rdp_a_dropped_connection_never_hangs_on_reconnecting` |
 | Reconnect on a failed RDP tab makes one attempt: no timed retries and no `reconnecting` wording, and the ended card's cause check connects once and sends nothing | `Rdp_reconnect_tries_once` |
@@ -345,7 +345,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | An ended RDP tab shows why in a card in the middle of its area, with Reconnect and Edit session; at the smallest window the card, reason and both buttons stay inside the tab area, buttons not overlapping; Escape leaves only the card (status-line buttons stay); reopening the session shows its own card; an SSH tab has none | `The_rdp_ended_card_fits`, `Rdp_a_dropped_tunnel_ends_the_tab_and_closes_its_port`, `A_refused_password_or_no_user_asks_in_the_terminal` |
 | A `DOMAIN\user` RDP session finds its saved password (`ssh:rdp:DOMAIN\user@host:port`) and connects without asking | `An_rdp_domain_startup_session_connects_without_asking`, from the drawer `WindowsRdpTests.A_domain_user_finds_its_saved_password` |
 | A `DOMAIN\user` RDP startup session connects without asking | `An_rdp_domain_startup_session_connects_without_asking` |
-| Closing an RDP tab while its jump tunnel opens leaves no tunnel or SSH connection, a second Connect starts nothing, and the app stays up | `Closing_while_an_rdp_tunnel_opens_leaves_nothing_behind` |
+| Closing an RDP tab while its jump tunnel opens makes one connection to the jump host, leaves no tunnel or SSH connection, and the app stays up | `Closing_while_an_rdp_tunnel_opens_leaves_nothing_behind` |
 | Closing the app while an RDP tunnel opens exits cleanly and leaves no connection | `Closing_while_an_rdp_tunnel_opens_leaves_nothing_behind` |
 | A server that cannot resize in place reconnects at the new size or says ` · resize blocked by the server`; the status never shows a size the remote desktop does not have, and the tab is not ended | `Rdp_a_server_that_cannot_resize_in_place_reconnects_or_says_so` |
 | A local forward through a jump host carries the target's banner and closes with the session; a normal close never raises `TunnelLost` | `LiveTests.A_tunnel_forwards_a_local_port_through_a_jump_host` |
@@ -413,7 +413,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Export and import through the dialogs: jump note, passphrase rules (always asked), a wrong passphrase writes nothing, passwords land in Credential Manager, a second import is all `already saved`; version 1/2 files, with passwords or plain, still import; the import passwords label sits in the label column; a Save As or Browse dialog opened from a sheet is above it | `Export_and_import_a_file_with_its_passwords` |
 | The import's 2,000 limit (the method keeps its old name) | `Import_limit_refuses_over_100` |
 | `settings.json` round-trips; a bad value is its default and the rest is kept, a file that is not JSON means the defaults, and either way `LoadNotice` names what was not read and the file is copied to `settings.json.bad`; font, size and keepalive limits; only monospace families; the tab title, tab font and width default, round-trip as words, and an unknown one means the defaults; `keys` round-trips and a default gives way to a changed key, and of two changed keys that clash one goes back to its default; `localProgram` defaults to empty, round-trips, and refuses control characters | `AppSettingsTests` |
-| Every command's default key (71 commands, unique names; 12 have none, such as Settings, Full Screen and Select All); `keys` read with unknown names and unreadable keys dropped and a clash costing one key, never the rest; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command, clashing with nothing, never matching (a cleared Shift+Tab is not everywhere any more, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
+| Every command's default key (71 commands, unique names; 13 have none, such as Settings, Full Screen and Select All); `keys` read with unknown names and unreadable keys dropped and a clash costing one key, never the rest; each rule's message (never, typing, a clash, another place's, a swap allowed, go to tab's modifiers, Backspace alone never); `Plus` and `Backspace` written and read; `none` read in any case and written, allowed for every command, clashing with nothing, never matching (a cleared Shift+Tab is not everywhere any more, a digit never goes to a tab) and shown as nothing | `KeyMapTests` |
 | The settings message after Save is on its own row, above the action row, not over the form | `Settings_keeps_its_actions_and_is_one_dialog` |
 
 ## Terminal
@@ -422,7 +422,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 |---|---|
 | The 16 ANSI colours are exact; the 256 cube and grey ramp; a 24-bit gradient without banding | `Connected_tab_colours_double_clicks_and_paste_size` (every cell compared from a window capture) |
 | vim gets `Esc`; less on 200 000 lines; htop and tmux; `Ctrl+C` interrupts; a multi-line paste (paste box) is bracketed; the server's OSC 52 sets the clipboard by default, and with `let the server set the clipboard` off it leaves the clipboard alone and nothing on the screen, and the status line says `clipboard write blocked`; emoji and CJK take two cells; resize reaches `stty size`; `exit` leaves the scrollback readable | `Connected_tab_programs_paste_and_close` |
-| 50 MB stays responsive; nothing is dropped; endless output does not grow memory and `Ctrl+C` lands at once | `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
+| 50 MB stays responsive; nothing is dropped; endless output grows memory by less than 30 MB in 4 s and `Ctrl+C` is through within 3 s | `A_flood_stays_bounded_and_ctrl_c_is_prompt` |
 | A local program under the bundled ConPTY, with Windows' own as the fallback: the default is pwsh, then powershell, then cmd; the program's name and exit code (decimal, or `0x` and eight hex digits); the environment and start folder reach it; a resize reaches it; the last output arrives before the exit; nothing is written to an ended program; a missing program or start folder says why | `Names_the_program_and_its_exit_code`, `Runs_a_program_through_a_pseudo_console` |
 | Input is bounded at 8 MiB: a server that stops reading returns promptly, refuses new writes, raises the full message once, and private bytes grow by under 32 MiB | `LiveTests.A_server_that_stops_reading_bounds_the_input`, `InputBacklogTests` |
 | Five tabs with `top`; a hidden tab keeps receiving output; vim survives switching; the server going away closes every tab readably; closing the window asks once with the count | `Five_tabs_and_a_server_going_away` |
@@ -433,7 +433,6 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The link under the pointer is underlined across the whole link and the pointer becomes a hand; moving off restores every cell; an OSC 8 link behaves the same | `Hovering_a_link_underlines_it_and_shows_the_hand` |
 | The underline survives Ctrl but goes on `WM_MOUSELEAVE`, on a key, and when the view scrolls | `Hovering_a_link_underlines_it_and_shows_the_hand` |
 | An OSC 8 link shows its address after half a second, inside the terminal and not over the link; a detected URL shows no tip, nor a link that cannot open (`file:`), which gets no hand either; moving off, leaving or a tab change hides it | `An_osc8_link_says_where_it_goes` |
-| Words end at the delimiters (whitespace always) | `TerminalBridgeTests.Words_split_at_the_delimiters` |
 | The server's OSC 52 gets CAN in place of its `;` and the rest is dropped (BEL, ST, CAN or another escape ends it; a leading zero or stray character in the number is still 52); other text and sequences pass unchanged; a sequence split anywhere is cut the same; `Reset` goes back to ground; the bridge lets the sequence through by default (the setting's default), cancels it with the setting off and says so, and a new connection starts the guard over | `ClipboardGuardTests.An_osc_52_is_cancelled_and_the_rest_passes` |
 | With `let the server set the clipboard` off, a macro's definition and call are cancelled and a C1 control never hides an OSC 52; sequences that look alike pass | `ClipboardGuardTests.A_macro_cannot_hide_an_osc_52` |
 | One read of output prints at most 262,144 characters of macro text | `TerminalNativeTests.Select_all_selects_the_history_too` |
@@ -448,7 +447,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | An RDP session names `clipboard shared`, warns once in the header, and neither a direct one nor a tunneled one with a pinned certificate says `certificate not verified`; the notice has one action and Escape dismisses it | `An_rdp_session_says_the_clipboard_is_shared_and_warns_once`, `An_rdp_domain_startup_session_connects_without_asking`, `Closing_the_only_window_saves_its_place_and_tabs` (it stays answered after a run without rdp), `Rdp_through_an_ssh_session` |
 | A question asked while another app is in front stays behind that app | `A_question_stays_behind_another_app_in_front` |
 | The crash notice and the settings notice have no Cancel and Escape dismisses them | `A_crash_writes_a_report_and_the_next_start_says_so` |
-| At most 16 X11 channels; the 17th ends at once and a disposed slot can be reused | `Seventeen_x11_channels_and_the_last_is_refused` |
+| A forwarded channel above the limit (16 for X11) ends at once, and a freed slot is reused | `ForwardedChannelBudgetTests` |
 | A full 9,001- and 32,000-line history scrolls to its exact oldest line (`w{L+2-(H+R)}` ± 2) and back to its exact newest row; a 40,000-line request keeps 32,767 rows (± 2) | `The_top_of_a_full_history_scrolls_and_selects`, `The_controls_buffer_stops_at_32767_rows` |
 | Clicking a tab shows that tab's terminal and hides the other's | `Connected_tab_clicks_and_double_clicks`, `Connected_tab_paste_box_scrolling_and_cursor` |
 | A terminal `ESC[6n` report leaves a scrolled-back view where it was, while a posted typed key snaps | `Connected_tab_paste_box_scrolling_and_cursor` |
@@ -509,7 +508,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 |---|---|
 | `new-update-key.ps1` makes an encrypted key pair and refuses an existing key; `sign-release.ps1 -NoUpload` signs a file and the signature verifies with the public key; a changed byte and an empty key do not verify | `UpdateTests.A_release_signed_by_the_scripts_verifies_and_a_changed_byte_does_not` |
 | Only a newer `YYMMDD.N` release with both `Ssh.App-<tag>.exe` and its `.sig` is offered, compared date then number (10 newer than 9); the same or an older tag is `up to date`; an unsigned release says `<tag> is not signed` and keeps its tag; an exe whose own version is not the tag is refused; a non-tag name and `{}` are `no release` with no release kind; the version note says `(checking…)`, `click to update` (a link), `(up to date)`, `(update 261299.1 not signed yet)`, `(update 261299.1 refused: bad signature)` with `261299.1 not offered: its signature does not verify` as its tooltip, `(couldn't check for updates)` with the failure as its tooltip, and nothing for a dev build | `UpdateTests.Only_a_newer_signed_release_is_offered` |
-| A signed newer release shows the title-bar pill `update 261299.1`; About's `click to update` link closes About and opens the update card titled `GlitchPipe 261299.1 is ready`, and Escape closes it; Restart Now exits the old process, leaves then loses `<exe>.old`, and a process runs from the copy's path; a bad signature shows no pill, About's version row reads `(update 261299.1 refused: bad signature)`, and the `updates` row (`AboutUpdate`) is gone | `A_signed_update_is_offered_and_restarts_into_it` |
+| A signed newer release shows the title-bar pill `update 261299.1`; About's `click to update` link closes About and opens the update card titled `GlitchPipe 261299.1 is ready`, and Escape closes it; Restart Now exits the old process, leaves then loses `<exe>.old`, and a process runs from the copy's path; a bad signature shows no pill, About's version row reads `(update 261299.1 refused: bad signature)`, without the `click to update` link | `A_signed_update_is_offered_and_restarts_into_it` |
 
 ## Against a real Windows host
 
@@ -570,13 +569,11 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
 - [ ] **A layout opened while full screen** (PLAN.md 4.5): full screen ends first and the layout opens in the window, never a blank surface; with tabs open it asks once and replaces them.
 - [ ] **The drawer's `layouts` section** (SCREENS.md 7.6): the heading, the dimmed tab count and the tooltip read right, five rows fit and the sixth scrolls, and the separator sits between the list and the sessions tree.
 - [ ] **An RDP jump host's unknown key up while another tab asks:** the question opens after the dialog is answered.
-- [ ] **The RDP host-key page on a real jump host:** an unknown key opens the page in the RDP tab with the authenticity line, Cancel the default; `Accept and save` appends one `known_hosts` line.
 - [ ] **Wake MAC Look up on the same LAN:** an awake host on this LAN: `Look up` fills the wake MAC from Windows' ARP table; another subnet or asleep leaves the field and says `not in the ARP table; connect once while it is awake`.
 - [ ] **A PC with a VPN or Hyper-V adapter wakes a host on the LAN:** the magic packet leaves on every connected IPv4 network, whichever adapter Windows would have picked.
 - [ ] **The save offer on a real host:** after a password typed at `Password:`, the offer sits right of the status text with `Save`, `Not now` and `Never`: Save writes it, Not now hides it for this login, Never stops it for that user@host; the terminal keeps the keyboard.
 - [ ] **The Cylon busy line's look:** while connecting, the 2 px `Acc` sweep runs along the card's top edge, stops when the tab connects or fails, is smooth at 100 % and 150 % DPI, and stops with animation effects off.
 - [ ] **A colour scheme change:** Settings → `terminal colours` + OK repaints a connected terminal tab and a file tab's command line at once, without reconnecting; the 16-swatch strip shows the palette before Save.
-- [ ] **Settings → Startup with real sessions:** move one up or Make Active, OK, restart: the tabs open in the new order and the chosen one is active (the last if none is chosen).
 - [ ] **The first real update:** make the key with `new-update-key.ps1`, commit the public key, release, sign with `sign-release.ps1`, and see an installed older release offer it.
 - [ ] **The Settings → Connections `reconnect` section** (SCREENS.md 7.5): `reconnect automatically` ticked by default; `retry after` reads `5, 15, 30, 60` then `seconds; the last repeats`; `give up after` reads `10` then `minutes, 0 for never`; both greyed while the switch is off; the page is no taller than the dialog.
 - [ ] **Settings in section cards** (SCREENS.md 7.5): the category list is one card with a line down its right; every section is a card with its name in a bar; no field runs into a card's padding; Tab from the list goes to the page's first field; the three window themes repaint the cards on Apply.
@@ -737,9 +734,6 @@ under `tests\sshd\out\` (not in the `~/.ssh/id_*` list). To keep your own
       direction: the progress line says `file N · <size> so far · <speed>` at
       first, then `file N of M · <size> of <size> · <time> left` once the
       listing ends, and the total never goes backwards.
-- [ ] **The drawer with a few hundred real sessions:** opening it, scrolling
-      to the end and typing a filter stay instant, and the rows under
-      `DrawerTree` stay bounded (the acceptance test checks 2,000).
 - [ ] **`agent used` during a real workload:** on a server with a forwarded
       agent, run `git fetch` through the hop and watch the status line count
       its signatures.

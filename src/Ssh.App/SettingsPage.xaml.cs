@@ -165,7 +165,7 @@ public partial class SettingsPage : UserControl
         }
 
         FormScroll.ScrollToTop();
-        FillForm(AppSettings.Current);
+        Filled(AppSettings.Current);
         LoadStartup();
         RefreshAgentKeyChoices();
         SessionView.ChooseKey(
@@ -527,7 +527,7 @@ public partial class SettingsPage : UserControl
         2 => KeepAliveDefaultField,
         3 => EditorField,
         4 => StartupList,
-        KeyboardPage => _keyRows[0].Field,
+        KeyboardPage => KeyboardScroll, // a key's box would take the next press, Ctrl+Tab too, as its key
         CommandsPage => SettingsCommands,
         _ => InterfaceFontCombo,
     };
@@ -551,6 +551,16 @@ public partial class SettingsPage : UserControl
                 return;
             }
         }
+    }
+
+    /// <summary>What the form was filled with: a save writes only what is another value now.</summary>
+    private AppSettings _filled = new();
+
+    private void Filled(AppSettings settings)
+    {
+        // As the form has it: an interval that was never chosen shows as the one in use.
+        _filled = settings with { UpdateInterval = settings.UpdatesEvery() };
+        FillForm(settings);
     }
 
     /// <summary>Fills every control from <paramref name="settings"/>, saved or not.</summary>
@@ -780,7 +790,7 @@ public partial class SettingsPage : UserControl
             WakeProgram = WakeProgramField.Text.Trim(),
             Editor = EditorField.Text.Trim(),
             Viewer = ViewerField.Text.Trim(),
-            ScrollbackLines = int.TryParse(ScrollbackLinesField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int scrollback)
+            ScrollbackLines = int.TryParse(ScrollbackLinesField.Text.Trim(), NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out int scrollback)
                 ? scrollback
                 : -1,
             WordDelimiters = WordDelimitersField.Text,
@@ -825,7 +835,8 @@ public partial class SettingsPage : UserControl
             UpdateInterval = UpdateIntervalCombo.SelectedIndex >= 0 ? (CheckEvery)UpdateIntervalCombo.SelectedIndex : CheckEvery.Day,
             Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
-        if (!AppSettings.TryValidate(settings, out string error))
+        if (!AppSettings.TryValidate(settings, out string error) ||
+            (error = KeywordHighlight.NotForTerminal(settings) ?? string.Empty).Length > 0)
         {
             ShowMessage(error, "Bad");
             Control field = error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
@@ -853,10 +864,11 @@ public partial class SettingsPage : UserControl
         bool written;
         try
         {
-            // The form owns every value but the save offer's Never list, which
-            // a tab may have changed since this page read Current (vetting R126-4).
+            // Only what the user changed here: another window may have imported a profile, and a tab
+            // added to the save offer's Never list, since the form was filled (vetting R126-4).
             AppSettings form = settings;
-            written = AppSettings.Update(latest => form with { NeverOfferSave = latest.NeverOfferSave }, out settings);
+            written = AppSettings.Update(
+                latest => AppSettings.WithForm(latest, _filled, form) with { NeverOfferSave = latest.NeverOfferSave }, out settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -864,6 +876,7 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        Filled(settings); // Apply leaves the page open: it shows what is in force
         Saved?.Invoke(before, settings);
         // The interface font may have changed the pages' heights.
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitForm);

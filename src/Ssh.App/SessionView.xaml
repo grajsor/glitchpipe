@@ -8,7 +8,7 @@
              Background="Transparent"
              PreviewKeyDown="SessionView_PreviewKeyDown"
              automation:AutomationProperties.AutomationId="TabSurface">
-    <Grid x:Name="Surface">
+    <Grid x:Name="Surface" SizeChanged="SaveOffer_Room">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -58,15 +58,12 @@
                                         <DockPanel Style="{StaticResource FormRow}">
                                             <TextBlock Text="host" Style="{StaticResource FormLabel}" />
                                             <!-- Host and its port: the pair ends at the value column's edge. -->
-                                            <DockPanel Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
-                                            <TextBox x:Name="PortField"
-                                                     DockPanel.Dock="Right"
-                                                     Width="{StaticResource NumberWidth}"
-                                                     Text="22"
-                                                     LostKeyboardFocus="PortField_LostKeyboardFocus"
-                                                     automation:AutomationProperties.Name="Port"
-                                                     automation:AutomationProperties.AutomationId="PortField" />
-                                            <TextBlock DockPanel.Dock="Right" Text="port" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                                            <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
                                             <ComboBox x:Name="TargetField"
                                                       IsEditable="True"
                                                       IsTextSearchEnabled="False"
@@ -75,7 +72,15 @@
                                                       ToolTip="host name or address; user@host[:port] also works"
                                                       automation:AutomationProperties.Name="Host"
                                                       automation:AutomationProperties.AutomationId="TargetField" />
-                                            </DockPanel>
+                                            <TextBlock Grid.Column="1" Text="port" Style="{StaticResource FieldLabel}" Margin="12,0,8,0" />
+                                            <TextBox x:Name="PortField"
+                                                     Grid.Column="2"
+                                                     Width="{StaticResource NumberWidth}"
+                                                     Text="22"
+                                                     LostKeyboardFocus="PortField_LostKeyboardFocus"
+                                                     automation:AutomationProperties.Name="Port"
+                                                     automation:AutomationProperties.AutomationId="PortField" />
+                                            </Grid>
                                         </DockPanel>
                                         <!-- The host keys known_hosts holds for this host (PLAN.md 3.1). -->
                                         <StackPanel x:Name="HostKeyStateRow"
@@ -377,7 +382,7 @@
                                                 <ComboBox x:Name="JumpCombo"
                                                           Width="{StaticResource NameWidth}"
                                                           HorizontalAlignment="Left"
-                                                          ToolTip="a saved session to go through; it must connect without asking (key, kerberos or a saved password)"
+                                                          ToolTip="a saved ssh session to go through"
                                                           automation:AutomationProperties.Name="Jump host"
                                                           automation:AutomationProperties.AutomationId="JumpCombo" />
                                             </DockPanel>
@@ -493,7 +498,7 @@
                                                     <TextBox x:Name="X11Field"
                                                              Width="{StaticResource ChoiceWidth}"
                                                              HorizontalAlignment="Left"
-                                                             ToolTip="the X server on this PC to show the server's X11 programs on (localhost:0 for VcXsrv or X410); empty is off"
+                                                             ToolTip="the X server on this PC to show the server's X11 programs on (localhost:0 for VcXsrv or X410); empty is off; those programs can then see and use every window of that X server"
                                                              automation:AutomationProperties.Name="X11 display"
                                                              automation:AutomationProperties.AutomationId="X11Field" />
                                                 </DockPanel>
@@ -810,20 +815,19 @@
                        automation:AutomationProperties.AutomationId="StatusLine"
                        automation:AutomationProperties.LiveSetting="Polite" />
             <TextBlock x:Name="StatusLatency"
+                       SizeChanged="SaveOffer_Room"
                        Grid.Column="1"
                        Style="{StaticResource Status}"
                        Margin="8,0,0,0"
                        VerticalAlignment="Center"
                        Visibility="Collapsed"
                        automation:AutomationProperties.AutomationId="StatusLatency" />
-            <StackPanel x:Name="FindBar"
-                        Grid.Column="0"
-                        PreviewKeyDown="FindBar_PreviewKeyDown"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center"
-                        Visibility="Collapsed">
+            <local:ViewerFindRow x:Name="FindBar"
+                                 Grid.Column="0"
+                                 PreviewKeyDown="FindBar_PreviewKeyDown"
+                                 VerticalAlignment="Center"
+                                 Visibility="Collapsed">
                 <TextBox x:Name="FindField"
-                         Width="220"
                          Style="{StaticResource BarField}"
                          automation:AutomationProperties.Name="Find"
                          automation:AutomationProperties.AutomationId="FindField"
@@ -860,10 +864,11 @@
                         Content="×"
                         Style="{StaticResource Button.Bar}"
                         Margin="6,0,0,0"
+                        ToolTip="close · Escape"
                         automation:AutomationProperties.Name="Close find"
                         automation:AutomationProperties.AutomationId="FindClose"
                         Click="FindClose_Click" />
-            </StackPanel>
+            </local:ViewerFindRow>
             <!-- What the hidden status line says in passing. Over the bar where there is no room beside it. -->
             <TextBlock x:Name="FindNote"
                        Grid.Column="0"
@@ -877,6 +882,7 @@
                        automation:AutomationProperties.AutomationId="FindNote"
                        automation:AutomationProperties.LiveSetting="Polite" />
             <StackPanel x:Name="SaveOffer"
+                        SizeChanged="SaveOffer_Room"
                         Grid.Column="2"
                         Margin="12,0,0,0"
                         Orientation="Horizontal"
@@ -889,6 +895,7 @@
                            TextTrimming="CharacterEllipsis"
                            MaxWidth="320"
                            VerticalAlignment="Center"
+                           automation:AutomationProperties.LiveSetting="Polite"
                            automation:AutomationProperties.AutomationId="SaveOfferText" />
                 <Button x:Name="SaveOfferSave"
                         Content="Save"

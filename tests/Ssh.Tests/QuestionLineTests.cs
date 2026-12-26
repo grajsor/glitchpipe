@@ -79,10 +79,13 @@ public sealed class QuestionLineTests
         object tab = new();
         var a = Question("close db?", tab: tab);
         var again = Question("close db?", tab: tab);
+        var app = Question("close db?", QuestionSource.App, tab);
         var otherTab = Question("close db?", tab: new object());
 
         Assert.IsTrue(line.Add(a));
-        Assert.IsFalse(line.Add(again));
+        Assert.IsTrue(line.Add(again));
+        Assert.AreSame(again, line.Current, "the user's newer one takes its place");
+        Assert.IsFalse(line.Add(app));
         AssertWaiting(line);
         Assert.IsTrue(line.Add(otherTab));
     }
@@ -153,7 +156,7 @@ public sealed class QuestionLineTests
         line.Changed += () => changes++;
 
         var a = Question("a", tab: tab);
-        var again = Question("a", tab: tab);
+        var again = Question("a", QuestionSource.App, tab);
         var b = Question("b", QuestionSource.App, new object());
 
         Assert.IsTrue(line.Add(a));

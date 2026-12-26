@@ -92,6 +92,14 @@ if ($Version) {
 if ($Release) {
     if (-not $Version) { throw '-Release needs -Version <YYMMDD.N>' }
     if (-not $env:FORGEJO_TOKEN) { throw '-Release needs FORGEJO_TOKEN (a token that may write releases)' }
+    if ($Only) { throw '-Release never goes with -Only: a focused run is no release' }
+    # What is published under the tag's name must be the tag's: that commit,
+    # nothing changed, and no new file where the build would take it in.
+    $tagCommit = git rev-parse -q --verify "refs/tags/$Version^{commit}" 2>$null
+    if (-not $tagCommit -or (git rev-parse HEAD) -ne $tagCommit) { throw "-Release needs the tag $Version checked out" }
+    if (@(git status --porcelain --untracked-files=no) + @(git status --porcelain -- src external)) {
+        throw "-Release needs a checkout without changes (git status)"
+    }
 }
 
 # Phase timings, printed at the end. SSH_TRX=1 writes the two dotnet test runs'
@@ -147,6 +155,9 @@ function Get-TestArgs {
     # For CI: one line per test with its time ("Passed <name> [12 s]"), so a
     # run's log shows each test as it finishes. Local runs stay quiet.
     if ($env:SSH_TEST_VERBOSE -eq '1') { $testArgs += @('--logger', 'console;verbosity=normal') }
+    # A filter that matches no test fails the run; dotnet test alone calls it
+    # green. Settings after -- must stay the last arguments.
+    $testArgs += @('--', 'RunConfiguration.TreatNoTestsAsError=true')
     return $testArgs
 }
 
@@ -205,9 +216,13 @@ function Assert-FilterSelects {
     }
 
     # Each ~ term (FullyQualifiedName~, ClassName~, Name~) is listed on its
-    # own: a typo in one must not stay green beside a term that matches.
+    # own: a typo in one must not stay green beside a term that matches. Side by
+    # side, as each listing starts a test host.
     $contains = @([regex]::Matches($Filter, '(?:^|[|(])\s*(\w+~[^|&()]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
-    $empty = @($contains | Where-Object { @(Get-ListedTests $Target $_).Count -eq 0 })
+    $empty = @($contains | ForEach-Object -ThrottleLimit 6 -Parallel {
+            $listed = dotnet test $using:Target -c Release --no-build --list-tests --filter $_ 2>&1
+            if (-not ($listed | Where-Object { "$_" -match '^\s{4}\S' })) { $_ }
+        })
     if ($empty.Count -gt 0) {
         throw "${What}: these ~ terms matched no test: $($empty -join ', ')"
     }
@@ -298,8 +313,31 @@ Get-ChildItem (Join-Path $PSScriptRoot 'artifacts') -Directory -ErrorAction Sile
     }
 
 try {
+# What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
+# (WPF) runtime pack, outdated packages, a newer Forgejo runner, or a change in
+# dotnet/wpf#11842. Information only: a report never fails the build. It runs
+# beside the tests, wherever they come, and never beside a build or a publish:
+# both restore into obj/, as it does.
+function Start-UpdateCheck {
+    if ($NoUpdateCheck -or $script:updateJob) { return }
+    $script:updateJob = Start-Job -ScriptBlock {
+        param($script)
+        & $script -Quiet
+    } -ArgumentList (Join-Path $PSScriptRoot 'check-updates.ps1')
+}
+
 Invoke-Phase 'ssh.net' {
     if ($reuse) { Write-Host "reusing the build of $headCommit"; return }
+    # The committed terminal control must come from the patch and the Microsoft
+    # commit that stand here (external/terminal/build.ps1 writes both down).
+    $terminal = Join-Path $PSScriptRoot 'external\terminal'
+    $from = Get-Content (Join-Path $terminal 'bin\BUILT-FROM') -Raw
+    $commit = [regex]::Match((Get-Content (Join-Path $terminal 'build.ps1') -Raw), "\`$Commit = '([0-9a-f]{40})'").Groups[1].Value
+    $patch = (Get-FileHash (Join-Path $terminal 'fkshh.patch') -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not $commit -or -not $from.Contains("$commit  microsoft") -or -not $from.Contains("$patch  fkshh.patch")) {
+        throw 'external/terminal/bin was not built from this fkshh.patch and commit: run external\terminal\build.ps1 and commit bin with it'
+    }
+
     # SSH.NET with the Kerberos patch, built once into external/sshnet/packages.
     & (Join-Path $PSScriptRoot 'external\sshnet\build.ps1')
 }
@@ -315,6 +353,7 @@ if (-not $NoTest) {
     # failing test stops the build before an exe is made (with -Acceptance they
     # run beside the UI tests below instead).
     if (-not $Acceptance) {
+        Start-UpdateCheck
         Invoke-Phase 'unit/live' {
             Remove-Item Env:SSH_ACCEPTANCE -ErrorAction SilentlyContinue
             # Against the container the live tests kill sessions there
@@ -329,6 +368,7 @@ if (-not $NoTest) {
                 Exit-RunFixtureLock
             }
         }
+        if ($script:updateJob) { $null = Wait-Job $script:updateJob }
     }
 }
 
@@ -340,6 +380,8 @@ Invoke-Phase 'publish' {
     }
 
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
+    # It decides which .NET the exe carries (global.json: the newest 11, never a preview).
+    Write-Host "SDK $(dotnet --version)"
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
         "-p:EnableCompressionInSingleFile=$($compress.ToString().ToLowerInvariant())" `
@@ -355,7 +397,15 @@ Invoke-Phase 'publish' {
     if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
 
     $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
-    Copy-Item $exes[0].FullName $script:target -Force
+    $rootBusy = $false
+    try { Copy-Item $exes[0].FullName $script:target -Force }
+    catch [IO.IOException] {
+        # Only a file in use (ERROR_SHARING_VIOLATION): somebody runs that app.
+        if ($_.Exception.HResult -ne -2147024864) { throw }
+        $rootBusy = $true
+        Write-Host "$script:target is running and stays as it is; the new build is $($exes[0].FullName)"
+        $script:target = $exes[0].FullName
+    }
     # A Low-integrity label (sandboxed checkout) stops the single-file bundle from
     # extracting to %TEMP%; see TOOLING.md.
     icacls $script:target /setintegritylevel Medium | Out-Null
@@ -366,22 +416,13 @@ Invoke-Phase 'publish' {
 
     # What -ReuseBuild looks for. Only for a whole build (the tests too) of a
     # committed tree with no version stamp.
-    if (-not $NoTest -and -not $Version -and $headCommit -and
+    if (-not $NoTest -and -not $Version -and $headCommit -and -not $rootBusy -and
         -not (git -C $PSScriptRoot status --porcelain --untracked-files=no)) {
         Set-Content -Path $builtMarker -Value $headCommit -Encoding ascii
     }
 }
 
-# What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
-# (WPF) runtime pack, outdated packages, a newer Forgejo runner, or a change in
-# dotnet/wpf#11842. Information only: a report never fails the build. It runs
-# while the tests do, so its network probes are off the critical path.
-if (-not $NoUpdateCheck) {
-    $script:updateJob = Start-Job -ScriptBlock {
-        param($script)
-        & $script -Quiet
-    } -ArgumentList (Join-Path $PSScriptRoot 'check-updates.ps1')
-}
+Start-UpdateCheck
 
 # What is in front before the UI tests start: another program's window there
 # keeps the app's windows from the front and fails every focus test (nightly
@@ -489,26 +530,11 @@ if ($Acceptance) {
                     Write-Host "fixture: container at $($env:SSH_TEST_HOST); out/ copied locally"
                 }
                 else {
-                    # up.sh is idempotent but takes about 2 s; when every port already
-                    # answers there is nothing to start, and the tests connect anyway.
-                    $open = $true
-                    foreach ($port in 2222, 2223, 2224, 2225, 3390) {
-                        try {
-                            $probe = [System.Net.Sockets.TcpClient]::new()
-                            $probe.Connect('127.0.0.1', $port)
-                            $probe.Dispose()
-                        }
-                        catch {
-                            $open = $false
-                            break
-                        }
-                    }
-
-                    if (-not $open) {
-                        $fixture = & wsl.exe -e bash tests/sshd/up.sh 2>&1
-                        if (($fixture -join "`n") -notmatch 'fixture is up') {
-                            throw "the fixture did not start: $($fixture -join ' ')"
-                        }
+                    # Always, about 2 s: open ports may be another checkout's
+                    # fixture, with other keys, or one with an older configuration.
+                    $fixture = & wsl.exe -e bash tests/sshd/up.sh 2>&1
+                    if (($fixture -join "`n") -notmatch 'fixture is up') {
+                        throw "the fixture did not start: $($fixture -join ' ')"
                     }
                 }
 
@@ -608,9 +634,6 @@ if ($Acceptance) {
     }
 }
 
-# What has moved since the pins were chosen: a newer SDK, a newer WindowsDesktop
-# (WPF) runtime pack, outdated packages, a newer Forgejo runner, or a change in
-# dotnet/wpf#11842. Information only: a report never fails the build.
 if ($script:updateJob) {
     Invoke-Phase 'update check' {
         try {

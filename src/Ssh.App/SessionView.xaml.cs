@@ -23,6 +23,14 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
+/// <summary>What the user sent in a tab, for the tabs that get it too: key records are the keys as Windows' console has them (mode 9001).</summary>
+public enum InputKind
+{
+    Text,
+    KeyRecords,
+    Paste,
+}
+
 /// <summary>
 /// What a duplicated SSH tab reuses for its first connect: the target and the
 /// passphrase or password that logged its original on, encrypted in memory
@@ -207,6 +215,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
     internal bool IsFormShown => _dialog is not null;
+
+    /// <summary>The tab is closed: nothing given to it now would be let go again.</summary>
+    internal bool IsClosed => _disposed;
 
     /// <summary>The saved session a new tab is about to open, empty otherwise (PLAN.md 7.2).</summary>
     internal string OpeningSession { get; set; } = string.Empty;
@@ -592,6 +603,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             bool picked = TargetField.SelectedItem is not null; // typing selects nothing: the list has no text search
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => SplitTargetField(picked));
         };
+        TargetField.DropDownOpened += (_, _) => ForgetPick(TargetField);
+        FormFolder.DropDownOpened += (_, _) => ForgetPick(FormFolder);
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         UserField.TextChanged += (_, _) => _formFilled = _formFilled with { User = _formLogin.User, AskUser = _formLogin.AskUser };
         AuthCombo.SelectionChanged += (_, _) => MethodIsTheUsers();
@@ -624,6 +637,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
+    }
+
+    /// <summary>The entry picked before, whose text is no longer in the box, can be picked again: the same one twice is no change.</summary>
+    private static void ForgetPick(ComboBox box)
+    {
+        string text = box.Text;
+        if (box.SelectedItem is string picked && picked != text)
+        {
+            box.SelectedIndex = -1;
+            box.Text = text;
+        }
     }
 
     private void MethodIsTheUsers() =>
@@ -1237,6 +1261,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _findOpen = true;
+        KeyMap keys = AppSettings.Current.KeyMap;
+        FindPrev.ToolTip = MainWindow.WithKey("older match", keys.Text(KeyCommand.FindNext)); // up the scrollback
+        FindNext.ToolTip = MainWindow.WithKey("newer match", keys.Text(KeyCommand.FindPrevious));
         StatusText.Visibility = Visibility.Collapsed;
         FindBar.Visibility = Visibility.Visible;
         _ = FindField.Focus();
@@ -1515,7 +1542,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _bridge.Reset();
-        SetStatus("screen reset", OkBrush);
+        SayInPassing("screen reset", OkBrush); // then why the tab ended, or its connection, again
         FocusTerminal();
     }
 
@@ -1694,9 +1721,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    public bool IsNewTab => !_connected && !_connecting &&
-        string.IsNullOrWhiteSpace(TargetField.Text) && _linkedSession is null;
-
     /// <summary>An ended tab: not connected, not connecting, not retrying, and offering Reconnect.</summary>
     internal bool IsEnded => !IsConnected && !_connecting && _retryTimer is null &&
         StatusLinks.Visibility == Visibility.Visible;
@@ -1764,13 +1788,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TargetField.Focus();
     }
 
-    /// <summary>
-    /// Puts the cursor in a field the app is asking the user to fill (a
-    /// password, passphrase or user name). Deferred to input priority: the
-    /// connect screen may still be hidden behind the terminal, or a queued
-    /// <see cref="RefreshFocus"/> may be about to move focus to the target,
-    /// and WPF cannot focus a control that is not shown.
-    /// </summary>
     /// <summary>
     /// The keys on a share this tab may open, as they are opened: Open holds for
     /// the tab, so a reconnect with nobody there does not wait for an answer.
@@ -1868,6 +1885,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _ = ConnectButton.Focus();
     }
 
+    /// <summary>
+    /// Puts the cursor in a field the app is asking the user to fill (a
+    /// password, passphrase or user name). Deferred to input priority: the
+    /// connect screen may still be hidden behind the terminal, or a queued
+    /// <see cref="RefreshFocus"/> may be about to move focus to the target,
+    /// and WPF cannot focus a control that is not shown.
+    /// </summary>
     private void AskIn(Control field)
     {
         _askedField = field;
@@ -2055,7 +2079,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The server refused another shell: the copy connected anew, and says so.</summary>
-    internal void ShowSharedFallback(string reason) => SetStatus($"new connection: {reason}", WarnBrush);
+    internal void ShowSharedFallback(string reason)
+    {
+        if (IsConnected) // else the line says why that one failed
+        {
+            SetStatus($"new connection: {reason}", WarnBrush);
+        }
+    }
 
     /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
@@ -2478,6 +2508,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (_dialog is null)
         {
+            // Nothing typed is kept for the next attempt to send (PLAN.md 2.4).
+            PasswordField.Clear();
+            ProxyPasswordField.Clear();
             EndWithoutDialog();
             return;
         }
@@ -2502,13 +2535,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetBadge("failed", BadBrush);
         SetStatus(text, BadBrush);
         ShowStatusLinks(true);
+        if (!_awaitingReconnect) // a reconnect says how it ended itself
+        {
+            _awaitingReconnect = true;
+            if (_terminal is not null && !IsRdp)
+            {
+                ShowNotice($"[{text} · press r to retry]\r\n");
+                FocusTerminalByItself();
+            }
+        }
     }
 
-    /// <summary>
-    /// Re-parents the tab's existing form into a modal dialog over the window
-    /// (design 10). The fields and handlers stay valid: they are the same
-    /// elements, with a different parent.
-    /// </summary>
     private bool _dialogSuspendedForPrompt;
 
     /// <summary>The modal form steps aside while a header prompt needs the main window.</summary>
@@ -2543,6 +2580,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
+    /// <summary>
+    /// Re-parents the tab's existing form into a modal dialog over the window
+    /// (design 10). The fields and handlers stay valid: they are the same
+    /// elements, with a different parent.
+    /// </summary>
     internal void ShowForm()
     {
         if (IsLocal)
@@ -2640,6 +2682,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CancelConnect();
         }
 
+        if (_reconnectQuestion is { } question && Window.GetWindow(this) is MainWindow window)
+        {
+            window.RemoveQuestion(question);
+        }
+
+        _reconnectQuestion = null;
         (SavedSession Form, (SavedSession, SavedSession) Filled, SavedSession? Linked, SavedSession? Rdp)? snapshot = _formSnapshot;
         HideForm();
         if (snapshot is { } before)
@@ -2929,6 +2977,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · expected only if the server's keys were changed on purpose, else someone may be in between · replace the stored key?",
             "Replace",
             () => ReplaceChangedHostKeyAsync(changed),
+            onCancel: () =>
+            {
+                if (!IsFormShown)
+                {
+                    // Kept for Replace alone.
+                    PasswordField.Clear();
+                    ProxyPasswordField.Clear();
+                }
+            },
             near: this,
             source: QuestionSource.App);
     }
@@ -2944,7 +3001,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowMessage($"known_hosts could not be written: {ex.Message}", "Bad");
+            string failed = $"known_hosts could not be written: {ex.Message}";
+            if (_disposed || _connecting || IsConnected || IsFormShown)
+            {
+                ShowMessage(failed, "Bad");
+            }
+            else
+            {
+                EndWithoutDialog(failed); // the form is closed: its message line is not on screen
+            }
+
             return;
         }
 
@@ -3052,6 +3118,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         ProtocolCombo.SelectedIndex = (int)session.Protocol;
+        _sshMethod = null;
         RdpClipboardCheck.IsChecked = session.Rdp.Clipboard;
         RdpDrivesCheck.IsChecked = session.Rdp.Drives;
         RdpPrintersCheck.IsChecked = session.Rdp.Printers;
@@ -3100,7 +3167,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
             session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
-            session.LoginCommands.Length > 0 ||
+            session.LoginCommands.Length > 0 || session.Commands.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
@@ -3140,6 +3207,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LoadSavedSessions();
         ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
             ?? session);
+        ShowMessage(string.Empty, "Dim"); // the form before this one may have left its own
         ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -3242,7 +3310,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         try
         {
-            (_, host, port) = Session.ParseTarget(target);
+            (_, host, port) = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]); // a user that is asked for is empty here
             return true;
         }
         catch (SshConnectException)
@@ -3255,6 +3323,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
     {
         string path = KnownHostsPath;
+        bool stillKnown = false;
         Action forget;
         if (TryPinnedTarget(out string rdpHost, out int rdpPort, out string jumpHost, out int jumpPort))
         {
@@ -3263,7 +3332,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         else if (TryHostKeyTarget(out string host, out int port))
         {
-            forget = () => KnownHosts.For(path).Remove(host, port);
+            forget = () =>
+            {
+                _ = KnownHosts.For(path).Remove(host, port);
+                stillKnown = KnownHosts.For(path).KnownTypes(host, port).Count > 0;
+            };
         }
         else
         {
@@ -3281,6 +3354,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         UpdateHostKeyState();
+        if (stillKnown)
+        {
+            ShowMessage("a pattern in known_hosts still names this host · remove it in the file", "Warn");
+        }
     }
 
     private void TerminalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
@@ -3483,6 +3560,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string? mac = await Task.Run(() => Wake.MacFromArp(host));
+        if (!IsFormShown || TargetField.Text.Trim() != host)
+        {
+            return; // the form has closed, or shows another host by now
+        }
+
         if (mac is null)
         {
             ShowMessage("not in the ARP table; connect once while it is awake", "Warn");
@@ -3548,7 +3630,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private const string NoJump = "none";
+    /// <summary>The jump list's first entry: not a string, as a session may be called none.</summary>
+    private readonly ComboBoxItem _noJump = new() { Content = "none" };
+
+    /// <summary>What the jump list was filled from, and the session it leaves out.</summary>
+    private SavedSessionLoadResult? _jumpsOf;
+    private string? _jumpsWithout;
 
     /// <summary>The X server the tab's connection asked to forward X11 to, or null.</summary>
     private X11Display? _x11Asked;
@@ -3556,14 +3643,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab's connection asked SSPI to delegate the Kerberos ticket.</summary>
     private bool _delegationAsked;
 
-    /// <summary>The jump list: none, then every other saved session; a name no longer saved stays, so it can be seen.</summary>
+    /// <summary>The jump list: none, then every other saved ssh session; a name that is none of these stays, so it can be seen.</summary>
     private void ShowJumpChoices(string own, string selected)
     {
-        JumpCombo.Items.Clear();
-        _ = JumpCombo.Items.Add(NoJump);
-        foreach (SavedSession session in _savedSessions.Where(item => !string.Equals(item.Name, own, StringComparison.OrdinalIgnoreCase)))
+        if (!ReferenceEquals(_jumpsOf, _shownSaved) || !string.Equals(_jumpsWithout, own, StringComparison.OrdinalIgnoreCase))
         {
-            _ = JumpCombo.Items.Add(session.Name);
+            // As the sessions themselves: not filled again while the file is unchanged.
+            (_jumpsOf, _jumpsWithout) = (_shownSaved, own);
+            JumpCombo.Items.Clear();
+            _ = JumpCombo.Items.Add(_noJump);
+            foreach (SavedSession session in _savedSessions.Where(item => item.Protocol == SessionProtocol.Ssh && !string.Equals(item.Name, own, StringComparison.OrdinalIgnoreCase)))
+            {
+                _ = JumpCombo.Items.Add(session.Name);
+            }
         }
 
         if (selected.Length > 0 && !JumpCombo.Items.Contains(selected))
@@ -3571,10 +3663,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _ = JumpCombo.Items.Add(selected);
         }
 
-        JumpCombo.SelectedItem = selected.Length > 0 ? selected : NoJump;
+        JumpCombo.SelectedItem = selected.Length > 0 ? selected : _noJump;
     }
 
-    private string FormJump() => JumpCombo.SelectedItem is string name && name != NoJump ? name : string.Empty;
+    private string FormJump() => JumpCombo.SelectedItem as string ?? string.Empty;
 
     private void AdvancedButton_Click(object sender, RoutedEventArgs e) => ShowAdvanced(AdvancedPanel.Visibility != Visibility.Visible);
 
@@ -3966,7 +4058,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out error))
         {
-            ShowMessage(error, "Bad");
+            if (FormCanConnect()) // if not, it has named the field and gone to it
+            {
+                ShowMessage(error, "Bad");
+            }
+
             return false;
         }
 
@@ -4136,6 +4232,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TabForwardsChanged?.Invoke();
+        MainWindow.RefreshColours(); // the session's other tabs too
 
         FormTitle.Text = session.CardName;
         ShowMessage(message, message.Contains(", but ", StringComparison.Ordinal) ? "Bad" : "Dim");
@@ -4470,7 +4567,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             CheckFileExists = true,
             Filter = "All files|*.*",
         };
-        Window? owner = Window.GetWindow(this);
+        Window? owner = Window.GetWindow(ConnectScreen); // the form's dialog, not the window under it
         if ((owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true)
         {
             KeyChoices.Remember(dialog.FileName);
@@ -4661,6 +4758,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (IsPending)
         {
+            if (!FormCanConnect())
+            {
+                return; // no tab for a form that cannot connect
+            }
+
             _connectFromForm = true;
             ConnectRequested?.Invoke();
             return;
@@ -4693,7 +4795,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        _ = window.Ask(new Question
+        var question = new Question
         {
             Text = $"reconnect {TabTitle} with these settings?",
             Action = "Reconnect",
@@ -4701,8 +4803,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Tab = this,
             Source = QuestionSource.User,
             AllowOverModal = true,
-        });
+        };
+        if (window.Ask(question))
+        {
+            _reconnectQuestion = question;
+        }
     }
+
+    /// <summary>The form's question before it replaces a live connection: it goes with the form.</summary>
+    private Question? _reconnectQuestion;
 
     /// <summary>Reconnect on demand: drop the live session, then connect again in this tab.</summary>
     private async Task ReconnectNowAsync()
@@ -4787,7 +4896,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connected = false;
         if (old is not null)
         {
+            SetStatus("closing the old connection…", DimBrush); // some seconds on a line that is dead
+            StartBusy();
             await DisposeSessionAsync(old);
+            StopBusy();
         }
 
         ResetActivity();
@@ -5370,19 +5482,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 // host's refused login, which is named. A question that timed
                 // out or was cancelled, and a step after an accepted one, keep
                 // their own message on the status line.
-                ShowEnded(ex.Hop is null ? "login failed" : ex.Message, "failed", BadBrush);
+                string reason = ex.Hop is null ? "login failed" : ex.Message;
+                ShowNotice($"[{reason} · press r to retry]\r\n");
+                ShowEnded(reason, "failed", BadBrush);
                 return false;
             }
 
-            // The connect screen comes back first: the field asked for must be
-            // shown before it can take the focus.
-            ShowConnectScreen();
             if (!IsFormShown)
             {
                 // No dialog was open: the tab ends with the reason on the status line.
                 EndWithoutDialog(ex.Message);
                 return false;
             }
+
+            // The connect screen comes back first: the field asked for must be
+            // shown before it can take the focus.
+            ShowConnectScreen();
 
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
@@ -5704,8 +5819,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             return await ConnectFailedAsync(ex, session);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException)
+        catch (Exception ex)
         {
+            // One that nobody expected ends this tab, not the app with every other one.
+            bool expected = ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException;
+            if (!expected)
+            {
+                ReportFault(ex);
+            }
+
             EndQuestion();
             await session.DisposeAsync();
             SetConnecting(false);
@@ -5713,7 +5835,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ForgetRdpPendingSave();
             if (retrying)
             {
-                _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = true };
+                _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = expected };
                 return false;
             }
             SetBadge("failed", BadBrush);
@@ -6046,7 +6168,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SaveOfferText.Text = $"save the password for {session.User}@{session.Host}?";
         ProgressNotice.TipWhenCut(SaveOfferText);
         SaveOffer.Visibility = Visibility.Visible;
+        Live.Announce(SaveOfferText);
         StatusLinks.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>In a narrow tab the offer's text gives way, at most 320 px of it, so its buttons stay in the bar.</summary>
+    private void SaveOffer_Room(object sender, SizeChangedEventArgs e)
+    {
+        double rest = SaveOffer.DesiredSize.Width - SaveOfferText.DesiredSize.Width + StatusLatency.DesiredSize.Width;
+        // The bar itself grows with what does not fit in it; the tab does not.
+        double room = Surface.ActualWidth - StatusBar.Margin.Left - StatusBar.Margin.Right;
+        SaveOfferText.MaxWidth = Math.Clamp(room - rest, 0, 320);
     }
 
     private void HideSaveOffer()
@@ -6055,6 +6187,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _saveOfferPassword?.Dispose();
         _saveOfferPassword = null;
         SaveOffer.Visibility = Visibility.Collapsed;
+        Live.Announce(SaveOfferText, routine: true); // the next offer may have the same words
     }
 
     private void SaveOfferSave_Click(object sender, RoutedEventArgs e)
@@ -6308,6 +6441,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
+    /// Not a crash any more, but still a report: the next unknown
+    /// thrower must be found from the user's machine (B-7, F345-3).
+    /// </summary>
+    private static void ReportFault(Exception fault)
+    {
+        try
+        {
+            _ = CrashReport.WriteFault(fault);
+        }
+        catch (Exception report) when (report is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // A report that cannot be written must not end the tab's cleanup.
+        }
+    }
+
+    /// <summary>
     /// An RDP connect that threw must not leave the tab "connecting" for good:
     /// the guard inside refuses every later attempt then, with no way out but
     /// closing the tab (vetting A-8).
@@ -6320,17 +6469,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex)
         {
-            // Not a crash any more, but still a report: the next unknown
-            // thrower must be found from the user's machine (B-7, F345-3).
-            try
-            {
-                _ = CrashReport.WriteFault(ex);
-            }
-            catch (Exception report) when (report is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                // A report that cannot be written must not end the tab's cleanup.
-            }
-
+            ReportFault(ex);
             if (_connected)
             {
                 return false;
@@ -7449,7 +7588,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
               $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n" +
               "This is expected only if the server's keys were changed on purpose.";
-        var accept = new MessageButton("Accept and save", "RdpHostKeyAccept");
+        text += question.NotSaved ? "\r\n" + KeyNotSaved : string.Empty;
+        var accept = new MessageButton(question.NotSaved ? "Accept" : "Accept and save", "RdpHostKeyAccept");
         var page = new MessagePage("RdpHostKey", MessageIcon.None, string.Empty, text,
             [accept, new MessageButton("Cancel", "RdpHostKeyCancel", IsDefault: true, IsCancel: true)]);
         var dialog = new ModalDialog(owner, page, "rdp host key", "RdpHostKeyDialog");
@@ -7745,10 +7885,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _bridge.Show("This is expected only if the server's keys were changed on purpose.\r\n");
             }
 
+            if (question.NotSaved)
+            {
+                _bridge.Show(KeyNotSaved + "\r\n");
+            }
+
             CancellationToken cancel = _connectCancel?.Token ?? CancellationToken.None;
             while (!_disposed)
             {
-                string? answer = AskLogin("Accept and save? (y/n): ", hidden: false, cancel);
+                string? answer = AskLogin(question.NotSaved ? "Accept? (y/n): " : "Accept and save? (y/n): ", hidden: false, cancel);
                 if (answer is null)
                 {
                     break;
@@ -7779,6 +7924,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ResumeDialogAfterPrompt();
         }
     }
+
+    private const string KeyNotSaved = "known_hosts is UTF-16, which ssh cannot read: the key is not saved until you save the file as UTF-8.";
 
     private void EnterPassphraseMode()
     {
@@ -7811,6 +7958,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool key = AuthCombo.SelectedIndex == (int)SavedSessionAuth.Key;
         Visibility passwordRow = password || _passphraseMode ? Visibility.Visible : Visibility.Collapsed;
         PasswordLabel.Text = _passphraseMode ? "passphrase" : "password";
+        AutomationProperties.SetName(PasswordField, _passphraseMode ? "Passphrase" : "Password");
         PasswordLabel.Visibility = passwordRow;
         PasswordRow.Visibility = passwordRow;
         Visibility saveBox = password && !_passphraseMode ? Visibility.Visible : Visibility.Collapsed;
@@ -7939,9 +8087,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 await loaded.Task.WaitAsync(TerminalLoadDeadline);
             }
+            catch (TimeoutException) when (_disposed)
+            {
+                // Closed before it was shown: it goes below.
+            }
             finally
             {
                 terminal.Loaded -= OnLoaded;
+            }
+
+            if (DropIfClosed(terminal))
+            {
+                return;
             }
         }
 
@@ -7954,6 +8111,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         terminal.Connection = _bridge;
         ShowSettingsCursor();
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+        if (DropIfClosed(terminal))
+        {
+            return;
+        }
 
         _terminal = terminal;
         if (!TerminalNative.SetSnapOnInput(terminal, AppSettings.Current.ScrollToBottomOnInput))
@@ -8007,6 +8168,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _mouseFilter = FilterTerminalMessage;
             ComponentDispatcher.ThreadFilterMessage += _mouseFilter;
         }
+    }
+
+    /// <summary>The tab was closed while its terminal was being made: DisposeSession found none, so it goes here.</summary>
+    private bool DropIfClosed(TerminalControl terminal)
+    {
+        if (_disposed)
+        {
+            FindHwndHost(terminal)?.Dispose();
+            TerminalHost.Content = null;
+        }
+
+        return _disposed;
     }
 
     /// <summary>The theme the settings ask for (PLAN.md 6).</summary>
@@ -8111,8 +8284,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        _columns = Math.Max(columns, 1);
-        _rows = Math.Max(rows, 1);
+        // A dragged edge says it for every pixel, mostly with the same grid.
+        (columns, rows) = (Math.Max(columns, 1), Math.Max(rows, 1));
+        if (columns == _columns && rows == _rows)
+        {
+            return;
+        }
+
+        _columns = columns;
+        _rows = rows;
         FollowFind(); // the text is wrapped anew
         _session?.Resize(_columns, _rows);
         _local?.Resize(_columns, _rows);
@@ -8120,12 +8300,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             UpdateConnectedStatus();
         }
-    }
-
-    private void TerminalFailed(string reason)
-    {
-        SetBadge("failed", BadBrush);
-        ShowMessage($"{reason} · close this tab and open a new one", "Bad");
     }
 
     /// <summary>For a connection, which arrives when it does: not from the find bar, the drawer, a card, a menu, a question or a dialog (PLAN.md 3.7).</summary>
@@ -8376,7 +8550,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (!await LinkOpener.OpenAsync(link).ConfigureAwait(true) && !_disposed)
         {
-            SetStatus("cannot open the link", BadBrush);
+            SayInPassing("cannot open the link", BadBrush);
         }
     }
 
@@ -8393,7 +8567,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _relayingPaste = false;
         }
 
-        UserTyped?.Invoke(raw, true);
+        UserTyped?.Invoke(raw, InputKind.Paste);
     }
 
     /// <summary>Pastes bypass the control's own snap, so jump before sending.</summary>
@@ -8614,7 +8788,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // What the tip says, not what the cell held when the pointer came onto
         // it: a program may have written another link there since.
         _hoverTipAddress = address;
-        string text = $"{address} · Ctrl+click to open";
+        string text = $"{LinkOpener.Shown(address)} · Ctrl+click to open";
         LinkTipText.Text = text;
         AutomationProperties.SetName(LinkTipText, text);
         LinkTipText.Measure(new Size(560, double.PositiveInfinity));
@@ -8653,8 +8827,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         virtualKey is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5);
 
     /// <summary>
-    /// The terminal host's WM_SETCURSOR: a hand over a link, the control's own
-    /// cursor everywhere else. The trace is how a posted-message test sees the
+    /// What must be seen in every message loop, and the terminal host's
+    /// WM_SETCURSOR: a hand over a link, the control's own cursor everywhere else. The trace is how a posted-message test sees the
     /// choice; no real pointer is involved.
     /// </summary>
     private IntPtr TerminalMessageHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -8666,6 +8840,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _selectionGesture = false;
             _ownButtons &= ~1; // the right one never has the mouse
             ReleaseProgramsButtons();
+        }
+
+        // The control's own right press pastes the clipboard as it is. The filter below takes every one, but it hangs on
+        // WPF's message loop, and an open Windows file dialog has a loop of its own.
+        if (msg == WmRButtonDown)
+        {
+            handled = true;
+            return IntPtr.Zero;
         }
 
         if (msg != WmSetCursor || ((long)lParam & 0xFFFF) != HtClient)
@@ -8787,11 +8969,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // Tab is the shell's (completion). Left to WPF, it is focus
             // navigation and moves the focus to the next control in the window,
             // so send it here as a terminal does: HT, and CSI Z with Shift.
-            // Ctrl+Tab stays with the window (switch tabs).
-            else if (IsConnected && msg.message == WmKeyDown && (int)(long)msg.wParam == VkTab &&
-                (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
+            // Ctrl+Tab stays with the window (switch tabs). Ctrl+I is the same
+            // character, and the control drops it, taking it for a Tab it has sent.
+            else if (IsConnected && msg.message == WmKeyDown &&
+                ((virtualKey == VkTab && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None) ||
+                    (virtualKey == VkI && Keyboard.Modifiers == ModifierKeys.Control)))
             {
                 handled = true;
+                ScrollToBottomIfNeeded(); // the control's own jump never sees this key
                 _bridge.SendUserText(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
                 TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
             }
@@ -8816,6 +9001,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             return;
+        }
+
+        // The control keeps an Escape that takes away marked text for itself, and a copy leaves its text marked:
+        // with the mark gone first, the program gets the Escape as any other key.
+        if (msg.message == WmChar && (long)msg.wParam == '\u001b' && _terminal is not null && TerminalNative.IsSelectionActive(_terminal))
+        {
+            _ = TerminalNative.TakeSelection(_terminal);
         }
 
         if (keyMessage)
@@ -9479,6 +9671,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int MkControl = 0x8;
     private const int MkAnyButton = 0x1 | 0x2 | 0x10;
     private const int VkTab = 0x09;
+    private const int VkI = 0x49;
     private const int VkShift = 0x10;
     private const int VkPrior = 0x21;
     private const int VkDown = 0x28;
@@ -9976,12 +10169,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ? span.TotalMinutes == 1 ? "1 minute" : $"{span.TotalMinutes:0} minutes"
             : $"{span.TotalSeconds:0} s";
 
-    /// <summary>
-    /// The connection broke (not exit, not Disconnect): the terminal stays with
-    /// its scrollback and says so. Without a typed secret, and with automatic
-    /// reconnect on, it retries on its own; the delays and the give-up time are
-    /// the settings' at this loss (PLAN.md 3.7).
-    /// </summary>
     /// <summary>The reconnect settings, read wherever a reconnect starts: after `exit` too (review F103).</summary>
     private void ReadRetrySettings()
     {
@@ -9990,6 +10177,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryGiveUp = RetryGiveUp ?? TimeSpan.FromMinutes(settings.ReconnectGiveUpMinutes);
     }
 
+    /// <summary>
+    /// The connection broke (not exit, not Disconnect): the terminal stays with
+    /// its scrollback and says so. Without a typed secret, and with automatic
+    /// reconnect on, it retries on its own; the delays and the give-up time are
+    /// the settings' at this loss (PLAN.md 3.7).
+    /// </summary>
     private void StartReconnect(string reason)
     {
         HideSaveOffer();
@@ -10117,7 +10310,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // Refused (auth, host key): another try would only fail again.
             StopReconnect();
-            ShowNotice($"[reconnect refused: {why}]\r\n");
+            ShowNotice($"[reconnect refused: {why} · press r to retry]\r\n");
             ShowEnded(why, "failed", BadBrush);
             if (refusedRetry.ChangedHostKey is { } changedKey)
             {
@@ -10206,8 +10399,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Whether this tab is writing a log now (PLAN.md 5).</summary>
     public bool IsLogging => _log is not null;
 
-    /// <summary>A typed key or paste (a paste's raw text), for relay to the other tabs.</summary>
-    public event Action<string, bool>? UserTyped;
+    /// <summary>Typed keys, a saved command or a paste (its raw text), for relay to the other tabs.</summary>
+    public event Action<string, InputKind>? UserTyped;
 
     /// <summary>Left out of Send Input to All Tabs (PLAN.md 5).</summary>
     public bool LeftOut
@@ -10282,26 +10475,29 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ScrollToBottomIfNeeded();
         string line = text + "\r";
         _bridge.Send(line);
-        UserTyped?.Invoke(line, false);
+        UserTyped?.Invoke(line, InputKind.Text);
     }
 
-    /// <summary>Input relayed from another tab; a paste goes through this tab's own filter.</summary>
-    public void ReceiveOtherInput(string text, bool paste)
+    /// <summary>
+    /// Input relayed from another tab; a paste goes through this tab's own filter,
+    /// and Windows key records only to a shell that asked for them too.
+    /// </summary>
+    public void ReceiveOtherInput(string text, InputKind kind)
     {
-        if (text.Length == 0 || !HasShell)
+        if (text.Length == 0 || !HasShell || (kind == InputKind.KeyRecords && !_bridge.Modes.Win32Keys))
         {
             return;
         }
 
         ScrollToBottomIfNeeded();
-        _bridge.Send(paste ? PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste) : text);
+        _bridge.Send(kind == InputKind.Paste ? PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste) : text);
     }
 
     private void OnUserInput(string text)
     {
         if (!_relayingPaste)
         {
-            UserTyped?.Invoke(text, false);
+            UserTyped?.Invoke(text, _bridge.Modes.Win32Keys ? InputKind.KeyRecords : InputKind.Text);
         }
     }
 
@@ -10892,11 +11088,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>What the line said before a passing word, while one stands there.</summary>
     private (string Text, Brush Brush, string Full)? _underPassingWord;
 
-    /// <summary>What a copy, a paste or Full Screen just now could not do, or where the keyboard went: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
-    internal void SayInPassing(string text)
+    /// <summary>What a copy, a paste, a link or Full Screen just now could not do, that the screen was reset, or where the keyboard went: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
+    internal void SayInPassing(string text, Brush? brush = null)
     {
         var under = _underPassingWord ?? (StatusText.Text, StatusText.Foreground, AutomationProperties.GetHelpText(StatusText));
-        SetStatus(text, WarnBrush);
+        SetStatus(text, brush ?? WarnBrush);
         FindNote.Text = text; // the find bar stands where the line is
         _underPassingWord = under;
         _passingTimer.Start();
@@ -11147,7 +11343,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         try
         {
             return File.Exists(AppSettings.RecentPath) && new FileInfo(AppSettings.RecentPath).Length <= 64 * 1024
-                ? [.. (JsonSerializer.Deserialize<List<string>>(File.ReadAllText(AppSettings.RecentPath)) ?? [])
+                ? [.. (JsonSerializer.Deserialize<List<string>>(SafeFile.ReadAllText(AppSettings.RecentPath)) ?? [])
                     .Where(target => !string.IsNullOrWhiteSpace(target))]
                 : [];
         }
@@ -11170,29 +11366,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return recent;
     }
 
-    private void AddRecent(string target)
+    /// <summary>Not on the window's thread, which would wait for the disk at every connect.</summary>
+    private async void AddRecent(string target)
     {
+        RecordSavedSessionConnected();
+        List<string> recent = await Task.Run(() => WriteRecent(target));
         string typed = TargetField.Text;
-
-        // Other tabs write the same file: start from what is on disk, not from
-        // this tab's copy, or each tab would drop the others' targets.
-        List<string> recent = ReadRecentFile();
-        try
-        {
-            // The lock covers the read too: two tabs connecting at once would
-            // otherwise each write their own list and lose the other's (V16).
-            using (SafeFile.Lock(AppSettings.RecentPath))
-            {
-                recent = WithTarget(ReadRecentFile(), target);
-                SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A recent-target list is a convenience, never a connect blocker.
-            recent = WithTarget(recent, target);
-        }
-
         _recent.Clear();
         foreach (string item in recent)
         {
@@ -11200,7 +11379,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TargetField.Text = typed;
-        RecordSavedSessionConnected();
+    }
+
+    private static List<string> WriteRecent(string target)
+    {
+        try
+        {
+            // The lock covers the read too: two tabs connecting at once would
+            // otherwise each write their own list and lose the other's (V16).
+            using (SafeFile.Lock(AppSettings.RecentPath))
+            {
+                // Other tabs write the same file: start from what is on disk, not from
+                // this tab's copy, or each tab would drop the others' targets.
+                List<string> recent = WithTarget(ReadRecentFile(), target);
+                SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
+                return recent;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A recent-target list is a convenience, never a connect blocker.
+            return WithTarget(ReadRecentFile(), target);
+        }
     }
 
     /// <summary>A saved session connected: the taskbar's Recent list has it first (PLAN.md 7).</summary>
@@ -11364,12 +11564,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (rdp)
         {
             // RDP has one auth method; the password row must be shown.
+            _sshMethod = _openingSaved ? null : AuthCombo.SelectedIndex;
             AuthCombo.SelectedIndex = (int)SavedSessionAuth.Password;
             ShowAdvanced(true);
+        }
+        else if (!_openingSaved && _sshMethod is { } method)
+        {
+            AuthCombo.SelectedIndex = method;
         }
 
         ApplyProtocolVisibility();
     }
+
+    /// <summary>The method the form had when its protocol was changed to rdp: ssh gets it back.</summary>
+    private int? _sshMethod;
 
     internal bool IsRdp => ProtocolCombo.SelectedIndex == 1;
 

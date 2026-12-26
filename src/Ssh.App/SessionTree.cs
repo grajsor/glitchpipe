@@ -35,6 +35,38 @@ public sealed record SessionTreeRow(
     bool CardFirst = false,
     bool CardLast = false)
 {
+    /// <summary>What typing in the tree looks for: the session's or folder's name.</summary>
+    public string RowName => Session?.Name ?? Folder;
+
+    /// <summary>
+    /// The row's tooltip: its whole name, which may be cut on the row, and under a session's its target, without
+    /// a user where one is asked for.
+    /// </summary>
+    public string Tip
+    {
+        get
+        {
+            if (Session is null)
+            {
+                return Folder;
+            }
+
+            string target = Session.Target;
+            bool asks = Session.User.Length == 0 && (Session.AskUser || Session.Protocol == SessionProtocol.Rdp);
+            return $"{Session.Name}\n{(asks ? target[(target.LastIndexOf('@') + 1)..] : target)}";
+        }
+    }
+
+    /// <summary>What a screen reader says after the name: <c>folder, 5 sessions, closed</c> or <c>in work, favorite, connects at startup</c>.</summary>
+    public string Help => Session is null
+        ? $"folder, {(Count == 1 ? "1 session" : $"{Count} sessions")}, {(Expanded ? "open" : "closed")}"
+        : string.Join(", ", new[]
+        {
+            Folder.Length > 0 ? $"in {Folder}" : string.Empty,
+            Session.Favorite ? "favorite" : string.Empty,
+            Session.Startup ? "connects at startup" : string.Empty,
+        }.Where(part => part.Length > 0));
+
     public bool HasColour => Colour.Length > 0;
 
     public bool HasFolderColour => FolderColour.Length > 0;

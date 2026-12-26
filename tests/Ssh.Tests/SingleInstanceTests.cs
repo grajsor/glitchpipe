@@ -118,7 +118,7 @@ public sealed class SingleInstanceTests
         using var squatter = new NamedPipeServerStream(
             SingleInstance.PipeName(name), PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         using var instance = new SingleInstance(name);
-        instance.Listen(_ => { });
+        instance.Listen(_ => true);
         Thread.Sleep(TimeSpan.FromSeconds(2));
 
         // The listener's own loop count, not the process's CPU: tiered JIT, a

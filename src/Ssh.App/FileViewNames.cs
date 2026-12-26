@@ -125,6 +125,7 @@ public partial class FileView
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or ObjectDisposedException or InvalidOperationException)
         {
             ShowStatus($"{name}: {OneLine(ex.Message)}", "Bad");
+            NameAgain(pane, side, folder, NameMode.NewFile, entry: null, name);
             return;
         }
 

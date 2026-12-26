@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ssh.App;
@@ -76,6 +77,7 @@ public sealed class RdpPins(string path)
         ArgumentNullException.ThrowIfNull(certificate);
 
         string line = $"[{host}]:{port} via [{jumpHost}]:{jumpPort} {certificate.Fingerprint} {certificate.KeyFingerprint}{(certificate.CredSsp ? CredSspMark : string.Empty)}";
+        line = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(line)); // as the file's other lines are read below
         string fullPath = System.IO.Path.GetFullPath(path);
         string? directory = System.IO.Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory))
@@ -85,13 +87,12 @@ public sealed class RdpPins(string path)
 
         using (SafeFile.Lock(fullPath))
         {
-            string text = File.Exists(fullPath) ? File.ReadAllText(fullPath) : string.Empty;
+            string text = File.Exists(fullPath) ? Encoding.Latin1.GetString(File.ReadAllBytes(fullPath)) : string.Empty;
             string[] lines = text.Length == 0 ? [] : text.Split('\n');
             bool replaced = false;
             for (int i = 0; i < lines.Length; i++)
             {
-                string candidate = lines[i].TrimEnd('\r');
-                if (TryParse(candidate, out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
+                if (TryParse(Decoded(lines[i]), out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
                 {
                     lines[i] = lines[i].EndsWith('\r') ? line + "\r" : line;
                     replaced = true;
@@ -113,7 +114,7 @@ public sealed class RdpPins(string path)
 
             // The caller holds the per-file lock; SafeFile writes a temp file and
             // replaces this one, so a crash mid-write cannot leave it short.
-            SafeFile.WriteAllText(fullPath, result);
+            SafeFile.WriteAllText(fullPath, result, Encoding.Latin1);
         }
     }
 
@@ -128,11 +129,18 @@ public sealed class RdpPins(string path)
         {
             if (File.Exists(fullPath))
             {
-                SafeFile.WriteAllText(fullPath, string.Join('\n', File.ReadAllText(fullPath).Split('\n')
-                    .Where(line => !(TryParse(line.TrimEnd('\r'), out Line entry) && entry.Is(host, port, jumpHost, jumpPort)))));
+                SafeFile.WriteAllText(fullPath, string.Join('\n', Encoding.Latin1.GetString(File.ReadAllBytes(fullPath)).Split('\n')
+                    .Where(line => !(TryParse(Decoded(line), out Line entry) && entry.Is(host, port, jumpHost, jumpPort)))), Encoding.Latin1);
             }
         }
     }
+
+    /// <summary>
+    /// A line of the file read as Latin-1, which keeps every byte, as the
+    /// UTF-8 it is, without its line end and the mark a file may start with.
+    /// </summary>
+    private static string Decoded(string raw) =>
+        Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(raw)).TrimStart('\uFEFF').TrimEnd('\r');
 
     private static bool TryParse(string line, out Line entry)
     {

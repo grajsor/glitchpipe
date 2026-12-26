@@ -226,8 +226,10 @@ public static class UpdateSwap
         try
         {
             byte[] hash;
+            // Made anew: a file already there would keep the rights that whoever put it there gave it.
+            File.Delete(copy);
             using (FileStream source = new(newExe, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (FileStream target = new(copy, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (FileStream target = new(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
                 byte[] buffer = new byte[81920];
@@ -248,9 +250,14 @@ public static class UpdateSwap
                 throw new IOException("the update's signature does not verify");
             }
 
-            if (File.Exists(oldExe))
+            try
             {
                 File.Delete(oldExe);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Another login's copy, or this one, still runs from it.
+                throw new IOException($"{oldExe} is still in use · close every GlitchPipe and start it again", ex);
             }
 
             Patiently(() => File.Move(currentExe, oldExe));

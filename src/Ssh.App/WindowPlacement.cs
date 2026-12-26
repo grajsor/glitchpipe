@@ -45,7 +45,7 @@ public sealed record WindowPlacement(
                 return null;
             }
 
-            WindowPlacement? placement = JsonSerializer.Deserialize<WindowPlacement>(File.ReadAllText(file));
+            WindowPlacement? placement = JsonSerializer.Deserialize<WindowPlacement>(SafeFile.ReadAllText(file));
             return placement is { Width: > 0, Height: > 0 } &&
                 double.IsFinite(placement.Left) && double.IsFinite(placement.Top) &&
                 double.IsFinite(placement.Width) && double.IsFinite(placement.Height)
@@ -272,7 +272,7 @@ public sealed record WindowPlacement(
     /// Raises a tiny size to the minimum; a mostly visible rectangle is shrunk to
     /// the work area of the monitor it is mostly on (<paramref name="workAreas"/>,
     /// else <paramref name="workArea"/>) and kept inside it; else the default,
-    /// centred and fitted to the primary <paramref name="workArea"/> (PLAN.md).
+    /// centred and fitted to the primary <paramref name="workArea"/>, maximised if it was (PLAN.md).
     /// <paramref name="scales"/> is each monitor's scaling against the system's (1 without it).
     /// </summary>
     public static WindowPlacement Clamp(WindowPlacement placement, Rect virtualScreen, Rect workArea, IReadOnlyList<Rect>? workAreas = null, IReadOnlyList<double>? scales = null)
@@ -285,7 +285,7 @@ public sealed record WindowPlacement(
         if (Shared(rect, virtualScreen) < rect.Width * rect.Height / 2)
         {
             int primary = areas.ToList().IndexOf(workArea);
-            return Centered(workArea, scales is not null && primary >= 0 && primary < scales.Count ? scales[primary] : 1);
+            return Centered(workArea, scales is not null && primary >= 0 && primary < scales.Count ? scales[primary] : 1) with { Maximized = placement.Maximized };
         }
 
         double width = Fit(raised.Width, work.Width / scale, MinWidth);

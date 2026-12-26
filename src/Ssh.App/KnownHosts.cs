@@ -327,6 +327,36 @@ public sealed class KnownHosts
     private static string EntryOf(string host, int port, string keyType, byte[] keyBlob) =>
         $"{LookupName(host, port)} {NormalizeKeyType(keyType)} {Convert.ToBase64String(keyBlob)}\n";
 
+    /// <summary>
+    /// A file that Windows PowerShell's <c>&gt;</c> made is UTF-16: a line added to it could not be read back,
+    /// and ssh(1) reads none of it.
+    /// </summary>
+    private static void RefuseUtf16(string fullPath)
+    {
+        if (IsUtf16(fullPath))
+        {
+            throw new IOException("it is UTF-16, which ssh cannot read · save it as UTF-8");
+        }
+    }
+
+    /// <summary>Whether the file is one that is read but not written (UTF-16): a key accepted now cannot be saved.</summary>
+    public bool CannotBeWritten()
+    {
+        string fullPath = FilePath();
+        return WhenFree(() => IsUtf16(fullPath));
+    }
+
+    private static bool IsUtf16(string fullPath)
+    {
+        if (!File.Exists(fullPath))
+        {
+            return false;
+        }
+
+        using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        return (stream.ReadByte(), stream.ReadByte()) is (0xFF, 0xFE) or (0xFE, 0xFF);
+    }
+
     /// <summary>The append itself, false for a line that is there; the caller holds the file lock.</summary>
     private static bool AppendLocked(string fullPath, string host, int port, string keyType, byte[] keyBlob)
     {
@@ -336,6 +366,7 @@ public sealed class KnownHosts
             Directory.CreateDirectory(directory);
         }
 
+        RefuseUtf16(fullPath);
         string entry = EntryOf(host, port, keyType, keyBlob);
         string line = entry.TrimEnd('\n');
 
@@ -374,6 +405,7 @@ public sealed class KnownHosts
             return 0;
         }
 
+        RefuseUtf16(fullPath);
         string lookup = LookupName(host, port);
         string? wantedType = keyType is null ? null : NormalizeKeyType(keyType);
         // The file as text with a BOM kept as its character: only the lines this

@@ -51,18 +51,13 @@ try {
     # A VM with VBS running is 3.5 times slower: the run would time out and
     # measure the VM, not the app.
     if ($Mode -ne 'build-only') { & (Join-Path $repo 'ci\assert-no-vbs.ps1') }
-    # Every build of the exe unpacks itself (about 176 MB) into %TEMP% on its
-    # first start and never deletes it: 119 copies filled the VM's disk on
-    # 2026-12-03.
-    Remove-Item (Join-Path $env:TEMP '.net\Ssh.App') -Recurse -Force -ErrorAction SilentlyContinue
-
     $global:LASTEXITCODE = 0
-    & (Join-Path $repo 'build.ps1') @buildArgs *>&1 | Tee-Object $log
+    & (Join-Path $repo 'build.ps1') @buildArgs *>&1 | Hide-Private | Tee-Object $log
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
     $green = $true
 }
 catch {
-    "$($_.Exception.Message)" | Out-File $log -Append -Encoding utf8
+    "$($_.Exception.Message)" | Hide-Private | Out-File $log -Append -Encoding utf8
     throw
 }
 finally {
@@ -73,6 +68,7 @@ finally {
     # green full gate's, the slowest tests and the time per test class.
     $summary = Join-Path $artifacts 'gate-summary.txt'
     $csv = Join-Path $artifacts 'test-timings.csv'
+    Hide-PrivateFile (Join-Path $artifacts 'faster-suite'), $env:SSH_KEY_TRACE_DIR
     try {
         & (Join-Path $repo 'ci\run-summary.ps1') -Id $Id -Log $log -Status $status `
             -TrxDir (Join-Path $artifacts 'faster-suite\trx') -Summary $summary -Csv $csv `
@@ -81,6 +77,17 @@ finally {
     }
     catch {
         "the summary failed: $($_.Exception.Message)" | Out-File $summary -Encoding utf8
+    }
+    # Once a night: this machine's own copies against the ref's. Nothing else
+    # says that a changed script was never installed.
+    if ($Mode -eq 'nightly') {
+        foreach ($pair in @(@('vm-bootstrap.ps1', 'gate.ps1'), @('vm-focus.ps1', 'focus.ps1'), @('infra.ps1', 'infra.ps1'))) {
+            $installed = Join-Path $env:USERPROFILE $pair[1]
+            if (-not (Test-Path $installed) -or (Get-FileHash $installed).Hash -ne (Get-FileHash (Join-Path $PSScriptRoot $pair[0])).Hash) {
+                "::warning::the build machine's $($pair[1]) is not this ref's ci\$($pair[0]): .\ci\focus.ps1 -Install" |
+                    Out-File $summary -Append -Encoding utf8
+            }
+        }
     }
     $parts = @($log, $summary, $csv, (Join-Path $artifacts 'faster-suite\trx'),
         (Join-Path $artifacts 'faster-suite\unit-live.console.log'), $env:SSH_KEY_TRACE_DIR, (Join-Path $artifacts 'shots')) |

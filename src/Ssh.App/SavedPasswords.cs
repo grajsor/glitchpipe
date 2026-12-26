@@ -56,7 +56,7 @@ public static class SavedPasswords
         }
         finally
         {
-            CredFree(pointer);
+            Free(pointer);
         }
     }
 
@@ -65,7 +65,38 @@ public static class SavedPasswords
 
     private static int s_writes;
 
-    public static bool Exists(string target) => Read(target) is not null;
+    /// <summary>Whether a password is saved, without making a copy of it.</summary>
+    public static bool Exists(string target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!CredRead(Prefix + target, CredTypeGeneric, 0, out IntPtr pointer))
+        {
+            Trace("read", target, Result(Marshal.GetLastWin32Error()));
+            return false;
+        }
+
+        Trace("read", target, "ok");
+        try
+        {
+            return Marshal.PtrToStructure<NativeCredential>(pointer).CredentialBlobSize > 0;
+        }
+        finally
+        {
+            Free(pointer);
+        }
+    }
+
+    /// <summary>Gives a credential back to Windows, its password cleared first.</summary>
+    private static void Free(IntPtr pointer)
+    {
+        NativeCredential credential = Marshal.PtrToStructure<NativeCredential>(pointer);
+        if (credential.CredentialBlobSize > 0)
+        {
+            Marshal.Copy(new byte[credential.CredentialBlobSize], 0, credential.CredentialBlob, credential.CredentialBlobSize);
+        }
+
+        CredFree(pointer);
+    }
 
     public static void Write(string target, string password)
     {
@@ -124,7 +155,7 @@ public static class SavedPasswords
         }
         finally
         {
-            CredFree(pointer);
+            Free(pointer);
         }
     }
 

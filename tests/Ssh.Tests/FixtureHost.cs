@@ -174,21 +174,44 @@ internal static class FixtureHost
         return stdout.Result + stderr.Result;
     }
 
-    /// <summary>The fixture log <paramref name="name"/>, from the container or from tests/sshd/out.</summary>
-    public static string ReadLog(string name)
+    /// <summary>
+    /// The end of the fixture log <paramref name="name"/> now, for <see cref="ReadLog"/> to read from: a server that
+    /// stays up keeps one log for all its runs, and a test wants what came after its own mark.
+    /// </summary>
+    public static long LogLength(string name)
     {
         if (Remote is null)
         {
-            using var stream = new FileStream(
-                Path.Combine(RepoRoot, "tests", "sshd", "out", name),
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete);
+            using FileStream stream = OpenLog(name);
+            return stream.Length;
+        }
+
+        return long.Parse(ReadRemote($"stat -c %s /srv/shh/tests/sshd/out/{name}", name), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The fixture log <paramref name="name"/> from byte <paramref name="from"/> on, from the container or from tests/sshd/out.</summary>
+    public static string ReadLog(string name, long from = 0)
+    {
+        if (Remote is null)
+        {
+            using FileStream stream = OpenLog(name);
+            stream.Position = from;
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd();
         }
 
-        ProcessStartInfo info = StartRemote($"cat /srv/shh/tests/sshd/out/{name}");
+        return ReadRemote($"tail -c +{from + 1} /srv/shh/tests/sshd/out/{name}", name);
+    }
+
+    private static FileStream OpenLog(string name) => new(
+        Path.Combine(RepoRoot, "tests", "sshd", "out", name),
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.ReadWrite | FileShare.Delete);
+
+    private static string ReadRemote(string command, string name)
+    {
+        ProcessStartInfo info = StartRemote(command);
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("ssh did not start");
         process.StandardInput.Close();
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();

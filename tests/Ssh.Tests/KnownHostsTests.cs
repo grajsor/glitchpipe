@@ -116,11 +116,13 @@ public sealed class KnownHostsTests
         Assert.AreEqual(KnownHostsState.Known, reader.Check("new.example", 22, "ssh-rsa", blob).State, "the replaced key is known");
         Assert.AreEqual(KnownHostsState.Known, reader.Check("keep.example", 22, "ssh-rsa", other).State, "and the other host's still is");
 
-        File.WriteAllText(path, "\uFEFF# crlf\r\nold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\nstay.example ssh-rsa " + Convert.ToBase64String(other));
+        // The other host may stand there hashed, and a damaged line is no entry of anybody's.
+        string others = "damaged line\r\n" + HashedName("stay.example") + " ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\nstay.example ssh-rsa " + Convert.ToBase64String(other);
+        File.WriteAllText(path, "\uFEFF# crlf\r\nold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\r\n" + others);
         Assert.AreEqual(1, writer.Remove("old.example", 22), "the CRLF line goes");
         using (var keeping = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false))
         {
-            Assert.AreEqual("\uFEFF# crlf\r\nstay.example ssh-rsa " + Convert.ToBase64String(other), keeping.ReadToEnd(), "the other lines keep their bytes: the BOM, CRLF, no final newline");
+            Assert.AreEqual("\uFEFF# crlf\r\n" + others, keeping.ReadToEnd(), "the other lines keep their bytes: the BOM, CRLF, no final newline");
         }
 
         File.WriteAllText(path, "\uFEFFold.example ssh-ed25519 " + Convert.ToBase64String(blob) + "\nstay.example ssh-rsa " + Convert.ToBase64String(other) + "\n");
@@ -144,15 +146,20 @@ public sealed class KnownHostsTests
     public void Hashed_entry_matches_hmac_sha1()
     {
         byte[] blob = Blob(9, 8, 7);
-        byte[] salt = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
-#pragma warning disable CA5350 // the OpenSSH |1| format is HMAC-SHA1 by definition
-        byte[] hash = HMACSHA1.HashData(salt, Encoding.UTF8.GetBytes("hashed.example.com"));
-#pragma warning restore CA5350
-        string line = $"|1|{Convert.ToBase64String(salt)}|{Convert.ToBase64String(hash)} ssh-ed25519 {Convert.ToBase64String(blob)}\n";
-        var hosts = new KnownHosts(Write(line));
+        var hosts = new KnownHosts(Write($"{HashedName("hashed.example.com")} ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
 
         Assert.AreEqual(KnownHostsState.Known, hosts.Check("hashed.example.com", 22, "ssh-ed25519", blob).State);
         Assert.AreEqual(KnownHostsState.Unknown, hosts.Check("nope.example.com", 22, "ssh-ed25519", blob).State);
+    }
+
+    /// <summary>A host's name as OpenSSH's HashKnownHosts writes it.</summary>
+    private static string HashedName(string host)
+    {
+        byte[] salt = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
+#pragma warning disable CA5350 // the OpenSSH |1| format is HMAC-SHA1 by definition
+        byte[] hash = HMACSHA1.HashData(salt, Encoding.UTF8.GetBytes(host));
+#pragma warning restore CA5350
+        return $"|1|{Convert.ToBase64String(salt)}|{Convert.ToBase64String(hash)}";
     }
 
     [TestMethod]
@@ -227,7 +234,7 @@ public sealed class KnownHostsTests
     public void Revoked_marker_rejects_the_matching_key()
     {
         byte[] blob = Blob(6, 6, 6);
-        var hosts = new KnownHosts(Write($"@revoked example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n"));
+        var hosts = new KnownHosts(Write($"@revoked Example.com ssh-ed25519 {Convert.ToBase64String(blob)}\n")); // whatever the case it is written in
 
         Assert.AreEqual(KnownHostsState.Revoked, hosts.Check("example.com", 22, "ssh-ed25519", blob).State);
     }

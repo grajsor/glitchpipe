@@ -112,9 +112,6 @@ public sealed class RdpControl : AxHost
         Events.AutoReconnecting += (_, _) => _connected = false;
     }
 
-    /// <summary>Whether the ProgID resolves to a registered CLSID on this machine.</summary>
-    public static bool IsAvailable => ResolveClsid() is { Length: > 0 };
-
     /// <summary>
     /// The system's own mstscax.dll, through the merged HKCR view COM uses.
     /// Null when it is the system file; otherwise the line a tab shows.

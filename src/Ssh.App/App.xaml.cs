@@ -24,7 +24,7 @@ public partial class App : Application, IDisposable
     /// <summary>Handoffs that arrived before the window existed.</summary>
     private readonly List<string[]> _pendingHandoffs = [];
 
-    private void OnHandoff(string[] args)
+    private bool OnHandoff(string[] args)
     {
         MainWindow? fallback;
         lock (_pendingHandoffs)
@@ -33,13 +33,18 @@ public partial class App : Application, IDisposable
             if (fallback is null)
             {
                 _pendingHandoffs.Add(args);
-                return;
+                return true;
             }
         }
 
         // The window activated last (PLAN.md 7.2), resolved on the UI thread when it runs.
-        // With no window registered the app is closing: the handoff is dropped.
-        Dispatcher.Invoke(() => AppWindows.Last?.Handoff(args));
+        // With no window registered the app is closing: the other start opens its own.
+        return Dispatcher.Invoke(() =>
+        {
+            MainWindow? last = AppWindows.Last;
+            last?.Handoff(args);
+            return last is not null;
+        });
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -385,10 +390,6 @@ public partial class App : Application, IDisposable
             (AppWindows.Last ?? window).Handoff(args);
         }
         _ = Task.Run(() => UnpackedCopies.Clean(AppContext.BaseDirectory, DateTime.UtcNow));
-
-        // The window's constructor has read the newest report for the notice;
-        // older ones go to the Recycle Bin (PLAN.md 7).
-        _ = Task.Run(() => CrashReport.RemoveOld(TimeSpan.FromDays(30)));
 
         // Test seam: fail on purpose after the window is up (TOOLING.md).
         if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)

@@ -161,7 +161,7 @@
                                         <ComboBox x:Name="TabTitleCombo"
                                                   Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
-                                                  ToolTip="what a tab says; a tab with no saved session shows user@host"
+                                                  ToolTip="what a tab says; a tab with no saved session shows the host in place of a name"
                                                   automation:AutomationProperties.Name="Tab title"
                                                   automation:AutomationProperties.AutomationId="TabTitleCombo">
                                             <ComboBoxItem Content="user@host" />
@@ -223,6 +223,7 @@
                                                   automation:AutomationProperties.AutomationId="ColorSchemeCombo" />
                                     </DockPanel>
                                     <ItemsControl x:Name="ColorSchemeSwatches"
+                                                  Focusable="False"
                                                   Margin="144,3,0,0"
                                                   automation:AutomationProperties.Name="colours of the scheme"
                                                   automation:AutomationProperties.AutomationId="ColorSchemeSwatches">
@@ -443,7 +444,7 @@
                                             <TextBox x:Name="LogKeepDaysField"
                                                      Width="60"
                                                      HorizontalAlignment="Left"
-                                                     ToolTip="logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts; 0 keeps them all"
+                                                     ToolTip="logs older than this many days are moved to the Recycle Bin when the app starts and when a log starts, if the folder is on a disk of this PC; 0 keeps them all"
                                                      automation:AutomationProperties.Name="Keep logs, days"
                                                      automation:AutomationProperties.AutomationId="LogKeepDaysField" />
                                             <TextBlock Text="days · 0 keeps them all"
@@ -615,7 +616,7 @@
                                         <StackPanel Orientation="Horizontal">
                                             <TextBox x:Name="KeepAliveDefaultField"
                                                      Width="{StaticResource NumberWidth}"
-                                                     ToolTip="seconds between keepalives for every session whose keepalive is empty; 0 is off"
+                                                     ToolTip="seconds between keepalives for every session whose keepalive is empty, from its next connection on; 0 is off"
                                                      automation:AutomationProperties.Name="Default keepalive seconds"
                                                      automation:AutomationProperties.AutomationId="KeepAliveDefaultField" />
                                             <TextBlock Text="seconds, 0 for off" Style="{StaticResource FieldHint}" />
@@ -626,7 +627,7 @@
                                         <ComboBox x:Name="CompressionDefaultCombo"
                                                   Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
-                                                  ToolTip="for every session whose compression is default"
+                                                  ToolTip="for every session whose compression is default, from its next connection on"
                                                   automation:AutomationProperties.Name="Default compression"
                                                   automation:AutomationProperties.AutomationId="CompressionDefaultCombo">
                                             <ComboBoxItem Content="off" />

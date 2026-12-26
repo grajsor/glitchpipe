@@ -3,8 +3,9 @@
 # landed, and the branch with it. A worktree is removed only when its tree is
 # clean (no modified, staged or non-ignored untracked paths) and its branch is
 # merged into -Base; everything else is kept and named with the reason, so
-# unmerged or dirty work is never lost. Run it from the main checkout once a
-# branch is merged:
+# unmerged or dirty work is never lost. A new branch with nothing committed on
+# it is kept too: somebody may have just started on it. Run it from the main
+# checkout once a branch is merged:
 #   pwsh -NoProfile -File .\ci\cleanup-worktrees.ps1
 # -WhatIf prints the plan instead of doing it, -Base tests a different ref, and
 # -KeepBranches removes the worktree but leaves its merged branch. Exit 1 means
@@ -102,6 +103,16 @@ try {
         if ($LASTEXITCODE -ne 0) {
             $ahead = (& git rev-list --count "$baseSha..$($wt.Head)").Trim()
             Write-Host "keep     $display  ($ahead commit(s) not in $Base)"
+            $kept++
+            continue
+        }
+
+        # A new branch stands on one of $Base's own commits, so it looks merged: its
+        # log has the one line that made it. So has the log of a merged branch that
+        # was only checked out here, but its tip came in through a merge.
+        if (@(& git reflog show $wt.Branch -- 2>$null).Count -eq 1 -and
+            (& git rev-list --first-parent $baseSha) -contains $wt.Head) {
+            Write-Host "keep     $display  (nothing committed on it yet)"
             $kept++
             continue
         }

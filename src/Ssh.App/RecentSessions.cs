@@ -35,6 +35,9 @@ public sealed class RecentSessions
 
     public IReadOnlyList<string> RemovedNames => _removed;
 
+    /// <summary>Another program had the file: the names are not known, and nothing is written.</summary>
+    public bool Unread { get; private set; }
+
     public static RecentSessions Load(string? path = null) => new(path);
 
     /// <summary>Whether the user removed this name from the taskbar menu.</summary>
@@ -122,7 +125,7 @@ public sealed class RecentSessions
                 return;
             }
 
-            RecentFile? file = JsonSerializer.Deserialize<RecentFile>(File.ReadAllText(_path), JsonOptions);
+            RecentFile? file = JsonSerializer.Deserialize<RecentFile>(SafeFile.ReadAllText(_path), JsonOptions);
             if (file is null)
             {
                 return;
@@ -133,19 +136,26 @@ public sealed class RecentSessions
             _removed = [.. (file.Removed ?? []).Where(name => !string.IsNullOrWhiteSpace(name))
                 .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
-            _names = [];
-            _removed = [];
+            // A damaged file begins anew.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Unread = true;
         }
     }
 
     private void Write()
     {
+        if (Unread)
+        {
+            return; // another program has the file: what is in it is worth more than this one change
+        }
+
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(new RecentFile { Names = _names, Removed = _removed }, JsonOptions));
+            SafeFile.WriteAllText(_path, JsonSerializer.Serialize(new RecentFile { Names = _names, Removed = _removed }, JsonOptions));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

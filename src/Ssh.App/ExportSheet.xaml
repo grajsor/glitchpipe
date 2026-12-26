@@ -219,7 +219,7 @@
                                Grid.Row="5"
                                Style="{StaticResource FieldNote}"
                                Visibility="Collapsed"
-                               Text="never in a profile: known_hosts, rdp_known_hosts, key files, agent keys, localProgram, editor, viewer, wakeProgram, logFolder, the save offer's never list, window, tabs, recent lists and update downloads"
+                               Text="never in a profile: known_hosts, rdp_known_hosts, key files, agent keys, the local program, editor, viewer, wake program and log folder, the save offer's never list, window, tabs, recent lists and update downloads"
                                automation:AutomationProperties.AutomationId="ExportLeftOutNote" />
                 </Grid>
             </HeaderedContentControl>

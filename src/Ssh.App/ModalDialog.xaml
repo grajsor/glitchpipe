@@ -55,6 +55,7 @@
                             Margin="8,0,0,0"
                             VerticalAlignment="Center"
                             Click="Close_Click"
+                            ToolTip="close"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"
                             automation:AutomationProperties.Name="Close" />
                 </Grid>

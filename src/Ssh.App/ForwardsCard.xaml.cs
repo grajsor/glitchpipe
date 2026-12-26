@@ -399,12 +399,13 @@ public partial class ForwardsCard : UserControl
         }
     }
 
-    private void Open_Click(object sender, RoutedEventArgs e)
+    private async void Open_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: ForwardRow row } &&
-            row.Forward.Kind == ForwardKind.Local)
+            row.Forward.Kind == ForwardKind.Local &&
+            !await LinkOpener.OpenAsync(row.Forward.OpenUrl))
         {
-            _ = LinkOpener.Open(row.Forward.OpenUrl);
+            ShowError("cannot open the link");
         }
     }
 

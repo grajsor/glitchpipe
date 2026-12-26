@@ -21,7 +21,7 @@ public sealed class KeyMakerTests
     [TestMethod]
     public void A_new_key_reads_back_with_its_pub_and_is_kept_to_its_owner()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "keymaker-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ssh-keymaker-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -101,7 +101,7 @@ public sealed class KeyMakerTests
     [TestMethod]
     public async Task An_abandoned_new_key_is_not_left_behind()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "keymaker-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ssh-keymaker-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(folder, "sub", "id_ed25519");
         try
         {

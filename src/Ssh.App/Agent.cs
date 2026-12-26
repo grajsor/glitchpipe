@@ -204,10 +204,12 @@ public static class SshAgent
             });
         }
 
-        // Certificates first, as for key files; nothing the allow-list lacks.
+        // Certificates first, as for key files; nothing the allow-list lacks. A server refuses a key, not its hash,
+        // and counts every offer: an RSA key's second one waits until each key was offered once.
         HostAlgorithm[] allowed = [.. algorithms
             .Where(algorithm => AllowList.UserKey.Contains(algorithm.Name, StringComparer.Ordinal))
-            .OrderBy(algorithm => algorithm.Name.EndsWith("-cert-v01@openssh.com", StringComparison.Ordinal) ? 0 : 1)];
+            .OrderBy(algorithm => algorithm.Name.StartsWith("rsa-sha2-256", StringComparison.Ordinal) ? 2
+                : algorithm.Name.EndsWith("-cert-v01@openssh.com", StringComparison.Ordinal) ? 0 : 1)];
         if (allowed.Length == 0)
         {
             throw new SshConnectException(count == 0

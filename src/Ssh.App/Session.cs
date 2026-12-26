@@ -213,6 +213,9 @@ public sealed class HostKeyQuestion
     /// </summary>
     public IReadOnlyList<string> OtherKnownTypes { get; init; } = [];
 
+    /// <summary>known_hosts is UTF-16 and is not written: the key counts for this connection only, and the UI must say so.</summary>
+    public bool NotSaved { get; init; }
+
     public bool Accept { get; set; }
 }
 
@@ -317,8 +320,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     private static readonly System.Buffers.SearchValues<char> NotInHost =
         System.Buffers.SearchValues.Create(" \t,*?!#|[]\"'\\/@");
-    private const uint CellPixelWidth = 8;
-    private const uint CellPixelHeight = 17;
+
+    // The cell the control draws pictures on, whatever the font, and answers to CSI 16 t.
+    private const uint CellPixelWidth = 10;
+    private const uint CellPixelHeight = 20;
 
     private readonly Lock _gate = new();
     private readonly Lock _forwardsGate = new();
@@ -1212,9 +1217,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             if (File.Exists(publicKey))
             {
                 string[] parts = File.ReadAllText(publicKey).Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length == 3 && parts[2].Trim().Length > 0)
+                // It is printed in the terminal, and the file may be somebody else's: one line, no escapes.
+                if (parts.Length == 3 && KeyboardInteractivePolicy.PromptText(parts[2].Trim().Split('\n')[0]) is { Length: > 0 } comment)
                 {
-                    return parts[2].Trim();
+                    return comment;
                 }
             }
         }
@@ -1608,7 +1614,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            refusal = DescribeRefusal(client, ex);
+            refusal = IsLive(client) && ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal)
+                ? NoMoreShells
+                : DescribeRefusal(client, ex);
             owner.Release();
             return null;
         }
@@ -2303,6 +2311,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private bool AskHostKeyWhileOpen(HostKeyQuestion question) =>
         Volatile.Read(ref _askHostKey) is { } ask && ask(question);
 
+    /// <summary>
+    /// The keys of an open connection are renewed: the host key it began with goes on, whatever became of its entry, and
+    /// no other does. Nobody can be asked now, the terminal is the shell's. A <c>@revoked</c> line still ends it.
+    /// </summary>
+    private static void VerifyRenewal(HostKeyEventArgs e, byte[] accepted, string host, int port, string knownHostsPath)
+    {
+        e.CanTrust = accepted.AsSpan().SequenceEqual(e.HostKey);
+        try
+        {
+            if (KnownHosts.For(knownHostsPath).Check(host, port, e.HostKeyName, e.HostKey).State == KnownHostsState.Revoked)
+            {
+                e.CanTrust = false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not to be read just now: the key was checked when the connection began.
+        }
+    }
+
     private void VerifyHostKey(
         HostKeyEventArgs e,
         string host,
@@ -2318,9 +2346,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         KnownHosts hosts = KnownHosts.For(knownHostsPath);
         KnownHostsResult result;
+        bool notSaved;
         try
         {
             result = hosts.Check(host, port, keyType, e.HostKey);
+            notSaved = result.State == KnownHostsState.Unknown && hosts.CannotBeWritten();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -2360,6 +2390,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                         .Select(FriendlyKeyType)
                         .Distinct(StringComparer.Ordinal)
                         .Order(StringComparer.Ordinal)],
+                    NotSaved = notSaved,
                 };
 
                 bool accepted;
@@ -2376,6 +2407,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 {
                     e.CanTrust = false;
                     _hostKeyReject = $"host key for {display} was not trusted";
+                    return;
+                }
+
+                if (notSaved)
+                {
+                    e.CanTrust = true;
                     return;
                 }
 
@@ -2736,6 +2773,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             Timeout = _options.Timeout,
             ChannelCloseTimeout = TimeSpan.FromSeconds(5),
             MaxSessions = 100,
+            RetryAttempts = 1, // a channel that is refused is not asked for again
         };
         AllowList.Apply(connectionInfo, _options.Compression);
         // The known_hosts read is file I/O: off the caller's (UI) thread too
@@ -2757,7 +2795,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
         };
-        client.HostKeyReceived += (_, e) => VerifyHostKey(e, host, port, knownHosts, askHostKey);
+        byte[]? hostKey = null;
+        client.HostKeyReceived += (_, e) =>
+        {
+            if (hostKey is not null)
+            {
+                VerifyRenewal(e, hostKey, host, port, knownHosts);
+                return;
+            }
+
+            VerifyHostKey(e, host, port, knownHosts, askHostKey);
+            hostKey = e.CanTrust ? [.. e.HostKey] : null;
+        };
         client.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
         int bannerLines = KeyboardInteractivePolicy.MaxBannerLines;
         connectionInfo.AuthenticationBanner += (_, e) =>

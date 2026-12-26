@@ -150,8 +150,9 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     {
         lock (_paceGate)
         {
-            if (_paceStop is not null)
+            if (_paceStop is not null || HasEnded)
             {
+                // Ended while the file was opened: nobody would stop it any more.
                 return;
             }
 

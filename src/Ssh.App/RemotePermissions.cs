@@ -211,7 +211,7 @@ internal sealed class RemotePermissions(
             _done++;
             if (problem is not null)
             {
-                _failed.Add(new CopyProblem(name, problem.Message));
+                _failed.Add(new CopyProblem(name, RemoteFiles.WhyNot(name, problem)));
             }
 
             if (Environment.TickCount64 - _shown >= ShownEvery)

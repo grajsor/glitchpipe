@@ -108,7 +108,8 @@ try {
     }
 
     Set-Location $repo
-    git fetch -q --tags --force origin 2>&1 | Out-Null
+    # --prune: a deleted branch 'files' would otherwise block 'files/copy' for good.
+    git fetch -q --prune --tags --force origin 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'git fetch failed' }
     $ref = [string]$request.ref
     $target = (git rev-parse -q --verify "origin/$ref^{commit}" 2>$null)
@@ -162,13 +163,8 @@ try {
     $vbsCheck = Join-Path $repo 'ci\assert-no-vbs.ps1'
     if (Test-Path $vbsCheck) { & $vbsCheck }
 
-    # Every build of the exe unpacks itself (about 176 MB) into %TEMP% on its
-    # first start and never deletes it: 119 copies filled the VM's disk on
-    # 2026-12-03.
-    Remove-Item (Join-Path $env:TEMP '.net\Ssh.App') -Recurse -Force -ErrorAction SilentlyContinue
-
     $global:LASTEXITCODE = 0
-    & (Join-Path $repo 'build.ps1') @buildArgs *>&1 |
+    & (Join-Path $repo 'build.ps1') @buildArgs *>&1 | Hide-Private |
         Tee-Object (Join-Path $out 'focus.log')
     if ($LASTEXITCODE -ne 0) { throw "build.ps1 exited with $LASTEXITCODE" }
 
@@ -186,10 +182,11 @@ try {
     $outcome = 'green'
 }
 catch {
-    $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ')
+    $outcome = 'failed: ' + ((($_.Exception.Message -split '\r?\n') | Where-Object { $_.Trim() }) -join ' / ' | Hide-Private)
 }
 finally {
     $watch.Stop()
+    Hide-PrivateFile (Join-Path $out 'trx'), (Join-Path $out 'key-traces')
     # The ref's own ci\run-summary.ps1, where it has one: what the runner prints.
     $summaryScript = Join-Path $repo 'ci\run-summary.ps1'
     if ((Test-Path $out) -and (Test-Path $summaryScript)) {

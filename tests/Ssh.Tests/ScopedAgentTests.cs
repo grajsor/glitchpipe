@@ -368,8 +368,9 @@ public sealed class ScopedAgentTests
         var sent = new List<byte[]>();
         int counted = 0;
         int asked = 0;
-        int writerThread = Environment.CurrentManagedThreadId;
-        int askThread = writerThread;
+        // Not the thread's number: the thread that wrote can end at the await below, and its number go to the one that asks.
+        using var writing = new ThreadLocal<bool>();
+        bool askedByWriter = false;
         bool allow = false;
         var stream = ScopedAgentStream.EveryKey(
             request =>
@@ -381,19 +382,21 @@ public sealed class ScopedAgentTests
             _ =>
             {
                 asked++;
-                askThread = Environment.CurrentManagedThreadId;
+                askedByWriter |= writing.Value;
                 return allow;
             });
 
         byte[] buffer = new byte[64];
         Task<int> pending = stream.ReadAsync(buffer, 0, buffer.Length);
+        writing.Value = true;
         stream.Write(SignRequest(Two));
+        writing.Value = false;
         int read = await pending.WaitAsync(TimeSpan.FromSeconds(5)); // the waiting read gets the refusal
         Assert.AreSequenceEqual(Frame([5]), buffer.AsSpan(0, read).ToArray(), "the five-byte failure answer");
         Assert.AreEqual(0, sent.Count, "nothing reaches the agent");
         Assert.AreEqual(1, counted, "the request is counted as before");
         Assert.AreEqual(1, asked, "the question is asked once");
-        Assert.AreNotEqual(writerThread, askThread, "the question is asked off the writer's thread");
+        Assert.IsFalse(askedByWriter, "the question is asked off the writer's thread");
 
         // Allowed: the request reaches the agent unchanged, any key, and so does
         // every other request.

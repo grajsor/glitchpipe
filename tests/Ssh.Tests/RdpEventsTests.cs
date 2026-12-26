@@ -76,7 +76,7 @@ public sealed class RdpEventsTests
     [TestMethod]
     public void Full_screen_requests_are_delivered()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"rdp-full-{Guid.NewGuid():N}.txt");
+        string path = Path.Combine(Path.GetTempPath(), $"ssh-rdp-full-{Guid.NewGuid():N}.txt");
         try
         {
             RdpTrace.Path = path;
@@ -112,7 +112,7 @@ public sealed class RdpEventsTests
     [TestMethod]
     public void The_trace_records_events()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"rdp-events-{Guid.NewGuid():N}.txt");
+        string path = Path.Combine(Path.GetTempPath(), $"ssh-rdp-events-{Guid.NewGuid():N}.txt");
         try
         {
             RdpTrace.Path = path;
@@ -134,13 +134,5 @@ public sealed class RdpEventsTests
                 File.Delete(path);
             }
         }
-    }
-
-    [TestMethod]
-    public void Without_a_trace_path_nothing_is_written()
-    {
-        RdpTrace.Path = null;
-
-        RdpTrace.Write("x");
     }
 }

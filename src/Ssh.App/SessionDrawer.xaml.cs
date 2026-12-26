@@ -245,9 +245,6 @@ public partial class SessionDrawer : UserControl
         return trimmed.Length > 0 ? $"local · {trimmed}" : "local · default shell";
     }
 
-    /// <summary>The filter's text is part of the word local: Enter with nothing else matching opens the local entry, as before.</summary>
-    private bool LocalMatchesFilter => "local".Contains(DrawerFilter.Text.Trim(), StringComparison.OrdinalIgnoreCase);
-
     /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
     public void ShowStatus(string message) => SetMessage(message, "Dim");
 
@@ -402,11 +399,6 @@ public partial class SessionDrawer : UserControl
             {
                 // No session and no target: Enter opens the first matching layout.
                 LayoutOpenRequested?.Invoke(_layoutRows[0].Layout);
-            }
-            else if (LocalMatchesFilter)
-            {
-                // Only the local entry matches: Enter opens it (PLAN.md 3.15).
-                LocalOpenRequested?.Invoke();
             }
         }
         else if (e.Key == Key.Down)
@@ -770,7 +762,7 @@ public partial class SessionDrawer : UserControl
         }
         catch (InvalidOperationException ex)
         {
-            SetMessage(ex.Message, "Bad");
+            ShowRefused(ex, ex.Message);
             return; // the field keeps the bad name
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -780,6 +772,8 @@ public partial class SessionDrawer : UserControl
         }
 
         HideNewFolderField();
+        DrawerFilter.Text = string.Empty; // a filter hides a folder without a match
+        _filterTimer.Stop();
         Reload();
         SelectFolder(created);
     }
@@ -797,7 +791,7 @@ public partial class SessionDrawer : UserControl
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
-                SetMessage(ex.Message, "Bad");
+                ShowRefused(ex, ex.Message);
                 return;
             }
 
@@ -879,6 +873,7 @@ public partial class SessionDrawer : UserControl
         }
 
         EndUndo();
+        bool merged = !string.Equals(name, old, StringComparison.OrdinalIgnoreCase) && _store.Folders.Contains(name, StringComparer.OrdinalIgnoreCase);
         try
         {
             IReadOnlyList<SavedSession> updated = _store.RenameFolder(_sessions, old, name);
@@ -886,13 +881,18 @@ public partial class SessionDrawer : UserControl
                 .Select(session => session.Folder)
                 .FirstOrDefault(folder => folder.Length > 0 && string.Equals(folder, name, StringComparison.OrdinalIgnoreCase))
                 ?? name;
+            if (_collapsed.Remove(old) && !merged)
+            {
+                _ = _collapsed.Add(target); // closed as it was
+            }
+
             Reload();
             SelectFolder(target);
             SetMessage($"renamed {old} to {target}", "Dim");
         }
         catch (InvalidOperationException ex)
         {
-            SetMessage(ex.Message, "Bad"); // the field keeps the bad name
+            ShowRefused(ex, ex.Message); // the field keeps the bad name
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -945,7 +945,7 @@ public partial class SessionDrawer : UserControl
         }
         catch (InvalidOperationException ex)
         {
-            SetMessage(ex.Message, "Bad");
+            ShowRefused(ex, ex.Message);
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1022,7 +1022,7 @@ public partial class SessionDrawer : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            ShowRefused(ex, $"saved sessions could not be written · {ex.Message}");
             return;
         }
 
@@ -1055,7 +1055,7 @@ public partial class SessionDrawer : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            ShowRefused(ex, $"saved sessions could not be written · {ex.Message}");
             return;
         }
 
@@ -1152,7 +1152,7 @@ public partial class SessionDrawer : UserControl
         }
         catch (InvalidOperationException ex)
         {
-            SetMessage(ex.Message, "Bad");
+            ShowRefused(ex, ex.Message);
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1246,7 +1246,7 @@ public partial class SessionDrawer : UserControl
     {
         var item = new MenuItem
         {
-            Header = header,
+            Header = header.Replace("_", "__", StringComparison.Ordinal), // one alone marks an access key
             IsEnabled = !string.Equals(session.Folder, folder, StringComparison.OrdinalIgnoreCase),
         };
         item.Click += (_, _) => MoveSession(session, folder);
@@ -1276,6 +1276,12 @@ public partial class SessionDrawer : UserControl
     {
         if (sender is ToggleButton { Tag: string folder } toggle)
         {
+            if (DrawerFilter.Text.Trim().Length > 0)
+            {
+                toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, true); // open, whatever was clicked
+                return;
+            }
+
             bool collapsed = toggle.IsChecked != true;
             if (collapsed != _collapsed.Contains(folder))
             {
@@ -1286,6 +1292,11 @@ public partial class SessionDrawer : UserControl
 
     private void SetCollapsed(string folder, bool collapsed)
     {
+        if (DrawerFilter.Text.Trim().Length > 0)
+        {
+            return; // every folder is open under a filter, and as it was before once the filter is cleared
+        }
+
         if (collapsed)
         {
             _ = _collapsed.Add(folder);
@@ -1387,8 +1398,10 @@ public partial class SessionDrawer : UserControl
         if (favorite)
         {
             // Windows reports a removal only on the next write; collect it before the newer action.
-            JumpListBuilder.Refresh();
-            RecentSessions.Load().Restored(session.Name);
+            if (JumpListBuilder.Refresh())
+            {
+                RecentSessions.Load().Restored(session.Name);
+            }
         }
 
         if (!Write([.. _sessions.Select(item => ReferenceEquals(item, session) || string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)
@@ -1481,12 +1494,21 @@ public partial class SessionDrawer : UserControl
         IReadOnlyList<string> foldersBefore = _store.Folders;
         List<SavedSession> remaining =
             [.. _sessions.Where(item => !string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))];
+        int at = _rows.FindIndex(row => string.Equals(row.Session?.Name, session.Name, StringComparison.OrdinalIgnoreCase));
+        SavedSession? beside = at < 0
+            ? null
+            : (_rows.Skip(at + 1).FirstOrDefault(row => row.Session is not null) ?? _rows.Take(at).LastOrDefault(row => row.Session is not null))?.Session;
         if (!Write(remaining))
         {
             return;
         }
 
         Reload();
+        if (beside is not null)
+        {
+            SelectSession(beside.Name); // not the first row, which a second Delete would ask about
+        }
+
         FocusTree();
         BeginUndo(before, foldersBefore, session, session.Name, $"deleted {session.Name}");
     }
@@ -1515,9 +1537,27 @@ public partial class SessionDrawer : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            SetMessage($"saved sessions could not be written · {ex.Message}", "Bad");
+            ShowRefused(ex, $"saved sessions could not be written · {ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Says why a write was refused. When the file changed meanwhile the rows are read again first, so that trying again
+    /// works; a file that cannot be read by now keeps the message that says so.
+    /// </summary>
+    private void ShowRefused(Exception ex, string message)
+    {
+        if (ex.Message == SavedSessionStore.ChangedOutside)
+        {
+            Reload();
+            if (_error is not null)
+            {
+                return;
+            }
+        }
+
+        SetMessage(message, "Bad");
     }
 
     private void SelectSession(string name)
@@ -2094,7 +2134,7 @@ public partial class SessionDrawer : UserControl
 
         DrawerMessage.Text = text;
         DrawerMessage.Foreground = (Brush)FindResource(tone);
-        Live.Announce(DrawerMessage, routine: string.Equals(tone, "Dim", StringComparison.Ordinal));
+        Live.Announce(DrawerMessage, routine: string.Equals(tone, "Dim", StringComparison.Ordinal) && !_keepingUndoMessage); // Undo is there for a while only
     }
 
     private void Ask(string question, string yes, Action onYes)

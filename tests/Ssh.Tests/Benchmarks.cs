@@ -550,15 +550,22 @@ public sealed class Benchmarks
 
     private static string FixturePassword => File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "out", "password")).Trim();
 
-    /// <summary>Processes of <paramref name="name"/> this run started (never the user's own).</summary>
-    private static Func<IReadOnlyList<Process>> StartedSince(string name, DateTime launched) => () =>
+    /// <summary>The client that was launched, while it runs: another one of its name is the user's.</summary>
+    private static Func<IReadOnlyList<Process>> Only(Process launcher) => () => launcher.HasExited ? [] : [Process.GetProcessById(launcher.Id)];
+
+    /// <summary>
+    /// MobaXterm's processes of <paramref name="name"/> started since then: its programs run from its own
+    /// folder or the one it unpacks to (<c>Mxt…</c>), and any other ssh or bash is the user's.
+    /// </summary>
+    private static Func<IReadOnlyList<Process>> MobaSince(string name, DateTime launched) => () =>
         [.. Process.GetProcessesByName(name).Where(p =>
         {
             try
             {
-                return p.StartTime >= launched;
+                return p.StartTime >= launched && p.MainModule?.FileName is { } path &&
+                    (path.Contains(@"\MobaXterm\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Mxt", StringComparison.OrdinalIgnoreCase));
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
                 return false;
             }
@@ -601,7 +608,6 @@ public sealed class Benchmarks
                     string label = $"putty-{file}-{i}";
                     string command = Path.Combine(work, $"putty-{label}.cmd");
                     File.WriteAllText(command, Remote(label, file));
-                    DateTime launched = DateTime.Now.AddSeconds(-1);
                     var info = new ProcessStartInfo(putty) { UseShellExecute = false };
                     foreach (string arg in new[]
                     {
@@ -613,9 +619,9 @@ public sealed class Benchmarks
                     }
 
                     using Process launcher = Process.Start(info)!;
-                    runs.Add(await MeasureAsync(label, StartedSince("putty", launched), _ => "putty.exe (SSH + terminal)"));
+                    runs.Add(await MeasureAsync(label, Only(launcher), _ => "putty.exe (SSH + terminal)"));
                     await Task.Delay(3000); // closes on a clean exit
-                    foreach (Process left in StartedSince("putty", launched)())
+                    foreach (Process left in Only(launcher)())
                     {
                         left.Kill();
                     }
@@ -659,10 +665,9 @@ public sealed class Benchmarks
         if (!File.Exists(defaults))
         {
             // The first start writes the default session; then it is adjusted.
-            DateTime first = DateTime.Now.AddSeconds(-1);
             using Process created = Process.Start(new ProcessStartInfo(crt) { UseShellExecute = false, ArgumentList = { "/F", config } })!;
             await Task.Delay(5000);
-            foreach (Process p in StartedSince("SecureCRT", first)())
+            foreach (Process p in Only(created)())
             {
                 p.Kill();
                 p.WaitForExit(5000);
@@ -693,7 +698,6 @@ public sealed class Benchmarks
                       crt.Screen.Send "{{Remote(label, file)}}; exit" & vbCr
                     End Sub
                     """);
-                DateTime launched = DateTime.Now.AddSeconds(-1);
                 var info = new ProcessStartInfo(crt) { UseShellExecute = false };
                 foreach (string arg in new[]
                 {
@@ -705,7 +709,7 @@ public sealed class Benchmarks
                 }
 
                 using Process launcher = Process.Start(info)!;
-                Func<IReadOnlyList<Process>> mine = StartedSince("SecureCRT", launched);
+                Func<IReadOnlyList<Process>> mine = Only(launcher);
                 var waiting = Stopwatch.StartNew();
                 while (mine().Count == 0)
                 {
@@ -733,6 +737,11 @@ public sealed class Benchmarks
         if (!File.Exists(moba))
         {
             Assert.Inconclusive("MobaXterm is not installed");
+        }
+
+        if (Process.GetProcessesByName("MobaXterm").Length > 0)
+        {
+            Assert.Inconclusive("close MobaXterm first: the test starts its own and ends it");
         }
 
         // MobaXterm runs the command in its own terminal (-newtab) with its
@@ -767,7 +776,7 @@ public sealed class Benchmarks
                 info.ArgumentList.Add("-newtab");
                 info.ArgumentList.Add($"bash {Cygwin(script)} '{Remote(label, file)}'");
                 using Process launcher = Process.Start(info)!;
-                IReadOnlyList<Process> Clients() => [.. kinds.SelectMany(kind => StartedSince(kind, launched)())];
+                IReadOnlyList<Process> Clients() => [.. kinds.SelectMany(kind => MobaSince(kind, launched)())];
                 try
                 {
                     // 2050×860 px is 169×33 cells with MobaXterm's default font at
@@ -780,7 +789,7 @@ public sealed class Benchmarks
                         try
                         {
                             // Its visible form, not MainWindowHandle (a hidden Delphi owner window).
-                            if (StartedSince("MobaXterm", launched)() is [var mobaProcess, ..] &&
+                            if (MobaSince("MobaXterm", launched)() is [var mobaProcess, ..] &&
                                 AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, mobaProcess.Id)) is { } form)
                             {
                                 ((TransformPattern)form.GetCurrentPattern(TransformPattern.Pattern)).Resize(2050, 860);
@@ -861,7 +870,7 @@ public sealed class Benchmarks
                 string shellBefore = NewestShell();
                 var info = new ProcessStartInfo(moba) { UseShellExecute = false, ArgumentList = { "-bookmark", "bench" } };
                 using Process launcher = Process.Start(info)!;
-                IReadOnlyList<Process> Clients() => [.. kinds.SelectMany(kind => StartedSince(kind, launched)())];
+                IReadOnlyList<Process> Clients() => [.. kinds.SelectMany(kind => MobaSince(kind, launched)())];
                 try
                 {
                     // 2050×900 px is 169×33 cells in a MobaXterm SSH tab at 125 %
@@ -873,7 +882,7 @@ public sealed class Benchmarks
                         Assert.IsTrue(waiting.Elapsed < TimeSpan.FromSeconds(20), "MobaXterm's window could not be sized");
                         try
                         {
-                            if (StartedSince("MobaXterm", launched)() is [var mobaProcess, ..] &&
+                            if (MobaSince("MobaXterm", launched)() is [var mobaProcess, ..] &&
                                 AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, mobaProcess.Id)) is { } found)
                             {
                                 ((TransformPattern)found.GetCurrentPattern(TransformPattern.Pattern)).Resize(2050, 900);
@@ -1086,13 +1095,8 @@ public sealed class Benchmarks
             for (int i = 0; i < Runs; i++)
             {
                 string label = $"app-{file}-{i}";
-                long allocBefore = GC.GetTotalAllocatedBytes(precise: true);
                 await page.RunAsync(Remote(label, file));
                 runs.Add(await MeasureAsync(label, Clients, _ => "Ssh.App (SSH + native terminal)"));
-                long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocBefore;
-                TestContext.WriteLine(
-                    $"app {file}: allocated {allocated / (1024.0 * 1024):0.0} MB for {FileMb(file)} MB " +
-                    $"({allocated / (double)(FileMb(file) * 1024 * 1024):0.00}×)");
                 await Task.Delay(2500);
                 await page.RunAsync("clear");
             }

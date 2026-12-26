@@ -10,8 +10,8 @@ public sealed class RdpPinsTests
     [TestMethod]
     public void A_pin_is_per_target_and_jump_and_other_lines_stay()
     {
-        string path = Path.Combine(Path.GetTempPath(), "rdp-pins-" + Guid.NewGuid().ToString("N"));
-        string locked = Path.Combine(Path.GetTempPath(), "rdp-pins-locked-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(Path.GetTempPath(), "ssh-rdp-pins-" + Guid.NewGuid().ToString("N"));
+        string locked = Path.Combine(Path.GetTempPath(), "ssh-rdp-pins-locked-" + Guid.NewGuid().ToString("N"));
         File.WriteAllText(path, "# kept\n[pc]:3389 via [hop]:22 SHA256:old key-SHA256:k0\n[pc]:3389 via [hop2]:22 SHA256:two key-SHA256:k2\n");
         try
         {
@@ -36,8 +36,8 @@ public sealed class RdpPinsTests
                 Assert.ThrowsExactly<IOException>(() => unreadable.Find("pc", 3389, "hop", 22), "an unreadable pins file is an error, never no pin");
             }
 
-            Assert.IsNull(new RdpPins(Path.Combine(Path.GetTempPath(), "rdp-pins-none-" + Guid.NewGuid().ToString("N"))).Find("pc", 3389, "hop", 22), "no file is no pin");
-            Assert.IsNull(new RdpPins(Path.Combine(Path.GetTempPath(), "rdp-pins-dir-" + Guid.NewGuid().ToString("N"), "rdp_known_hosts")).Find("pc", 3389, "hop", 22), "no folder is no pin");
+            Assert.IsNull(new RdpPins(Path.Combine(Path.GetTempPath(), "ssh-rdp-pins-none-" + Guid.NewGuid().ToString("N"))).Find("pc", 3389, "hop", 22), "no file is no pin");
+            Assert.IsNull(new RdpPins(Path.Combine(Path.GetTempPath(), "ssh-rdp-pins-dir-" + Guid.NewGuid().ToString("N"), "rdp_known_hosts")).Find("pc", 3389, "hop", 22), "no folder is no pin");
         }
         finally
         {

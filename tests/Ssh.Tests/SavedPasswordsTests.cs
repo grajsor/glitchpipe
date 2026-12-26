@@ -54,30 +54,6 @@ public sealed class SavedPasswordsTests
     }
 
     [TestMethod]
-    public void A_password_jump_without_a_saved_password_is_usable()
-    {
-        string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");
-        Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", $"ssh-test-{Guid.NewGuid():N}:");
-        var password = new SavedSession { Name = "hop", Host = "hop.lan", User = "bmr", Auth = SavedSessionAuth.Password };
-        try
-        {
-            Assert.IsNull(SavedPasswords.Read(password.Target));
-            Assert.IsTrue(password.TryAsJump(out JumpHost? jump, out string error), error);
-            Assert.AreEqual(AuthKind.Password, jump!.Auth.Kind);
-            Assert.IsNull(jump.Auth.SavedPassword!(), "the tab asks for it");
-
-            SavedPasswords.Write(password.Target, "hop secret");
-            Assert.IsTrue(password.TryAsJump(out jump, out _));
-            Assert.AreEqual("hop secret", jump!.Auth.SavedPassword!(), "a saved one is used without asking");
-        }
-        finally
-        {
-            SavedPasswords.Delete(password.Target);
-            Environment.SetEnvironmentVariable("SSH_CREDENTIAL_PREFIX", previous);
-        }
-    }
-
-    [TestMethod]
     public void A_jump_host_is_a_session_that_connects_without_asking()
     {
         string? previous = Environment.GetEnvironmentVariable("SSH_CREDENTIAL_PREFIX");

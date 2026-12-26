@@ -148,7 +148,8 @@ phase_seconds() {
 }
 
 # follow [phase]: print the log until the phase ends, or with no phase until
-# the run ends. Fails when the phase fails, or when the run ends red before it.
+# the run ends. Fails when the phase fails, once the run has ended and its
+# results are there, or when the run ends red before it.
 follow() {
     want=${1:-}
     end=$(follow_deadline)
@@ -179,9 +180,8 @@ follow() {
                 if seconds=$(phase_seconds done "$mine" "$want") && [ -n "$seconds" ]; then
                     echo "$want: done in $seconds s"; return 0
                 fi
-                if seconds=$(phase_seconds failed "$mine" "$want") && [ -n "$seconds" ]; then
-                    die "$want failed after $seconds s"
-                fi
+                # A failed phase is reported with the verdict (above): until then the
+                # VM still writes the results that the Results step fetches.
             fi
             # Three looks in a row, some 12 s: the task may be about to write its verdict.
             if [ "${state:-4}" != 4 ]; then
@@ -199,6 +199,19 @@ follow() {
         sleep "$POLL_SECONDS"
     done
     if look; then print_log all; fi
+    # No more heartbeats: within 30 s the VM's watchdog ends the run's own
+    # processes, gives the fixture lock back and stops the task. Stopping the
+    # task from here would end the watchdog too and leave all that behind, so
+    # that is only for a watchdog that is gone.
+    rm -f "$FOLLOW_STATE/beat"
+    i=0
+    while [ $i -lt 30 ]; do
+        sleep "$POLL_SECONDS"
+        if look && [ "${state:-4}" != 4 ]; then
+            die "no verdict after $WAIT_MINUTES minutes; the run was stopped"
+        fi
+        i=$((i + 1))
+    done
     vmps >/dev/null 2>&1 <<EOF || true
 Stop-ScheduledTask -TaskName $TASK
 EOF

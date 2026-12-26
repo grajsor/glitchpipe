@@ -36,6 +36,10 @@ public static class CommandLine
         for (int i = 0; i < args.Count; i++)
         {
             string argument = args[i];
+            if (string.IsNullOrWhiteSpace(argument))
+            {
+                continue; // a shortcut's or a script's variable that is empty
+            }
 
             // After `--` every word is a target: the jump list passes a session
             // named `--x` that way (review F076).

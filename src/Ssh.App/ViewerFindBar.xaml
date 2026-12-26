@@ -21,13 +21,15 @@
                       automation:AutomationProperties.AutomationId="ViewerFindCase"
                       Checked="CaseToggle_Changed"
                       Unchecked="CaseToggle_Changed" />
-        <Button Content="↑"
+        <Button x:Name="PreviousButton"
+                Content="↑"
                 Style="{StaticResource Button.Bar}"
                 Margin="4,0,0,0"
                 automation:AutomationProperties.Name="Previous match"
                 automation:AutomationProperties.AutomationId="ViewerFindPrev"
                 Click="Previous_Click" />
-        <Button Content="↓"
+        <Button x:Name="NextButton"
+                Content="↓"
                 Style="{StaticResource Button.Bar}"
                 Margin="4,0,0,0"
                 automation:AutomationProperties.Name="Next match"
@@ -41,6 +43,7 @@
         <Button Content="×"
                 Style="{StaticResource Button.Bar}"
                 Margin="6,0,0,0"
+                ToolTip="close · Escape"
                 automation:AutomationProperties.Name="Close find"
                 automation:AutomationProperties.AutomationId="ViewerFindClose"
                 Click="Close_Click" />

@@ -987,7 +987,7 @@ Its other states share the row:
 - **Ended:** `connection refused by …` (or the reason) with `Reconnect` and
   `Edit Session…` on the right, both `Button.Bar`.
 - **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`.
-- **Find bar:** a 220 px `BarField`, the `Aa` match-case toggle 4 px after it
+- **Find bar:** a 220 px `BarField` (down to 80 in a narrow tab), the `Aa` match-case toggle 4 px after it
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
   `BtnDown` fill), `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and
   `×`; the status text is hidden while it is open, and what a copy or a paste could not
@@ -1025,12 +1025,13 @@ Its other states share the row:
   at the form width (`The authenticity of host '[host]:port' can't be
   established.` and `ED25519 key fingerprint is SHA256:…`, or the
   `known_hosts` sentence and `This is expected only if the server's keys were
-  changed on purpose.`), then `Accept and save` and `Cancel` at the bottom
+  changed on purpose.`), then `Accept and save` (`Accept` under one more line
+  when `known_hosts` is UTF-16 and the key is not saved) and `Cancel` at the bottom
   right, 8 px apart. **Cancel is the default** and has the keyboard; Accept,
   Cancel, Escape and × close the page, and only Accept trusts the key.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
-  most 320 px (cut, it is its own tooltip), then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
+  most 320 px, less in a narrow tab (cut, it is its own tooltip), then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
   Save and 6 px between). The offer sits right of the status text, inside the
   bar; it never takes the keyboard and the terminal keeps it. It stays until
   Save, Not now, Never, the tab ending or reconnecting.

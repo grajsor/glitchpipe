@@ -41,6 +41,42 @@ function Get-Infra {
     return $values
 }
 
+# Text without this setup's private names: the fixture's and the Windows host's
+# address, this computer's name and the user's folder. A CI run's log and zip can
+# be read by anyone.
+function Hide-Private {
+    param([Parameter(ValueFromPipeline)][AllowEmptyString()][AllowNull()][string]$Text)
+    begin {
+        $values = Get-Infra
+        $names = @(
+            @("$($values['FIXTURE_USER'])@$($values['FIXTURE_HOST'])", '<fixture>'),
+            @($values['FIXTURE_HOST'], '<fixture>'),
+            @($values['RDP_VM_HOST'], '<windows host>'),
+            @($env:USERPROFILE, '~'),
+            @("$env:COMPUTERNAME\$env:USERNAME", '<build machine>'),
+            @($env:COMPUTERNAME, '<build machine>')
+        ) | Where-Object { $_[0] -and $_[0] -ne '@' }
+    }
+    process {
+        foreach ($name in $names) { $Text = $Text.Replace($name[0], $name[1], [StringComparison]::OrdinalIgnoreCase) }
+        $Text
+    }
+}
+
+# The same for the text files under these paths. In XML the new names stand escaped.
+function Hide-PrivateFile {
+    param([string[]]$Path)
+    foreach ($file in Get-ChildItem $Path -Recurse -File -ErrorAction SilentlyContinue | Where-Object Extension -in '.txt', '.log', '.err', '.trx') {
+        try {
+            $old = [IO.File]::ReadAllText($file.FullName)
+            $new = $old | Hide-Private
+            if ($file.Extension -eq '.trx') { $new = $new -replace '<(fixture|windows host|build machine)>', '&lt;$1&gt;' }
+            if ($new -cne $old) { [IO.File]::WriteAllText($file.FullName, $new) }
+        }
+        catch { Write-Host "not looked through for private names: $($file.Name)" }
+    }
+}
+
 # One value from the file; a missing key stops the script.
 function Get-InfraValue {
     param([Parameter(Mandatory)][string]$Name, [string]$Path)

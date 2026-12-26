@@ -64,7 +64,7 @@ if (-not $m.Success) { throw "cannot read a version band from '$tfm'" }
 $band = $m.Groups[1].Value
 Note "target $tfm (band $band)"
 if (Test-Path (Join-Path $root 'global.json')) {
-    Note 'global.json pins the SDK'
+    Note 'global.json: the newest installed stable SDK of its major version builds'
 } else {
     Note 'no global.json: the newest installed SDK builds'
 }
@@ -163,13 +163,16 @@ try {
         Unknown 'no solution file to list packages for'
     } else {
         $raw = (& dotnet list $sln[0].FullName package --outdated 2>&1) -join "`n"
+        $outdatedExit = $LASTEXITCODE
         # SSH.NET and CI.Microsoft.Terminal.Wpf come from external/*/packages,
         # whose fkshh versions sort below what nuget.org has. Not updates: the
         # terminal control's own check is below.
         $rows = @(($raw -split "`r?`n") | Where-Object {
             $_ -match '^\s*>\s' -and $_ -notmatch '>\s+(SSH\.NET|CI\.Microsoft\.Terminal\.Wpf)\s'
         })
-        if ($rows.Count) {
+        if ($outdatedExit -ne 0) {
+            Unknown "could not check for package updates (exit $outdatedExit)"
+        } elseif ($rows.Count) {
             $rows | ForEach-Object { Note $_.Trim() }
             Want 'update the NuGet packages listed above (pin exact versions; keep the build warning-free)'
         } else {

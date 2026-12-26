@@ -603,7 +603,12 @@ public partial class ImportSheet : UserControl
         LayoutImportPlan layouts = opened.Parts.Contains(ProfilePart.Layouts)
             ? new SavedLayouts().PlanImport(opened.Layouts)
             : new LayoutImportPlan([], [], [], false);
-        return new ProfilePreview(settingsNote, settingsNames, keysNote, commandsNote, layouts);
+        HashSet<string> coming = new([.. layouts.Added, .. layouts.Replaced], StringComparer.OrdinalIgnoreCase);
+        LastTab[] typed = [.. opened.Layouts
+            .Where(layout => coming.Contains(layout.Name))
+            .SelectMany(layout => layout.Tabs.Tabs)
+            .Where(tab => tab.Session.Length == 0 && tab.Target.Length > 0)];
+        return new ProfilePreview(settingsNote, settingsNames, keysNote, commandsNote, layouts, typed);
     }
 
     private async Task<bool> DecryptProfileAsync(int generation)
@@ -754,14 +759,15 @@ public partial class ImportSheet : UserControl
 
         if (opened.Parts.Contains(ProfilePart.Layouts) && ImportLayoutsPart.IsChecked == true)
         {
-            notes.Add(LayoutsNote(preview.Layouts));
+            notes.Add(LayoutsNote(preview));
         }
 
         return string.Join(" · ", notes);
     }
 
-    private static string LayoutsNote(LayoutImportPlan plan)
+    private static string LayoutsNote(ProfilePreview preview)
     {
+        LayoutImportPlan plan = preview.Layouts;
         if (plan.TooLarge)
         {
             return "layouts: too large · yours kept";
@@ -776,6 +782,22 @@ public partial class ImportSheet : UserControl
         if (plan.Replaced.Count > 0)
         {
             parts.Add($"replaces {Named(plan.Replaced)}");
+        }
+
+        // What a session's own row says, for the tabs that have none.
+        if (preview.Targets.Count > 0)
+        {
+            parts.Add($"with tabs to {Named(preview.Targets)}");
+        }
+
+        if (preview.Typed.Any(tab => tab.Rdp is { Drives: true }))
+        {
+            parts.Add("shares this PC's drives");
+        }
+
+        if (preview.Typed.Any(tab => tab.Rdp is { SmartCards: true }))
+        {
+            parts.Add("shares smart cards");
         }
 
         string text = parts.Count > 0 ? $"layouts: {string.Join(" · ", parts)}" : "layouts: nothing changes";
@@ -800,6 +822,7 @@ public partial class ImportSheet : UserControl
             Add("settings", preview.SettingsNames, ImportSettingsPart);
             Add("layouts added", preview.Layouts.Added, ImportLayoutsPart);
             Add("layouts replaced", preview.Layouts.Replaced, ImportLayoutsPart);
+            Add("layouts have tabs to", preview.Targets, ImportLayoutsPart);
         }
 
         return lines;
@@ -953,6 +976,12 @@ public partial class ImportSheet : UserControl
         IReadOnlyDictionary<string, string>? passwords = _exchange?.Passwords;
         _scanning = true;
         _scanMessage = "reading the saved sessions…";
+        if (ImportSessionsButton.IsKeyboardFocused)
+        {
+            // It goes off: Escape still cancels from the table, and a held Enter does nothing there.
+            _ = ImportList.Focus();
+        }
+
         UpdateImportState();
         Preview preview;
         try
@@ -977,10 +1006,10 @@ public partial class ImportSheet : UserControl
         ImportMessage.Text = "the saved sessions changed · look at the preview again";
         Live.Announce(ImportMessage);
 
-        // The button was off meanwhile, and may have lost the keyboard by that.
+        // The button was off meanwhile, and gave the keyboard to the table.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (generation == _generation && LostKeyboard())
+            if (generation == _generation && (LostKeyboard() || ImportList.IsKeyboardFocused))
             {
                 _ = (ImportSessionsButton.IsEnabled ? ImportSessionsButton : ImportCancelButton).Focus();
             }
@@ -1073,12 +1102,12 @@ public partial class ImportSheet : UserControl
             (List<string> moved, List<string> notMoved) = SavedPasswords.FollowReturnedJumpHosts(sessions);
             if (moved.Count > 0)
             {
-                pieces.Add($"your saved password is now used for {string.Join(", ", moved)}");
+                pieces.Add($"your saved password is now used for {Names(moved)}");
             }
 
             if (notMoved.Count > 0)
             {
-                failures.Add($"but the password for {string.Join(", ", notMoved)} could not be saved");
+                failures.Add($"but the password for {Names(notMoved)} could not be saved");
             }
         }
 
@@ -1110,12 +1139,12 @@ public partial class ImportSheet : UserControl
 
                 if (kept.Count > 0)
                 {
-                    pieces.Add($"kept your saved password for {string.Join(", ", kept)}");
+                    pieces.Add($"kept your saved password for {Names(kept)}");
                 }
 
                 if (failed.Count > 0)
                 {
-                    failures.Add($"but the password for {string.Join(", ", failed)} could not be saved");
+                    failures.Add($"but the password for {Names(failed)} could not be saved");
                 }
             }
             catch (Win32Exception ex)
@@ -1233,6 +1262,10 @@ public partial class ImportSheet : UserControl
         Done?.Invoke();
     }
 
+    /// <summary>At most ten names, then how many more: the result has no scroll bar, and its button is under the text.</summary>
+    private static string Names(List<string> names) =>
+        string.Join(", ", names.Take(10)) + (names.Count > 10 ? $" and {names.Count - 10} more" : string.Empty);
+
     private void ImportCancel_Click(object sender, RoutedEventArgs e) => Cancel();
 
     private sealed record ProfilePreview(
@@ -1240,7 +1273,12 @@ public partial class ImportSheet : UserControl
         IReadOnlyList<string> SettingsNames,
         string Keys,
         string Commands,
-        LayoutImportPlan Layouts);
+        LayoutImportPlan Layouts,
+        IReadOnlyList<LastTab> Typed)
+    {
+        /// <summary>The addresses typed into tabs of the layouts that come in: no row of the table has them.</summary>
+        public IReadOnlyList<string> Targets { get; } = [.. Typed.Select(tab => tab.Target).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     /// <summary>The planned rows, and <see cref="_passwordsLeft"/>.</summary>
     private sealed record Preview(IReadOnlyList<PlannedImport> Plan, int PasswordsLeft);

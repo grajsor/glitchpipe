@@ -1461,14 +1461,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>
     /// The biggest file on the server whose rename took less than a second; 0 after one that took longer. Some servers copy
-    /// a file for it: a bigger one goes alone, or each would wait behind the others for longer than an answer may take.
+    /// a file for it: one more than four times as big goes alone, or each would wait behind the others for longer than an
+    /// answer may take.
     /// </summary>
     private long _quickRename;
 
     private bool IsSmall(CopyItem item) =>
         item.Work is FileWork.Copy or FileWork.Move && item.Entry.Kind == FileKind.File &&
         item.Entry.Size <= (item is { Work: FileWork.Move, Direction: CopyDirection.OnServer, ByCopy: false }
-            ? Math.Clamp(Interlocked.Read(ref _quickRename), SmallFile, SmallRename)
+            ? Math.Clamp(4 * Interlocked.Read(ref _quickRename), SmallFile, SmallRename)
             : SmallFile);
 
     /// <summary>
@@ -4641,6 +4642,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     // Another file had no answer on it; this one goes well.
                     return own;
                 }
+            }
+
+            if (_copy is { IsConnected: false } ended && _server.HasConnection)
+            {
+                // The server closed this channel alone: what was asked on it fails, what comes now has another.
+                ForgetChannel();
+                _ = Task.Run(() => CloseChannel(ended));
             }
 
             _noChannel?.Throw();

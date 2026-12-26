@@ -24,10 +24,7 @@ public partial class FileConsole : UserControl
     private const int WmLButtonUp = 0x0202;
     private const int WmRButtonDown = 0x0204;
     private const int WmRButtonUp = 0x0205;
-    private const int VkUp = 0x26;
     private const int VkDown = 0x28;
-    private const int VkInsert = 0x2D;
-    private const int VkV = 0x56;
 
     private TerminalControl? _terminal;
     private HwndHost? _host;
@@ -154,10 +151,23 @@ public partial class FileConsole : UserControl
             Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
         }
 
+        if (before.WordDelimiters != after.WordDelimiters)
+        {
+            SetWordDelimiters(_terminal);
+        }
+
         if (before.CursorShape != after.CursorShape || before.CursorBlink != after.CursorBlink)
         {
             _bridge.Show(SessionView.CursorStyleSequence);
         }
+    }
+
+    private static void SetWordDelimiters(Microsoft.Terminal.Wpf.TerminalControl terminal)
+    {
+        string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
+            ? AppSettings.Current.WordDelimiters
+            : AppSettings.Current.WordDelimiters + " ";
+        _ = TerminalNative.SetWordDelimiters(terminal, delimiters);
     }
 
     public void Close()
@@ -240,10 +250,7 @@ public partial class FileConsole : UserControl
 
         _terminal = terminal;
         TerminalNative.SetSnapOnInput(terminal, true);
-        string delimiters = AppSettings.Current.WordDelimiters.Contains(' ')
-            ? AppSettings.Current.WordDelimiters
-            : AppSettings.Current.WordDelimiters + " ";
-        TerminalNative.SetWordDelimiters(terminal, delimiters);
+        SetWordDelimiters(terminal);
 
         _editor.Columns = (int)Math.Max(terminal.Columns, 1);
 

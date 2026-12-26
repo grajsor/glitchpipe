@@ -45,24 +45,27 @@ public sealed class LocalFilesTests
         Assert.AreEqual(FileKind.Folder, drives.Single(drive => drive.Name == @"C:\").Kind);
     }
 
+    internal static void MakeJunction(string link, string target)
+    {
+        using Process? process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+        });
+        Assert.IsNotNull(process);
+        process.WaitForExit();
+        Assert.AreEqual(0, process.ExitCode, process.StandardError.ReadToEnd());
+    }
+
     [TestMethod]
     public void A_junction_is_a_link()
     {
         string target = Path.Combine(_directory, "target");
         string link = Path.Combine(_directory, "link");
         Directory.CreateDirectory(target);
-        using (Process? process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
-               {
-                   CreateNoWindow = true,
-                   UseShellExecute = false,
-                   RedirectStandardError = true,
-                   RedirectStandardOutput = true,
-               }))
-        {
-            Assert.IsNotNull(process);
-            process.WaitForExit();
-            Assert.AreEqual(0, process.ExitCode, process.StandardError.ReadToEnd());
-        }
+        MakeJunction(link, target);
 
         var files = new LocalFiles();
         IReadOnlyList<FileEntry> entries = files.ListAsync(_directory).GetAwaiter().GetResult();
@@ -119,74 +122,86 @@ public sealed class LocalFilesTests
             Assert.IsNull(await RecycleBin.SendAsync(file, IntPtr.Zero), "the Recycle Bin took it");
             Assert.IsFalse(File.Exists(file), "the file is gone from the folder");
 
-            var found = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var thread = new Thread(() =>
-            {
-                try
-                {
-                    Type? shellType = Type.GetTypeFromProgID("Shell.Application");
-                    if (shellType is null)
-                    {
-                        found.SetResult(null);
-                        return;
-                    }
-
-                    dynamic shell = Activator.CreateInstance(shellType)!;
-                    dynamic bin = shell.Namespace(10);
-                    dynamic items = bin.Items();
-                    // Newest first, stopping at this test's own file: the
-                    // user's bin can hold thousands of older items. An item is
-                    // matched by its full original path, read from its $I file,
-                    // never by its displayed name (which drops a known
-                    // extension); one with no DeletedFrom is not ours (vetting M-16).
-                    int count = (int)items.Count;
-                    for (int i = count - 1; i >= 0; i--)
-                    {
-                        dynamic item = items.Item(i);
-                        if (item.ExtendedProperty("System.Recycle.DeletedFrom") is not string from ||
-                            !string.Equals(from.TrimEnd('\\'), _directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        string path = (string)item.Path;
-                        if (string.Equals(OriginalPath(path), file, StringComparison.OrdinalIgnoreCase))
-                        {
-                            found.SetResult(path);
-                            return;
-                        }
-                    }
-
-                    found.SetResult(null);
-                }
-                catch (Exception ex)
-                {
-                    found.SetException(ex);
-                }
-            });
-            // A background thread: a lookup that stalls past the 30 s fails
-            // the test and cannot keep the test host alive.
-            thread.IsBackground = true;
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
-            Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "the Recycle Bin lookup finished");
-            recycled = await found.Task;
+            recycled = await FindRecycledAsync(file);
             Assert.IsNotNull(recycled, "the Recycle Bin has the file");
         }
         finally
         {
-            if (recycled is { } path)
+            DeleteRecycled(recycled);
+        }
+    }
+
+    /// <summary>Where the Recycle Bin keeps <paramref name="file"/>, a full path; null when it does not have it.</summary>
+    internal static async Task<string?> FindRecycledAsync(string file)
+    {
+        var found = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
             {
-                string folder = Path.GetDirectoryName(path)!;
-                string name = Path.GetFileName(path);
-                File.Delete(path);
-                if (name.StartsWith("$R", StringComparison.Ordinal))
+                Type? shellType = Type.GetTypeFromProgID("Shell.Application");
+                if (shellType is null)
                 {
-                    string icon = Path.Combine(folder, "$I" + name[2..]);
-                    if (File.Exists(icon))
+                    found.SetResult(null);
+                    return;
+                }
+
+                dynamic shell = Activator.CreateInstance(shellType)!;
+                dynamic bin = shell.Namespace(10);
+                dynamic items = bin.Items();
+                // Newest first, stopping at this test's own file: the
+                // user's bin can hold thousands of older items. An item is
+                // matched by its full original path, read from its $I file,
+                // never by its displayed name (which drops a known
+                // extension); one with no DeletedFrom is not ours (vetting M-16).
+                int count = (int)items.Count;
+                for (int i = count - 1; i >= 0; i--)
+                {
+                    dynamic item = items.Item(i);
+                    if (item.ExtendedProperty("System.Recycle.DeletedFrom") is not string from ||
+                        !string.Equals(from.TrimEnd('\\'), Path.GetDirectoryName(file), StringComparison.OrdinalIgnoreCase))
                     {
-                        File.Delete(icon);
+                        continue;
                     }
+
+                    string path = (string)item.Path;
+                    if (string.Equals(OriginalPath(path), file, StringComparison.OrdinalIgnoreCase))
+                    {
+                        found.SetResult(path);
+                        return;
+                    }
+                }
+
+                found.SetResult(null);
+            }
+            catch (Exception ex)
+            {
+                found.SetException(ex);
+            }
+        });
+        // A background thread: a lookup that stalls past the 30 s fails
+        // the test and cannot keep the test host alive.
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "the Recycle Bin lookup finished");
+        return await found.Task;
+    }
+
+    /// <summary>Takes one item, as <see cref="FindRecycledAsync"/> found it, out of the Recycle Bin for good.</summary>
+    internal static void DeleteRecycled(string? recycled)
+    {
+        if (recycled is { } path)
+        {
+            string folder = Path.GetDirectoryName(path)!;
+            string name = Path.GetFileName(path);
+            File.Delete(path);
+            if (name.StartsWith("$R", StringComparison.Ordinal))
+            {
+                string icon = Path.Combine(folder, "$I" + name[2..]);
+                if (File.Exists(icon))
+                {
+                    File.Delete(icon);
                 }
             }
         }

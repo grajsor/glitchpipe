@@ -64,7 +64,7 @@ internal sealed class FolderSync
     {
         _skip = skip ?? FileFilter.None;
         (_left, _right, _inside, _list, _progress, _copies, _real, _stop) = (left, right, inside, list, progress, copies, real, stop);
-        _ignoreCase = left.Local || right.Local;
+        _ignoreCase = CopyQueue.IgnoresCase(left.Local, left.Folder) || CopyQueue.IgnoresCase(right.Local, right.Folder);
         _names = _ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     }
 

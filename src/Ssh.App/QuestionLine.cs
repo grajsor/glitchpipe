@@ -84,18 +84,13 @@ public sealed class QuestionLine
     /// <summary>
     /// Joins the line. A user's question opens at once and pushes the one on
     /// screen back to the front; an app's question waits at the back. False
-    /// when the same tab and text is already asked or waiting. One that waits
-    /// and that the user asks again gives way to the new one: what its button
-    /// does may have changed since (the text of a paste, one window or all).
+    /// when the same tab and text is already asked or waiting. One that the
+    /// user asks again gives way to the new one, on screen or not: what its
+    /// button does may have changed since (the text of a paste, one window or all).
     /// </summary>
     public bool Add(Question question)
     {
-        if (Same(Current, question))
-        {
-            return false;
-        }
-
-        Question? older = _waiting.Find(waiting => Same(waiting, question));
+        Question? older = Same(Current, question) ? Current : _waiting.Find(waiting => Same(waiting, question));
         if (older is not null)
         {
             if (question.Source != QuestionSource.User)
@@ -106,7 +101,7 @@ public sealed class QuestionLine
             _waiting.Remove(older);
         }
 
-        if (Current is null)
+        if (Current is null || ReferenceEquals(Current, older))
         {
             Current = question;
         }

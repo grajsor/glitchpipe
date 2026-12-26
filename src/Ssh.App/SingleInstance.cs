@@ -123,11 +123,12 @@ public sealed class SingleInstance : IDisposable
     internal int Iterations => Volatile.Read(ref _iterations);
 
     /// <summary>
-    /// Starts the pipe listener on a background thread; the callback runs there.
+    /// Starts the pipe listener on a background thread; the callback runs there and says whether
+    /// there is a window for the arguments (none once the last one has closed).
     /// On a copy that is not first, the thread first waits for the mutex (the
     /// holder ending), then listens; an elevated holder's lock cannot be waited for.
     /// </summary>
-    public void Listen(Action<string[]> onArguments)
+    public void Listen(Func<string[], bool> onArguments)
     {
         ArgumentNullException.ThrowIfNull(onArguments);
         if (!IsFirst && _mutex is null)
@@ -191,7 +192,7 @@ public sealed class SingleInstance : IDisposable
         return true;
     }
 
-    private void ListenLoop(Action<string[]> onArguments)
+    private void ListenLoop(Func<string[], bool> onArguments)
     {
         while (!_stop!.IsCancellationRequested)
         {
@@ -202,7 +203,7 @@ public sealed class SingleInstance : IDisposable
             {
                 using var server = new NamedPipeServerStream(
                     _pipeName,
-                    PipeDirection.In,
+                    PipeDirection.InOut,
                     1,
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -214,11 +215,20 @@ public sealed class SingleInstance : IDisposable
                 using var read = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 read.CancelAfter(TimeSpan.FromSeconds(5));
                 char[] buffer = new char[MaxHandoff];
-                int length = reader.ReadBlockAsync(buffer.AsMemory(), read.Token).AsTask().GetAwaiter().GetResult();
-                if (length > 0 &&
-                    JsonSerializer.Deserialize<string[]>(new string(buffer, 0, length)) is { } args)
+                int length = 0;
+                int got;
+                do
                 {
-                    Deliver(onArguments, args);
+                    got = reader.ReadAsync(buffer.AsMemory(length), read.Token).AsTask().GetAwaiter().GetResult();
+                    length += got;
+                }
+                while (got > 0 && length < MaxHandoff && buffer[length - 1] != '\n');
+
+                if (length > 0 &&
+                    JsonSerializer.Deserialize<string[]>(new string(buffer, 0, length)) is { } args &&
+                    Deliver(onArguments, args))
+                {
+                    server.WriteByte(1); // taken; a pipe that ends without it sends the other start on its own way
                 }
             }
             catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
@@ -250,18 +260,29 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    /// <summary>Sends this start's arguments to the running copy; false when none answers.</summary>
+    /// <summary>
+    /// Sends this start's arguments to the running copy; false when none answers, or it is closing
+    /// and has no window for them. One that is only busy has them, and is not waited for longer than ten seconds.
+    /// </summary>
     public static bool TrySend(IReadOnlyList<string> args, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(args);
         try
         {
             using var client = new NamedPipeClientStream(
-                ".", PipeName(DefaultName()), PipeDirection.Out, PipeOptions.CurrentUserOnly);
+                ".", PipeName(DefaultName()), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             client.Connect((int)timeout.TotalMilliseconds);
             using var writer = new StreamWriter(client) { AutoFlush = true };
             writer.WriteLine(JsonSerializer.Serialize(args));
-            return true;
+            using var busy = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                return client.ReadAsync(new byte[1], busy.Token).AsTask().GetAwaiter().GetResult() == 1;
+            }
+            catch (OperationCanceledException)
+            {
+                return true;
+            }
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
         {
@@ -274,16 +295,17 @@ public sealed class SingleInstance : IDisposable
     /// sender can put in the array, and never lets a throw from the window end
     /// the listener (vetting B-5).
     /// </summary>
-    private static void Deliver(Action<string[]> onArguments, string[] args)
+    private static bool Deliver(Func<string[], bool> onArguments, string[] args)
     {
         try
         {
-            onArguments(args.OfType<string>().ToArray());
+            return onArguments(args.OfType<string>().ToArray());
         }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
         {
             // A handoff the window cannot use is dropped; the window is still
             // brought forward and the next one is listened for.
+            return true;
         }
     }
 

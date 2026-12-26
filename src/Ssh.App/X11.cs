@@ -70,8 +70,8 @@ public sealed class X11GateStream : Stream
 {
     private const string CookieName = "MIT-MAGIC-COOKIE-1";
 
-    /// <summary>What may wait for a slow X server before the X connection ends (PLAN.md 3.11).</summary>
-    private const int MaxQueued = 16 * 1024 * 1024;
+    /// <summary>What waits for a slow X server before the server's program has to wait too (PLAN.md 3.11).</summary>
+    private const int MaxQueued = 1024 * 1024;
 
     private readonly X11Display _display;
     private readonly byte[] _cookie;
@@ -124,8 +124,9 @@ public sealed class X11GateStream : Stream
     }
 
     /// <summary>
-    /// Bytes from the server's X client. Never blocks (V23): they are queued and
-    /// a worker checks the setup, dials the X server and writes them in order.
+    /// Bytes from the server's X client: they are queued and a worker checks the setup, dials the X server and
+    /// writes them in order. Waits while the X server is behind, never on the connection's receive
+    /// thread, and the channel's window then makes the server's program wait.
     /// </summary>
     public override void Write(byte[] buffer, int offset, int count)
     {
@@ -134,32 +135,27 @@ public sealed class X11GateStream : Stream
             return;
         }
 
-        bool overflow;
         lock (_gate)
         {
+            while (_queued > MaxQueued && !_ended)
+            {
+                Monitor.Wait(_gate);
+            }
+
             if (_ended)
             {
                 return;
             }
 
-            overflow = _queued + count > MaxQueued;
-            if (!overflow)
+            _queue.Enqueue(buffer.AsSpan(offset, count).ToArray());
+            _queued += count;
+            if (!_workerStarted)
             {
-                _queue.Enqueue(buffer.AsSpan(offset, count).ToArray());
-                _queued += count;
-                if (!_workerStarted)
-                {
-                    _workerStarted = true;
-                    _ = Task.Factory.StartNew(Pump, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                }
-
-                Monitor.Pulse(_gate);
+                _workerStarted = true;
+                _ = Task.Factory.StartNew(Pump, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
-        }
 
-        if (overflow)
-        {
-            End(); // an X server this far behind closes the X connection instead
+            Monitor.PulseAll(_gate);
         }
     }
 
@@ -188,6 +184,7 @@ public sealed class X11GateStream : Stream
 
                     item = _queue.Dequeue();
                     _queued -= item.Length;
+                    Monitor.PulseAll(_gate);
                 }
 
                 if (server is null)
