@@ -339,11 +339,15 @@ public partial class ForwardsCard : UserControl
                 if (ForwardLineField.Text == added.Line)
                 {
                     ForwardLineField.Clear();
+                    if (FieldsSayNoMoreThan(parsed[0]))
+                    {
+                        ClearFields();
+                    }
                 }
             }
-            else if ((ForwardLineField.Text, ForwardPortField.Text, ForwardTargetField.Text) == added)
+            else if ((ForwardPortField.Text, ForwardTargetField.Text) == (added.Port, added.Target))
             {
-                ClearTyped();
+                ClearFields();
             }
 
             Refresh();
@@ -358,10 +362,21 @@ public partial class ForwardsCard : UserControl
     private void ClearTyped()
     {
         ForwardLineField.Clear();
+        ClearFields();
+    }
+
+    private void ClearFields()
+    {
         ForwardPortField.Clear();
         ForwardTargetField.Clear();
         _targetEdited = false; // the next port fills it in again
     }
+
+    /// <summary>The port and target are the forward that came as a line, or only its port with a target the app filled in.</summary>
+    private bool FieldsSayNoMoreThan(PortForward added) =>
+        TryReadLine(out string line, out _) &&
+        PortForward.TryParse(line, out PortForward? typed) &&
+        (typed == added || (!_targetEdited && PortForward.SameListenEndpoint(typed, added)));
 
     /// <summary>Something is typed that Add has not taken yet; a target the app filled in is nothing typed.</summary>
     private bool HasTyped =>
