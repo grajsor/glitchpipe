@@ -200,7 +200,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.LocalEditRequested += EditLocalProgram;
         _drawerContent.LocalProgramPicked += PickLocalProgram;
         _drawerContent.SessionsChanged += RefreshColours;
-        _drawerContent.SessionsBack += GoOnWithStart;
+        _drawerContent.SessionsRead += () => _ = GoOnWithStartAsync();
         _drawerContent.NewSessionRequested += NewSessionHere;
         _drawerContent.SettingsRequested += () => OpenSettings();
         _drawerContent.ImportRequested += OpenImport;
@@ -1021,7 +1021,11 @@ public partial class MainWindow : Window, ITabDragSink
             loaded = SavedSessionStore.Shared.Read();
             s_startWaitsForSessions = loaded.Error is not null;
             waits = s_startWaitsForSessions && s_toReopen is { NamesSessions: true };
-            s_toReopen = waits || (s_toReopen is { } last && AnyOpenable(last, loaded.Sessions)) ? s_toReopen : null;
+            if (!waits && !(s_toReopen is { } last && AnyOpenable(last, loaded.Sessions)))
+            {
+                Reopened();
+            }
+
             _reopenAfterCrash = waits ? null : s_toReopen;
             bool connects = false;
             Task restored = Task.CompletedTask;
@@ -1082,20 +1086,31 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>The saved sessions can be read after a start that could not: what that start could not open.</summary>
-    private void GoOnWithStart()
+    private async Task GoOnWithStartAsync()
     {
         if (!s_startWaitsForSessions)
         {
             return;
         }
 
-        s_startWaitsForSessions = false;
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
+        if (loaded.Error is not null)
+        {
+            return; // gone again since: nothing of the last tabs could open, and they stay in the record
+        }
+
+        s_startWaitsForSessions = false;
         List<SavedSession> startup = s_skipsStartup ? [] : [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
         LastWindowsFile recorded = (s_toReopen ?? LastWindowsFile.Empty).Without(OpenRecords());
         if (startup.Count > 0 || AnyOpenable(recorded, loaded.Sessions))
         {
-            _ = RestoreWindowsAsync(recorded, loaded.Sessions, startup, front: FrontTab());
+            bool drawer = _drawer.IsOpen;
+            var built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = await Task.WhenAny(RestoreWindowsAsync(recorded, loaded.Sessions, startup, front: FrontTab(), built: built), built.Task);
+            if (drawer && ReferenceEquals(AppWindows.Last, this))
+            {
+                ReopenDrawer(reload: false); // the tabs closed it, and the user was in it: with its message
+            }
         }
         else
         {
@@ -1196,6 +1211,7 @@ public partial class MainWindow : Window, ITabDragSink
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var restoring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         s_restoring = restoring.Task;
+        Closed += (_, _) => restoring.TrySetResult(); // what is left of it opens nowhere
         try
         {
             RestoreShare firstShare = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
@@ -1900,7 +1916,7 @@ public partial class MainWindow : Window, ITabDragSink
                 // The window is drawn before its own tabs are made: what a second
                 // start hands over comes after them, as it always did.
                 _ = first.ContinueWith(
-                    _ => Dispatcher.BeginInvoke(() => Handoff(args)),
+                    _ => Dispatcher.BeginInvoke(() => AppWindows.Last?.Handoff(args)), // this window may have closed meanwhile
                     TaskScheduler.Default);
                 return;
             }
@@ -6362,12 +6378,16 @@ public partial class MainWindow : Window, ITabDragSink
         dialog.ShowOver();
     }
 
-    private void ReopenDrawer()
+    private void ReopenDrawer(bool reload = true)
     {
         _openingOverlay = true;
         try
         {
-            _drawerContent.Reload();
+            if (reload)
+            {
+                _drawerContent.Reload();
+            }
+
             LeaveFullScreen();
             OpenDrawer();
             SetDrawerOpen(true);

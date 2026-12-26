@@ -144,8 +144,8 @@ public partial class SessionDrawer : UserControl
     /// <summary>The store has at least one session (the launcher rule, PLAN.md 7), or cannot be read, which only the drawer explains.</summary>
     public bool HasSessionsOrReason => _error is not null || _sessions.Count > 0;
 
-    /// <summary>The saved sessions could not be read and now they can: <c>Use Backup</c>, or whoever held the file let it go.</summary>
-    public event Action? SessionsBack;
+    /// <summary>The saved sessions were read: a start that could not goes on.</summary>
+    public event Action? SessionsRead;
 
     /// <summary>Reads the store and shows it; the first session is kept selected.</summary>
     public void Reload()
@@ -157,9 +157,9 @@ public partial class SessionDrawer : UserControl
         HideLayoutNameField();
         LoadLayouts();
         SavedSessionLoadResult result = _store.LoadIfChanged();
-        if (_error is not null && result.Error is null)
+        if (result.Error is null)
         {
-            _ = Dispatcher.BeginInvoke(() => SessionsBack?.Invoke()); // after whoever reloads is done with its message
+            _ = Dispatcher.BeginInvoke(() => SessionsRead?.Invoke()); // after whoever reloads is done with its message
         }
 
         _sessions = result.Sessions;

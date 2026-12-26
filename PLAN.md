@@ -788,7 +788,7 @@ the form or the drawer; a tab that the target opened already is left out, a targ
 theirs, and all tabs are there before the first one connects. Until the recorded tabs are
 open (a notice is still up, the crash notice is not answered, or the saved sessions cannot be read) they stay in
 `tabs.json` behind the windows that are open. When the saved sessions cannot be read at the start (4.1), no recorded
-tab of a saved session can open: the drawer opens and says why (not over a target that connects), and after `Use Backup`, or once the drawer opens and can read them, the start goes on where it stopped,
+tab of a saved session can open: the drawer opens and says why (not over a target that connects), and after `Use Backup`, or once the drawer opens and can read them, the start goes on where it stopped, the drawer still open,
 with the recorded tabs and, unless the start skips them, the startup sessions. `Reopen` on a crash notice then counts as
 answered only once the tabs are open. A held `tabs.json` or `sessions.json` is waited for up to a second, once.
 
