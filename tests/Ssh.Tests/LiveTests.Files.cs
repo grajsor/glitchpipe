@@ -538,6 +538,20 @@ public sealed partial class LiveTests
                         Assert.AreEqual("other", File.ReadAllText(Path.Combine(from, "ok.txt")), $"{work}: and so does the original");
                         Assert.AreEqual("part", File.ReadAllText(Path.Combine(from, "x.shh-part")), $"{work}: and the one named as a part");
                     }
+
+                    // A save whose file on the server changed while it waited in the queue does not replace it. Another
+                    // owner's file, which is written in place: there nothing looks a second time, right before a rename.
+                    await FixtureHost.RunBashAsync($"sudo -n sh -c 'printf theirs > {remote}/theirs.txt && chmod 666 {remote}/theirs.txt'");
+                    FileEntry theirs = (await files.ListAsync(remote)).Single(entry => entry.Name == "theirs.txt");
+                    CopyReport late = await RunCopyAsync(
+                        queue,
+                        [
+                            new CopyItem(CopyDirection.ToServer, from, LocalFiles.Entry(Path.Combine(from, "ok.txt"))!, remote, "theirs.txt",
+                                Overwrite: true, Expected: (theirs.Size, theirs.Changed.AddSeconds(-1))),
+                        ],
+                        TimeSpan.FromSeconds(20));
+                    Assert.AreEqual("theirs", RemoteRun($"cat '{remote}/theirs.txt'"), $"the other one's text stays: {late.Summary}");
+                    Assert.AreEqual("it changed on the server while the save was on its way", late.Failed.Single().Reason, late.Summary);
                 }
             }
         }
@@ -615,8 +629,9 @@ public sealed partial class LiveTests
         await using var relay = new TcpRelay(ModernPort) { BytesPerSecond = 1024 * 1024 };
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
         // 2.5 MB cut at 1 MB at 1 MiB/s (5 MB cut at 2 MB was ~12 s with the
-        // restart's whole copy; the 2026-12-14 slow-test findings, B).
-        RemoteRun($"mkdir -p '{remote}' && head -c 2500000 /dev/zero > '{remote}/big.bin'");
+        // restart's whole copy; the 2026-12-14 slow-test findings, B). Random:
+        // zeros would hide a hole or bytes at the wrong place.
+        RemoteRun($"mkdir -p '{remote}' && head -c 2500000 /dev/urandom > '{remote}/big.bin'");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
         long partLength = 0;
@@ -888,7 +903,9 @@ public sealed partial class LiveTests
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
         RemoteRun($"mkdir -p '{remote}'");
         string local = Path.Combine(_directory, "big.bin");
-        File.WriteAllBytes(local, new byte[5000000]);
+        byte[] bytes = new byte[5000000];
+        Random.Shared.NextBytes(bytes); // zeros would hide a hole or bytes at the wrong place
+        File.WriteAllBytes(local, bytes);
         var continued = new ContinuedUploads();
         try
         {

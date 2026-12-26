@@ -4610,6 +4610,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             rdp.LoggedOn -= OnRdpLoggedOn;
             rdp.LogonAssumed -= OnRdpLogonAssumed;
             rdp.DesktopShown -= GiveDesktopKeyboard;
+            rdp.DesktopLeft -= HoldDesktopKeyboard;
             rdp.Dispose();
             RdpHost.Content = null;
         }
@@ -6851,6 +6852,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.LoggedOn += OnRdpLoggedOn;
         view.LogonAssumed += OnRdpLogonAssumed;
         view.DesktopShown += GiveDesktopKeyboard;
+        view.DesktopLeft += HoldDesktopKeyboard;
         RdpView? previous = _rdpView;
         _rdpView = view;
         _rdpRecorded = false;
@@ -7015,13 +7017,26 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>
     /// The desktop is there, at the connect or again after a reconnect: it gets the keyboard, unless that is somewhere
-    /// else. The control would take it wherever the user is typing (PLAN.md 3.13).
+    /// else. The control would take it wherever the user is typing (PLAN.md 3.13). A surface that held it gives it back,
+    /// also beside an open question card.
     /// </summary>
     private void GiveDesktopKeyboard()
     {
-        if (!_disposed && Window.GetWindow(this) is MainWindow { TabMayTakeKeyboard: true })
+        if (!_disposed && (_rdpView is { IsKeyboardFocused: true } || Window.GetWindow(this) is MainWindow { TabMayTakeKeyboard: true }))
         {
             RefreshFocus();
+        }
+    }
+
+    /// <summary>
+    /// The desktop had the keyboard and reconnects: its surface holds it meanwhile, a question card open or not. Typing on
+    /// does nothing there, the app's own keys work (PLAN.md 3.13).
+    /// </summary>
+    private void HoldDesktopKeyboard()
+    {
+        if (IsActive && Window.GetWindow(this) is MainWindow { TabsCovered: false })
+        {
+            _rdpView?.HoldKeyboard();
         }
     }
 
@@ -7288,6 +7303,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         view.RoundTripMeasured -= OnRdpRoundTrip;
         view.Ended -= OnRdpEnded;
         view.DesktopShown -= GiveDesktopKeyboard;
+        view.DesktopLeft -= HoldDesktopKeyboard;
         StopLatencyTimer();
         RdpHost.Content = null;
         // Only this event-path deferral stays: disposing inline would re-enter
@@ -8053,15 +8069,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// How long the native terminal's Loaded event may take. A test seam
-    /// (<c>SSH_TERMINAL_LOAD_DEADLINE_MS</c>): an acceptance test that starts a
-    /// background tab shortens the wait it would otherwise spend on a terminal
-    /// that never loads here (vetting L-13). The default is the app's own 15 s.
+    /// How long the native terminal's Loaded event may take.
     /// </summary>
-    private static TimeSpan TerminalLoadDeadline =>
-        int.TryParse(Environment.GetEnvironmentVariable("SSH_TERMINAL_LOAD_DEADLINE_MS"), NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds) && milliseconds > 0
-            ? TimeSpan.FromMilliseconds(milliseconds)
-            : TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan TerminalLoadDeadline = TimeSpan.FromSeconds(15);
 
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
     private static uint Rgb(int rgb) => (uint)(((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16));

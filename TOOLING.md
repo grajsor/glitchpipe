@@ -196,7 +196,7 @@ to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the 45 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 194, as the nightly's gate runs them
+.\build.ps1 -Acceptance -Full  # all 188, as the nightly's gate runs them
 .\build.ps1 -Acceptance -Only "<filter>"  # only the tests the filter names, not a gate
 ```
 
@@ -439,9 +439,14 @@ newer PGO profile for that release's branch, a
 newer stable release of a package the app ships without naming it
 (`BouncyCastle.Cryptography`, which SSH.NET brings along at the lowest version
 it accepts), a newer Forgejo runner than `ci/runner/install.sh` pins (the
-newest by version: an older line still gets releases), and the state of
-dotnet/wpf#11842. The workflow actions' pinned majors are a note only: `@v3`
-follows its own fixes, and another major is a decision. It reads `SshTfm` and
+newest by version: an older line still gets releases), a newer release of a
+workflow action within its pinned major, and the state of dotnet/wpf#11842.
+A workflow action is pinned by its release's 40-digit commit, with `# v3.x.y`
+behind it, never `@v3`: a tag can be moved to other code, and that code runs
+as the user that holds the build machine's key. So its fixes come only when
+the pin is changed, in every workflow file that has it; another major is a
+note only, and a decision. The runner's own download is held to `SHA256` in
+`ci/runner/install.sh`, which changes with `VERSION`. It reads `SshTfm` and
 the installed SDK, restores into `obj/`, and changes nothing else. A
 vulnerable package is an `[update]` line naming its version, advisory severity
 and URL; a clean graph is `[ok] no vulnerable packages (transitive included)`.
@@ -1006,7 +1011,8 @@ the capture and `Mouse.LeftButton` state, so a drag that never starts says which
 step it lost.
 
 `SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
-the window appears (the crash-report tests). The `SSH_*` variables are
+the window appears (the crash-report tests); only an app started with it may
+crash without failing its test (`AppDriver.FailOnCrash`). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
 code can already read or replace those files.
 
@@ -1040,7 +1046,6 @@ code can already read or replace those files.
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
 | `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer (`%LOCALAPPDATA%\ssh\view` otherwise) |
-| `SSH_TERMINAL_LOAD_DEADLINE_MS=<ms>` | how long a tab waits for its terminal to load (15 s otherwise) |
 | `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for Forgejo's own address |
 | `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in ones, only with a server on this PC; the signed exe's own version is then not compared with the tag |
 | `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, with an `SSH_UPDATE_URL` on this PC, or on Forgejo in a development build; alone it only hides a dev build's age |
@@ -1344,7 +1349,7 @@ release set (`.\build.ps1 -Acceptance`, 45 tests, about 4.5 minutes on the build
 laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (45 of the 194 acceptance tests). Every other
+`[TestCategory("Release")]` (45 of the 188 acceptance tests). Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run

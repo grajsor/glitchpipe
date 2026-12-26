@@ -17,6 +17,8 @@
 set -eu
 
 VERSION=13.3.0
+# Of that release's linux-amd64 file, from its .sha256: change the two together.
+SHA256=29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de
 BIN=/usr/local/bin/forgejo-runner
 HOME_DIR=/var/lib/forgejo-runner
 ETC=/etc/forgejo-runner
@@ -35,8 +37,7 @@ if ! "$BIN" --version 2>/dev/null | grep -q "$VERSION"; then
     tmp=$(mktemp -d)
     url="https://code.forgejo.org/forgejo/runner/releases/download/v$VERSION/forgejo-runner-$VERSION-linux-amd64"
     curl -fsSL -o "$tmp/forgejo-runner-$VERSION-linux-amd64" "$url"
-    curl -fsSL -o "$tmp/sum" "$url.sha256"
-    (cd "$tmp" && sha256sum -c sum)
+    printf '%s  %s\n' "$SHA256" "$tmp/forgejo-runner-$VERSION-linux-amd64" | sha256sum -c -
     install -m 755 "$tmp/forgejo-runner-$VERSION-linux-amd64" "$BIN"
     rm -rf "$tmp"
 fi

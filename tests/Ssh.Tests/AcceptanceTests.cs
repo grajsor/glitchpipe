@@ -2071,7 +2071,7 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
-        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false), Path.Combine(_directory, "window.json"));
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false, RdpClipboardNoticed: true), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");  // a menu opened while a connects can lose its item
@@ -2090,6 +2090,7 @@ public sealed partial class AcceptanceTests
         WindowPlacement saved = WindowPlacement.Load(Path.Combine(_directory, "window.json"))!;
         Assert.AreEqual((work.Left / scale) + 140, saved.Left, 2, "the only window's place is saved");
         Assert.AreEqual((work.Top / scale) + 120, saved.Top, 2, "the only window's place is saved (top)");
+        Assert.IsTrue(saved.RdpClipboardNoticed, "the clipboard notice stays answered after a run without rdp");
         Assert.AreEqual("a|b", RecordedSessions(Path.Combine(_directory, "tabs.json")), "the only window's tabs are recorded");
     }
 
@@ -10572,6 +10573,7 @@ public sealed partial class AcceptanceTests
                 new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
                 new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
                 new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                new { name = "d", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = string.Empty, terminal = "xterm-256color" },
             },
         }));
 
@@ -10681,6 +10683,20 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, Occurrences(pageB.Text(), "^[["), "b's terminal answered once");
         page = await ShowTabAsync(app, 0);
         await page.CtrlAsync('c');
+
+        // A password typed at a login question is for that server alone: the
+        // other tabs would show it, send it and run it as a command.
+        await app.OpenSavedInNewTabAsync("d");
+        Term login = await app.ActiveTerminalAfterAsync(page.Hwnd);
+        await login.WaitForAsync("Password:", Short);
+        await login.TypeAsync(Password);
+        await login.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Pills().Length == 4 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "d connects");
+        for (int index = 0; index < 3; index++)
+        {
+            Term other = await ShowTabAsync(app, index);
+            Assert.IsFalse(other.Text().Contains(Password, StringComparison.Ordinal), $"tab {index} got the password typed at another tab's login question");
+        }
 
         await ShowTabAsync(app, 1);
         await app.OpenContextMenuAsync(app.Pills()[1]);
@@ -11966,54 +11982,6 @@ public sealed partial class AcceptanceTests
     }
 
     [TestMethod]
-    public async Task Background_startup_tabs_connect()
-    {
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = new object[]
-            {
-                new { name = "a-key", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b-key", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-            },
-        }));
-
-        // The terminal deadline is 5 s here (the app's own is 15 s), and the
-        // window below ends 10 s after the start: a background terminal that
-        // never loads fails inside it only when the app applies the seam, so
-        // an app that ignored it could not show the bug here (vetting L-13).
-        var sinceStart = Stopwatch.StartNew();
-        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_TERMINAL_LOAD_DEADLINE_MS"] = "5000" });
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "both startup tabs");
-
-        // The right-most tab is active now, so the first tab is the one in the
-        // background. Negative window: past the terminal deadline the test set,
-        // before selecting the background tab (a selection would let its
-        // terminal load and hide the bug).
-        while (sinceStart.Elapsed < TimeSpan.FromSeconds(10))
-        {
-            if (app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal))
-            {
-                break;
-            }
-
-            await AppDriver.PauseAsync(100);
-        }
-
-        Assert.IsFalse(
-            app.Pills()[0].Current.ItemStatus.Contains("failed", StringComparison.Ordinal),
-            "the background startup tab connects without being selected");
-        foreach (AutomationElement pill in app.Pills())
-        {
-            AppDriver.Click(pill);
-            await AppDriver.WaitAsync(
-                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                Short,
-                $"the tab '{pill.Current.Name}' connects");
-        }
-    }
-    [TestMethod]
     public async Task Startup_makes_the_right_most_tab_active()
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
@@ -12199,10 +12167,13 @@ public sealed partial class AcceptanceTests
         {
             app = await StartAsync();
             await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "three startup tabs");
+            // The mark is a connected tab's. The test selects neither tab: one
+            // whose terminal does not load in the background never connects.
             await AppDriver.WaitAsync(
-                () => app.Pills().Count(pill => pill.Current.Name is "a-key tab" or "b-saved tab") == 2,
+                () => app.Pills().Take(2).All(HasActivityMark),
                 TimeSpan.FromSeconds(20),
-                "two tabs connected, titled by their sessions' names (the default tab title)");
+                "a-key and b-saved connect in the background");
+            Assert.AreEqual("a-key tab|b-saved tab", string.Join('|', app.PillNames().Take(2)), "titled by their sessions' names (the default tab title)");
             Assert.AreEqual("c-ask tab", app.Pills()[2].Current.Name, "the asking session is titled by its name before it connects");
             await AppDriver.WaitAsync(
                 () => app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
@@ -12510,20 +12481,24 @@ public sealed partial class AcceptanceTests
 
     /// <summary>
     /// A posted mouse gesture that never started (no ghost, no moved pill
-    /// after three tries) is skipped (Inconclusive), not failed: posted mouse
-    /// input does not reach a locked desktop (the WSL machine's remote
-    /// session, TOOLING.md "Machines"), and on the development machine it
-    /// often missed an unlocked one too (2026-11-27). Drags are checked by
-    /// hand (ACCEPTANCE.md). Once a gesture has started, what it does is
-    /// asserted strictly.
+    /// after three tries): Inconclusive only when the desktop is locked
+    /// (Windows then drops posted mouse input). On an unlocked one it fails:
+    /// an app that starts no drag any more looks the same (2026-12-11 to
+    /// 2026-12-14 the skip hid one).
     /// </summary>
     private static void AssertPostedMouseLanded(bool landed, string what)
     {
-        if (!landed)
+        if (landed)
         {
-            string why = AppDriver.DesktopIsLocked() ? "the desktop is locked" : "posted mouse input did not reach the app";
-            Assert.Inconclusive($"{what} never started: {why}; drag by hand (ACCEPTANCE.md)");
+            return;
         }
+
+        if (AppDriver.DesktopIsLocked())
+        {
+            Assert.Inconclusive($"{what} never started: the desktop is locked; drag by hand (ACCEPTANCE.md)");
+        }
+
+        Assert.Fail($"{what} never started: posted mouse input did not reach the app, on an unlocked desktop, or the app starts no drag");
     }
 
     /// <summary>
@@ -13502,13 +13477,10 @@ public sealed partial class AcceptanceTests
     /// Posts a drag until the expected pill order appears. WPF sometimes drops
     /// mouse messages posted to a window (for instance while the desktop is
     /// locked, or the real pointer is elsewhere); retrying the same gesture
-    /// separates that from a broken drag. Three losses skip the test, unless
-    /// <paramref name="inputReaches"/>: an earlier drag in the same test landed,
-    /// so posted input reaches this window and a drag that moves nothing is the
-    /// app's (2026-12-14: a drag past the first pill dropped onto nothing, and
-    /// the skip hid it for three days).
+    /// separates that from a broken drag. After three losses
+    /// <see cref="AssertPostedMouseLanded"/> decides.
     /// </summary>
-    private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what, bool inputReaches = false)
+    private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what)
     {
         string[] before = app.PillNames();
         for (int attempt = 1; attempt <= 3; attempt++)
@@ -13529,11 +13501,6 @@ public sealed partial class AcceptanceTests
             }
 
             Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3)");
-        }
-
-        if (inputReaches)
-        {
-            Assert.Fail($"{what}: three drags moved nothing, though an earlier drag in this test landed; pills [{string.Join(" | ", app.PillNames())}]");
         }
 
         AssertPostedMouseLanded(false, $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]");
@@ -13654,8 +13621,7 @@ public sealed partial class AcceptanceTests
             1,
             (icon.X + (icon.Width / 2)) - (moving.X + (moving.Width / 2)),
             afterClosing,
-            "the dragged pill to land first",
-            inputReaches: true);
+            "the dragged pill to land first");
 
         // A tab closed while a pill is held (Ctrl+Shift+W does it from the
         // keyboard; here the third pill's × through UI Automation) ends the
@@ -15970,93 +15936,6 @@ public sealed partial class AcceptanceTests
 
 
     [TestMethod]
-    public async Task An_rdp_startup_session_connects_in_its_own_tab()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "boot", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "startup": true, "rdp": {} } ] }
-            """);
-        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-
-        await using AppDriver app = await StartAsync();
-        // The startup tab may still be being added when the first screen is up
-        // (vetting L-21: a wait, not a single read).
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "one startup tab");
-        await app.AnswerRdpCertificateAsync(TimeSpan.FromSeconds(30));
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected · rdp · ", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
-            "the startup rdp tab");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(30),
-            "the clipboard is shared");
-
-        // The default test profile has already noticed the clipboard.
-        await AppDriver.PauseAsync(2000);
-        Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
-    }
-
-    [TestMethod]
-    public async Task An_rdp_domain_user_uses_its_saved_password()
-    {
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "xrdp-domain", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "WORKGROUP\\sshtest",
-                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
-            """);
-        AppDriver.SavePasswordFor(_directory, $@"rdp:WORKGROUP\sshtest@{FixtureHost.Address}:3390", Password);
-
-        await using AppDriver app = await StartAsync();
-        await OpenSavedSessionAsync(app, "xrdp-domain");
-
-        // The control starts only after the app has a password, so its
-        // certificate dialog proves the domain user's saved password was found.
-        await AppDriver.WaitAsync(
-            () => app.Dialog() is not null ||
-            app.Text("MessageLine") == "enter password" ||
-            app.Text("StatusLine") == "enter password",
-            Short,
-            "the rdp certificate dialog without the password question");
-        Assert.IsFalse(
-            app.Text("MessageLine") == "enter password" || app.Text("StatusLine") == "enter password",
-            "a domain user's saved password is found");
-        await app.AnswerRdpCertificateAsync(Short);
-
-        var watch = Stopwatch.StartNew();
-        bool connected = false;
-        bool ended = false;
-        string status = string.Empty;
-        while (watch.Elapsed < TimeSpan.FromSeconds(30))
-        {
-            app.AnswerRdpCertificateIfShown();
-            status = app.Text("StatusLine");
-            string pill = AppDriver.PillText(app.Pills()[0]);
-            if (status.StartsWith("connected · rdp · ", StringComparison.Ordinal))
-            {
-                connected = true;
-                break;
-            }
-
-            if (app.IsShown("StatusReconnect") && status.StartsWith("disconnected · ", StringComparison.Ordinal) &&
-                (pill.EndsWith("failed", StringComparison.Ordinal) || pill.EndsWith("closed", StringComparison.Ordinal)))
-            {
-                ended = true;
-                break;
-            }
-
-            await AppDriver.PauseAsync(200);
-        }
-
-        Note($"domain user: connected={connected} ended={ended} status='{status}' " +
-             $"message='{app.Text("MessageLine")}'");
-        Assert.IsTrue(connected,
-            $"the domain session did not connect within 30 s; status '{status}', " +
-            $"message '{app.Text("MessageLine")}'");
-    }
-
-    [TestMethod]
     public async Task An_rdp_domain_startup_session_connects_without_asking()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
@@ -16084,6 +15963,15 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(30),
             "the startup session to connect or end");
         StringAssert.StartsWith(app.Text("StatusLine"), "connected · rdp · ", "the startup domain session connects");
+        Assert.AreEqual(1, app.Pills().Length, "one startup tab");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains("clipboard shared", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30),
+            "the clipboard is shared");
+
+        // The default test profile has already noticed the clipboard.
+        await AppDriver.PauseAsync(2000);
+        Assert.IsFalse(app.IsShown("ConfirmText"), "the default test profile has already noticed the clipboard");
     }
 
     [TestMethod]

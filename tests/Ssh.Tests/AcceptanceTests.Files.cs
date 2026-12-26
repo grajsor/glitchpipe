@@ -181,65 +181,6 @@ public sealed partial class AcceptanceTests
 
 
     [TestMethod]
-    public async Task Closing_during_a_typed_copy_asks()
-    {
-        await using var relay = new TcpRelay(2222) { BytesPerSecond = 1024 * 1024 };
-        string[] hostKey = File.ReadAllText(Out("host_ed25519.pub")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[127.0.0.1]:{relay.Port} {hostKey[0]} {hostKey[1]}\n");
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 4,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = "127.0.0.1",
-                    port = relay.Port,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
-            },
-        }));
-        string local = Path.Combine(_directory, "files", "target");
-        Directory.CreateDirectory(local);
-        await using AppDriver app = await StartAsync();
-        await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
-        Term page = await app.ActiveTerminalAsync();
-        string remote = $"/tmp/acc-typed-close-{Guid.NewGuid():N}";
-        await page.RunAsync($"mkdir -p '{remote}' && head -c 50000000 /dev/zero > '{remote}/big.bin'");
-        try
-        {
-            await OpenFilesTabAsync(app);
-            await NavigateAsync(app, "LocalPath", local); // empty: its rows are the old folder's, changed
-            await NavigateAsync(app, "RemotePath", remote, "big.bin");
-
-            Term console = await app.FilesTerminalAsync();
-            console.Element.SetFocus();
-            await console.TypeAsync("get big.bin\r");
-            await AppDriver.WaitAsync(
-                () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(30),
-                "the typed copy's badge");
-
-            await app.ChordAsync(0x57, ctrl: true, shift: true);
-            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the typed copy's close question");
-            StringAssert.StartsWith(app.Text("ConfirmText"), "stop the copy and close", app.Text("ConfirmText"));
-            app.ConfirmCancel();
-            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the typed copy");
-        }
-        finally
-        {
-            await page.RunAsync($"rm -rf '{remote}'");
-        }
-    }
-
-    [TestMethod]
     public async Task The_file_tab_keys_arrows_and_sftp_refusal()
     {
         // Part 1: The_keyboard_stays_where_it_was
@@ -2054,6 +1995,21 @@ public sealed partial class AcceptanceTests
             app.Invoke("FilesStop");
             await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "stopped", TimeSpan.FromSeconds(30), "the copy stops");
             Assert.AreEqual(0, Directory.GetFiles(local).Length, "the local folder is empty");
+
+            // A copy typed on the command line has the badge and the question too.
+            await AppDriver.WaitAsync(() => !AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal), Short, "the badge goes with the copy");
+            Term console = await app.FilesTerminalAsync();
+            console.Element.SetFocus();
+            await console.TypeAsync("get big.bin\r");
+            await AppDriver.WaitAsync(
+                () => AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(30),
+                "the typed copy's badge");
+            await app.ChordAsync(0x57, ctrl: true, shift: true);
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the typed copy's close question");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "stop the copy and close", app.Text("ConfirmText"));
+            app.ConfirmCancel();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the typed copy");
         }
         finally
         {

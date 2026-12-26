@@ -4,6 +4,9 @@
              xmlns:wfi="clr-namespace:System.Windows.Forms.Integration;assembly=WindowsFormsIntegration"
              xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
              Background="Black"
+             Focusable="True"
+             IsTabStop="False"
+             FocusVisualStyle="{x:Null}"
              SizeChanged="RdpView_SizeChanged"
              automation:AutomationProperties.Name="Remote desktop"
              automation:AutomationProperties.AutomationId="RdpSurface">

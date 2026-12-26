@@ -1024,11 +1024,14 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         edit.Listed = true;
     }
 
-    /// <summary>Saved. An editor that replaces its file is without one for a moment: that is not saved, and stays on the list.</summary>
+    /// <summary>
+    /// Saved. Not what the editor has saved since: it stays on the list, for the next save or, when the tab has closed, the
+    /// next start. Nor a copy that is gone: an editor that replaces its file is without one for a moment.
+    /// </summary>
     private void Settled(Edit edit)
     {
         ClearFailure(edit);
-        if ((edit.Listed || Volatile.Read(ref _disposed)) && File.Exists(edit.Copy))
+        if ((edit.Listed || Volatile.Read(ref _disposed)) && StampOrNone(edit.Copy) == edit.Sent)
         {
             edit.Listed = false;
             UnsentEditStore.Remove(edit.Copy);

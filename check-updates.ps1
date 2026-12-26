@@ -10,7 +10,8 @@
 # package the app ships without naming it (BouncyCastle.Cryptography, through
 # SSH.NET), a newer Forgejo runner than ci/runner/install.sh pins, and the
 # state of dotnet/wpf#11842 (why IncludeAllContentForSelfExtract is needed).
-# It also notes which major of each workflow action is pinned.
+# A newer release of a workflow action within the major it is pinned to is an
+# update too; a newer major is only noted.
 #
 #   .\check-updates.ps1
 #   .\check-updates.ps1 -Quiet   # only updates, or one line saying there are none
@@ -333,7 +334,7 @@ try {
     $latest = [version]$stable[-1]
     Note "newest stable $latest"
     if ($latest -gt $pinned) {
-        Want "Forgejo runner $latest is out (pinned $pinned): set VERSION in ci\runner\install.sh and run it on the CI container (TOOLING.md, CI)"
+        Want "Forgejo runner $latest is out (pinned $pinned): set VERSION and SHA256 (its linux-amd64 file's .sha256) in ci\runner\install.sh and run it on the CI container (TOOLING.md, CI)"
     } else {
         Ok "$pinned is the newest stable release"
     }
@@ -343,20 +344,39 @@ catch {
 }
 
 # --- Workflow actions (.forgejo/workflows) -----------------------------------
-# A note, never an [update]: a pin like @v3 follows that major's fixes by
-# itself, and moving to another major is a decision (it has to work on Forgejo).
+# Pinned by commit, because a tag can be moved to other code; the comment behind
+# the pin names the release. A newer one of that major is an [update]; another
+# major is only noted: moving to it is a decision (it has to work on Forgejo).
 Heading 'Workflow actions'
 try {
     $uses = @(Get-ChildItem (Join-Path $root '.forgejo\workflows') -Filter *.yml -File |
-        Select-String -Pattern 'uses:\s*https://code\.forgejo\.org/([^@\s]+)@(\S+)' |
-        ForEach-Object { "$($_.Matches[0].Groups[1].Value)@$($_.Matches[0].Groups[2].Value)" } | Sort-Object -Unique)
+        Select-String -Pattern 'uses:\s*https://code\.forgejo\.org/([^@\s]+)@(\S+)(?:\s+#\s*(v\d+\.\d+\.\d+))?' |
+        ForEach-Object { "$($_.Matches[0].Groups[1].Value)@$($_.Matches[0].Groups[2].Value)@$($_.Matches[0].Groups[3].Value)" } | Sort-Object -Unique)
     if (-not $uses.Count) { Note 'no actions from code.forgejo.org' }
     foreach ($use in $uses) {
-        $name, $pin = $use -split '@', 2
-        $tags = @((Get-Json "https://code.forgejo.org/api/v1/repos/$name/tags?limit=50").name)
-        $majors = @($tags | ForEach-Object { if ($_ -match '^v(\d+)') { [int]$Matches[1] } } | Sort-Object -Unique)
-        $newest = if ($majors.Count) { "v$($majors[-1])" } else { 'unknown' }
-        Note "$name pinned @$pin; newest major $newest"
+        $name, $pin, $release = $use -split '@', 3
+        if ($pin -notmatch '^[0-9a-f]{40}$' -or -not $release) {
+            Want "$name is pinned @${pin}: pin it in .forgejo\workflows by its release's 40-digit commit, with '# vX.Y.Z' behind it"
+            continue
+        }
+        # Newest first, 50 at most: the releases of the pinned major that matter are there.
+        $commits = @{}
+        foreach ($tag in (Get-Json "https://code.forgejo.org/api/v1/repos/$name/tags?limit=50")) { $commits[$tag.name] = $tag.commit.sha }
+        $majors = @($commits.Keys | ForEach-Object { if ($_ -match '^v(\d+)') { [int]$Matches[1] } } | Sort-Object -Unique)
+        $newestMajor = if ($majors.Count) { "v$($majors[-1])" } else { 'unknown' }
+        Note "$name pinned $release ($pin); newest major $newestMajor"
+        $major = ($release -split '\.')[0]
+        $stable = @(Get-StableVersions @($commits.Keys | Where-Object { $_ -like "$major.*" } | ForEach-Object { $_ -replace '^v', '' }))
+        if (-not $stable.Count) {
+            Unknown "$name has no $major release among its newest tags"
+        } elseif ([version]$stable[-1] -gt [version]($release -replace '^v', '')) {
+            $latest = "v$($stable[-1])"
+            Want "$name $latest is out (pinned $release): see what it changes, then put its commit $($commits[$latest]) and '# $latest' in .forgejo\workflows (every file that uses it)"
+        } elseif ($commits[$release] -ne $pin) {
+            Want "$name's tag $release names $($commits[$release]), not the pinned ${pin}: the tag was moved or the pin is mistyped; find out which before changing the pin"
+        } else {
+            Ok "$name $release is the newest $major release"
+        }
     }
 }
 catch {

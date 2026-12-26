@@ -584,6 +584,8 @@ public sealed partial class LiveTests
     [DataRow("client_rsa3072")]
     public async Task Each_client_key_logs_in_and_echoes(string keyName)
     {
+        bool rsa = keyName == "client_rsa3072";
+        int logOffset = rsa ? FixtureHost.ReadLog("modern.log").Length : 0;
         (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth(keyName));
         await using (session)
         {
@@ -591,18 +593,18 @@ public sealed partial class LiveTests
             await WriteAsync(session, marker + "\r");
             Assert.IsTrue(await output.WaitForAsync(marker, TimeSpan.FromSeconds(10)), output.Text);
         }
-    }
 
-    [TestMethod]
-    public async Task Rsa_key_authenticates_with_rsa_sha2_512()
-    {
-        // modern.conf removes rsa-sha2-256 from PubkeyAcceptedAlgorithms, so a
-        // successful RSA login proves the rsa-sha2-512 signature was used.
-        (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, KeyAuth("client_rsa3072"));
-        await using (session)
+        if (rsa)
         {
-            await WriteAsync(session, "echo rsa-sha512\r");
-            Assert.IsTrue(await output.WaitForAsync("rsa-sha512", TimeSpan.FromSeconds(10)), output.Text);
+            // modern.conf takes rsa-sha2-512 alone from an RSA key, so the login
+            // signed with that. What was offered before it and refused is in the
+            // log by name, above the login's own line: never ssh-rsa (SHA-1).
+            string log = FixtureHost.ReadLog("modern.log")[logOffset..];
+            StringAssert.Contains(log, "Accepted publickey for sshtest", "the login is in the log");
+            Assert.AreEqual(
+                string.Empty,
+                string.Join("\n", log.Split('\n').Where(line => line.Contains("signature algorithm ssh-rsa", StringComparison.Ordinal))),
+                "the RSA key was offered with a SHA-1 signature");
         }
     }
 
@@ -1706,6 +1708,22 @@ public sealed partial class LiveTests
         SshConnectException? error = await ConnectFailureAsync(ModernPort, KeyAuth("client_cert_other"));
         Assert.IsNotNull(error);
         StringAssert.StartsWith(error.Message, "authentication failed: the server refused the key ");
+
+        // A refused RSA certificate goes through all that its key offers, in SSH.NET's order, the plain rsa-sha2-256
+        // last; modern.conf takes neither rsa-sha2-256 form, so sshd names both, and would name an SHA-1 one between them.
+        int logOffset = FixtureHost.ReadLog("modern.log").Length;
+        Assert.IsNotNull(await ConnectFailureAsync(ModernPort, KeyAuth("client_cert_rsa"), user: "sshtest2fa"));
+        string log = string.Empty;
+        var wait = Stopwatch.StartNew();
+        while (!log.Contains("signature algorithm rsa-sha2-256 not in", StringComparison.Ordinal) && wait.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(50);
+            log = FixtureHost.ReadLog("modern.log")[logOffset..];
+        }
+
+        StringAssert.Contains(log, "signature algorithm rsa-sha2-256 not in", "the key's last offer is in the log");
+        StringAssert.Contains(log, "signature algorithm rsa-sha2-256-cert-v01@openssh.com not in", "and the certificate's");
+        Assert.IsFalse(log.Contains("signature algorithm ssh-rsa", StringComparison.Ordinal), "offered with a SHA-1 signature:\n" + log);
     }
 
     [TestMethod]
@@ -1716,19 +1734,6 @@ public sealed partial class LiveTests
         SshConnectException? error = await ConnectFailureAsync(ModernPort, new AuthRequest { Kind = AuthKind.Key, KeyPath = Path.Combine(_directory, "id_mixed") });
         Assert.IsNotNull(error);
         StringAssert.EndsWith(error.Message, "id_mixed-cert.pub does not certify " + Path.Combine(_directory, "id_mixed"));
-    }
-
-    [TestMethod]
-    public void An_rsa_key_never_offers_sha1()
-    {
-        using var plain = new Renci.SshNet.PrivateKeyFile(KeyPath("client_rsa3072"));
-        using var certified = new Renci.SshNet.PrivateKeyFile(KeyPath("client_cert_rsa"), null, KeyPath("client_cert_rsa-cert.pub"));
-        Assert.IsTrue(certified.HostKeyAlgorithms.Any(algorithm => algorithm.Name == "ssh-rsa-cert-v01@openssh.com"), "SSH.NET would offer it");
-
-        Assert.AreEqual("rsa-sha2-512,rsa-sha2-256",
-            string.Join(",", AllowList.OnlyAllowed(plain).HostKeyAlgorithms.Select(algorithm => algorithm.Name)));
-        Assert.AreEqual("rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,rsa-sha2-512,rsa-sha2-256",
-            string.Join(",", AllowList.OnlyAllowed(certified).HostKeyAlgorithms.Select(algorithm => algorithm.Name)));
     }
 
     // The agent (PLAN.md 2.3): TestAgent on its own pipe, named in SSH_AUTH_SOCK
