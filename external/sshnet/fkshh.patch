@@ -2582,12 +2582,15 @@ index 9bf5c05..2685062 100644
                  }
              }
 diff --git a/src/Renci.SshNet/ForwardedPortRemote.cs b/src/Renci.SshNet/ForwardedPortRemote.cs
-index 3d9393d..4e02f2d 100644
+index 3d9393d..7d33c27 100644
 --- a/src/Renci.SshNet/ForwardedPortRemote.cs
 +++ b/src/Renci.SshNet/ForwardedPortRemote.cs
-@@ -2,10 +2,10 @@
+@@ -1,11 +1,13 @@
+ ﻿using System;
++using System.Collections.Generic;
  using System.Globalization;
  using System.Net;
++using System.Runtime.CompilerServices;
  using System.Threading;
 +using System.Threading.Tasks;
  
@@ -2597,18 +2600,22 @@ index 3d9393d..4e02f2d 100644
  using Renci.SshNet.Common;
  using Renci.SshNet.Messages.Connection;
  
-@@ -16,8 +16,10 @@ namespace Renci.SshNet
+@@ -16,8 +18,14 @@ namespace Renci.SshNet
      /// </summary>
      public class ForwardedPortRemote : ForwardedPort
      {
++        // The starts of each connection that were given up and have no answer yet, by address and port.
++        private static readonly ConditionalWeakTable<ISession, Dictionary<string, ManualResetEvent>> GivenUp = new();
++
 +        private readonly Lock _lookupLock = new();
++        private volatile bool _answeredNo;
          private ForwardedPortStatus _status;
          private bool _requestStatus;
 +        private Task<IPAddress[]> _lookup;
          private EventWaitHandle _globalRequestResponse = new AutoResetEvent(initialState: false);
          private CountdownEvent _pendingChannelCountdown;
          private bool _isDisposed;
-@@ -34,20 +36,14 @@ public override bool IsStarted
+@@ -34,20 +42,14 @@ public override bool IsStarted
          }
  
          /// <summary>
@@ -2632,7 +2639,7 @@ index 3d9393d..4e02f2d 100644
  
          /// <summary>
          /// Gets the bound port.
-@@ -55,20 +51,21 @@ public string BoundHost
+@@ -55,20 +57,21 @@ public string BoundHost
          public uint BoundPort { get; private set; }
  
          /// <summary>
@@ -2662,7 +2669,7 @@ index 3d9393d..4e02f2d 100644
  
          /// <summary>
          /// Gets the forwarded port.
-@@ -95,8 +92,10 @@ public ForwardedPortRemote(IPAddress boundHostAddress, uint boundPort, IPAddress
+@@ -95,8 +98,10 @@ public ForwardedPortRemote(IPAddress boundHostAddress, uint boundPort, IPAddress
              port.ValidatePort();
  
              BoundHostAddress = boundHostAddress;
@@ -2673,7 +2680,7 @@ index 3d9393d..4e02f2d 100644
              Port = port;
              _status = ForwardedPortStatus.Stopped;
          }
-@@ -120,11 +119,20 @@ public ForwardedPortRemote(uint boundPort, string host, uint port)
+@@ -120,11 +125,20 @@ public ForwardedPortRemote(uint boundPort, string host, uint port)
          /// <param name="host">The host.</param>
          /// <param name="port">The port.</param>
          public ForwardedPortRemote(string boundHost, uint boundPort, string host, uint port)
@@ -2698,16 +2705,18 @@ index 3d9393d..4e02f2d 100644
          }
  
          /// <summary>
-@@ -138,6 +146,8 @@ protected override void StartPort()
+@@ -138,6 +152,10 @@ protected override void StartPort()
              }
  
              InitializePendingChannelCountdown();
 +            IsRefused = false;
++            _answeredNo = false;
 +            var session = Session;
++            var asked = false;
  
              try
              {
-@@ -145,36 +155,35 @@ protected override void StartPort()
+@@ -145,36 +163,43 @@ protected override void StartPort()
                  Session.RegisterMessage("SSH_MSG_REQUEST_SUCCESS");
                  Session.RegisterMessage("SSH_MSG_CHANNEL_OPEN");
  
@@ -2715,8 +2724,11 @@ index 3d9393d..4e02f2d 100644
 -                Session.RequestFailureReceived += Session_RequestFailure;
                  Session.ChannelOpenReceived += Session_ChannelOpening;
  
++                WaitForGivenUp(session);
++
                  // send global request to start forwarding
 -                Session.SendMessage(new TcpIpForwardGlobalRequestMessage(BoundHost, BoundPort));
++                asked = true;
 +                session.SendMessage(new TcpIpForwardGlobalRequestMessage(BoundHost, BoundPort) { Answered = success => Start_Answered(session, success) });
  
                  // wat for response on global request to start direct tcpip
@@ -2728,8 +2740,14 @@ index 3d9393d..4e02f2d 100644
                      throw new SshException(string.Format(CultureInfo.CurrentCulture, "Port forwarding for '{0}' port '{1}' failed to start.", Host, Port));
                  }
              }
-             catch (Exception)
+-            catch (Exception)
++            catch (Exception ex)
              {
++                if (asked && ex is SshOperationTimeoutException)
++                {
++                    GiveUp(session);
++                }
++
                  // mark port stopped
 -                _status = ForwardedPortStatus.Stopped;
 +                if (Interlocked.Exchange(ref _status, ForwardedPortStatus.Stopped) == ForwardedPortStatus.Started)
@@ -2752,7 +2770,7 @@ index 3d9393d..4e02f2d 100644
          }
  
          /// <summary>
-@@ -193,7 +202,7 @@ protected override void StopPort(TimeSpan timeout)
+@@ -193,7 +218,7 @@ protected override void StopPort(TimeSpan timeout)
              base.StopPort(timeout);
  
              // send global request to cancel direct tcpip
@@ -2761,7 +2779,7 @@ index 3d9393d..4e02f2d 100644
  
              // wait for response on global request to cancel direct tcpip or completion of message
              // listener loop (in which case response on global request can never be received)
-@@ -201,8 +210,6 @@ protected override void StopPort(TimeSpan timeout)
+@@ -201,8 +226,6 @@ protected override void StopPort(TimeSpan timeout)
  
              // unsubscribe from session events as either the tcpip forward is cancelled at the
              // server, or our session message loop has completed
@@ -2770,7 +2788,7 @@ index 3d9393d..4e02f2d 100644
              Session.ChannelOpenReceived -= Session_ChannelOpening;
  
              // wait for pending channels to close
-@@ -232,58 +239,71 @@ protected override void CheckDisposed()
+@@ -232,58 +255,71 @@ protected override void CheckDisposed()
  
          private void Session_ChannelOpening(object sender, MessageEventArgs<ChannelOpenMessage> e)
          {
@@ -2778,51 +2796,10 @@ index 3d9393d..4e02f2d 100644
 -            if (channelOpenMessage.Info is ForwardedTcpipChannelInfo info)
 +            var message = e.Message;
 +            if (message.Info is not ForwardedTcpipChannelInfo info || info.ConnectedPort != BoundPort)
-+            {
-+                return;
-+            }
-+
-+            // fkshh.29: the port says whose connection it is. The address goes first when it is the one asked for, but
-+            // servers write it in their own way ("localhost", "", the address that was connected), so another one
-+            // is nobody else's. What no forward takes, the session refuses.
-+            if (info.ConnectedAddress == BoundHost || (IsStarted && message.Serve is null))
-+            {
-+                var session = Session;
-+
-+                // capture the countdown event, as we need to make sure that we'll be signaling that same instance; the
-+                // instance field for the countdown event is re-initialize when the port is restarted
-+                // and that time there may still be pending requests
-+                var pendingChannelCountdown = _pendingChannelCountdown;
-+                message.Serve = () => Serve(session, message, info, pendingChannelCountdown);
-+            }
-+        }
-+
-+        private void Serve(ISession session, ChannelOpenMessage message, ForwardedTcpipChannelInfo info, CountdownEvent pendingChannelCountdown)
-+        {
-+            var counted = false;
-+            try
-+            {
-+                counted = IsStarted && pendingChannelCountdown.TryAddCount();
-+            }
-+            catch (ObjectDisposedException)
-+            {
-+                // The port is gone.
-+            }
-+
-+            if (!counted)
-+            {
-+                _ = session.TrySendMessage(new ChannelOpenFailureMessage(message.LocalChannelNumber, "connect failed", ChannelOpenFailureMessage.ConnectFailed, "en"));
-+                return;
-+            }
-+
-+            try
              {
 -                // Ensure this is the corresponding request
 -                if (info.ConnectedAddress == BoundHost && info.ConnectedPort == BoundPort)
-+                RaiseRequestReceived(info.OriginatorAddress, info.OriginatorPort);
-+
-+                using (var channel = session.CreateChannelForwardedTcpip(message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
-                 {
+-                {
 -                    if (!IsStarted)
 -                    {
 -                        Session.SendMessage(new ChannelOpenFailureMessage(channelOpenMessage.LocalChannelNumber,
@@ -2830,7 +2807,9 @@ index 3d9393d..4e02f2d 100644
 -                                                                          ChannelOpenFailureMessage.AdministrativelyProhibited));
 -                        return;
 -                    }
--
++                return;
++            }
+ 
 -                    ThreadAbstraction.ExecuteThread(() =>
 -                        {
 -                            // capture the countdown event that we're adding a count to, as we need to make sure that we'll be signaling
@@ -2869,6 +2848,45 @@ index 3d9393d..4e02f2d 100644
 -                                }
 -                            }
 -                        });
++            // fkshh.29: the port says whose connection it is. The address goes first when it is the one asked for, but
++            // servers write it in their own way ("localhost", "", the address that was connected), so another one
++            // is nobody else's. What no forward takes, the session refuses.
++            if (info.ConnectedAddress == BoundHost || (IsStarted && message.Serve is null))
++            {
++                var session = Session;
++
++                // capture the countdown event, as we need to make sure that we'll be signaling that same instance; the
++                // instance field for the countdown event is re-initialize when the port is restarted
++                // and that time there may still be pending requests
++                var pendingChannelCountdown = _pendingChannelCountdown;
++                message.Serve = () => Serve(session, message, info, pendingChannelCountdown);
++            }
++        }
++
++        private void Serve(ISession session, ChannelOpenMessage message, ForwardedTcpipChannelInfo info, CountdownEvent pendingChannelCountdown)
++        {
++            var counted = false;
++            try
++            {
++                counted = IsStarted && pendingChannelCountdown.TryAddCount();
++            }
++            catch (ObjectDisposedException)
++            {
++                // The port is gone.
++            }
++
++            if (!counted)
++            {
++                _ = session.TrySendMessage(new ChannelOpenFailureMessage(message.LocalChannelNumber, "connect failed", ChannelOpenFailureMessage.ConnectFailed, "en"));
++                return;
++            }
++
++            try
++            {
++                RaiseRequestReceived(info.OriginatorAddress, info.OriginatorPort);
++
++                using (var channel = session.CreateChannelForwardedTcpip(message.LocalChannelNumber, message.InitialWindowSize, message.MaximumPacketSize))
++                {
 +                    channel.Exception += Channel_Exception;
 +                    channel.Bind(HostAddress is null ? new DnsEndPoint(Host, (int)Port) : new IPEndPoint(HostAddress, (int)Port), this);
 +                }
@@ -2892,7 +2910,7 @@ index 3d9393d..4e02f2d 100644
                  }
              }
          }
-@@ -312,22 +332,81 @@ private void Channel_Exception(object sender, ExceptionEventArgs exceptionEventA
+@@ -312,22 +348,143 @@ private void Channel_Exception(object sender, ExceptionEventArgs exceptionEventA
              RaiseExceptionEvent(exceptionEventArgs.Exception);
          }
  
@@ -2905,7 +2923,12 @@ index 3d9393d..4e02f2d 100644
 -            _ = _globalRequestResponse.Set();
 +            _requestStatus = success is not null;
 +
-+            if (success is not null)
++            if (success is null)
++            {
++                _answeredNo = true;
++                Settle(session);
++            }
++            else
 +            {
 +                if (BoundPort == 0)
 +                {
@@ -2932,11 +2955,8 @@ index 3d9393d..4e02f2d 100644
 +        internal Task<IPAddress[]> LookUpHost()
          {
 -            _requestStatus = true;
--
--            if (BoundPort == 0)
 +            lock (_lookupLock)
-             {
--                BoundPort = (e.Message.BoundPort is null) ? 0 : e.Message.BoundPort.Value;
++            {
 +                if (_lookup is null or { IsCompleted: true })
 +                {
 +                    _lookup = Dns.GetHostAddressesAsync(Host);
@@ -2946,10 +2966,10 @@ index 3d9393d..4e02f2d 100644
 +                }
 +
 +                return _lookup;
-             }
++            }
 +        }
  
--            _ = _globalRequestResponse.Set();
+-            if (BoundPort == 0)
 +        /// <summary>
 +        /// Tells the server to stop listening for a start that was given up (fkshh.33): nothing here takes its
 +        /// connections, and the port would be in use for the next start. Never on the receive thread.
@@ -2958,7 +2978,8 @@ index 3d9393d..4e02f2d 100644
 +        {
 +            var cancel = new CancelTcpIpForwardGlobalRequestMessage(BoundHost, BoundPort);
 +            _ = ThreadPool.QueueUserWorkItem(_ =>
-+            {
+             {
+-                BoundPort = (e.Message.BoundPort is null) ? 0 : e.Message.BoundPort.Value;
 +                try
 +                {
 +                    _ = session.TrySendMessage(cancel);
@@ -2967,7 +2988,65 @@ index 3d9393d..4e02f2d 100644
 +                {
 +                    // The connection is gone, or going, and the port with it. Nothing above a pool thread catches.
 +                }
++
++                Settle(session);
 +            });
++        }
++
++        private string Name
++        {
++            get { return BoundHost + " " + BoundPort.ToString(CultureInfo.InvariantCulture); }
++        }
++
++        /// <summary>
++        /// Notes that this start has no answer yet (fkshh.33). Until it has one, and a port that came too late is given
++        /// back, no other start of the same address and port is sent: a server that takes both, as Windows' sshd does,
++        /// would stop listening for the second one too.
++        /// </summary>
++        private void GiveUp(ISession session)
++        {
++            var pending = GivenUp.GetOrCreateValue(session);
++            lock (pending)
++            {
++                pending[Name] = new ManualResetEvent(initialState: false);
++            }
++
++            if (_answeredNo)
++            {
++                Settle(session);
++            }
++        }
++
++        private void WaitForGivenUp(ISession session)
++        {
++            ManualResetEvent settled = null;
++            if (GivenUp.TryGetValue(session, out var pending))
++            {
++                lock (pending)
++                {
++                    _ = pending.TryGetValue(Name, out settled);
++                }
+             }
+ 
+-            _ = _globalRequestResponse.Set();
++            if (settled is not null)
++            {
++                session.WaitOnHandle(settled);
++            }
++        }
++
++        private void Settle(ISession session)
++        {
++            if (GivenUp.TryGetValue(session, out var pending))
++            {
++                lock (pending)
++                {
++                    if (pending.Remove(Name, out var settled))
++                    {
++                        _ = settled.Set();
++                    }
++                }
++            }
 +        }
 +
 +        private void SignalAnswer()
@@ -2983,7 +3062,7 @@ index 3d9393d..4e02f2d 100644
          }
  
          /// <summary>
-@@ -349,8 +428,6 @@ protected override void Dispose(bool disposing)
+@@ -349,8 +506,6 @@ protected override void Dispose(bool disposing)
                  if (session != null)
                  {
                      Session = null;

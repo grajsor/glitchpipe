@@ -2601,14 +2601,21 @@ public partial class MainWindow : Window, ITabDragSink
         _active = view;
         LayoutGroups();
         view.RefreshFocus();
-        if (view is SessionView { RdpDesktopAway: true } && IsChild(_hwnd, GetFocus()))
-        {
-            // Nothing in it takes the keyboard, which would stay in the terminal now hidden: its shell would run what is typed.
-            KeyboardToPill(view);
-        }
-
+        TakeKeyboardFromHidden(view);
         BringPillIntoView(view);
         RequestStripLayout();
+    }
+
+    /// <summary>
+    /// A remote desktop's tab without its desktop has nothing that takes the keyboard, which would stay in the terminal
+    /// that is now hidden: its shell would run what is typed.
+    /// </summary>
+    private void TakeKeyboardFromHidden(IAppTab view)
+    {
+        if (view is SessionView { RdpDesktopAway: true } && IsChild(_hwnd, GetFocus()))
+        {
+            KeyboardToPill(view);
+        }
     }
 
     /// <summary>A press in another group's tab gives that group the keyboard.</summary>

@@ -641,7 +641,8 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
 - **A refused `R` is asked for again** after a login or a reconnect, since the
   server can hold the old connection's port until it notices the loss: after 5,
   10, 20 and 40 s, then every 60 s, for 5 minutes in all. So is one that the
-  server did not answer in time; an answer that comes later gives the port back.
+  server did not answer in time; an answer that comes later gives the port back,
+  and until it has come no other request for that port is sent.
   Meanwhile its row says
   `… · trying again`; once it listens the warning goes by itself. After that it
   stays failed until the next reconnect, or until it is removed and added again.

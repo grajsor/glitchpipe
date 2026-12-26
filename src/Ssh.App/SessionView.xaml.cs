@@ -10987,8 +10987,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     internal bool RdpDesktopConnected => _rdpView is { DesktopConnected: true };
 
-    /// <summary>The desktop connects or reconnects: nothing in the tab takes the keyboard.</summary>
-    internal bool RdpDesktopAway => _rdpView is { DesktopConnected: false };
+    /// <summary>A remote desktop's tab without its desktop, before the connect through a jump host too: no desktop takes the keyboard.</summary>
+    internal bool RdpDesktopAway => IsRdp && !RdpDesktopConnected;
 
     internal bool RdpControlHasKeyboard(IntPtr mainWindow) => _rdpView?.HasKeyboardFocus(mainWindow) == true;
 
