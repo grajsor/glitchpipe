@@ -18,6 +18,12 @@ FOLLOW_STATE=out/.follow
 # after 30 s without one.
 POLL_SECONDS=4
 
+# PowerShell for the VM's scheduled tasks: State <name> is 4 while the task runs
+# and 0 when there is none. Get-ScheduledTask says the same, but loading its
+# module takes the laptop 4 s of every login (2026-12-26).
+TASKS='$service = New-Object -ComObject Schedule.Service; $service.Connect(); $folder = $service.GetFolder("\")
+function State($name) { try { [int]$folder.GetTask($name).State } catch { 0 } }'
+
 # Called at the start: a job's steps share the workspace, never an older job's state.
 follow_reset() { rm -rf "$FOLLOW_STATE"; mkdir -p "$FOLLOW_STATE"; }
 
@@ -34,13 +40,12 @@ start_run() {
     lost=0
     while :; do
         if got=$(vmps <<EOF
-\$tasks = @{}
-foreach (\$name in 'shh-gate', 'shh-focus', 'shh-probe') { \$tasks[\$name] = [string](Get-ScheduledTask -TaskName \$name -ErrorAction SilentlyContinue).State }
-if (-not \$tasks['$TASK']) { 'missing'; return }
-if (\$tasks.Values -contains 'Running') { 'busy'; return }
+$TASKS
+if (-not (State '$TASK')) { 'missing'; return }
+if (4 -in (State 'shh-gate'), (State 'shh-focus'), (State 'shh-probe')) { 'busy'; return }
 Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o)
 $1 | ConvertTo-Json | Set-Content '$REQUEST'
-Start-ScheduledTask -TaskName $TASK
+[void]\$folder.GetTask('$TASK').Run(\$null)
 'sent'
 for (\$i = 0; \$i -lt 80; \$i++) {
     \$mine = @(Get-Content '$STATUS' -ErrorAction SilentlyContinue | Where-Object { \$_.StartsWith('$ID ') })
@@ -98,7 +103,8 @@ look() {
     shown=$(cat "$FOLLOW_STATE/shown" 2>/dev/null || echo 0)
     vmps > "$FOLLOW_STATE/raw" 2>/dev/null <<EOF || return 1
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-"state \$((Get-ScheduledTask -TaskName $TASK -ErrorAction SilentlyContinue).State)"
+$TASKS
+"state \$(State '$TASK')"
 Get-Content '$STATUS' -ErrorAction SilentlyContinue | Where-Object { \$_.StartsWith('$ID ') }
 \$l = @(Get-Content '$LOG' -ErrorAction SilentlyContinue)
 "log \$(\$l.Count)"
@@ -176,7 +182,7 @@ follow() {
                 fi
             fi
             # Three looks in a row, some 12 s: the task may be about to write its verdict.
-            if [ -n "$state" ] && [ "$state" != Running ]; then
+            if [ "${state:-4}" != 4 ]; then
                 stopped=$((stopped + 1))
                 if [ $stopped -ge 3 ]; then
                     print_log all
