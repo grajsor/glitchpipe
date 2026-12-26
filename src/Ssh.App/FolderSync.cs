@@ -83,7 +83,7 @@ internal sealed class FolderSync
             : one.StartsWith(other, paths) || other.StartsWith(one, paths) ? "one folder is inside the other"
             : null;
 
-        string WithEnd(string folder) => left.Local ? Path.GetFullPath(folder).TrimEnd('\\') + "\\" : folder.TrimEnd('/') + "/";
+        string WithEnd(string folder) => left.Local ? LocalFiles.Full(folder).TrimEnd('\\') + "\\" : folder.TrimEnd('/') + "/";
     }
 
     /// <summary>

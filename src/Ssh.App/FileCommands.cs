@@ -464,16 +464,21 @@ public sealed class FileCommands(IFileDesk desk)
             }
         }
 
-        // Only a word quoted from its first character, or not at all, is completed.
-        if (word is not null && cursor > word.Start && line.AsSpan(word.Start + 1, cursor - word.Start - 1).IndexOfAny('"', '\'') >= 0)
+        // Only a word quoted from its first character, or not at all, is completed; in quotes of one kind the other is a letter.
+        string quote = word is not null && cursor > word.Start && line[word.Start] is '"' or '\'' ? line[word.Start].ToString() : string.Empty;
+        if (word is not null && cursor > word.Start && line.AsSpan(word.Start + 1, cursor - word.Start - 1).IndexOfAny(quote.Length > 0 ? quote : "\"'") >= 0)
         {
             return null;
         }
 
         // Right before its closing quote: that one goes with what is replaced, or a second one would stay behind.
-        int end = word is not null && cursor > word.Start && cursor < line.Length && line[word.Start] is '"' or '\'' && line[cursor] == line[word.Start]
-            ? cursor + 1
-            : cursor;
+        int end = quote.Length > 0 && cursor < line.Length && line[cursor] == quote[0] ? cursor + 1 : cursor;
+
+        // Quotes that are left open for what is typed next close behind the cursor when they did so, or when the line goes on there.
+        bool closes = end > cursor || !string.IsNullOrWhiteSpace(line[end..]);
+
+        // In quotes that close further on: what is put in keeps their beginning, or the one that closes them would begin others.
+        bool within = quote.Length > 0 && end == cursor && cursor < word!.End;
 
         // At a word's first letter a name of its own goes in before it.
         bool before = word is not null && cursor == word.Start;
@@ -485,11 +490,11 @@ public sealed class FileCommands(IFileDesk desk)
         int index = words.Count(other => other.End < cursor);
         string prefix = word is null
             ? string.Empty
-            : line[word.Start..cursor].TrimStart('"', '\'');
+            : line[(word.Start + quote.Length)..cursor];
         if (index == 0)
         {
-            int commandStart = word is not null && word.Quoted ? word.Start : cursor - prefix.Length;
-            return CompleteCommands(prefix, commandStart, end);
+            Completion? found = CompleteCommands(prefix, word?.Start ?? cursor, end);
+            return within && found is { Choices.Count: 0 } ? null : found;
         }
 
         string command = words[0].Text;
@@ -515,8 +520,6 @@ public sealed class FileCommands(IFileDesk desk)
         string part = PathName(prefix, server);
         string folderPart = prefix[..(prefix.Length - part.Length)];
         int replaceStart = word?.Start ?? cursor;
-        bool quotedWord = word is not null && word.Quoted;
-        string quote = quotedWord ? line[word!.Start].ToString() : string.Empty;
         IReadOnlyList<string> names = server
             ? await AskForTabAsync(channel => RemoteNamesAsync(channel, folder, stop), stop).ConfigureAwait(false)
             : (await desk.Here.ListAsync(folder, stop).ConfigureAwait(false)).Select(entry => entry.Name).ToList();
@@ -542,15 +545,23 @@ public sealed class FileCommands(IFileDesk desk)
                 isFolder = Directory.Exists(Path.Combine(folder, matches[0]));
             }
 
+            string name = Pointed(folderPart + matches[0]);
+            if (within)
+            {
+                return InQuotes(name) is { } opened
+                    ? new Completion(replaceStart, end - replaceStart, isFolder ? opened + (server ? "/" : "\\") : opened, [])
+                    : null;
+            }
+
             // A folder is left open for what is in it, but not where the next word begins.
-            string text = CompleteOne(Pointed(folderPart + matches[0]), isFolder && !before, server);
+            string text = CompleteOne(name, isFolder && !before, server);
             if (!before && end < line.Length && line[end] is not (' ' or '\t'))
             {
                 // The word goes on behind it. With a blank between, rm "one file"/* would delete what is in the root.
                 text = text.TrimEnd(' ');
             }
 
-            return new Completion(replaceStart, end - replaceStart, text, []) { After = end > cursor && isFolder && text[0] is '"' or '\'' ? text[..1] : string.Empty };
+            return new Completion(replaceStart, end - replaceStart, text, []) { After = closes && isFolder && !before && text[0] is '"' or '\'' ? text[..1] : string.Empty };
         }
 
         string common = Common(matches, ignoreCase: !server);
@@ -562,19 +573,23 @@ public sealed class FileCommands(IFileDesk desk)
                 begun = "./~"; // as Quote writes it: what is typed next may be a /
             }
 
-            string text = quotedWord ? quote + begun
+            string? text = within ? InQuotes(begun)
+                : quote.Length > 0 && !begun.Contains(quote, StringComparison.Ordinal) ? quote + begun
                 : FileWords.Quote(begun) is { } whole && whole != begun ? whole[..^1]
                 : begun;
-            return new Completion(replaceStart, end - replaceStart, text, []) { After = end > cursor ? quote : string.Empty };
+            return text is null ? null : new Completion(replaceStart, end - replaceStart, text, []) { After = closes && !within && text[0] is '"' or '\'' ? text[..1] : string.Empty };
         }
 
         return new Completion(replaceStart, 0, string.Empty, matches);
 
         // What a link points to keeps a quoted ~ as it is (LinkAsync): in quotes the home folder is written out.
         string Pointed(string path) =>
-            command == "ln" && position == 0 && path.StartsWith("~/", StringComparison.Ordinal) && (quotedWord || FileWords.Quote(path) != path)
+            command == "ln" && position == 0 && path.StartsWith("~/", StringComparison.Ordinal) && (quote.Length > 0 || FileWords.Quote(path) != path)
                 ? HomePath(path)
                 : path;
+
+        // Null for a name with a quote like the word's own, which would end them.
+        string? InQuotes(string name) => name.Contains(quote, StringComparison.Ordinal) ? null : quote + (name == "~" ? "./~" : name);
     }
 
     /// <summary>One question of Tab's to the server, on the channel the commands use too.</summary>
@@ -1128,7 +1143,7 @@ public sealed class FileCommands(IFileDesk desk)
                         item.Name,
                         false,
                         IsGone,
-                        (name, ex) => Say(name, OneLine(ex.Message)),
+                        (name, ex) => Say(name, OneLine(RemoteFiles.WhyNot(name, ex))),
                         stop).ConfigureAwait(false);
                     if (stop.IsCancellationRequested)
                     {
@@ -1151,7 +1166,7 @@ public sealed class FileCommands(IFileDesk desk)
                     item.Name,
                     true,
                     IsGone,
-                    (name, ex) => Say(name, OneLine(ex.Message)),
+                    (name, ex) => Say(name, OneLine(RemoteFiles.WhyNot(name, ex))),
                     stop).ConfigureAwait(false);
                 if (stop.IsCancellationRequested)
                 {

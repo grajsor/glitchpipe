@@ -21,7 +21,7 @@ public sealed class LocalFiles : IFileSide
             return null;
         }
 
-        string full = Path.GetFullPath(folder);
+        string full = Full(folder);
         string root = Path.GetPathRoot(full) ?? string.Empty;
         if (string.Equals(full.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
@@ -30,6 +30,12 @@ public sealed class LocalFiles : IFileSide
 
         return Path.GetDirectoryName(full) is { Length: > 0 } parent ? parent : string.Empty;
     }
+
+    /// <summary>
+    /// A pane's folder in full. With a <c>~</c> in it, as in <c>Z:\~snapshot</c>, it is taken as it is, a whole path
+    /// already: GetFullPath would ask the drive for a long name, on the window's thread.
+    /// </summary>
+    internal static string Full(string folder) => folder.Contains('~', StringComparison.Ordinal) ? folder : Path.GetFullPath(folder);
 
     public string Join(string folder, string name) => folder.Length == 0 ? name : Path.Combine(folder, name);
 

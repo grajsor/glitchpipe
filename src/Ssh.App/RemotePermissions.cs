@@ -130,7 +130,7 @@ internal sealed class RemotePermissions(
                 List<Target> children = [];
                 try
                 {
-                    children = await ListAsync(channel, target.Path).ConfigureAwait(false);
+                    children = await ListAsync(channel, target).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (IsFailure(ex))
                 {
@@ -164,10 +164,10 @@ internal sealed class RemotePermissions(
     }
 
     /// <summary>A folder's names but for the links and the files nothing would change in.</summary>
-    private async Task<List<Target>> ListAsync(ISftpClient channel, string folder)
+    private async Task<List<Target>> ListAsync(ISftpClient channel, Target folder)
     {
         var children = new List<Target>();
-        await foreach (ISftpFile child in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
+        await foreach (ISftpFile child in RemoteFiles.NamesAsync(channel, folder.Path, stop).ConfigureAwait(false))
         {
             if (child.IsSymbolicLink ||
                 (child.IsRegularFile && change.ReachInside(folder: false) == 0))
@@ -175,7 +175,7 @@ internal sealed class RemotePermissions(
                 continue;
             }
 
-            children.Add(new Target(folder == "/" ? "/" + child.Name : folder + "/" + child.Name, child.Name, child.IsDirectory));
+            children.Add(new Target(folder.Path == "/" ? "/" + child.Name : folder.Path + "/" + child.Name, $"{folder.Name}/{child.Name}", child.IsDirectory));
         }
 
         return children;
@@ -234,6 +234,6 @@ internal sealed class RemotePermissions(
         (found.GroupCanRead ? 0x20 : 0) | (found.GroupCanWrite ? 0x10 : 0) | (found.GroupCanExecute ? 0x8 : 0) |
         (found.OthersCanRead ? 0x4 : 0) | (found.OthersCanWrite ? 0x2 : 0) | (found.OthersCanExecute ? 0x1 : 0);
 
-    /// <summary>A name to change; <c>Folder</c> is the listing's word, and only decides what runs side by side.</summary>
+    /// <summary>A name to change, one in a folder with the folders before it; <c>Folder</c> is the listing's word, and only decides what runs side by side.</summary>
     internal sealed record Target(string Path, string Name, bool Folder);
 }

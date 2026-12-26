@@ -943,7 +943,8 @@ public sealed partial class LiveTests
                         TimeSpan.FromSeconds(120));
                     Assert.AreEqual(1, copy.Copied, copy.Summary);
                     CopyProgress resumed = await first.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                    Assert.IsTrue(resumed.Done >= partLength, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
+                    // It goes on 1 MiB before the last byte the server confirmed; one from the start would have some 260,000 here.
+                    Assert.IsTrue(resumed.Done >= partLength - 1_500_000, $"it continued: the first event had {resumed.Done} bytes, the part {partLength}");
                     Assert.IsTrue(
                         resumeRelay.ToUpstream < 5000000,
                         $"only the rest of the file went up: {resumeRelay.ToUpstream} bytes for a 5,000,000-byte file after a {partLength}-byte part");
@@ -1177,7 +1178,7 @@ public sealed partial class LiveTests
                     Assert.AreEqual("ok", File.ReadAllText(Path.Combine(target, "pack", "ok.txt")), "the good file is there");
                     string[] skipped = report.Skipped.Select(problem => problem.Name).Order(StringComparer.Ordinal).ToArray();
                     Assert.AreEqual(
-                        string.Join("|", new[] { escapedName, absoluteName }.Order(StringComparer.Ordinal)),
+                        string.Join("|", new[] { $"pack/{escapedName}", $"pack/{absoluteName}" }.Order(StringComparer.Ordinal)),
                         string.Join("|", skipped),
                         report.Summary);
                     Assert.IsTrue(report.Skipped.All(problem => problem.Reason.Contains("Windows cannot hold", StringComparison.Ordinal)), report.Summary);
@@ -1247,7 +1248,7 @@ public sealed partial class LiveTests
                         TimeSpan.FromSeconds(30));
                     Assert.AreEqual(2, report.Copied, report.Summary);
                     Assert.AreEqual(1, report.Failed.Count, report.Summary);
-                    Assert.AreEqual("b.txt", report.Failed[0].Name, report.Summary);
+                    Assert.AreEqual("pack/b.txt", report.Failed[0].Name, report.Summary);
                     Assert.AreEqual("a", File.ReadAllText(Path.Combine(target, "pack", "a.txt")), "the file before the failure");
                     Assert.AreEqual("c", File.ReadAllText(Path.Combine(target, "pack", "c.txt")), "the file after it");
                     Assert.IsFalse(File.Exists(Path.Combine(target, "pack", "b.txt")), "the refused file is not there");

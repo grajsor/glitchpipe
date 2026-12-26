@@ -194,6 +194,12 @@ public static class FileWords
     }
 
     /// <summary>
+    /// A character that takes no room or looks like none: two names that differ only in one look alike. Not U+200C and
+    /// U+200D, which Persian names and joined emoji need.
+    /// </summary>
+    private static bool IsUnseen(char c) => c is '\u200B' or '\u2060' or '\uFEFF' or '\u00AD' or '\u3164';
+
+    /// <summary>
     /// Whether <paramref name="c"/> is a direction mark: the bidi overrides and
     /// the line and paragraph separators that reorder what is read next (V10).
     /// </summary>
@@ -210,8 +216,8 @@ public static class FileWords
     }
 
     /// <summary>
-    /// Control characters and direction marks are shown, never obeyed: <c>\x1B</c>,
-    /// <c>\u202E</c>.
+    /// Control characters, direction marks and characters nobody sees are shown, never obeyed: <c>\x1B</c>,
+    /// <c>\u202E</c>, <c>\u200B</c>.
     /// </summary>
     public static string Visible(string text)
     {
@@ -223,7 +229,7 @@ public static class FileWords
             {
                 builder.Append("\\x").Append(((int)character).ToString("X2", CultureInfo.InvariantCulture));
             }
-            else if (IsDirectionMark(character))
+            else if (IsDirectionMark(character) || IsUnseen(character))
             {
                 builder.Append("\\u").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
             }
@@ -236,6 +242,11 @@ public static class FileWords
         return builder.ToString();
     }
 
+    /// <summary>What Windows' refusal of a name is called; a copy that knows more says that instead.</summary>
+    internal const string NoSuchName = "Windows takes no such name";
+
+    internal const string PathTooLong = "the path is too long";
+
     /// <summary>What .NET says, without the path it puts between quotes, and what Windows says, each with the words for it here.</summary>
     private static readonly Dictionary<string, string> ShortReasons = MakeShortReasons();
 
@@ -245,7 +256,6 @@ public static class FileWords
         const string NotAllowed = "Windows does not allow it";
         const string OpenElsewhere = "it is open in another program";
         const string AlreadyThere = "already there";
-        const string TooLong = "the path is too long";
         const string NetworkNotThere = "the network name is not there";
         const string NetworkGone = "the network name is gone";
         const string NoAnswer = "the network does not answer";
@@ -260,16 +270,17 @@ public static class FileWords
             ["The process cannot access the file because it is being used by another process"] = OpenElsewhere,
             ["The file already exists"] = AlreadyThere,
             ["Cannot create because a file or directory with the same name already exists"] = AlreadyThere,
-            ["The path is too long, or a component of the specified path is too long"] = TooLong,
+            ["The path is too long, or a component of the specified path is too long"] = PathTooLong,
+            ["Client not connected"] = "connection lost",
         };
 
         // Windows' own sentences are in its language, so they are asked of it by their numbers (winerror.h).
         foreach ((int error, string words) in new[]
         {
             (2, NotThere), (3, NotThere), (15, NotThere), (5, NotAllowed), (32, OpenElsewhere), (33, OpenElsewhere),
-            (80, AlreadyThere), (183, AlreadyThere), (206, TooLong), (19, "the disk is write-protected"), (21, "the drive is not ready"),
+            (80, AlreadyThere), (183, AlreadyThere), (206, PathTooLong), (19, "the disk is write-protected"), (21, "the drive is not ready"),
             (39, Full), (112, Full), (53, NetworkNotThere), (67, NetworkNotThere), (55, NetworkGone), (64, NetworkGone),
-            (59, NoAnswer), (121, NoAnswer), (1231, NoAnswer), (123, "Windows takes no such name"), (267, "it is not a folder"),
+            (59, NoAnswer), (121, NoAnswer), (1231, NoAnswer), (123, NoSuchName), (267, "it is not a folder"),
         })
         {
             reasons[Marshal.GetPInvokeErrorMessage(error).Trim().TrimEnd('.')] = words;

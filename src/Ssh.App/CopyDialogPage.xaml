@@ -30,6 +30,7 @@
                            Style="{StaticResource FieldWarning}"
                            Margin="0,2,0,0"
                            Visibility="Collapsed"
+                           automation:AutomationProperties.LiveSetting="Polite"
                            automation:AutomationProperties.AutomationId="CopyDialogProblem" />
             </StackPanel>
         </DockPanel>

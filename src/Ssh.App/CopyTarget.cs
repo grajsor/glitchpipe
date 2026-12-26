@@ -111,7 +111,8 @@ public static class CopyTarget
     {
         if (side is LocalFiles)
         {
-            return Directory.Exists(path);
+            // Not on the caller's thread, which may be the window's: a network drive that is gone takes many seconds.
+            return await Task.Run(() => Directory.Exists(path)).ConfigureAwait(false);
         }
 
         return side is RemoteFiles remote && await remote.IsFolderAsync(path).ConfigureAwait(false);

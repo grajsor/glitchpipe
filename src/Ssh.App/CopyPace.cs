@@ -12,14 +12,25 @@ public sealed class CopyPace
     public const int Least = 64 * 1024;
     public const int Most = 4 * 1024 * 1024;
 
+    /// <summary>What a copy begins with.</summary>
+    private const int First = 128 * 1024;
+
     private static readonly TimeSpan Slow = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>For so many ms at the least and slow all the same: then the line itself has become slower.</summary>
+    private const int Slower = 2000;
 
     /// <summary>What <see cref="PerSecond"/> looks at, in ms.</summary>
     private const int Window = 5000;
 
     private readonly object _gate = new();
-    private int _limit = 128 * 1024;
+    private int _limit = First;
     private TimeSpan? _fastest;
+
+    /// <summary>The fastest of the slow answers since <see cref="_leastSince"/>, when the limit came down to <see cref="Least"/>.</summary>
+    private TimeSpan? _fastestAtLeast;
+
+    private long _leastSince;
     private long _since = Environment.TickCount64;
     private long _came;
     private double _before;
@@ -77,6 +88,7 @@ public sealed class CopyPace
 
             if (answer > _fastest.Value + Slow)
             {
+                LearnAtLeast(answer);
                 _limit = Math.Max(Least, _limit / 2);
             }
             else
@@ -86,19 +98,51 @@ public sealed class CopyPace
         }
     }
 
-    /// <summary>Pings every 100 ms until the token stops: one loop per copy or drag.</summary>
-    public void Start(Func<Task<TimeSpan>> ping, CancellationToken stop)
+    /// <summary>
+    /// A slow answer. The copy's own bytes are what it waited behind, unless there are as few of them as there can be and
+    /// the answers stay slow: then the line has become slower, and the copy would crawl to its end for nothing. Only the
+    /// least is measured so, or the lag that the copy makes itself would become the normal, step by step.
+    /// </summary>
+    private void LearnAtLeast(TimeSpan answer)
+    {
+        long now = Environment.TickCount64;
+        if (_limit > Least)
+        {
+            _leastSince = now;
+            _fastestAtLeast = null;
+        }
+        else if (_fastestAtLeast is not { } fastest)
+        {
+            // It may have waited behind what was sent under the higher limit: the next one tells.
+            _fastestAtLeast = answer;
+        }
+        else
+        {
+            _fastestAtLeast = answer < fastest ? answer : fastest;
+            if (now - _leastSince > Slower)
+            {
+                _fastest = _fastestAtLeast;
+                _fastestAtLeast = null;
+                _leastSince = now;
+            }
+        }
+    }
+
+    /// <summary>A copy begins, maybe over another line: how fast the last one's was says nothing about now.</summary>
+    public void Forget()
     {
         lock (_gate)
         {
-            // How fast the line was at the last copy says nothing about now.
+            _limit = First;
+            _fastest = null;
             _since = Environment.TickCount64;
             _came = 0;
             _before = 0;
         }
-
-        _ = LoopAsync(ping, stop);
     }
+
+    /// <summary>Pings every 100 ms until the token stops: one loop per copy or drag.</summary>
+    public void Start(Func<Task<TimeSpan>> ping, CancellationToken stop) => _ = LoopAsync(ping, stop);
 
     private async Task LoopAsync(Func<Task<TimeSpan>> ping, CancellationToken stop)
     {

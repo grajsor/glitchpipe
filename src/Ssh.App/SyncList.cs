@@ -135,6 +135,7 @@ internal sealed class SyncList(
         return new CopyItem(direction, from.Folder, entry, to.Folder, name, Overwrite: to.Entry is not null)
         {
             Seen = new SeenThere(to.Entry, inside),
+            Within = Within(from),
         };
     }
 
@@ -143,5 +144,13 @@ internal sealed class SyncList(
         new(part.Side.Local ? CopyDirection.ToServer : CopyDirection.ToHere, part.Folder, part.Entry!, string.Empty, Work: FileWork.Delete)
         {
             Seen = new SeenThere(part.Entry, inside),
+            Within = Within(part),
         };
+
+    /// <summary>The folders before the name, as the line shows them.</summary>
+    private static string Within(SyncPart part)
+    {
+        char separator = part.Side.Local ? '\\' : '/';
+        return part.Shown[..(part.Shown.TrimEnd(separator).LastIndexOf(separator) + 1)];
+    }
 }

@@ -282,13 +282,13 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// The entry for a name in a folder, or null when the server has no such
     /// file: what an edit compares the server's copy against (PLAN.md 7.1).
     /// </summary>
-    public async Task<FileEntry?> FindAsync(string folder, string name)
+    public async Task<FileEntry?> FindAsync(string folder, string name, CancellationToken stop = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         SftpFileAttributes attributes;
         try
         {
-            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(Join(folder, name), CancellationToken.None)).ConfigureAwait(false);
+            attributes = await AskAsync(browsing => browsing.GetAttributesAsync(Join(folder, name), stop), stop: stop).ConfigureAwait(false);
         }
         catch (SftpPathNotFoundException)
         {
@@ -328,7 +328,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>
-    /// A selected link: its target's kind, size and time. A link to a folder, or
+    /// A selected link: its target's kind, size, time and permissions. A link to a folder, or
     /// to anything that is not a regular file, is skipped instead of followed.
     /// A copy asks on its <paramref name="own"/> channel.
     /// </summary>
@@ -374,6 +374,10 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             Kind = FileKind.File,
             Size = (long)attributes.Size,
             Changed = attributes.LastWriteTimeUtc,
+
+            // The file's: a link's own are open to everybody, and a save can give them to a file that it puts back.
+            Details = Details(attributes),
+            Permissions = Permissions(attributes),
         }, target);
     }
 
@@ -443,6 +447,18 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Why a name the server lists is not there when it is asked for: bytes that are no UTF-8 are read as U+FFFD, and that is
+    /// what goes back. A name can also hold that sign itself, and have gone since.
+    /// </summary>
+    internal const string NotFoundByName = "the server does not find it by the name shown, which may not be its real one";
+
+    /// <inheritdoc cref="NotFoundByName"/>
+    internal static bool IsNotFoundByName(Exception ex, string name) => ex is SftpPathNotFoundException && name.Contains('\uFFFD');
+
+    /// <summary>What the server said to a request for a name it lists, in words that help where its own do not.</summary>
+    internal static string WhyNot(string name, Exception ex) => IsNotFoundByName(ex, name) ? NotFoundByName : ex.Message;
+
     public async Task RenameAsync(string folder, string name, string newName)
     {
         if (!ServerName(newName))
@@ -467,7 +483,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
         catch (SshException ex)
         {
-            throw new IOException(OneLine(ex.Message), ex);
+            throw new IOException(OneLine(WhyNot(name, ex)), ex);
         }
     }
 
@@ -570,7 +586,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     private static string Details(SftpFileAttributes attributes) =>
         $"{Permissions(attributes)} {attributes.UserId.ToString(System.Globalization.CultureInfo.InvariantCulture)} {attributes.GroupId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
 
-    private static string Permissions(SftpFileAttributes attributes) =>
+    internal static string Permissions(SftpFileAttributes attributes) =>
         $"{(attributes.OwnerCanRead ? 'r' : '-')}{(attributes.OwnerCanWrite ? 'w' : '-')}{(attributes.OwnerCanExecute ? 'x' : '-')}" +
         $"{(attributes.GroupCanRead ? 'r' : '-')}{(attributes.GroupCanWrite ? 'w' : '-')}{(attributes.GroupCanExecute ? 'x' : '-')}" +
         $"{(attributes.OthersCanRead ? 'r' : '-')}{(attributes.OthersCanWrite ? 'w' : '-')}{(attributes.OthersCanExecute ? 'x' : '-')}";

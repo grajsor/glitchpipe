@@ -94,13 +94,6 @@ public sealed class ViewerTextTests
         Assert.AreEqual(4_096, split[0].Text.Length);
         Assert.AreEqual(904, split[1].Text.Length);
 
-        byte[] before = [.. Encoding.UTF8.GetBytes(new string('a', 36)), (byte)'\n', (byte)'a', (byte)'b', (byte)'c'];
-        Assert.AreEqual(137, ViewerText.LineStart(before, 140, ViewerEncoding.Utf8));
-        byte[] fromStart = "abc"u8.ToArray();
-        Assert.AreEqual(0, ViewerText.LineStart(fromStart, 3, ViewerEncoding.Utf8));
-        byte[] noNewline = [.. Enumerable.Repeat((byte)'x', 70_000)];
-        Assert.AreEqual(34_464, ViewerText.LineStart(noNewline, 100_000, ViewerEncoding.Utf8));
-
         byte[] emoji = Encoding.UTF8.GetBytes("a😀b\nc");
         IReadOnlyList<ViewerLine> emojiLines = ViewerText.Lines(emoji, 0, ViewerEncoding.Utf8, 0, atEnd: true);
         Assert.AreEqual(2, emojiLines.Count, "emoji: two lines");

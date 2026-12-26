@@ -30,6 +30,7 @@
                                Grid.Column="1"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"
+                               automation:AutomationProperties.LiveSetting="Polite"
                                automation:AutomationProperties.AutomationId="FilesProgress" />
                     <TextBlock x:Name="Detail"
                                Grid.Column="2"

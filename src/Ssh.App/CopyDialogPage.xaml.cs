@@ -104,6 +104,7 @@ public partial class CopyDialogPage : UserControl
         _checking = false;
         ProblemText.Text = problem ?? string.Empty;
         ProblemText.Visibility = (problem ?? string.Empty).Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Live.Announce(ProblemText);
         UpdateStart();
         if ((problem ?? string.Empty).Length > 0)
         {
@@ -122,6 +123,7 @@ public partial class CopyDialogPage : UserControl
 
         _checking = true;
         ProblemText.Visibility = Visibility.Collapsed;
+        Live.Announce(ProblemText, routine: true);
         UpdateStart();
         StartRequested?.Invoke(ToField.Text);
     }

@@ -79,7 +79,7 @@ public static class SafeFile
         }
     }
 
-    private static bool IsReadOnly(string path)
+    internal static bool IsReadOnly(string path)
     {
         try
         {

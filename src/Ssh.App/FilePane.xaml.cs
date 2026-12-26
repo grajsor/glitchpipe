@@ -53,9 +53,15 @@ public partial class FilePane : UserControl
     private FileRow[] _dragSelected = [];
     private string _dragFolder = string.Empty;
 
+    /// <summary>The row the left button went down on, and its folder: a second press opens it only when it is on the same one.</summary>
+    private (string Folder, string Name)? _pressed;
+
     // This PC's folder is watched; a change reads it again at most every 500 ms (PLAN.md 7.1).
     private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private FolderWatcher? _watcher;
+
+    /// <summary>The folder shown, when Windows has said that it cannot watch it.</summary>
+    private string? _unwatched;
 
     /// <summary>The pane the watcher reports to: it changes when the panes swap.</summary>
     private StrongBox<FilePane>? _watchedBy;
@@ -196,6 +202,8 @@ public partial class FilePane : UserControl
         string name = Side is LocalFiles ? "this PC" : Side is RemoteFiles remote ? remote.Name : RemoteName;
         SideText.Text = name;
         AutomationProperties.SetName(SideLabel, $"side: {name}");
+        AutomationProperties.SetName(List, $"files on {name}");
+        AutomationProperties.SetName(PathField, $"path on {name}");
     }
 
     /// <summary>
@@ -351,7 +359,16 @@ public partial class FilePane : UserControl
                 // Read again and found as it was (a watcher's spurious change, a
                 // tab shown again): the rows, selection and keyboard stay put.
                 // A watcher an error ended is made again (review F097).
+                HasOldRows = false;
                 Watch();
+                return null;
+            }
+
+            if (same && _selectAfter is null && KeepsRows)
+            {
+                // Not under the user's hand: the press or the menu is for a row that is there. The timer reads it again.
+                HasOldRows = true;
+                StartChanged();
                 return null;
             }
 
@@ -425,7 +442,12 @@ public partial class FilePane : UserControl
         }
     }
 
-    public async Task ReloadAsync()
+    /// <summary>The newest re-read, for whoever must have its rows: one it overtakes ends at once, with the rows there were.</summary>
+    internal Task NewestReload { get; private set; } = Task.CompletedTask;
+
+    public Task ReloadAsync() => NewestReload = ReadAgainAsync();
+
+    private async Task ReadAgainAsync()
     {
         if (_opening)
         {
@@ -486,7 +508,13 @@ public partial class FilePane : UserControl
     /// </summary>
     private void Watch()
     {
-        if (_stopped || Side is not LocalFiles ||
+        if (Side is not LocalFiles || !string.Equals(_unwatched, Folder, StringComparison.OrdinalIgnoreCase))
+        {
+            // Another place, which may be watched: when this one is shown again it is tried again.
+            _unwatched = null;
+        }
+
+        if (_stopped || Side is not LocalFiles || _unwatched is not null ||
             (_watcher is not null && string.Equals(_watcher.Path, Folder, StringComparison.OrdinalIgnoreCase)))
         {
             return;
@@ -512,6 +540,12 @@ public partial class FilePane : UserControl
                 {
                     pane._watcher = null;
                     ended.Dispose();
+                    if (ended.Refused)
+                    {
+                        // Nothing has changed there, and the next watcher would end the same way.
+                        pane._unwatched = ended.Path;
+                        return;
+                    }
                 }
 
                 pane.StartChanged();
@@ -565,14 +599,20 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // Not under the user's hands: a folder on its way, a pressed row or a drag,
-        // the path being typed, a name being typed. The timer tries again.
-        if (_opening || Reloading || HoldsRow || PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
+        // Not under the user's hands: a folder on its way, a pressed row or a drag, the row
+        // menu, the path being typed, a name being typed. The timer tries again.
+        if (_opening || Reloading || KeepsRows || PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
         {
             return;
         }
 
         _changed.Stop();
+        if (Side is RemoteFiles { IsConnected: false })
+        {
+            // The connection went meanwhile, and the line says so: once it is back every pane is read again.
+            return;
+        }
+
         await ReloadAsync().ConfigureAwait(true);
     }
 
@@ -637,6 +677,7 @@ public partial class FilePane : UserControl
     private void Build(IReadOnlyList<FileEntry> entries, bool sameFolder)
     {
         EndMark();
+        HasOldRows = false;
         _builtSide = Side;
         _builtSort = _sort;
         _builtDescending = _descending;
@@ -1130,6 +1171,11 @@ public partial class FilePane : UserControl
     private void List_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         FileRow? row = RowAt(e.OriginalSource);
+        if (e.ClickCount == 1)
+        {
+            _pressed = row is null ? null : (Folder, row.Entry.Name);
+        }
+
         _dragRow = row is { IsUp: false } ? row : null;
         _dragFolder = Folder;
         _dragStart = _dragRow is not null && Keyboard.Modifiers == ModifierKeys.None ? e.GetPosition(List) : null;
@@ -1781,8 +1827,8 @@ public partial class FilePane : UserControl
 
     private async void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        // WPF raises this for two quick right clicks too.
-        if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row)
+        // WPF raises this for two quick right clicks too, and when the rows moved between the two presses.
+        if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row && _pressed == (Folder, row.Entry.Name))
         {
             // This press opens the row: moved on, it drags none and selects none.
             _dragStart = null;

@@ -112,7 +112,8 @@ public partial class RenamePage : UserControl
         }
     }
 
-    internal string NameNow(int file) => _rows[file].File.Name;
+    /// <summary>The files as they are known now, by the names they have.</summary>
+    internal List<FileEntry> FilesNow => [.. _rows.Select(row => row.File)];
 
     private RenameFields ReadFields() => new()
     {
@@ -162,14 +163,14 @@ public partial class RenamePage : UserControl
     internal void Take(IReadOnlyList<Renaming> all)
     {
         _settled = true;
+
+        // Read again only before the next time. An undo can start from another name than the row's (ToUndo): that one is gone too.
+        _folder = [.. _folder.Except(all.Select(one => one.From)).Except(all.Select(one => _rows[one.File].File.Name)), .. all.Select(one => one.Now)];
         var tried = all.ToDictionary(one => one.File);
         for (int i = 0; i < _rows.Count; i++)
         {
             _rows[i].Take(tried.GetValueOrDefault(i));
         }
-
-        // Read again only before the next time.
-        _folder = [.. _folder.Except(all.Select(one => one.From)), .. all.Select(one => one.Now)];
     }
 
     /// <summary>It is over. A line says what came of it, wrong from a place on; none: the names cannot be given, and the list says why.</summary>
@@ -251,6 +252,9 @@ public partial class RenamePage : UserControl
         }
     }
 
+    /// <summary>What was begun last: the next one starts when it has ended.</summary>
+    private Task _begun = Task.CompletedTask;
+
     /// <summary>In the background, as there may be thousands; what was begun for an older text comes to nothing.</summary>
     private async Task WorkOutAsync()
     {
@@ -261,9 +265,20 @@ public partial class RenamePage : UserControl
         IReadOnlyCollection<string> folder = _folder;
         RenameFields fields = ReadFields();
         NewNames names;
+        Task before = _begun;
+
+        // One at a time: a slow expression can only be stopped between two names, and each letter typed would keep one
+        // more core busy. Without the token here, or one that never starts would let the next one pass the one that runs.
+        Task<NewNames> begun = Task.Run(async () =>
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            working.Token.ThrowIfCancellationRequested();
+            return NewNames.WorkOut(files, folder, fields, _local, working.Token);
+        });
+        _begun = begun;
         try
         {
-            names = await Task.Run(() => NewNames.WorkOut(files, folder, fields, _local, working.Token), working.Token).ConfigureAwait(true);
+            names = await begun.ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -673,7 +688,7 @@ public partial class RenamePage : UserControl
                 _row = new FilePane.FileRow(File with { Name = tried.Now }, up: false, local, DateTime.Now);
             }
 
-            Show(tried is null || tried.Now == tried.To
+            Show(tried is null || (tried.Now == tried.To && tried.Problem.Length == 0)
                 ? new NewName(File.Name, [], Stays: true, string.Empty)
                 : new NewName(tried.To, wanted?.Text == tried.To ? wanted.New : [], Stays: false, tried.Problem));
         }

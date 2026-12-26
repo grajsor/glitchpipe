@@ -25,6 +25,9 @@ public partial class FileView
     /// <summary>The user asked to compare and has no answer yet: what gets a sign is marked then.</summary>
     private bool _markCompared;
 
+    /// <summary>The user asked to compare, and both folders are being read again first.</summary>
+    private bool _readingToCompare;
+
     private void InitCompare()
     {
         LeftPane.RowsBuilt += _ => FollowCompare();
@@ -33,10 +36,13 @@ public partial class FileView
         Compared.SynchroniseRequested += OpenSynchronise;
     }
 
-    /// <summary>Compares the folders shown, marks what is missing, newer or different, and says why.</summary>
-    private void Compare()
+    /// <summary>
+    /// Reads both folders again, as nobody tells what changed on the server; then compares the
+    /// folders shown, marks what is missing, newer or different, and says why.
+    /// </summary>
+    private async Task CompareAsync()
     {
-        if (_disposed || LeftPane.HoldsRow || RightPane.HoldsRow)
+        if (_disposed || _readingToCompare || LeftPane.HoldsRow || RightPane.HoldsRow)
         {
             return;
         }
@@ -47,7 +53,42 @@ public partial class FileView
             return;
         }
 
-        _compared = (PlaceOf(LeftPane), PlaceOf(RightPane));
+        FolderPlace left = PlaceOf(LeftPane);
+        FolderPlace right = PlaceOf(RightPane);
+        ShowStatus("comparing…", "Dim");
+        string reading = StatusLine.Text;
+        _readingToCompare = true;
+        try
+        {
+            await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
+
+            // A copy that ended meanwhile, or Ctrl+R, reads them anew: that is waited for, once.
+            await Task.WhenAll(LeftPane.NewestReload, RightPane.NewestReload).ConfigureAwait(true);
+        }
+        finally
+        {
+            _readingToCompare = false;
+            if (!_disposed && StatusLine.Text == reading)
+            {
+                UpdateStatus();
+            }
+        }
+
+        if (_disposed || LeftPane.KeepsRows || RightPane.KeepsRows || LeftPane.HasOldRows || RightPane.HasOldRows ||
+            !LeftPane.Shows(left.Local, left.Folder) || !RightPane.Shows(right.Local, right.Folder) ||
+            LeftPane.LastFailure is not null || RightPane.LastFailure is not null)
+        {
+            // The user has gone on to something else, or a folder could not be read, which the line says.
+            return;
+        }
+
+        if (CompareProblem() is { } since)
+        {
+            ShowStatus(since, "Warn");
+            return;
+        }
+
+        _compared = (left, right);
         StopComparing();
         _answers = new CompareAnswers();
         _markCompared = true;
@@ -241,8 +282,8 @@ public partial class FileView
             Compared.Announce(onlyNews: !first);
         }
 
-        // A row under a mouse button is being marked or dragged by the user right now.
-        if (first && !LeftPane.HoldsRow && !RightPane.HoldsRow)
+        // A row under a mouse button is being marked or dragged by the user right now, and an open row menu is for what is marked.
+        if (first && !LeftPane.KeepsRows && !RightPane.KeepsRows)
         {
             LeftPane.MarkSigned();
             RightPane.MarkSigned();

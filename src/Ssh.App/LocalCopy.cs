@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
 namespace Ssh.App;
@@ -16,6 +17,7 @@ internal static class LocalCopy
     private const uint MoveFileReplaceExisting = 0x00000001;
     private const int ErrorNotSameDevice = 17;
     private const int ErrorAccessDenied = 5;
+    private const int ErrorSharingViolation = 32;
     private const int ErrorInsufficientBuffer = 122;
     private const uint DaclInformation = 0x4;
     private const int HResultInvalidFunction = unchecked((int)0x80070001);
@@ -24,6 +26,7 @@ internal static class LocalCopy
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
     private const uint CreateFileFlagOpenReparsePoint = 0x00200000;
     private const int FileAttributeTagInfo = 9;
+    private const int FileBasicInfo = 0;
     private const uint OpenExisting = 3;
     private const uint FileShareReadWriteDelete = 0x1 | 0x2 | 0x4;
     private const uint AccessDelete = 0x00010000;
@@ -173,6 +176,26 @@ internal static class LocalCopy
             SetFileSecurityW(name, DaclInformation, old.Descriptor);
     }
 
+    /// <summary>Whether the file has other access rules than a new one in its folder gets, or nobody can tell: an empty one is made beside it to see.</summary>
+    public static bool HasOwnRules(string path)
+    {
+        try
+        {
+            string beside = Path.Combine(Path.GetDirectoryName(path)!, $"{Guid.NewGuid():N}.shh-part");
+            using var fresh = new FileStream(beside, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
+            byte[]? its = Read(path, out int error);
+            byte[]? folders = Read(beside, out int other);
+            return its is null || folders is null ? error == ErrorAccessDenied || other == ErrorAccessDenied : !SameRules(its, folders);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+
+        static byte[]? Read(string file, out int error) =>
+            ReadRules((byte[] buffer, int size, out int needed) => GetFileSecurityW(Extended(file), DaclInformation, buffer, size, out needed), out error);
+    }
+
     /// <summary>The access list, and whether it takes its folder's rules; Windows' other marks say nothing about who may do what.</summary>
     private static bool SameRules(byte[] left, byte[] right)
     {
@@ -251,6 +274,23 @@ internal static class LocalCopy
             CreateFileFlagBackupSemantics | CreateFileFlagOpenReparsePoint,
             IntPtr.Zero);
         return !handle.IsInvalid;
+    }
+
+    /// <summary>
+    /// Whether a program has the file open, in whatever way, or runs it: when such a file is to be replaced Windows says only
+    /// "access denied". For after that answer, not before: for the moment of the look nobody else can open the file.
+    /// </summary>
+    public static bool IsOpenElsewhere(string path)
+    {
+        using SafeFileHandle alone = CreateFileW(
+            Extended(path),
+            AccessWrite,
+            0,
+            IntPtr.Zero,
+            OpenExisting,
+            CreateFileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        return alone.IsInvalid && Marshal.GetLastWin32Error() == ErrorSharingViolation;
     }
 
     /// <summary>What kind of reparse point the path is; 0 when it is none, or cannot be asked.</summary>
@@ -376,6 +416,15 @@ internal static class LocalCopy
     }
 
     /// <summary>
+    /// When an open file was last changed in any way, by Windows' own time for it: a program that writes into a file and
+    /// puts the old time back does not put this one back. 0 when its drive has none.
+    /// </summary>
+    public static long ChangeTimeOf(Stream file) =>
+        file is FileStream open && GetFileInformationByHandleEx(open.SafeFileHandle, FileBasicInfo, out BasicInfo found, Marshal.SizeOf<BasicInfo>())
+            ? found.ChangeTime
+            : 0;
+
+    /// <summary>
     /// A long path in Windows' extended form, as .NET's own file calls make it: without it
     /// a path over 260 characters fails where Windows' long-path setting is off.
     /// </summary>
@@ -463,6 +512,20 @@ internal static class LocalCopy
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out AttributeTag found, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BasicInfo
+    {
+        public long CreationTime;
+        public long LastAccessTime;
+        public long LastWriteTime;
+        public long ChangeTime;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out BasicInfo found, int size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandleW(
