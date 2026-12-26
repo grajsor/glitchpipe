@@ -1261,7 +1261,7 @@ public sealed partial class LiveTests
                     var queue = new CopyQueue(new LocalFiles(), files);
                     CopyReport report = await RunCopyAsync(
                         queue,
-                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target)],
+                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target, Overwrite: true)],
                         TimeSpan.FromSeconds(30));
                     Assert.AreEqual(2, report.Copied, report.Summary);
                     Assert.AreEqual(1, report.Failed.Count, report.Summary);
@@ -1269,6 +1269,22 @@ public sealed partial class LiveTests
                     Assert.AreEqual("a", File.ReadAllText(Path.Combine(target, "pack", "a.txt")), "the file before the failure");
                     Assert.AreEqual("c", File.ReadAllText(Path.Combine(target, "pack", "c.txt")), "the file after it");
                     Assert.IsFalse(File.Exists(Path.Combine(target, "pack", "b.txt")), "the refused file is not there");
+
+                    // Try Again asks about a file that has come there meanwhile, although the copy was to replace what is there.
+                    RemoteRun($"chmod 644 '{remote}/pack/b.txt'");
+                    File.WriteAllText(Path.Combine(target, "pack", "b.txt"), "somebody's own");
+                    int asked = 0;
+                    queue.AskExisting = (_, _) =>
+                    {
+                        asked++;
+                        return Task.FromResult(ExistingAnswer.Skip);
+                    };
+                    var again = new TaskCompletionSource<CopyReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queue.Finished += again.SetResult;
+                    queue.AddAgain(report.NotCome);
+                    report = await again.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                    Assert.AreEqual(1, asked, report.Summary);
+                    Assert.AreEqual("somebody's own", File.ReadAllText(Path.Combine(target, "pack", "b.txt")), "it is not replaced on the old choice");
                 }
             }
         }
