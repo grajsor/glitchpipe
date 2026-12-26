@@ -83,6 +83,15 @@ public partial class MainWindow : Window, ITabDragSink
     private static string? _updateFailed = UpdateSwap.TakeFailure();
     private bool _sendToAll;
     private LastWindowsFile? _reopenAfterCrash;
+
+    /// <summary>
+    /// What the last run left and this one has not opened: a notice is still up, or the saved sessions cannot be read. It
+    /// stays in the record, behind the windows that are open (PLAN.md 3.6).
+    /// </summary>
+    private static LastWindowsFile? s_toReopen;
+
+    /// <summary>The start could not read the saved sessions: it goes on after <c>Use Backup</c>.</summary>
+    private bool _startWaitsForSessions;
     private static bool s_tabsRecordable;
     private static bool s_startGone;
     private bool _openingOverlay;
@@ -185,6 +194,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.LocalEditRequested += EditLocalProgram;
         _drawerContent.LocalProgramPicked += PickLocalProgram;
         _drawerContent.SessionsChanged += RefreshColours;
+        _drawerContent.BackupUsed += GoOnWithStart;
         _drawerContent.NewSessionRequested += NewSessionHere;
         _drawerContent.SettingsRequested += () => OpenSettings();
         _drawerContent.ImportRequested += OpenImport;
@@ -390,7 +400,7 @@ public partial class MainWindow : Window, ITabDragSink
     private void OpenDrawerLauncher(SessionView view)
     {
         _drawerContent.Reload();
-        if (!_drawerContent.HasSessions)
+        if (!_drawerContent.HasSessionsOrReason)
         {
             // Deferred: a tab never shown before has not been laid out yet.
             Dispatcher.BeginInvoke(DispatcherPriority.Input, view.FocusTarget);
@@ -987,47 +997,52 @@ public partial class MainWindow : Window, ITabDragSink
 
     private async Task OpenStartupTabsCoreAsync()
     {
+        LastWindowsFile recorded = _reopenAfterCrash ??
+            (AppSettings.Current.ReopenTabs ? LastTabs.ReadAll() : LastWindowsFile.Empty);
+        SavedSessionLoadResult loadedSessions = SavedSessionStore.Shared.Read();
+        bool waits = loadedSessions.Error is not null && recorded.NamesSessions;
+        s_toReopen = waits || AnyOpenable(recorded, loadedSessions.Sessions) ? recorded : null;
         if (_commandTargets.Count > 0)
         {
             await WaitForNoticesAsync();
+            _reopenAfterCrash = waits ? null : s_toReopen;
             await OpenCommandTargetsAsync();
-            if (_reopenAfterCrash is { } crashTabs)
+            if (_reopenAfterCrash is { } tabs)
             {
-                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                IAppTab? asked = _active;
+                await RestoreWindowsAsync(tabs.Without(OpenRecords()), loadedSessions.Sessions, [], front: asked);
             }
 
             return;
         }
 
-        if (StartupCommand is { NewConnection: true })
+        if (StartupCommand is { NewConnection: true } or { OpenDrawer: true })
         {
             await WaitForNoticesAsync();
-            OpenNewConnection(null);
-            if (_reopenAfterCrash is { } crashTabs)
+            var built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task restored = Task.CompletedTask;
+            if (!waits && s_toReopen is { } tabs)
             {
-                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
+                restored = RestoreWindowsAsync(tabs, loadedSessions.Sessions, [], built: built);
+                await built.Task;
             }
 
+            if (StartupCommand is { NewConnection: true })
+            {
+                OpenNewConnection(null);
+            }
+            else
+            {
+                OpenLauncherOrDialog();
+            }
+
+            await restored;
             return;
         }
 
-        if (StartupCommand is { OpenDrawer: true })
-        {
-            await WaitForNoticesAsync();
-            OpenLauncherOrDialog();
-            if (_reopenAfterCrash is { } crashTabs)
-            {
-                await RestoreWindowsAsync(crashTabs, SavedSessionStore.Shared.Read().Sessions, []);
-            }
-
-            return;
-        }
-
-        SavedSessionLoadResult loadedSessions = SavedSessionStore.Shared.Read();
         List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loadedSessions.Sessions)];
-        LastWindowsFile recorded = _reopenAfterCrash ??
-            (AppSettings.Current.ReopenTabs ? LastTabs.ReadAll() : LastWindowsFile.Empty);
-        if (startup.Count == 0 && !AnyOpenable(recorded, loadedSessions.Sessions))
+        _startWaitsForSessions = loadedSessions.Error is not null;
+        if (waits || (startup.Count == 0 && s_toReopen is null))
         {
             await WaitForNoticesAsync();
             if (Tabs.Count == 0)
@@ -1039,7 +1054,37 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         await RestoreWindowsAsync(recorded, loadedSessions.Sessions, startup);
+        if (_startWaitsForSessions && Tabs.Count > 0)
+        {
+            OpenLauncherOrDialog(); // the typed targets are back; this says why the rest is not
+        }
     }
+
+    /// <summary><c>Use Backup</c> after a start that could not read the saved sessions: what that start could not open.</summary>
+    private void GoOnWithStart()
+    {
+        if (!_startWaitsForSessions)
+        {
+            return;
+        }
+
+        _startWaitsForSessions = false;
+        SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
+        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
+        LastWindowsFile recorded = (s_toReopen ?? LastWindowsFile.Empty).Without(OpenRecords());
+        if (startup.Count > 0 || AnyOpenable(recorded, loaded.Sessions))
+        {
+            _ = RestoreWindowsAsync(recorded, loaded.Sessions, startup, front: _active);
+        }
+        else
+        {
+            s_toReopen = null;
+            RecordTabs();
+        }
+    }
+
+    /// <summary>The tabs that are open now, as the record names them.</summary>
+    private static IEnumerable<LastTab> OpenRecords() => AppWindows.All.SelectMany(window => window.CurrentRecord().Tabs);
 
     /// <summary>The crash notice's openable rule plus the local tab: a session that still exists, a typed target, or local.</summary>
     internal static bool IsOpenable(LastTab tab, IReadOnlyList<SavedSession> sessions, bool includeLocal)
@@ -1067,7 +1112,14 @@ public partial class MainWindow : Window, ITabDragSink
     /// entry into an open window of its own, builds in reading order and all
     /// connects together; the window active last is brought forward at the end.
     /// </summary>
-    private async Task RestoreWindowsAsync(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions, IReadOnlyList<SavedSession> startup)
+    /// <param name="front">The tab that keeps the keyboard, whatever the record says.</param>
+    /// <param name="built">Done once every tab is there, before the connects.</param>
+    private async Task RestoreWindowsAsync(
+        LastWindowsFile recorded,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> startup,
+        IAppTab? front = null,
+        TaskCompletionSource? built = null)
     {
         var reopened = new List<(string Name, SessionView View)>();
         var starts = new Dictionary<SessionView, Task>();
@@ -1190,6 +1242,12 @@ public partial class MainWindow : Window, ITabDragSink
                 active = startupWindow;
             }
 
+            if (front is not null && AppWindows.Holding(front) is { } holder)
+            {
+                holder.SelectTab(front);
+                active = holder;
+            }
+
             // Activate, not BringForward: its Focus() would take the keyboard from
             // the terminal a startup connect has just focused (gate 759).
             if (!ReferenceEquals(active, this) || openedOwnWindows)
@@ -1205,8 +1263,10 @@ public partial class MainWindow : Window, ITabDragSink
             // Every restored tab exists now: recording starts here, not after
             // every connect and its questions, which may wait for good (review F026).
             // A second start's tab in the middle would keep a terminal from loading.
+            s_toReopen = null;
             s_tabsRecordable = true;
             _startupBegun.TrySetResult();
+            built?.TrySetResult();
         }
 
         await Task.WhenAll(openings);
@@ -1561,12 +1621,12 @@ public partial class MainWindow : Window, ITabDragSink
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
         if (CloseQuestions.ForLayout(connected, copies, layout.Name, edits) is { } question)
         {
-            Action open = edits > 0 ? () => _ = OpenLayoutWithSaveAsync(layout) : () => _ = OpenLayoutAsync(layout);
             Ask(new Question
             {
                 Text = question.Text,
                 Action = question.Action,
-                OnYes = open,
+                // Looked at again: an editor may have saved while the question was up.
+                OnYes = () => _ = OpenFileViews().Any(view => view.HasUnsentEdits) ? OpenLayoutWithSaveAsync(layout) : OpenLayoutAsync(layout),
                 Source = QuestionSource.User,
                 More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
                     ? [new QuestionChoice("Open Without Saving", () => _ = OpenLayoutWithoutSavingAsync(layout))]
@@ -1671,6 +1731,13 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private async Task OpenLayoutAsync(SavedLayout layout)
     {
+        SavedSessionLoadResult saved = SavedSessionStore.Shared.Read();
+        if (saved.Error is not null && layout.Tabs.Tabs.Any(tab => tab.Session.Length > 0))
+        {
+            OpenLauncherOrDialog(); // the drawer says why
+            return;
+        }
+
         foreach (IAppTab tab in Tabs.ToArray())
         {
             RemoveTab(tab);
@@ -1679,7 +1746,7 @@ public partial class MainWindow : Window, ITabDragSink
         CloseDrawer();
         int created = await OpenRecordedTabsAsync(
             layout.Tabs,
-            SavedSessionStore.Shared.Read().Sessions,
+            saved.Sessions,
             [],
             fromLayout: true);
         if (created == 0)
@@ -2213,9 +2280,18 @@ public partial class MainWindow : Window, ITabDragSink
 
         MainWindow? last = AppWindows.LastAmong(included);
         int active = last is null ? 0 : Math.Max(0, included.IndexOf(last));
-        LastTabs.WriteLater(new LastWindowsFile(
-            [.. included.Select(window => new LastWindow(window.CurrentRecord(), window.NormalPlacement))],
-            active));
+        List<LastWindow> windows = [.. included.Select(window => new LastWindow(window.CurrentRecord(), window.NormalPlacement))];
+        if (s_toReopen is { } left)
+        {
+            if (windows.TrueForAll(window => window.Tabs.Tabs.Count == 0))
+            {
+                (windows, active) = ([], left.Active);
+            }
+
+            windows.AddRange(left.Windows);
+        }
+
+        LastTabs.WriteLater(new LastWindowsFile(windows, active));
     }
 
     /// <summary>
@@ -2297,7 +2373,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         ShowEmptyState();
         _drawerContent.Reload();
-        if (_drawerContent.HasSessions)
+        if (_drawerContent.HasSessionsOrReason)
         {
             LeaveFullScreen();
             OpenDrawer(newTab);
@@ -4027,7 +4103,7 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
-    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, bool overModal = false) =>
+    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, bool overModal = false, Action? onShown = null) =>
         Enqueue(new Question
         {
             Text = question,
@@ -4037,6 +4113,7 @@ public partial class MainWindow : Window, ITabDragSink
             Tab = near,
             Source = QuestionSource.App,
             AllowOverModal = overModal,
+            OnShown = onShown,
         });
 
     /// <summary>
@@ -4627,6 +4704,12 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
+        if (!choice.Answers)
+        {
+            choice.Run();
+            return;
+        }
+
         _cardAnswered = answered;
         _cardAnsweredAt = Environment.TickCount64;
         _questions.Finish();
@@ -5181,12 +5264,12 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        UnsentEditStore.Told(edits);
-        string text = edits.Count == 1
-            ? "1 edit was not saved to the server"
-            : $"{edits.Count} edits were not saved to the server";
-        string copy = edits[0].Copy;
-        AskNotice(text, "Open Folder", () => ExplorerOpener.SelectFile(copy));
+        // Told only once it is on screen: another notice may stand before it, and the app may end first.
+        AskNotice(
+            UnsentEditStore.NoticeText(edits),
+            "Open Folder",
+            () => ExplorerOpener.SelectFile(UnsentEditStore.FileToShow(edits)),
+            onShown: () => UnsentEditStore.Told(edits));
     }
 
     /// <summary>
@@ -5255,17 +5338,6 @@ public partial class MainWindow : Window, ITabDragSink
             return;
         }
 
-        _crashNoticed = name;
-        try
-        {
-            WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
-            WindowPlacement.Save(current with { CrashNoticed = name });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A notice is not worth failing the start for.
-        }
-
         // With reopenTabs, or after an update that did not take, the tabs come back by themselves.
         LastWindowsFile recorded = AppSettings.Current.ReopenTabs || _reopenAfterCrash is not null ? LastWindowsFile.Empty : LastTabs.ReadAll();
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
@@ -5275,7 +5347,9 @@ public partial class MainWindow : Window, ITabDragSink
         for (int index = 0; index < recorded.Windows.Count; index++)
         {
             LastWindow window = recorded.Windows[index];
-            LastTab[] openable = [.. window.Tabs.Tabs.Where(tab => IsOpenable(tab, loaded.Sessions, includeLocal: true))];
+            // While the saved sessions cannot be read, nobody knows which of them are gone: Reopen waits for them.
+            LastTab[] openable = [.. window.Tabs.Tabs.Where(tab =>
+                IsOpenable(tab, loaded.Sessions, includeLocal: true) || (loaded.Error is not null && tab.Session.Length > 0))];
             if (openable.Length == 0)
             {
                 continue;
@@ -5297,19 +5371,44 @@ public partial class MainWindow : Window, ITabDragSink
             AskNotice(
                 $"the last session ended with an error · report in {report}",
                 "Open Folder",
-                () => ExplorerOpener.SelectFile(report));
+                () => ExplorerOpener.SelectFile(report),
+                onShown: Noticed);
             return;
         }
 
+        s_toReopen = recorded;
         Ask(new Question
         {
             Text = CrashNotice.Text(report, total),
             Action = CrashNotice.ReopenLabel(total),
             ShowCancel = false,
             Source = QuestionSource.App,
-            More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report))],
-            OnYes = () => _reopenAfterCrash = new LastWindowsFile(kept, active),
+            More = [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report), Answers: false)],
+            OnYes = () =>
+            {
+                _reopenAfterCrash = new LastWindowsFile(kept, active);
+                Noticed();
+            },
+            OnCancel = () =>
+            {
+                s_toReopen = null;
+                Noticed();
+            },
         });
+
+        void Noticed()
+        {
+            _crashNoticed = name;
+            try
+            {
+                WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
+                WindowPlacement.Save(current with { CrashNoticed = name });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A notice is not worth failing the start for.
+            }
+        }
     }
 
     /// <summary>
@@ -5320,7 +5419,7 @@ public partial class MainWindow : Window, ITabDragSink
     private void ShowImportOffer()
     {
         WindowPlacement? placement = WindowPlacement.Load();
-        if (placement?.ImportOffered == true || File.Exists(new SavedSessionStore().FilePath))
+        if (placement?.ImportOffered == true || SavedSessionStore.Shared.Read() is { FileExists: true } or { Error: not null })
         {
             return;
         }

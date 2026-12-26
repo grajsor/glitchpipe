@@ -150,6 +150,36 @@ public sealed record LastWindow(LastTabsFile Tabs, WindowPlacement? Placement);
 public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Active)
 {
     public static LastWindowsFile Empty { get; } = new([], 0);
+
+    /// <summary>Whether a tab of a saved session is in it, which only the saved sessions can open.</summary>
+    public bool NamesSessions => Windows.Any(window => window.Tabs.Tabs.Any(tab => tab.Session.Length > 0));
+
+    /// <summary>Without the tabs that are open already, one entry for each; the others keep their places.</summary>
+    public LastWindowsFile Without(IEnumerable<LastTab> open)
+    {
+        List<LastTab> gone = [.. open];
+        return this with
+        {
+            Windows = [.. Windows.Select(window => window with
+            {
+                Tabs = window.Tabs with { Tabs = [.. window.Tabs.Tabs.Select(Left)] },
+            })],
+        };
+
+        LastTab Left(LastTab tab)
+        {
+            int at = gone.FindIndex(one => tab.Session.Length > 0
+                ? string.Equals(one.Session, tab.Session, StringComparison.OrdinalIgnoreCase)
+                : tab.Target.Length > 0 && string.Equals(one.Target, tab.Target, StringComparison.OrdinalIgnoreCase));
+            if (at < 0)
+            {
+                return tab;
+            }
+
+            gone.RemoveAt(at);
+            return LastTab.Missing;
+        }
+    }
 }
 
 /// <summary>
@@ -176,18 +206,24 @@ public static class LastTabs
     /// <summary>The recorded windows; a missing or unreadable file is nothing.</summary>
     public static LastWindowsFile ReadAll()
     {
-        try
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
         {
-            if (!File.Exists(FilePath) || new FileInfo(FilePath).Length > 64 * 1024)
+            try
+            {
+                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= 64 * 1024
+                    ? Parse(File.ReadAllText(FilePath))
+                    : LastWindowsFile.Empty;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.Elapsed < SafeFile.HeldFileWait)
+            {
+                // A backup or a virus scanner has it for a moment.
+                Thread.Sleep(50);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
                 return LastWindowsFile.Empty;
             }
-
-            return Parse(File.ReadAllText(FilePath));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return LastWindowsFile.Empty;
         }
     }
 

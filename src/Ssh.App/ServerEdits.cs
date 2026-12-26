@@ -279,6 +279,9 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     private static bool IsSameFolder(string realFolder, Edit edit) =>
         string.Equals(realFolder, edit.RealFolder, CopyQueue.ServerPathCase(realFolder));
 
+    /// <summary>The start's list of edits that are only here, for the user to read.</summary>
+    internal const string NotSavedList = "not saved.txt";
+
     /// <summary>
     /// Deletes edit folders older than <paramref name="age"/>, except one that
     /// holds a copy in <paramref name="keep"/> (an unsent edit the next start
@@ -294,6 +297,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
             }
 
             DateTime cutoff = DateTime.UtcNow - age;
+            string list = Path.Combine(root, NotSavedList);
+            if (File.Exists(list) && File.GetLastWriteTimeUtc(list) < cutoff)
+            {
+                File.Delete(list);
+            }
+
             foreach (string folder in Directory.EnumerateDirectories(root))
             {
                 try

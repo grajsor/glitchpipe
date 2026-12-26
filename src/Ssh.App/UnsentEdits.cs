@@ -132,6 +132,40 @@ public static class UnsentEditStore
         }
     }
 
+    /// <summary>What the start's notice says: how many, and the first three by name.</summary>
+    public static string NoticeText(IReadOnlyList<UnsentEdit> edits)
+    {
+        string text = edits.Count == 1
+            ? "1 edit was not saved to the server"
+            : $"{edits.Count} edits were not saved to the server";
+        IEnumerable<string> names = edits.Take(3).Select(edit => FileWords.Visible($"{Path.GetFileName(edit.Copy)} on {edit.Host}"));
+        return $"{text}: {string.Join(", ", names)}{(edits.Count > 3 ? $" and {edits.Count - 3} more" : string.Empty)}";
+    }
+
+    /// <summary>
+    /// What <c>Open Folder</c> selects: the one copy, or a list of them all, as their folders' names say nothing. The list
+    /// is made anew each time, and goes with the old copies (<see cref="ServerEdits.CleanOld"/>).
+    /// </summary>
+    public static string FileToShow(IReadOnlyList<UnsentEdit> edits)
+    {
+        if (edits.Count > 1)
+        {
+            string list = Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList);
+            try
+            {
+                SafeFile.WriteAllText(list, string.Concat(edits.Select(edit =>
+                    $"{FileWords.Visible($"{edit.Host}:{edit.ServerPath}")}{Environment.NewLine}    {edit.Copy}{Environment.NewLine}{Environment.NewLine}")));
+                return list;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+            {
+                // Then the first copy.
+            }
+        }
+
+        return edits[0].Copy;
+    }
+
     private static bool IsCopy(UnsentEdit listed, string copy) => string.Equals(listed.Copy, copy, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>

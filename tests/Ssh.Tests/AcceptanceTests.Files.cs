@@ -1551,7 +1551,7 @@ public sealed partial class AcceptanceTests
                 ["SSH_EDIT_DIR"] = edits,
             });
             await AppDriver.WaitAsync(() => reopened.IsShown("ConfirmText"), Short, "the logoff notice");
-            Assert.AreEqual("2 edits were not saved to the server", reopened.Text("ConfirmText"), "logoff adds its unsent edit to the one Close Without Saving listed");
+            StringAssert.StartsWith(reopened.Text("ConfirmText"), "2 edits were not saved to the server: ", "logoff adds its unsent edit to the one Close Without Saving listed");
             await reopened.KeyAsync(0x1B);
             await AppDriver.WaitAsync(() => !reopened.IsShown("ConfirmText"), Short, "the logoff notice is dismissed");
             Assert.IsFalse(File.Exists(unsentList), "the list is gone after it is shown");

@@ -2498,6 +2498,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog") { SkipsHeldKey = true }; // Enter may have opened it
         dialog.Cancelled += OnDialogCancelled;
         _dialog = dialog;
+        if (_savedReadOnly)
+        {
+            ShowMessage($"saved sessions could not be read · {_savedError}", "Bad"); // why Save is off
+        }
+
         dialog.ShowOver();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -2914,7 +2919,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _savedReadOnly = result.Error is not null;
         _savedError = result.Error ?? string.Empty;
-
         string folder = FormFolder.Text;
         FormFolder.ItemsSource = result.Folders;
         FormFolder.Text = folder;

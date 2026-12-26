@@ -782,6 +782,14 @@ longer open (a deleted session) leaves its place empty, and a crash's reopen
 With the setting off the file is still kept but only one window is opened,
 beside the own windows of startup sessions (7.2).
 
+**Nothing in the record is lost before it is opened.** A start with a target, `--new` or `--drawer` skips the startup
+sessions, not the last tabs: they come back too, to the right of the target's tab, which keeps the keyboard, or under
+the form or the drawer; a tab that the target opened already is left out. Until the recorded tabs are
+open (a notice is still up, the crash notice is not answered, or the saved sessions cannot be read) they stay in
+`tabs.json` behind the windows that are open. When the saved sessions cannot be read at the start (4.1), no recorded
+tab of a saved session can open: the drawer opens and says why, and after `Use Backup` the start goes on where it stopped,
+with the startup sessions and the recorded tabs. A held `tabs.json` or `sessions.json` is waited for up to a second.
+
 Every `ConnectionInfo` the app makes sets SSH.NET's `MaxSessions` to 100: its
 default of 10 makes the 11th channel wait for ever, while the server's own
 refusal should decide (7.1).
@@ -1593,7 +1601,10 @@ lists only when the file changed.
 Before every save the file as it was is copied to `sessions.json.bak`, inside
 the save's lock and only if that file loaded. A file that does not load offers
 `Use Backup` in the drawer when the backup loads: the bad file is kept as
-`sessions.json.bad` and the backup becomes the file. While the file does not
+`sessions.json.bad` and the backup becomes the file, with no moment without one. A file that is gone while a backup with
+sessions in it is there counts as one that does not load (`sessions.json is gone · its backup is still there`): it is never taken for an empty
+list, whose next two saves would replace the backup too. Without saved sessions to show, the drawer opens with the reason, not the
+connection form; the form says it as well, since its `Save` is off. A layout is not opened, and closes nothing, while its sessions cannot be read. While the file does not
 load, a save from the connection form, the drawer or Settings' Startup is
 refused: the form and the drawer say `sessions.json could not be read · fix it
 or use the backup`, and Settings names the load error (`sessions could not be
@@ -3848,9 +3859,9 @@ or the window open. It keeps the local copy, lists the edit in
 Before any failure only the save action and `Cancel` are offered. Logoff cannot
 ask: the unsent edits stay, and their list (host, server path, local copy) is
 written to `unsent-edits.json` beside the copies, after any the run already
-listed; the next start says `1 edit was not saved to the server` (or `<N> edits
-were not saved to the server`) with `Open Folder`, and deletes the list once
-shown; from then each copy is kept for another week, however old it is. A crash
+listed; the next start says `1 edit was not saved to the server: nginx.conf on web-1` (or `<N> edits
+were not saved to the server: …`, three of them by name, then `and 4 more`) with `Open Folder`, and deletes the list once the notice was
+on screen. For several edits `Open Folder` shows `not saved.txt` beside the copies: each edit's place on its server and its copy here; from then each copy is kept for another week, however old it is. A crash
 lists them the same way before the app ends. A save that failed or was cancelled is on the list from that moment until it is
 saved, so that a power cut or Task Manager loses nothing; an edit that is listed by a copy of the app that still
 runs is not told by the start of another one, and stays on the list. Edit copies older than a week are
@@ -4414,11 +4425,14 @@ Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a te
 seam that fails on purpose one second after the window appears. Crash and fault
 reports older than 30 days are moved to the Recycle Bin at start, after the
 crash notice has read them.
+`Open Folder` leaves that notice up, so the tabs can still be reopened, and it counts as told only when it was answered, or, without tabs to reopen, shown.
 
 A Windows logoff or restart closes every window as a confirmed close does: no
 close question, every window's unsent edits are listed for the next start,
 tabs are recorded, `window.json` is saved, and every tab is disposed, so a
-running log gets its stop line. The session end is not cancelled.
+running log gets its stop line. The session end is not cancelled. Windows first asks every program, and any of them can stop it: the app only says yes
+then, and closes when Windows says that the session ends. It asks to be asked after ordinary programs
+(`SetProcessShutdownParameters`), so that an editor's last save of a server file is still seen.
 
 The `SSH_*` test variables (TOOLING.md, "Test isolation and switches")
 are same-user test seams: the app trusts them like its own files, and

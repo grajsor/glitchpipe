@@ -1088,15 +1088,15 @@ public sealed class SavedSessionStore
     public string BadFilePath => FilePath + ".bad";
 
     /// <summary>True when the backup loads with no error.</summary>
-    public bool HasUsableBackup()
-    {
-        if (!File.Exists(BackupFilePath))
-        {
-            return false;
-        }
+    public bool HasUsableBackup() => File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
 
-        return new SavedSessionStore(BackupFilePath).Load().Error is null;
-    }
+    /// <summary>
+    /// The file is not there, and the sessions that were in it are in the backup: something took it away. Taken for an
+    /// empty list, its next two saves would replace the backup too (PLAN.md 4.1).
+    /// </summary>
+    private bool IsGone() =>
+        !File.Exists(FilePath) && File.Exists(BackupFilePath) &&
+        new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
 
     /// <summary>Keeps the unreadable file as .bad and makes the backup the file (PLAN.md 4.1).</summary>
     public void UseBackup()
@@ -1105,10 +1105,12 @@ public sealed class SavedSessionStore
         {
             if (File.Exists(FilePath))
             {
-                File.Move(FilePath, BadFilePath, overwrite: true);
+                MakeWritable(BadFilePath);
+                File.Copy(FilePath, BadFilePath, overwrite: true);
+                MakeWritable(FilePath);
             }
 
-            File.Copy(BackupFilePath, FilePath, overwrite: true);
+            SafeFile.WriteAllText(FilePath, File.ReadAllText(BackupFilePath, Encoding.UTF8));
         }
 
         Load();
@@ -1228,11 +1230,13 @@ public sealed class SavedSessionStore
         // The stamp is taken before the read and is what this load records: a
         // save by another window between the two is then a change this window
         // sees, instead of an old file under a new stamp (V19).
+        WaitWhileHeld();
         FileStamp before = Stamp();
         if (!before.Exists)
         {
-            ResetState(before, error: null);
-            return new SavedSessionLoadResult([], null, FileExists: false);
+            string? gone = IsGone() ? $"{FileName} is gone · its backup is still there" : null;
+            ResetState(before, gone);
+            return new SavedSessionLoadResult([], gone, FileExists: false);
         }
 
         string text;
@@ -1354,6 +1358,51 @@ public sealed class SavedSessionStore
         return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours, Unknown = file.Unknown };
     }
 
+    /// <summary>When a wait for a held file was in vain: whoever reads next does not wait again at once.</summary>
+    private static long s_heldInVain = -HeldInVainMs;
+
+    private const long HeldInVainMs = 5000;
+
+    /// <summary>
+    /// Another program (a backup, a sync client) may hold the file for a moment, or put a new one in its place by taking
+    /// the old one away first.
+    /// </summary>
+    private void WaitWhileHeld()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (IsHeld())
+        {
+            if (watch.Elapsed >= SafeFile.HeldFileWait || Environment.TickCount64 - Interlocked.Read(ref s_heldInVain) < HeldInVainMs)
+            {
+                Interlocked.Exchange(ref s_heldInVain, Environment.TickCount64);
+                return;
+            }
+
+            Thread.Sleep(50);
+        }
+
+        bool IsHeld()
+        {
+            try
+            {
+                using var file = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                return false;
+            }
+            catch (FileNotFoundException)
+            {
+                return IsGone();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+    }
+
     private void ResetState(FileStamp? stamp, string? error)
     {
         _loaded = stamp;
@@ -1380,7 +1429,7 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException($"at most {MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} saved sessions are supported");
         }
 
-        if (_loadError is not null && File.Exists(FilePath))
+        if (_loadError is not null && (File.Exists(FilePath) || IsGone()))
         {
             // The file did not load: writing here would replace every session
             // it still holds with the ones in hand (vetting H-8). Restore and
