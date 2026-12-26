@@ -19,12 +19,17 @@ public sealed record SshConfigHost(
 {
     public bool IsValid => Refusal is null;
 
+    /// <summary>With a method other than key there is no <see cref="IdentityFile"/>.</summary>
+    public SavedSessionAuth Auth { get; init; } = SavedSessionAuth.Key;
     public IReadOnlyList<string> Forwards { get; init; } = [];
     public int? KeepAlive { get; init; }
-    public bool Compression { get; init; }
+    public bool? Compression { get; init; }
     public bool ForwardAgent { get; init; }
     public bool ForwardX11 { get; init; }
     public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
+
+    /// <summary>The settings that have no place in a session, as written; <see cref="Notes"/> names those not every host has.</summary>
+    public IReadOnlyList<string> NotImported { get; init; } = [];
 }
 
 public sealed record SshConfigResult(
@@ -39,6 +44,38 @@ public static class SshConfig
 {
     private const int MaxIncludeDepth = 16;
     private static readonly string LocalUser = Environment.UserName;
+
+    /// <summary>
+    /// The settings that change a connection and have no place in a session, each
+    /// with the value that changes nothing: another one is named in a note.
+    /// </summary>
+    private static readonly Dictionary<string, string> NotImported = new(StringComparer.Ordinal)
+    {
+        ["addressfamily"] = "any",
+        ["bindaddress"] = string.Empty,
+        ["bindinterface"] = string.Empty,
+        ["canonicalizehostname"] = "no",
+        ["ciphers"] = string.Empty,
+        ["clearallforwardings"] = "no",
+        ["gatewayports"] = "no",
+        ["gssapiauthentication"] = "no", // unless it became the login
+        ["gssapidelegatecredentials"] = "no",
+        ["hostbasedauthentication"] = "no",
+        ["hostkeyalgorithms"] = string.Empty,
+        ["hostkeyalias"] = string.Empty,
+        ["identityagent"] = "SSH_AUTH_SOCK",
+        ["kexalgorithms"] = string.Empty,
+        ["knownhostscommand"] = "none",
+        ["macs"] = string.Empty,
+        ["permitlocalcommand"] = "no",
+        ["pkcs11provider"] = "none",
+        ["pubkeyacceptedalgorithms"] = string.Empty,
+        ["pubkeyacceptedkeytypes"] = string.Empty,
+        ["remotecommand"] = "none",
+        ["sendenv"] = string.Empty,
+        ["sessiontype"] = "default",
+        ["tunnel"] = "no",
+    };
 
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -61,20 +98,23 @@ public static class SshConfig
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string baseDirectory = Path.Combine(home, ".ssh");
         var includeNotes = new List<string>();
-        List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes, new IncludeBudget());
-        SshConfigResult parsed = ChainImports(ParseLines(lines, home));
-        return parsed with { Notes = [.. includeNotes, .. parsed.Notes] };
+        var budget = new IncludeBudget();
+        List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes, budget);
+        SshConfigResult parsed = ParseLines(lines, home);
+
+        // Not when the reading was cut short: there may be hosts in the rest.
+        string[] empty = parsed.Hosts.Count == 0 && !budget.Spent ? ["no hosts in ~/.ssh/config"] : [];
+        return parsed with { Notes = [.. includeNotes, .. parsed.Notes, .. empty] };
     }
 
     /// <summary>ProxyJump a,b becomes jump b when every hop's own ProxyJump names the one before it.</summary>
-    private static SshConfigResult ChainImports(SshConfigResult parsed)
+    private static void ChainImports(List<SshConfigHost> hosts)
     {
-        List<SshConfigHost> hosts = [.. parsed.Hosts];
         for (int i = 0; i < hosts.Count; i++)
         {
             SshConfigHost host = hosts[i];
             string raw = host.ProxyJumpRaw.Trim();
-            if (raw.Length == 0 || raw.Equals("none", StringComparison.OrdinalIgnoreCase))
+            if (raw.Length == 0)
             {
                 continue;
             }
@@ -86,12 +126,13 @@ public static class SshConfig
             }
 
             bool valid = aliases.All(IsPlainAlias) &&
-                hosts.FirstOrDefault(candidate => candidate.Name.Equals(aliases[0], StringComparison.OrdinalIgnoreCase)) is { } first &&
+                Named(aliases[0]) is { } first &&
                 first.ProxyJumpRaw.Trim().Length == 0;
             for (int at = 1; valid && at < aliases.Length; at++)
             {
-                valid = hosts.FirstOrDefault(candidate => candidate.Name.Equals(aliases[at], StringComparison.OrdinalIgnoreCase)) is { } hop &&
-                    hop.ProxyJumpRaw.Trim().Equals(aliases[at - 1], StringComparison.OrdinalIgnoreCase);
+                // The same host, however it is spelled: two names may differ only in case.
+                valid = Named(aliases[at]) is { } hop &&
+                    Named(hop.ProxyJumpRaw.Trim()) is { } before && before.Name == Named(aliases[at - 1])!.Name;
             }
 
             string oldNote = $"ProxyJump {raw} is not imported (one saved session only)";
@@ -112,7 +153,57 @@ public static class SshConfig
             }
         }
 
-        return parsed with { Hosts = hosts };
+        SshConfigHost? Named(string alias) =>
+            hosts.FirstOrDefault(candidate => candidate.Name.Equals(alias, StringComparison.Ordinal)) ??
+            hosts.FirstOrDefault(candidate => candidate.Name.Equals(alias, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The app's names have no case, ssh's have: of two that differ in nothing
+    /// else the later gets a free name, or is left out when it is the same
+    /// session. A jump host is the one of its exact spelling.
+    /// </summary>
+    private static List<SshConfigHost> WithoutCaseTwins(List<SshConfigHost> hosts)
+    {
+        var names = new HashSet<string>(hosts.Select(host => host.Name), StringComparer.OrdinalIgnoreCase);
+        if (names.Count == hosts.Count)
+        {
+            return hosts;
+        }
+
+        var earlier = new Dictionary<string, List<SshConfigHost>>(StringComparer.OrdinalIgnoreCase);
+        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var result = new List<SshConfigHost>(hosts.Count);
+        foreach (SshConfigHost host in hosts)
+        {
+            if (!earlier.TryGetValue(host.Name, out List<SshConfigHost>? twins))
+            {
+                earlier[host.Name] = [host];
+                result.Add(host);
+                continue;
+            }
+
+            if (twins.FirstOrDefault(twin => SessionOf(twin) == SessionOf(host)) is { } same)
+            {
+                renamed[host.Name] = renamed.GetValueOrDefault(same.Name, same.Name);
+                continue;
+            }
+
+            string name = SavedSession.UniqueName(host.Name, names.Contains);
+            _ = names.Add(name);
+            renamed[host.Name] = name;
+            twins.Add(host);
+            result.Add(host with { Name = name, Notes = [$"imported as '{name}'", .. host.Notes] });
+        }
+
+        return [.. result.Select(host => host with { Jump = renamed.GetValueOrDefault(host.Jump, host.Jump) })];
+
+        // Without its name, which is the host too when there is no HostName.
+        static SavedSession SessionOf(SshConfigHost host)
+        {
+            SavedSession session = SessionImport.FromSshConfig(new SshConfigResult([host], [])).Candidates[0].Session;
+            return session with { Name = string.Empty, Host = session.Host.ToUpperInvariant() };
+        }
     }
 
     /// <summary>Marks around an included file's lines; no config line holds a NUL.</summary>
@@ -141,7 +232,7 @@ public static class SshConfig
                     // The including block goes on, after the included ones:
                     // ssh takes a value from the first line that sets it.
                     inMatch = outer.InMatch;
-                    current = outer.Current is null ? null : new Block(outer.Current.Patterns);
+                    current = outer.Current is null ? null : new Block(outer.Current.Patterns, outer.Current.Outer);
                     if (current is not null)
                     {
                         blocks.Add(current);
@@ -165,9 +256,14 @@ public static class SshConfig
             string key = keyword.ToLowerInvariant();
             if (key == "host")
             {
-                inMatch = false;
-                var patterns = Words(value);
-                current = new Block(patterns);
+                // In an included file only as far as the block around the Include goes, as in ssh.
+                (Block? around, inMatch) = including.TryPeek(out (Block? Current, bool InMatch) outer) ? outer : default;
+                if (inMatch)
+                {
+                    continue;
+                }
+
+                current = new Block(Words(value), around);
                 blocks.Add(current);
                 continue;
             }
@@ -185,12 +281,18 @@ public static class SshConfig
                 continue;
             }
 
+            // The way to write ProxyJump before there was one.
+            if (key == "proxycommand" && JumpCommand.Match(value) is { Success: true } jump && IsPlainAlias(jump.Groups[1].Value))
+            {
+                (keyword, value) = ("ProxyJump", jump.Groups[1].Value);
+            }
+
             current ??= AddGlobalBlock(blocks);
-            current.Directives.Add((key, value));
+            current.Directives.Add((keyword, value));
         }
 
         var aliases = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (Block block in blocks)
         {
             foreach (string pattern in block.Patterns)
@@ -201,18 +303,65 @@ public static class SshConfig
                     continue;
                 }
 
-                if (seen.Add(pattern))
+                // Not a name that an included file's block is not for.
+                if (Applies(block, pattern) && seen.Add(pattern))
                 {
                     aliases.Add(pattern);
                 }
             }
         }
 
-        var hosts = aliases.Select(alias => Resolve(alias, blocks, home)).ToArray();
+        bool kerberos = UserIsInDomain();
+        List<SshConfigHost> hosts = [.. aliases.Select(alias => Resolve(alias, blocks, home, kerberos))];
+
+        // ssh needs no Host line for a jump host, a session's jump host has to be a session.
+        var named = new HashSet<string>(aliases, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < hosts.Count; i++)
+        {
+            if (hosts[i].Jump is { Length: > 0 } hop && named.Add(hop))
+            {
+                SshConfigHost added = Resolve(hop, blocks, home, kerberos);
+                hosts.Add(added with { Notes = ["named only as a jump host", .. added.Notes] });
+            }
+        }
+
         var notes = new List<string>();
         if (matchBlocks)
         {
             notes.Add("Match blocks are not imported");
+        }
+
+        ChainImports(hosts);
+        hosts = WithoutCaseTwins(hosts);
+
+        // ssh would try the agent's keys for these; the app asks for the password, and nobody should wonder why.
+        int keyless = hosts.Count(host => host.Refusal is null && host.Auth == SavedSessionAuth.Key && host.IdentityFile.Length == 0);
+        if (keyless > 0 && Session.DefaultKeyFiles().Count == 0)
+        {
+            notes.Add($"no default key in ~/.ssh: {(keyless == 1 ? "1 host that names no key asks" : $"{keyless} hosts that name no key ask")}" +
+                " for the password · to use your SSH agent's keys, pick agent in the session");
+        }
+
+        // What stands for all of them (`Host *`) is said once, not on every row.
+        string[] everywhere = hosts.Count < 2 ? [] : [.. hosts[0].NotImported.Where(name =>
+            hosts.All(host => host.NotImported.Contains(name, StringComparer.OrdinalIgnoreCase)))];
+        if (everywhere.Length > 0)
+        {
+            notes.Add($"not imported, for every host: {string.Join(", ", everywhere)}");
+        }
+
+        for (int i = 0; i < hosts.Count; i++)
+        {
+            string[] left = [.. hosts[i].NotImported.Except(everywhere, StringComparer.OrdinalIgnoreCase)];
+            string[] last =
+            [
+                .. hosts[i].Jump.Length > 0 ? [$"goes through jump host {hosts[i].Jump}"] : Array.Empty<string>(),
+                .. left.Length > 0 ? [$"not imported: {string.Join(", ", left)}"] : Array.Empty<string>(),
+            ];
+            if (last.Length > 0)
+            {
+                hosts[i] = hosts[i] with { Notes = [.. hosts[i].Notes, .. last] };
+            }
         }
 
         return new SshConfigResult(hosts, notes);
@@ -225,13 +374,52 @@ public static class SshConfig
         return global;
     }
 
-    private static SshConfigHost Resolve(string alias, IReadOnlyList<Block> blocks, string home)
+    private static readonly Regex JumpCommand = new(
+        @"^(?:\S*[\\/])?ssh(?:\.exe)?\s+(?:-q\s+)?-W\s+%h:%p\s+([^\s-]\S*)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Whether the Windows user is one of a domain, which Kerberos needs. A local
+    /// account's domain is the PC itself, and a cloud account's no Kerberos realm.
+    /// Windows knows it from the logon; no server is asked.
+    /// </summary>
+    private static bool UserIsInDomain() =>
+        !Environment.UserDomainName.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) &&
+        !Environment.UserDomainName.Equals("AzureAD", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// How ssh would log in, of what the app has, and why when that is not with
+    /// a key (PLAN.md 4.3).
+    /// </summary>
+    private static (SavedSessionAuth Auth, string Why) Login(Dictionary<string, string> values, bool noKey, bool kerberos)
+    {
+        // ssh tries one method after the other, a session has one. A key goes on
+        // to the password by itself, also when there is none, so it covers both
+        // wherever it stands in the list; Kerberos goes on to nothing, so it is
+        // for a host that takes nothing else.
+        string[] order = values.GetValueOrDefault("preferredauthentications", "publickey").Split(',', StringSplitOptions.TrimEntries);
+        bool publicKey = order.Contains("publickey");
+        bool password = order.Contains("password") || order.Contains("keyboard-interactive");
+        if (!publicKey && !password && order.Contains("gssapi-with-mic") && kerberos && IsYes(values.GetValueOrDefault("gssapiauthentication")))
+        {
+            return (SavedSessionAuth.Kerberos, "PreferredAuthentications");
+        }
+
+        return values.GetValueOrDefault("pubkeyauthentication")?.ToUpperInvariant() is "NO" or "FALSE" ? (SavedSessionAuth.Password, "PubkeyAuthentication no")
+            : password && !publicKey ? (SavedSessionAuth.Password, "PreferredAuthentications")
+            : noKey ? (SavedSessionAuth.Password, "IdentityFile none")
+            : (SavedSessionAuth.Key, string.Empty);
+    }
+
+    private static SshConfigHost Resolve(string alias, IReadOnlyList<Block> blocks, string home, bool kerberos)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var notes = new List<string>();
         var forwards = new List<string>();
         var environment = new List<KeyValuePair<string, string>>();
+        var notImported = new List<string>();
         int identityCount = 0;
+        bool noKey = false;
         foreach (Block block in blocks)
         {
             if (!Applies(block, alias))
@@ -239,10 +427,17 @@ public static class SshConfig
                 continue;
             }
 
-            foreach ((string key, string value) in block.Directives)
+            foreach ((string keyword, string value) in block.Directives)
             {
+                string key = keyword.ToLowerInvariant();
                 if (key == "identityfile")
                 {
+                    if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
+                    {
+                        noKey = true;
+                        continue;
+                    }
+
                     if (values.ContainsKey(key))
                     {
                         identityCount++;
@@ -259,29 +454,33 @@ public static class SshConfig
                     continue;
                 }
 
-                if (key == "setenv")
+                // As in ssh, the first line counts: of ProxyJump and ProxyCommand together too.
+                if ((key is "proxyjump" or "proxycommand" && (values.ContainsKey("proxyjump") || values.ContainsKey("proxycommand"))) ||
+                    !values.TryAdd(key, value))
                 {
-                    ImportEnvironment(value, environment, notes);
                     continue;
                 }
 
-                if (!values.ContainsKey(key))
+                if (NotImported.TryGetValue(key, out string? same) && !value.Equals(same, StringComparison.OrdinalIgnoreCase))
                 {
-                    values[key] = value;
+                    notImported.Add(keyword);
                 }
 
                 switch (key)
                 {
+                    case "setenv":
+                        ImportEnvironment(value, environment, notes);
+                        break;
                     case "proxyjump":
                         // Only what one saved session can be: a plain alias.
                         // user@host:port forms and chains stay a note.
-                        if (!IsPlainAlias(values["proxyjump"]) && !values["proxyjump"].Equals("none", StringComparison.OrdinalIgnoreCase))
+                        if (!IsPlainAlias(value))
                         {
-                            AddNote(notes, $"ProxyJump {values["proxyjump"]} is not imported (one saved session only)");
+                            AddNote(notes, $"ProxyJump {value} is not imported (one saved session only)");
                         }
 
                         break;
-                    case "proxycommand":
+                    case "proxycommand" when !value.Equals("none", StringComparison.OrdinalIgnoreCase):
                         AddNote(notes, "ProxyCommand is not run");
                         break;
                     case "certificatefile":
@@ -302,7 +501,8 @@ public static class SshConfig
             }
         }
 
-        string user = values.GetValueOrDefault("user", LocalUser);
+        // `\\` is one backslash to ssh; Words keeps both for the paths.
+        string user = values.GetValueOrDefault("user", LocalUser).Replace(@"\\", @"\", StringComparison.Ordinal);
         string hostName = ExpandHostName(values.GetValueOrDefault("hostname", alias), alias, notes);
         int port = 22;
         string? refusal = null;
@@ -317,10 +517,32 @@ public static class SshConfig
         if (values.TryGetValue("identityfile", out string? identityText))
         {
             identity = ExpandIdentity(identityText, hostName, alias, user, home, notes);
-            if (identityCount > 0)
+        }
+
+        (SavedSessionAuth auth, string why) = Login(values, noKey && identity.Length == 0, kerberos);
+        if (auth != SavedSessionAuth.Key)
+        {
+            notes.Add($"{why}: {SavedSession.AuthName(auth)} auth");
+            if (identity.Length > 0)
             {
-                notes.Add($"{identityCount} more IdentityFile line(s) not imported");
+                notImported.Add("IdentityFile");
+                identity = string.Empty;
             }
+        }
+        else if (identityCount > 0)
+        {
+            notes.Add($"{identityCount} more IdentityFile line(s) not imported");
+        }
+
+        if (auth == SavedSessionAuth.Kerberos)
+        {
+            _ = notImported.RemoveAll(name => name.Equals("GSSAPIAuthentication", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // An empty user is the Windows user too, and a session's may have no space.
+        if (!values.ContainsKey("user") && user.Any(char.IsWhiteSpace))
+        {
+            user = string.Empty;
         }
 
         if (refusal is null)
@@ -331,7 +553,7 @@ public static class SshConfig
                 Host = hostName,
                 Port = port,
                 User = user,
-                Auth = SavedSessionAuth.Key,
+                Auth = auth,
                 KeyPath = identity,
                 Terminal = TerminalTypes.Default,
             };
@@ -341,23 +563,15 @@ public static class SshConfig
             }
         }
 
-        string jump = values.TryGetValue("proxyjump", out string? jumpText) && IsPlainAlias(jumpText) &&
-            !jumpText.Equals("none", StringComparison.OrdinalIgnoreCase) ? jumpText : string.Empty;
-        if (jump.Length > 0)
+        string proxyJumpRaw = values.GetValueOrDefault("proxyjump", string.Empty);
+        if (proxyJumpRaw.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
-            notes.Add($"goes through jump host {jump}");
+            proxyJumpRaw = string.Empty;
         }
 
-        string proxyJumpRaw = values.TryGetValue("proxyjump", out string? rawJump) ? rawJump : string.Empty;
-
-        int? keepAlive = null;
-        if (values.TryGetValue("serveraliveinterval", out string? keepAliveText) &&
-            int.TryParse(keepAliveText, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds))
-        {
-            keepAlive = Math.Min(seconds, AppSettings.MaxKeepAlive);
-        }
-
-        bool compression = IsYes(values.GetValueOrDefault("compression"));
+        string jump = IsPlainAlias(proxyJumpRaw) ? proxyJumpRaw : string.Empty;
+        int? keepAlive = KeepAliveOf(values.GetValueOrDefault("serveraliveinterval", string.Empty));
+        bool? compression = values.TryGetValue("compression", out string? compressionText) ? IsYes(compressionText) : null;
         bool forwardAgent = IsYes(values.GetValueOrDefault("forwardagent"));
         bool forwardX11 = IsYes(values.GetValueOrDefault("forwardx11"));
         if (forwardX11)
@@ -367,6 +581,8 @@ public static class SshConfig
 
         return new SshConfigHost(alias, hostName, port, user, identity, notes, refusal, jump)
         {
+            Auth = auth,
+            NotImported = notImported,
             ProxyJumpRaw = proxyJumpRaw,
             Forwards = forwards,
             KeepAlive = keepAlive,
@@ -379,6 +595,22 @@ public static class SshConfig
 
     private static bool IsYes(string? value) =>
         value?.Trim().ToUpperInvariant() is "YES" or "TRUE" or "ON" or "1";
+
+    /// <summary>ssh's time in seconds (<c>90</c>, <c>1m30s</c>), at most the setting's maximum; null when it is none.</summary>
+    private static int? KeepAliveOf(string text)
+    {
+        Match time = Regex.Match(text, "^(?:([0-9]{1,9})([smhdw]?)){1,5}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        long seconds = time.Groups[1].Captures.Zip(time.Groups[2].Captures, (number, unit) =>
+            long.Parse(number.Value, CultureInfo.InvariantCulture) * unit.Value.ToUpperInvariant() switch
+            {
+                "M" => 60,
+                "H" => 3600,
+                "D" => 86400,
+                "W" => 604800,
+                _ => 1,
+            }).Sum();
+        return time.Success ? (int)Math.Min(seconds, AppSettings.MaxKeepAlive) : null;
+    }
 
     private static void ImportForward(string keyword, string value, List<string> forwards, List<string> notes)
     {
@@ -406,7 +638,12 @@ public static class SshConfig
 
         if (line is not null && PortForward.TryParse(line, out PortForward? forward))
         {
-            forwards.Add(forward.ToString());
+            // An exact repeat could never listen; ssh leaves it out too.
+            if (!forwards.Contains(forward.ToString()))
+            {
+                forwards.Add(forward.ToString());
+            }
+
             return;
         }
 
@@ -429,7 +666,10 @@ public static class SshConfig
                 continue;
             }
 
-            environment.Add(new(name, item));
+            if (!environment.Any(set => set.Key == name))
+            {
+                environment.Add(new(name, item));
+            }
         }
     }
 
@@ -457,7 +697,7 @@ public static class SshConfig
                 port is >= 1 and <= 65535;
         }
 
-        bind = text[..colon];
+        bind = text[..colon] is "*" ? "0.0.0.0" : text[..colon];
         return bind.Length > 0 && !bind.Contains(':', StringComparison.Ordinal) &&
             int.TryParse(text[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
             port is >= 1 and <= 65535;
@@ -508,6 +748,8 @@ public static class SshConfig
         return expanded.Length == 0 ? alias : expanded;
     }
 
+    private static readonly Regex EnvironmentName = new(@"\$\{([^}%]+)\}", RegexOptions.CultureInvariant);
+
     private static string ExpandIdentity(
         string value,
         string hostName,
@@ -523,17 +765,8 @@ public static class SshConfig
             return string.Empty;
         }
 
-        if (expanded.StartsWith("~/", StringComparison.Ordinal) ||
-            expanded.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            expanded = Path.Combine(home, expanded[2..]);
-        }
-        else if (expanded == "~")
-        {
-            expanded = home;
-        }
-
-        return expanded;
+        // The session keeps `~/…` as typed and fills in `%NAME%` when it opens the key.
+        return EnvironmentName.Replace(expanded, "%$1%");
     }
 
     private static bool TryExpand(
@@ -592,6 +825,11 @@ public static class SshConfig
 
     private static bool Applies(Block block, string alias)
     {
+        if (block.Outer is not null && !Applies(block.Outer, alias))
+        {
+            return false;
+        }
+
         if (block.Patterns.Count == 0)
         {
             return true;
@@ -617,12 +855,21 @@ public static class SshConfig
         return matched;
     }
 
+    /// <summary>
+    /// An Include's pattern against a file's or folder's name. As in ssh the case
+    /// counts for a pattern; a plain name is the disk's to find, where it does not.
+    /// </summary>
     private static bool Wildcard(string pattern, string value)
     {
+        if (pattern.IndexOfAny(['*', '?']) < 0)
+        {
+            return pattern.Equals(value, StringComparison.OrdinalIgnoreCase);
+        }
+
         string regex = "^" + Regex.Escape(pattern)
             .Replace("\\*", ".*", StringComparison.Ordinal)
             .Replace("\\?", ".", StringComparison.Ordinal) + "$";
-        return Regex.IsMatch(value, regex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return Regex.IsMatch(value, regex, RegexOptions.CultureInvariant);
     }
 
     private static void AddNote(List<string> notes, string note)
@@ -677,9 +924,10 @@ public static class SshConfig
 
         value = line[split..].TrimStart('=', ' ', '\t').Trim();
 
-        // One word is its unquoted text; several stay as written for the
-        // directives that take several (Host, Include, SetEnv) to split.
-        if (Words(value) is [string only])
+        // One word is its unquoted text; several stay as written. The
+        // directives that take several split the text as written themselves:
+        // a space in quotes must still be in them.
+        if (keyword.ToUpperInvariant() is not ("HOST" or "INCLUDE" or "SETENV") && Words(value) is [string only])
         {
             value = only;
         }
@@ -842,8 +1090,10 @@ public static class SshConfig
 
             lines = File.ReadAllLines(path, Encoding.UTF8);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (depth > 0 && ex is IOException or UnauthorizedAccessException)
         {
+            // The config's own error is the caller's: there is nothing without it.
+            AddNote(notes, $"could not read {FileWords.Visible(path)}");
             return [];
         }
 
@@ -900,14 +1150,7 @@ public static class SshConfig
             yield break;
         }
 
-        string? directory = Path.GetDirectoryName(path);
-        string pattern = Path.GetFileName(path);
-        if (directory is null || !Directory.Exists(directory))
-        {
-            yield break;
-        }
-
-        if (pattern.IndexOfAny(['*', '?']) < 0)
+        if (path.IndexOfAny(['*', '?']) < 0)
         {
             if (File.Exists(path))
             {
@@ -917,25 +1160,63 @@ public static class SshConfig
             yield break;
         }
 
-        foreach (string file in Directory.EnumerateFiles(directory)
-                     .Where(file => Wildcard(pattern, Path.GetFileName(file)))
-                     .OrderBy(file => file, StringComparer.OrdinalIgnoreCase))
+        string pattern = Path.GetFileName(path);
+        var files = new List<string>();
+        foreach (string folder in Folders(Path.GetDirectoryName(path)))
+        {
+            try
+            {
+                files.AddRange(Directory.EnumerateFiles(folder).Where(file => Matches(pattern, file)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AddNote(notes, $"could not read {FileWords.Visible(Path.Combine(folder, pattern))}");
+            }
+        }
+
+        // ssh's order: the first value counts, so it decides which file wins.
+        foreach (string file in files.OrderBy(file => file.Replace('\\', '/'), StringComparer.Ordinal))
         {
             yield return file;
         }
     }
 
-    private sealed class Block(List<string> patterns)
+    /// <summary>As in ssh, <c>*</c> and <c>?</c> do not find a name that starts with a dot.</summary>
+    private static bool Matches(string pattern, string path) =>
+        Path.GetFileName(path) is var name && (pattern.StartsWith('.') || !name.StartsWith('.')) && Wildcard(pattern, name);
+
+    /// <summary>
+    /// The folders a path with <c>*</c> or <c>?</c> in it names. One found by a
+    /// pattern is not a link, which could lead to another computer.
+    /// </summary>
+    private static IEnumerable<string> Folders(string? path)
+    {
+        if (path is null || path.IndexOfAny(['*', '?']) < 0)
+        {
+            return Directory.Exists(path) ? [path] : [];
+        }
+
+        string pattern = Path.GetFileName(path);
+        return Folders(Path.GetDirectoryName(path)).SelectMany(parent => Directory
+            .EnumerateDirectories(parent, "*", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint })
+            .Where(folder => Matches(pattern, folder)));
+    }
+
+    /// <param name="outer">The block around the Include that brought this one: what it is not for, this one is not for either.</param>
+    private sealed class Block(List<string> patterns, Block? outer = null)
     {
         private readonly Dictionary<string, (bool Plain, Regex? Pattern)> _matchers = new(StringComparer.Ordinal);
 
         public List<string> Patterns { get; } = patterns;
 
-        public List<(string Key, string Value)> Directives { get; } = [];
+        public Block? Outer { get; } = outer;
+
+        /// <summary>The keywords as written.</summary>
+        public List<(string Keyword, string Value)> Directives { get; } = [];
 
         /// <summary>
         /// One pattern against one alias: a pattern without <c>*</c> or <c>?</c>
-        /// is a plain case-insensitive compare, the others are compiled once
+        /// is a plain compare, the case counting as in ssh, the others are compiled once
         /// per block (vetting E-2). A big config otherwise builds a regex for
         /// every pattern of every block for every alias.
         /// </summary>
@@ -949,12 +1230,12 @@ public static class SshConfig
                         "^" + Regex.Escape(pattern)
                             .Replace("\\*", ".*", StringComparison.Ordinal)
                             .Replace("\\?", ".", StringComparison.Ordinal) + "$",
-                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
+                        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
                 _matchers[pattern] = matcher;
             }
 
             return matcher.Plain
-                ? string.Equals(pattern, value, StringComparison.OrdinalIgnoreCase)
+                ? string.Equals(pattern, value, StringComparison.Ordinal)
                 : matcher.Pattern!.IsMatch(value);
         }
     }

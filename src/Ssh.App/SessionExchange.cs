@@ -168,9 +168,13 @@ public sealed record SessionExchangeFile(IReadOnlyList<ImportCandidate> Candidat
 public static class SessionExchange
 {
     public const string Format = "shh-sessions";
-    public const int Version = 2;
     public const int ProfileVersion = 4;
+
+    /// <summary>The older version <see cref="Write"/> makes for the tests; an export is a <see cref="ProfileVersion"/>.</summary>
+    public const int Version = 2;
     private const int Pbkdf2ProfileVersion = 3;
+
+    /// <summary>What <see cref="Write"/> takes when a test names no other count.</summary>
     public const int Iterations = 600_000;
     public const int MinPassphrase = 8;
 
@@ -298,7 +302,7 @@ public static class SessionExchange
             var settings = new JsonObject();
             foreach ((string name, JsonNode? value) in export.Settings.ToJsonObject())
             {
-                if (allowed.Contains(name))
+                if (allowed.Contains(name) && !AppSettings.IsEmptyList(name, value))
                 {
                     settings[name] = value?.DeepClone();
                 }
@@ -493,27 +497,7 @@ public static class SessionExchange
                 throw new InvalidDataException($"the export file has more than {SavedSessionStore.MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} sessions");
             }
 
-            foreach (JsonNode? node in sessionsArray)
-            {
-                SavedSessionStore.SessionJson? json;
-                try
-                {
-                    json = node?.Deserialize<SavedSessionStore.SessionJson>(SavedSessionStore.JsonOptions);
-                }
-                catch (JsonException ex)
-                {
-                    throw new InvalidDataException("the export file has an invalid session", ex);
-                }
-
-                if (json is null)
-                {
-                    throw new InvalidDataException("the export file has an invalid session");
-                }
-
-                candidates.Add(SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out string? error)
-                    ? new ImportCandidate(session!.WithUnknownOf(null), [])
-                    : new ImportCandidate(new SavedSession { Name = json.Name ?? string.Empty }, [], error ?? "not a valid session"));
-            }
+            candidates.AddRange(sessionsArray.Select(CandidateOf));
         }
 
         var folderColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -572,6 +556,57 @@ public static class SessionExchange
         };
     }
 
+    /// <summary>One session of a file, read by itself: one that cannot be read is a refused row, with its place and name (PLAN.md 4.3).</summary>
+    private static ImportCandidate CandidateOf(JsonNode? node, int index)
+    {
+        string? reason;
+        try
+        {
+            if (node?.Deserialize<SavedSessionStore.SessionJson>(SavedSessionStore.JsonOptions) is { } json)
+            {
+                if (SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out reason))
+                {
+                    return new ImportCandidate(session!.WithUnknownOf(null), []) { Whole = true };
+                }
+            }
+            else
+            {
+                reason = "not a session";
+            }
+        }
+        catch (JsonException ex)
+        {
+            reason = ex.Path is { Length: > 2 } path
+                ? $"{SessionImport.Shown(path[2..])} is not a value this version reads"
+                : "not a session";
+        }
+        catch (InvalidOperationException)
+        {
+            reason = "it has a text with half a character"; // \ud83d alone: JSON takes it, .NET does not
+        }
+
+        string name = string.Empty;
+        try
+        {
+            if (node?.Deserialize<NameJson>(SavedSessionStore.JsonOptions)?.Name is { ValueKind: JsonValueKind.String } text)
+            {
+                name = text.GetString()!.Trim();
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // It has no name to show; its place says which one it is.
+        }
+
+        return new ImportCandidate(
+            new SavedSession { Name = name }, [], SavedSessionStore.SessionPlace(index + 1, SessionImport.Shown(name)) + reason);
+    }
+
+    private sealed class NameJson
+    {
+        public JsonElement? Name { get; init; }
+    }
+
     private static string PartName(ProfilePart part) => part switch
     {
         ProfilePart.Sessions => "sessions",
@@ -615,13 +650,15 @@ public static class SessionExchange
     private const string Pbkdf2 = "pbkdf2-sha256";
     private const string Argon2id = "argon2id";
 
+    /// <summary>A version 2 file's, for <see cref="Write"/>'s <see cref="Encrypt"/> and the tests.</summary>
     internal static byte[] AssociatedData { get; } = AssociatedDataFor(Version);
 
     /// <summary>Each file version has its own AAD; an older file's secrets keep decrypting.</summary>
     internal static byte[] AssociatedDataFor(int version) => Encoding.UTF8.GetBytes($"{Format}/{version}");
 
     /// <summary>
-    /// The file's text. With <paramref name="passwords"/> (credential target to
+    /// A version 2 file's text. The app writes none any more: this makes the older files the tests read.
+    /// With <paramref name="passwords"/> (credential target to
     /// password) and a <paramref name="passphrase"/>, the passwords go in
     /// <c>secrets</c>, encrypted.
     /// </summary>
@@ -649,7 +686,8 @@ public static class SessionExchange
             Format = Format,
             Version = Version,
             Exported = exported,
-            Sessions = sessions.Select(session => SavedSessionStore.ToSessionJson(session.Normalized())).ToList(),
+            Sessions = new JsonArray([.. sessions.Select(session =>
+                JsonSerializer.SerializeToNode(SavedSessionStore.ToSessionJson(session.Normalized()), SavedSessionStore.JsonOptions))]),
             Secrets = secrets,
         };
         return JsonSerializer.Serialize(file, SavedSessionStore.JsonOptions);
@@ -730,20 +768,7 @@ public static class SessionExchange
             throw new InvalidDataException($"the export file has more than {SavedSessionStore.MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} sessions");
         }
 
-        var candidates = new List<ImportCandidate>(file.Sessions.Count);
-        foreach (SavedSessionStore.SessionJson? json in file.Sessions)
-        {
-            if (json is null)
-            {
-                throw new InvalidDataException("the export file has an invalid session");
-            }
-
-            candidates.Add(SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out string? error)
-                ? new ImportCandidate(session!.WithUnknownOf(null), [])
-                : new ImportCandidate(new SavedSession { Name = json.Name ?? string.Empty }, [], error ?? "not a valid session"));
-        }
-
-        return new SessionExchangeFile(candidates, file.Secrets is null ? null : ParseSecrets(file.Secrets, file.Version, "the passwords in the export file are damaged"), file.Exported)
+        return new SessionExchangeFile([.. file.Sessions.Select(CandidateOf)], file.Secrets is null ? null : ParseSecrets(file.Secrets, file.Version, "the passwords in the export file are damaged"), file.Exported)
         {
             Version = file.Version,
             Parts = file.Secrets is null
@@ -787,6 +812,7 @@ public static class SessionExchange
         }
     }
 
+    /// <summary>A version 2 file's passwords, for <see cref="Write"/> alone.</summary>
     private static SecretsJson Encrypt(IReadOnlyDictionary<string, string> passwords, string passphrase, int iterations, int version = Version)
     {
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
@@ -860,7 +886,7 @@ public static class SessionExchange
         public DateTimeOffset? Exported { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public List<SavedSessionStore.SessionJson>? Sessions { get; init; }
+        public JsonArray? Sessions { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public SecretsJson? Secrets { get; init; }

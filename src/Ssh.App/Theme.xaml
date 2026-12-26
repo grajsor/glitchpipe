@@ -1661,8 +1661,10 @@
         <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
     </Style>
 
-    <Style x:Key="SessionsListItem" TargetType="ListViewItem">
-        <Setter Property="Height" Value="28" />
+    <!-- A SheetRow: its columns, and under them the line about it, when there is one: Warn for what a session does by
+         itself, Bad for a refusal, Dim for the rest. It wraps, so nothing of it is ever out of sight. -->
+    <Style x:Key="SheetRowItem" TargetType="ListViewItem">
+        <Setter Property="MinHeight" Value="28" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource Fg}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -1670,6 +1672,7 @@
         <Setter Property="BorderThickness" Value="0,0,0,1" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="automation:AutomationProperties.Name" Value="{Binding Name}" />
+        <Setter Property="automation:AutomationProperties.HelpText" Value="{Binding Line}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListViewItem">
@@ -1677,11 +1680,38 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
-                        <GridViewRowPresenter
-                            Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
-                            Content="{TemplateBinding Content}" />
+                        <StackPanel>
+                            <GridViewRowPresenter
+                                Height="27"
+                                Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                Content="{TemplateBinding Content}" />
+                            <TextBlock x:Name="About"
+                                       Margin="38,0,8,6"
+                                       FontSize="12"
+                                       Foreground="{StaticResource Dim}"
+                                       TextWrapping="Wrap"><Run x:Name="AboutDoes" Foreground="{StaticResource Warn}" Text="{Binding Does, Mode=OneWay}" /><Run Text="{Binding Notes, Mode=OneWay}" /></TextBlock>
+                        </StackPanel>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Line}" Value="">
+                            <Setter TargetName="About" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <!-- Dim is too faint on RowSel (DESIGNGUIDE 2): SelFg there. -->
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="About" Property="Foreground" Value="{StaticResource SelFg}" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsRefused}" Value="True">
+                            <Setter TargetName="About" Property="Foreground" Value="{StaticResource Bad}" />
+                        </DataTrigger>
+                        <!-- In high contrast the other two cannot be read on it either. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="About" Property="Foreground" Value="{StaticResource SelFg}" />
+                            <Setter TargetName="AboutDoes" Property="Foreground" Value="{StaticResource SelFg}" />
+                        </MultiDataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHover}" />
                         </Trigger>

@@ -1,9 +1,10 @@
-using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace Ssh.App;
@@ -19,8 +20,9 @@ public partial class ExportSheet : UserControl
     private IReadOnlyList<SavedSession> _sessions = [];
     private IReadOnlyDictionary<string, string> _folderColours = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private bool _readOnly;
-    private bool _layoutsAvailable;
+    private IReadOnlyList<SavedLayout>? _layouts;
     private bool _updatingParts;
+    private bool _ticking;
 
     public ExportSheet()
     {
@@ -49,18 +51,23 @@ public partial class ExportSheet : UserControl
         _sessions = loaded.Sessions;
         _folderColours = loaded.FolderColours;
         _readOnly = loaded.Error is not null;
-        _layoutsAvailable = new SavedLayouts().TryRead() is not null;
+        _layouts = new SavedLayouts().TryRead();
         _exportRows.Clear();
         if (!_readOnly)
         {
+            // Asked here once for each name and never at a tick. Credential Manager has no question that leaves the
+            // password out of its answer.
+            var asked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            bool IsSaved(string target) =>
+                asked.TryGetValue(target, out bool saved) ? saved : asked[target] = SavedPasswords.Exists(target);
             foreach (SavedSession session in Sorted(_sessions))
             {
-                var row = new ExportRow(session, _sessions);
+                var row = new ExportRow(session, _sessions, IsSaved);
                 row.PropertyChanged += (_, args) =>
                 {
-                    if (args.PropertyName == nameof(ExportRow.Selected))
+                    if (args.PropertyName == nameof(ExportRow.Selected) && !_ticking)
                     {
-                        UpdateExportState();
+                        RowsTicked(unticked: !row.Selected);
                     }
                 };
                 _exportRows.Add(row);
@@ -135,6 +142,81 @@ public partial class ExportSheet : UserControl
         Result = null;
         Done?.Invoke();
     }
+
+    /// <summary>Ticks or unticks many sessions as one change.</summary>
+    private void Tick(IReadOnlyCollection<SheetRow> rows, bool on)
+    {
+        bool unticked = !on && rows.Any(row => row.Selected);
+        _ticking = true;
+        foreach (SheetRow row in rows)
+        {
+            row.Selected = on;
+        }
+
+        _ticking = false;
+        RowsTicked(unticked);
+    }
+
+    /// <summary>
+    /// A part of the sessions is for somebody else (PLAN.md 4.4): the moment one is unticked under
+    /// <c>everything</c>, only the sessions and their passwords stay ticked.
+    /// </summary>
+    private void RowsTicked(bool unticked)
+    {
+        bool forSomebodyElse = unticked && ExportEverythingCheck.IsChecked == true;
+        if (forSomebodyElse)
+        {
+            _updatingParts = true;
+            foreach (CheckBox box in new[] { ExportEverythingCheck, ExportSettingsPart, ExportKeysPart, ExportCommandsPart, ExportLayoutsPart })
+            {
+                box.IsChecked = false;
+            }
+
+            _updatingParts = false;
+        }
+
+        UpdateExportState();
+        if (forSomebodyElse && !_busy)
+        {
+            Live.Announce(ExportHolds); // boxes elsewhere changed: a screen reader hears what is left
+        }
+    }
+
+    /// <summary>The header's box: ticks all, or unticks all when all are ticked. A screen reader's press raises no Click.</summary>
+    private void ExportAll_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_updatingParts)
+        {
+            Tick(_exportRows, on: SheetTable.StateOf(_exportRows) != true);
+        }
+    }
+
+    private void ExportList_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        IReadOnlyList<SheetRow> rows = SheetTable.RowsForSpace(ExportList, e);
+        if (rows.Count > 0)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+            {
+                Tick(rows, on: !rows[0].Selected);
+            }
+        }
+    }
+
+    /// <summary>The columns share the width: port and auth hold short words, the others grow with the window.</summary>
+    private void ExportList_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // The box, port and auth; the scroll bar; the headings' edges.
+        double room = Math.Max(0, ExportList.ActualWidth - (32 + 60 + 80) - 11 - 4);
+        NameColumn.Width = Math.Floor(room * 0.27);
+        FolderColumn.Width = Math.Floor(room * 0.2);
+        HostColumn.Width = Math.Floor(room * 0.35);
+        UserColumn.Width = Math.Floor(room * 0.18);
+    }
+
+    /// <summary>A cell's tooltip is its whole text: not for one that can be read as it is.</summary>
+    private void Cell_ToolTipOpening(object sender, ToolTipEventArgs e) => e.Handled = sender is TextBlock cell && !FilePane.IsCut(cell);
 
     private void ExportParts_Changed(object sender, RoutedEventArgs e)
     {
@@ -211,6 +293,9 @@ public partial class ExportSheet : UserControl
             return;
         }
 
+        _updatingParts = true;
+        ExportAllCheck.IsChecked = SheetTable.StateOf(_exportRows);
+        _updatingParts = false;
         if (_busy)
         {
             // Encrypting: a row tick must not clear the line or re-enable Export (T67-20).
@@ -226,12 +311,13 @@ public partial class ExportSheet : UserControl
             ExportList.IsEnabled = false;
             ExportPartsRow.IsEnabled = false;
             ExportLeftOutNote.Visibility = Visibility.Collapsed;
+            ShowHolds();
             return;
         }
 
         bool sessionsAvailable = _sessions.Count > 0;
         bool settingsAvailable = AppSettings.LoadNotice is null;
-        bool layoutsAvailable = _layoutsAvailable;
+        bool layoutsAvailable = _layouts is not null;
         bool everything = ExportEverythingCheck.IsChecked == true;
         _updatingParts = true;
         try
@@ -274,19 +360,14 @@ public partial class ExportSheet : UserControl
             _exportRows.Where(row => row.Selected).Select(row => row.Name), StringComparer.OrdinalIgnoreCase);
         foreach (ExportRow row in _exportRows)
         {
-            var notes = new List<string>();
-            if (row.HasPassword)
-            {
-                notes.Add("has saved password");
-            }
-
-            if (row.Selected && row.Session.Jump.Length > 0 && !selectedNames.Contains(row.Session.Jump))
-            {
-                notes.Add($"jump host {row.Session.Jump} not exported");
-            }
-
-            row.Note = string.Join(" · ", notes);
+            row.Say(
+                row.Selected && row.Session.Jump.Length > 0 && !selectedNames.Contains(row.Session.Jump)
+                    ? [$"jump host {row.Session.Jump} not exported{(row.PasswordNamesJump && ExportPasswordsCheck.IsChecked == true ? ", but its address is" : string.Empty)}"]
+                    : [],
+                row.HasPasswords);
         }
+
+        bool holdsSomething = ShowHolds();
 
         int selected = selectedNames.Count;
         string label = profileTicked
@@ -306,8 +387,7 @@ public partial class ExportSheet : UserControl
         }
 
         ExportMessage.Text = problem;
-        bool anyPart = profileTicked || (sessionsTicked && selected > 0);
-        ExportSessionsButton.IsEnabled = anyPart && problem.Length == 0;
+        ExportSessionsButton.IsEnabled = holdsSomething && problem.Length == 0;
 
         string note = "the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself";
         if (sessionsTicked && ExportPasswordsCheck.IsChecked != true)
@@ -320,13 +400,140 @@ public partial class ExportSheet : UserControl
             note += " · settings.json was not read whole: settings, keys and commands are left out";
         }
 
-        if (!_layoutsAvailable)
+        if (_layouts is null)
         {
             note += " · layouts.json could not be read: layouts are left out";
         }
 
         ExportNote.Text = note;
     }
+
+    /// <summary>As many characters as fit on two lines in the smallest window: the interface font is monospace.</summary>
+    private const int TwoLines = 170;
+
+    /// <summary>
+    /// The <c>in the file</c> row (PLAN.md 4.4): what the file will hold for the present ticks. What can hold a
+    /// secret or somebody's name is in <c>Warn</c>. False when that is nothing.
+    /// </summary>
+    private bool ShowHolds()
+    {
+        List<ExportRow> rows = ExportSessionsPart.IsChecked == true ? [.. _exportRows.Where(row => row.Selected)] : [];
+        List<(string Text, bool Careful)> pieces = [];
+        static string Counted(int count, string what) => $"{count} {what}{(count == 1 ? string.Empty : "s")}";
+        void Add(int count, string what, bool careful)
+        {
+            if (count > 0)
+            {
+                pieces.Add((Counted(count, what), careful));
+            }
+        }
+
+        Add(rows.Count, "session", careful: false);
+        if (ExportPasswordsCheck.IsChecked == true)
+        {
+            // Two sessions can have one password, and the file has it once.
+            Add(rows.SelectMany(row => row.Passwords).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "saved password", careful: true);
+        }
+
+        string lines = string.Join(" and ", new[]
+        {
+            rows.Any(row => row.Session.Environment.Length > 0) ? "environment" : string.Empty,
+            rows.Any(row => row.Session.LoginCommands.Length > 0) ? "after-login" : string.Empty,
+        }.Where(kind => kind.Length > 0));
+        if (lines.Length > 0)
+        {
+            int with = rows.Count(row => row.Session.Environment.Length > 0 || row.Session.LoginCommands.Length > 0);
+            pieces.Add(($"{lines} lines of {Counted(with, "session")}, as they are", true));
+        }
+
+        AppSettings settings = AppSettings.Current;
+        Add(rows.Sum(row => row.Commands) + (ExportCommandsPart.IsChecked == true ? CommandsIn(settings.Commands) : 0), "saved command", careful: true);
+        string mine = string.Join(" and ", new[]
+        {
+            ExportSettingsPart.IsChecked == true ? "settings" : string.Empty,
+            ExportKeysPart.IsChecked == true && settings.Keys.Count > 0 ? "keys" : string.Empty,
+        }.Where(part => part.Length > 0));
+        if (mine.Length > 0)
+        {
+            pieces.Add(("your " + mine, false));
+        }
+
+        string? tip = null;
+        if (ExportLayoutsPart.IsChecked == true && _layouts is { Count: > 0 } layouts)
+        {
+            string naming = NamingOthers(layouts, rows);
+            string[] names = [.. layouts.Select(layout => SessionImport.Shown(layout.Name))];
+            int room = TwoLines - pieces.Sum(piece => piece.Text.Length + 3);
+            int shown = Math.Min(3, names.Length);
+            while (shown > 0 && Layouts(shown).Length > room)
+            {
+                shown--;
+            }
+
+            pieces.Add((Layouts(shown), true));
+            tip = shown < names.Length ? "layouts:\n" + string.Join('\n', names) : null;
+
+            string Layouts(int named)
+            {
+                string more = named < names.Length ? $" and {names.Length - named} more" : string.Empty;
+                return Counted(names.Length, "layout") +
+                    (named > 0 ? $" ({string.Join(", ", names[..named])}{more})" : string.Empty) + naming;
+            }
+        }
+
+        bool something = pieces.Count > 0;
+        if (!something)
+        {
+            pieces.Add(("nothing", false));
+        }
+
+        ExportHolds.Inlines.Clear();
+        foreach ((string text, bool careful) in pieces)
+        {
+            if (ExportHolds.Inlines.Count > 0)
+            {
+                ExportHolds.Inlines.Add(new Run(" · "));
+            }
+
+            var run = new Run(text);
+            if (careful)
+            {
+                run.Foreground = (Brush)FindResource("Warn");
+            }
+
+            ExportHolds.Inlines.Add(run);
+        }
+
+        ExportHolds.ToolTip = tip;
+        AutomationProperties.SetHelpText(ExportHolds, tip ?? string.Empty);
+        return something;
+    }
+
+    /// <summary>
+    /// The hosts <paramref name="layouts"/> name that are not among <paramref name="rows"/>: other sessions,
+    /// addresses typed into a tab and their proxies. Nothing while every session goes along: the file is then for the user's own next PC.
+    /// </summary>
+    private string NamingOthers(IReadOnlyList<SavedLayout> layouts, List<ExportRow> rows)
+    {
+        if (rows.Count == _exportRows.Count)
+        {
+            return string.Empty;
+        }
+
+        LastTab[] tabs = [.. layouts.SelectMany(layout => layout.Tabs.Tabs)];
+        int others = Others(tabs.SelectMany(tab => new[] { tab.Session, tab.Jump }), row => row.Name) +
+            Others(tabs.Select(tab => tab.Target), row => row.Session.Target) +
+            Others(tabs.Select(tab => tab.Proxy), row => row.Session.Proxy);
+        return others == 0 ? string.Empty : $", naming {others} other host{(others == 1 ? string.Empty : "s")}";
+
+        int Others(IEnumerable<string> named, Func<ExportRow, string> inFile) => named
+            .Where(name => name.Length > 0)
+            .Except(rows.Select(inFile), StringComparer.OrdinalIgnoreCase)
+            .Count();
+    }
+
+    private static int CommandsIn(string text) =>
+        SavedCommands.TryParse(text, out IReadOnlyList<SavedCommand> commands, out _) ? commands.Count : 0;
 
     private async void ExportSessions_Click(object sender, RoutedEventArgs e)
     {
@@ -346,18 +553,12 @@ public partial class ExportSheet : UserControl
             passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                foreach (SavedSession session in sessions)
+                // The ones the sheet counted: none that was saved since.
+                foreach (string target in _exportRows.Where(row => row.Selected).SelectMany(row => row.Passwords))
                 {
-                    string target = SavedPasswords.CredentialTargetOf(session, _sessions);
-                    if (session.Auth == SavedSessionAuth.Password && SavedPasswords.Read(target) is { } password)
+                    if (SavedPasswords.Read(target) is { } password)
                     {
                         passwords[target] = password;
-                    }
-
-                    if (session.ParsedProxy is { User.Length: > 0 } proxy &&
-                        SavedPasswords.Read(proxy.CredentialTarget) is { } proxyPassword)
-                    {
-                        passwords[proxy.CredentialTarget] = proxyPassword;
                     }
                 }
             }
@@ -389,8 +590,10 @@ public partial class ExportSheet : UserControl
         IReadOnlyList<SavedLayout> layouts = [];
         if (parts.Contains(ProfilePart.Layouts))
         {
-            layouts = new SavedLayouts().TryRead() ?? [];
+            layouts = _layouts ?? []; // the ones the sheet named
         }
+
+        AppSettings settings = AppSettings.Current;
 
         // Encryption runs off the window (Argon2id, about 0.4 s): while it does, Export and
         // Cancel are disabled, and a Cancel or a new sheet drops its result
@@ -407,7 +610,6 @@ public partial class ExportSheet : UserControl
             string passphrase = ExportPassphraseField.Password;
             DateTimeOffset exportedAt = DateTimeOffset.Now;
             IReadOnlyDictionary<string, string> folderColours = _folderColours;
-            AppSettings settings = AppSettings.Current;
             string text = await Task.Run(() => SessionExchange.WriteProfile(
                 new ProfileExport(parts, sessions, folderColours, passwords, settings, layouts),
                 passphrase,
@@ -479,12 +681,12 @@ public partial class ExportSheet : UserControl
                 pieces.Add("settings");
             }
 
-            if (parts.Contains(ProfilePart.Keys))
+            if (parts.Contains(ProfilePart.Keys) && settings.Keys.Count > 0)
             {
                 pieces.Add("keys");
             }
 
-            if (parts.Contains(ProfilePart.Commands))
+            if (parts.Contains(ProfilePart.Commands) && CommandsIn(settings.Commands) > 0)
             {
                 pieces.Add("commands");
             }
@@ -507,67 +709,38 @@ public partial class ExportSheet : UserControl
 
     private void ExportCancel_Click(object sender, RoutedEventArgs e) => Cancel();
 
-    private sealed class ExportRow : INotifyPropertyChanged
+    private sealed class ExportRow : SheetRow
     {
-        private bool _selected = true;
-        private string _note = string.Empty;
-
-        public ExportRow(SavedSession session, IReadOnlyList<SavedSession> sessions)
+        public ExportRow(SavedSession session, IReadOnlyList<SavedSession> sessions, Func<string, bool> isSaved)
+            : base(session)
         {
-            Session = session;
-            try
+            Selected = true;
+            Commands = CommandsIn(session.Commands);
+            if (session.Auth == SavedSessionAuth.Password && SavedPasswords.CredentialTargetOf(session, sessions) is { } own && isSaved(own))
             {
-                HasPassword = session.Auth == SavedSessionAuth.Password &&
-                    SavedPasswords.Exists(SavedPasswords.CredentialTargetOf(session, sessions));
+                Passwords.Add(own);
+                HasPasswords.Add("has saved password");
+                PasswordNamesJump = session.Protocol == SessionProtocol.Rdp &&
+                    sessions.Any(other => string.Equals(other.Name, session.Jump, StringComparison.OrdinalIgnoreCase));
             }
-            catch (System.ComponentModel.Win32Exception)
+
+            if (session.ParsedProxy is { User.Length: > 0 } proxy && isSaved(proxy.CredentialTarget))
             {
-                HasPassword = false;
+                Passwords.Add(proxy.CredentialTarget);
+                HasPasswords.Add("has saved proxy password");
             }
         }
 
-        public event PropertyChangedEventHandler? PropertyChanged;
+        /// <summary>The names of its saved passwords, its own and its proxy's: the ones the export reads.</summary>
+        public List<string> Passwords { get; } = [];
 
-        public SavedSession Session { get; }
+        /// <summary>The same in words, for its line.</summary>
+        public List<string> HasPasswords { get; } = [];
 
-        public bool HasPassword { get; }
+        /// <summary>A remote desktop's password has its jump host's address in its name (<see cref="SavedPasswords.CredentialTargetOf"/>).</summary>
+        public bool PasswordNamesJump { get; }
 
-        public string Name => Session.Name;
-
-        public string Folder => Session.Folder;
-
-        public string HostName => Session.Host;
-
-        public int Port => Session.Port;
-
-        public string User => Session.UserDisplay;
-
-        public string Auth => Session.AuthDisplay;
-
-        public string Note
-        {
-            get => _note;
-            set
-            {
-                if (_note != value)
-                {
-                    _note = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Note)));
-                }
-            }
-        }
-
-        public bool Selected
-        {
-            get => _selected;
-            set
-            {
-                if (_selected != value)
-                {
-                    _selected = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
-                }
-            }
-        }
+        /// <summary>How many saved commands of its own it brings.</summary>
+        public int Commands { get; }
     }
 }

@@ -14725,22 +14725,21 @@ public sealed partial class AcceptanceTests
         app.Resize(1280, 800);
         await AppDriver.PauseAsync(ResizeDebounceMs + 100);
         Assert.IsTrue(app.IsShown("ImportSheet"), "the sheet survives a click outside and a window move");
-        Assert.AreEqual(5, app.Get("ImportList").FindAll(
+        Assert.AreEqual(6, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem)).Count);
 
         Assert.AreEqual(ToggleState.Off, app.CheckBoxState("Import saved"));
         Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import jump"));
+        Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import bastion"), "a jump host without a Host line comes along");
         Assert.IsFalse(app.FindCheckBox("Import invalid")!.Current.IsEnabled);
         Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import one"));
         // A saved "two" on another host: the import is renamed, not dropped.
         Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import two (2)"));
-        Assert.IsNotNull(
-            app.Get("ImportList").FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "imported as 'two (2)'")),
-            "the rename is noted");
+        StringAssert.StartsWith(app.FindDataItem("two (2)")!.Current.HelpText, "imported as 'two (2)'", "the rename is noted");
         StringAssert.Contains(app.Text("ImportGlobalNotes"), "Match blocks are not imported");
         Assert.AreEqual("ssh config", app.Value("ImportFolderField"));
-        Assert.IsTrue(app.FindButton("Import 3 sessions") is not null);
+        Assert.IsTrue(app.FindButton("Import 4 sessions") is not null);
         CollectionAssert.AreEqual(configBytes, File.ReadAllBytes(app.ConfigPath));
 
         // Escape in the folder field keeps the sheet; Escape on the list closes it.
@@ -14749,18 +14748,18 @@ public sealed partial class AcceptanceTests
         await app.EscapeAsync();
         await AppDriver.PauseAsync(300);
         Assert.IsTrue(app.IsShown("ImportSheet"), "Escape in a field keeps the sheet");
-        Assert.AreEqual(5, app.Get("ImportList").FindAll(
+        Assert.AreEqual(6, app.Get("ImportList").FindAll(
             TreeScope.Descendants,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem)).Count);
 
         app.Invoke("ImportSessionsButton");
         await app.WaitSavedAsync("one");
-        StringAssert.Contains(await SheetResultAsync(app, "the import's result"), "imported 3 session(s)");
+        StringAssert.Contains(await SheetResultAsync(app, "the import's result"), "imported 4 session(s)");
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the import");
         await AppDriver.WaitAsync(() => app.DrawerFolderRow("ssh config") is not null, Short, "the imported folder");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
-            Assert.AreEqual(3, document.RootElement.GetProperty("sessions").EnumerateArray()
+            Assert.AreEqual(4, document.RootElement.GetProperty("sessions").EnumerateArray()
                 .Count(row => row.GetProperty("folder").GetString() == "ssh config"));
             Assert.AreEqual("two.lan", document.RootElement.GetProperty("sessions").EnumerateArray()
                 .Single(row => row.GetProperty("name").GetString() == "two (2)").GetProperty("host").GetString());
@@ -14817,7 +14816,12 @@ public sealed partial class AcceptanceTests
 
             // Unticking a jump host says what the other session loses.
             Toggle(app.FindCheckBox("Export web")!);
-            await AppDriver.WaitAsync(() => HasText(app.Get("ExportList"), "jump host web not exported"), Short, "the jump note");
+            await AppDriver.WaitAsync(
+                () => app.Get("ExportList").FindFirst(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.HelpTextProperty, "jump host web not exported")) is not null,
+                Short,
+                "the jump note, on the row's second line");
             Assert.IsNotNull(app.FindButton("Export 2 sessions…"));
             Toggle(app.FindCheckBox("Export web")!);
 
@@ -15205,7 +15209,7 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.FindButton("Import 1 session") is not null, Short, "one ssh session");
             Assert.AreEqual(ToggleState.On, app.CheckBoxState("Import my web"));
             Assert.IsFalse(app.FindCheckBox("Import router")!.Current.IsEnabled, "telnet is refused");
-            Assert.IsTrue(HasText(app.Get("ImportList"), "telnet session, not ssh"));
+            Assert.AreEqual("telnet session, not ssh", app.FindDataItem("router")!.Current.HelpText);
             Assert.AreEqual("putty", app.Value("ImportFolderField"));
             Assert.IsFalse(app.IsShown("ImportBrowseButton"), "PuTTY needs no file");
 

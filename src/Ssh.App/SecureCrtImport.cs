@@ -18,8 +18,8 @@ public sealed record SecureCrtContext(
 /// <summary>
 /// SecureCRT's sessions (PLAN.md 4.3): <c>Config\Sessions\**\*.ini</c>, the
 /// folder the session's directory. Only read; its stored passwords are not
-/// imported. <see cref="Parse"/> maps one file (SSH2 or RDP) and is all the
-/// logic.
+/// imported. <see cref="Parse(string, string, SecureCrtContext)"/> maps one
+/// file (SSH2 or RDP), <see cref="SettleNames"/> what lies between them.
 /// </summary>
 public static class SecureCrtImport
 {
@@ -49,14 +49,14 @@ public static class SecureCrtImport
             return new ImportResult([], [$"no SecureCRT sessions in {config}"]);
         }
 
+        var notes = new List<string> { $"from {config}" };
         var context = new SecureCrtContext(
-            GlobalIdentity(config),
+            GlobalIdentity(config, notes),
             name => ExpandVariable(name, config),
             path => PathKinds.Of(path) is PathKind.Local or PathKind.Relative && File.Exists(path),
             Session.DefaultKeyFiles().Count > 0);
         var candidates = new List<ImportCandidate>();
-        var notes = new List<string> { $"from {config}" };
-        bool skipped = false;
+        var paths = new List<(string Own, string Jump)>();
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
@@ -64,6 +64,9 @@ public static class SecureCrtImport
             MaxRecursionDepth = 16,
             AttributesToSkip = FileAttributes.ReparsePoint,
         };
+
+        // The enumeration passes over a folder it cannot list without a word.
+        bool skipped = Directory.EnumerateDirectories(sessions, "*", options).Prepend(sessions).Any(CannotList);
         foreach (string file in Directory.EnumerateFiles(sessions, "*.ini", options)
                      .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
@@ -73,25 +76,33 @@ public static class SecureCrtImport
                 continue;
             }
 
-            if (new FileInfo(file).Length > 1024 * 1024)
-            {
-                skipped = true;
-                continue;
-            }
-
+            string own = Path.ChangeExtension(relative, null);
             string text;
             try
             {
+                if (new FileInfo(file).Length > 1024 * 1024)
+                {
+                    skipped = true;
+                    continue;
+                }
+
                 text = File.ReadAllText(file, Encoding.UTF8);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 skipped = true;
                 candidates.Add(new ImportCandidate(new SavedSession { Name = Path.GetFileNameWithoutExtension(file) }, [], $"could not read: {ex.Message}"));
+                paths.Add((own, string.Empty));
                 continue;
             }
 
-            candidates.Add(Parse(relative, text, context));
+            candidates.Add(Parse(relative, text, context, out string jump));
+            paths.Add((own, jump));
+        }
+
+        if (candidates.Count == 0)
+        {
+            notes[0] = $"no SecureCRT sessions in {config}";
         }
 
         if (skipped)
@@ -99,26 +110,91 @@ public static class SecureCrtImport
             notes.Add("some SecureCRT files could not be read · skipped");
         }
 
-        // A jump host is named by its last path part only: when two folders
-        // hold that name it could be either, and the wrong one reaches another
-        // machine. It is not imported, and the preview says so (review F034).
-        var twice = candidates.GroupBy(candidate => candidate.Session.Name, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
+        SettleNames(candidates, paths);
+        return new ImportResult(candidates, notes);
+    }
+
+    /// <summary>
+    /// SecureCRT's names are unique in their folder only, the app's
+    /// everywhere: a repeated one gets its number here, where the paths still
+    /// say which session a jump host is. The wrong one would reach another
+    /// machine (review F034), so a jump host is never matched by its name
+    /// alone. A refused row is not saved and takes no name.
+    /// </summary>
+    private static void SettleNames(List<ImportCandidate> candidates, List<(string Own, string Jump)> paths)
+    {
+        var names = candidates.Where(candidate => candidate.Refusal is null)
+            .Select(candidate => candidate.Session.Name.Trim())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            ImportCandidate candidate = candidates[i];
+            if (candidate.Refusal is not null)
+            {
+                continue;
+            }
+
+            string name = candidate.Session.Name.Trim();
+            if (!taken.Add(name))
+            {
+                string own = name;
+                name = SavedSession.UniqueName(own, other => names.Contains(other) || taken.Contains(other));
+                taken.Add(name);
+                candidates[i] = candidate with
+                {
+                    Session = candidate.Session with { Name = name },
+                    Notes = [$"named '{own}' in SecureCRT", .. candidate.Notes],
+                };
+            }
+
+            byPath[paths[i].Own] = name;
+        }
+
         for (int i = 0; i < candidates.Count; i++)
         {
             ImportCandidate candidate = candidates[i];
             string jump = candidate.Session.Jump;
-            if (jump.Length > 0 && twice.Contains(jump))
+            if (jump.Length == 0)
             {
-                List<string> jumpNotes = [.. candidate.Notes.Where(note => note != $"goes through jump host {jump}")];
-                jumpNotes.Add($"jump host {jump} not imported: more than one SecureCRT session is named so");
-                candidates[i] = candidate with { Session = candidate.Session with { Jump = string.Empty }, Notes = jumpNotes };
+                continue;
             }
-        }
 
-        return new ImportResult(candidates, notes);
+            string note;
+            if (byPath.TryGetValue(paths[i].Jump, out string? row))
+            {
+                note = JumpNote(row);
+            }
+            else if (names.Contains(jump))
+            {
+                row = string.Empty;
+                note = $"jump host '{paths[i].Jump.Replace('\\', '/')}' not imported: not in this import";
+            }
+            else
+            {
+                continue; // no row has the name: the plan looks for a saved one and says so
+            }
+
+            candidates[i] = candidate with
+            {
+                Session = candidate.Session with { Jump = row },
+                Notes = [.. candidate.Notes.Select(old => old == JumpNote(jump) ? note : old)],
+            };
+        }
+    }
+
+    private static bool CannotList(string folder)
+    {
+        try
+        {
+            _ = Directory.EnumerateFileSystemEntries(folder).Any();
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>Folder data and SecureCRT's own default sessions (<c>Default.ini</c>, <c>Default_RDP.ini</c>…).</summary>
@@ -132,7 +208,11 @@ public static class SecureCrtImport
     }
 
     /// <summary>One session file, by its path under <c>Sessions</c> (<c>060\db.ini</c>).</summary>
-    public static ImportCandidate Parse(string relativePath, string text, SecureCrtContext context)
+    public static ImportCandidate Parse(string relativePath, string text, SecureCrtContext context) =>
+        Parse(relativePath, text, context, out _);
+
+    /// <summary>The same, and the whole path of its jump host's session; the candidate's <c>Jump</c> is only that one's name.</summary>
+    private static ImportCandidate Parse(string relativePath, string text, SecureCrtContext context, out string jumpPath)
     {
         ArgumentNullException.ThrowIfNull(relativePath);
         ArgumentNullException.ThrowIfNull(text);
@@ -144,9 +224,11 @@ public static class SecureCrtImport
         string user = values.GetValueOrDefault("Username", string.Empty).Trim();
         string host = values.GetValueOrDefault("Hostname", string.Empty).Trim();
         string protocol = values.GetValueOrDefault("Protocol Name", "SSH2");
+        jumpPath = JumpPath(values.GetValueOrDefault("Firewall Name", "None"), notes);
+        string jump = jumpPath[(jumpPath.LastIndexOf('\\') + 1)..];
         if (protocol.Equals("RDP", StringComparison.OrdinalIgnoreCase))
         {
-            return ParseRdp(name, folder, user, host, values, notes);
+            return ParseRdp(name, folder, user, host, jump, values, notes);
         }
 
         var session = new SavedSession
@@ -163,7 +245,7 @@ public static class SecureCrtImport
             KeepAlive = Hex(values, "Idle NO-OP Check", 0) == 1 && Hex(values, "Idle NO-OP Timeout", 0) is > 0 and var seconds
                 ? Math.Min(seconds, AppSettings.MaxKeepAlive)
                 : null,
-            Jump = Jump(values.GetValueOrDefault("Firewall Name", "None"), notes),
+            Jump = jump,
         };
         session = WithAuth(session, values, context, notes);
 
@@ -177,9 +259,21 @@ public static class SecureCrtImport
             return new ImportCandidate(session, notes, $"{protocol} session, not ssh");
         }
 
-        return host.Length == 0
-            ? new ImportCandidate(session, notes, "no host name")
-            : new ImportCandidate(session, notes);
+        if (host.Length == 0)
+        {
+            return new ImportCandidate(session, notes, "no host name");
+        }
+
+        bool Has(string value) => values.GetValueOrDefault(value, string.Empty).Trim().Length > 0;
+        PuttyImport.NoteNotImported(
+            notes,
+            ("remote command", Hex(values, "Use Shell Command", 0) == 1 && Has("Shell Command")),
+            ("automated logon", Hex(values, "Use Login Script", 0) == 1),
+            ("logon script", Hex(values, "Use Script File", 0) == 1 && Has("Script Filename V2")),
+            ("saved credential", Has("Credential Title")),
+            ("Kerberos delegation", session.Auth == SavedSessionAuth.Kerberos && Has("GSSAPI Delegation") &&
+                !values["GSSAPI Delegation"].Trim().Equals("none", StringComparison.OrdinalIgnoreCase)));
+        return new ImportCandidate(session, notes);
     }
 
     /// <summary>
@@ -192,6 +286,7 @@ public static class SecureCrtImport
         string folder,
         string user,
         string rawHost,
+        string jump,
         Dictionary<string, string> values,
         List<string> notes)
     {
@@ -243,7 +338,7 @@ public static class SecureCrtImport
                     _ => RdpKeys.Here,
                 },
             },
-            Jump = Jump(values.GetValueOrDefault("Firewall Name", "None"), notes),
+            Jump = jump,
         };
 
         if (values.GetValueOrDefault("Credential Title", string.Empty).Trim() is { Length: > 0 } credential)
@@ -390,8 +485,8 @@ public static class SecureCrtImport
         return last;
     }
 
-    /// <summary><c>Session:060\bastion</c> goes through another session: the app's jump host.</summary>
-    private static string Jump(string firewall, List<string> notes)
+    /// <summary><c>Session:060\bastion</c> goes through another session, the app's jump host: its path, <c>060\bastion</c>.</summary>
+    private static string JumpPath(string firewall, List<string> notes)
     {
         string value = firewall.Trim();
         if (value.Length == 0 || value.Equals("None", StringComparison.OrdinalIgnoreCase))
@@ -401,17 +496,18 @@ public static class SecureCrtImport
 
         if (value.StartsWith("Session:", StringComparison.OrdinalIgnoreCase))
         {
-            string target = value["Session:".Length..].Replace('/', '\\');
-            string jump = target[(target.LastIndexOf('\\') + 1)..];
-            notes.Add($"goes through jump host {jump}");
-            return jump;
+            string path = value["Session:".Length..].Replace('/', '\\').Trim('\\');
+            notes.Add(JumpNote(path[(path.LastIndexOf('\\') + 1)..]));
+            return path;
         }
 
         notes.Add($"firewall {value} not imported");
         return string.Empty;
     }
 
-    private static string GlobalIdentity(string config)
+    private static string JumpNote(string jump) => $"goes through jump host {jump}";
+
+    private static string GlobalIdentity(string config, List<string> notes)
     {
         string path = Path.Combine(config, "SSH2.ini");
         try
@@ -422,6 +518,7 @@ public static class SecureCrtImport
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            notes.Add("could not read SSH2.ini");
             return string.Empty;
         }
     }

@@ -30,6 +30,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <!-- The table's own 1 px frame, not a card: a card is not nested in the section card. -->
                     <Border Grid.Row="0"
@@ -38,12 +39,51 @@
                             CornerRadius="4">
                         <ListView x:Name="ExportList"
                                   Style="{StaticResource SessionsList}"
-                                  ItemContainerStyle="{StaticResource SessionsListItem}"
+                                  PreviewKeyDown="ExportList_PreviewKeyDown"
+                                  SizeChanged="ExportList_SizeChanged"
+                                  KeyboardNavigation.TabNavigation="Continue"
                                   automation:AutomationProperties.Name="Export sessions"
                                   automation:AutomationProperties.AutomationId="ExportList">
+                            <ListView.Resources>
+                                <!-- A cell narrower than its text ends in …, with the whole of it as the tooltip. -->
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                    <EventSetter Event="ToolTipOpening" Handler="Cell_ToolTipOpening" />
+                                </Style>
+                            </ListView.Resources>
+                            <!-- Tab stops at the header's box, then once at the rows: at the one last used and its box. -->
+                            <ListView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <VirtualizingStackPanel KeyboardNavigation.TabNavigation="Once" />
+                                </ItemsPanelTemplate>
+                            </ListView.ItemsPanel>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem" BasedOn="{StaticResource SheetRowItem}">
+                                    <Style.Triggers>
+                                        <!-- Not in the file: quiet, but never Dim on a selected row (DESIGNGUIDE, Contrast). -->
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding Selected}" Value="False" />
+                                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Foreground" Value="{StaticResource Dim}" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListView.ItemContainerStyle>
                             <ListView.View>
                                 <GridView ColumnHeaderContainerStyle="{StaticResource SessionsGridViewHeader}">
-                                    <GridViewColumn Header="" Width="32">
+                                    <GridViewColumn Width="32">
+                                        <GridViewColumn.Header>
+                                            <!-- Over the rows' boxes: a cell starts 2 px before its heading. -->
+                                            <CheckBox x:Name="ExportAllCheck"
+                                                      Margin="-2,0,0,0"
+                                                      Checked="ExportAll_Changed"
+                                                      Unchecked="ExportAll_Changed"
+                                                      automation:AutomationProperties.Name="all sessions"
+                                                      automation:AutomationProperties.AutomationId="ExportAllCheck" />
+                                        </GridViewColumn.Header>
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
                                                 <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
@@ -51,13 +91,13 @@
                                             </DataTemplate>
                                         </GridViewColumn.CellTemplate>
                                     </GridViewColumn>
-                                    <GridViewColumn Header="name" Width="150" DisplayMemberBinding="{Binding Name}" />
-                                    <GridViewColumn Header="folder" Width="110" DisplayMemberBinding="{Binding Folder}" />
-                                    <GridViewColumn Header="host" Width="200" DisplayMemberBinding="{Binding HostName}" />
+                                    <!-- The widths are ExportList_SizeChanged's. -->
+                                    <GridViewColumn x:Name="NameColumn" Header="name" DisplayMemberBinding="{Binding Name}" />
+                                    <GridViewColumn x:Name="FolderColumn" Header="folder" DisplayMemberBinding="{Binding Folder}" />
+                                    <GridViewColumn x:Name="HostColumn" Header="host" DisplayMemberBinding="{Binding HostName}" />
                                     <GridViewColumn Header="port" Width="60" DisplayMemberBinding="{Binding Port}" />
-                                    <GridViewColumn Header="user" Width="110" DisplayMemberBinding="{Binding User}" />
+                                    <GridViewColumn x:Name="UserColumn" Header="user" DisplayMemberBinding="{Binding User}" />
                                     <GridViewColumn Header="auth" Width="80" DisplayMemberBinding="{Binding Auth}" />
-                                    <GridViewColumn Header="notes" Width="300" DisplayMemberBinding="{Binding Note}" />
                                 </GridView>
                             </ListView.View>
                         </ListView>
@@ -131,7 +171,16 @@
                         </WrapPanel>
                     </DockPanel>
 
-                    <Grid x:Name="ExportPassphraseBox" Grid.Row="2" Margin="0,3,0,0">
+                    <DockPanel Grid.Row="2" Style="{StaticResource FormRow}" LastChildFill="True">
+                        <TextBlock Text="in the file" Style="{StaticResource FormLabel}" VerticalAlignment="Top" />
+                        <TextBlock x:Name="ExportHolds"
+                                   Foreground="{StaticResource Fg}"
+                                   TextWrapping="Wrap"
+                                   automation:AutomationProperties.AutomationId="ExportHolds"
+                                   automation:AutomationProperties.LiveSetting="Polite" />
+                    </DockPanel>
+
+                    <Grid x:Name="ExportPassphraseBox" Grid.Row="3" Margin="0,3,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{StaticResource LabelColumnWidth}" />
                             <ColumnDefinition Width="Auto" />
@@ -161,13 +210,13 @@
                     </Grid>
 
                     <TextBlock x:Name="ExportNote"
-                               Grid.Row="3"
+                               Grid.Row="4"
                                Style="{StaticResource FieldNote}"
                                Text="the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself"
                                automation:AutomationProperties.AutomationId="ExportNote" />
 
                     <TextBlock x:Name="ExportLeftOutNote"
-                               Grid.Row="4"
+                               Grid.Row="5"
                                Style="{StaticResource FieldNote}"
                                Visibility="Collapsed"
                                Text="never in a profile: known_hosts, rdp_known_hosts, key files, agent keys, localProgram, editor, viewer, wakeProgram, logFolder, the save offer's never list, window, tabs, recent lists and update downloads"

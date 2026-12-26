@@ -44,15 +44,17 @@ public sealed class SessionImportTests
     public void A_security_setting_is_named_before_the_others()
     {
         string[] changed = ["interfaceFont", "terminalFont", "terminalFontSize", "tabTitle", "tabFont", "cursorShape", "cursorBlink", "agentForwarding"];
+        var before = new AppSettings();
+        AppSettings after = before with { AgentForwarding = true };
         Assert.AreEqual(
-            "settings: agentForwarding, interfaceFont, terminalFont, terminalFontSize, tabTitle, tabFont and 2 more change",
-            SessionImport.SettingsNote(changed, []));
-        Assert.AreEqual("settings: nothing changes", SessionImport.SettingsNote([], []));
+            "settings: agentForwarding on · interfaceFont, terminalFont, terminalFontSize, tabTitle, tabFont, cursorShape and 1 more change",
+            SessionImport.SettingsNote(before, after, changed, []));
+        Assert.AreEqual("settings: nothing changes", SessionImport.SettingsNote(before, before, [], []));
         string[] oneChanged = ["bell"];
         string[] oneRefused = ["terminalFontSize"];
         Assert.AreEqual(
             "settings: bell change · settings: terminalFontSize not read · yours kept",
-            SessionImport.SettingsNote(oneChanged, oneRefused));
+            SessionImport.SettingsNote(before, after, oneChanged, oneRefused));
     }
 
     [TestMethod]
@@ -196,7 +198,7 @@ public sealed class SessionImportTests
         StringAssert.StartsWith(plan[1].Notes[0], "host must be");
 
         plan = SessionImport.Plan([], [C(S("nas") with { WakeMac = "9c:6b:00:86:08:9e" }), C(S("odd", host: "nas&ver") with { WakeMac = "9c:6b:00:86:08:9e" })]);
-        Assert.AreEqual("wakes a host", string.Join(" · ", plan[0].Notes));
+        Assert.AreEqual("wakes a host", string.Join(" · ", plan[0].Does));
         Assert.IsFalse(plan[1].CanSelect, "a host the wake program is not given");
         Assert.AreEqual("the host has characters no host name has", plan[1].Notes[0]);
     }

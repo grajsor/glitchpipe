@@ -12,17 +12,27 @@ public sealed class SshConfigTests
 {
     private static readonly string[] IncludedAliases = ["included", "second", "local"];
     private string _directory = string.Empty;
+    private string? _keyDirectory;
 
     [TestInitialize]
     public void Initialize()
     {
         _directory = Path.Combine(Path.GetTempPath(), "ssh-config-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_directory);
+
+        // A default key of its own: the note about hosts without a key does not
+        // depend on this PC.
+        _keyDirectory = Environment.GetEnvironmentVariable("SSH_KEY_DIR");
+        string keys = Path.Combine(_directory, "keys");
+        Directory.CreateDirectory(keys);
+        File.WriteAllText(Path.Combine(keys, "id_ed25519"), string.Empty);
+        Environment.SetEnvironmentVariable("SSH_KEY_DIR", keys);
     }
 
     [TestCleanup]
     public void Cleanup()
     {
+        Environment.SetEnvironmentVariable("SSH_KEY_DIR", _keyDirectory);
         if (Directory.Exists(_directory))
         {
             Directory.Delete(_directory, recursive: true);
@@ -368,7 +378,7 @@ public sealed class SshConfigTests
         Assert.IsTrue(hosts["caps"].Compression, "Yes in any case");
         Assert.IsTrue(hosts["caps"].ForwardAgent, "YES in any case");
         Assert.IsTrue(hosts["caps"].ForwardX11, "True in any case");
-        Assert.IsFalse(hosts["none"].Compression);
+        Assert.IsNull(hosts["none"].Compression, "none given is the setting's");
         Assert.AreEqual(15, hosts["one"].KeepAlive);
         Assert.AreEqual(AppSettings.MaxKeepAlive, hosts["huge"].KeepAlive);
         Assert.IsNull(hosts["none"].KeepAlive);
@@ -376,7 +386,7 @@ public sealed class SshConfigTests
         Assert.IsTrue(hosts["one"].ForwardAgent);
         Assert.IsTrue(hosts["one"].ForwardX11);
         Assert.IsTrue(hosts["one"].Notes.Contains("X11 forwarding to localhost:0"));
-        string[] expectedEnvironment = ["A=1", "B=2", "C=3"];
+        string[] expectedEnvironment = ["A=1", "B=2"];
         string[] actualEnvironment = hosts["one"].Environment.Select(pair => $"{pair.Key}={pair.Value}").ToArray();
         CollectionAssert.AreEqual(expectedEnvironment, actualEnvironment, string.Join("|", actualEnvironment));
         Assert.IsTrue(hosts["bad"].Notes.Contains("SetEnv 1BAD=x is not NAME=value"));
@@ -390,7 +400,7 @@ public sealed class SshConfigTests
             Host notes
                 StrictHostKeyChecking no
                 UserKnownHostsFile /tmp/known_hosts
-                ProxyCommand ssh -W %h:%p bastion
+                ProxyCommand nc %h %p
                 CertificateFile ~/.ssh/id_ed25519-cert.pub
             """);
 

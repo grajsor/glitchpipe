@@ -117,8 +117,26 @@ public sealed record AppSettings
         _ => [],
     };
 
+    /// <summary>
+    /// A list nobody filled in: <c>commands</c>, <c>keys</c> or <c>renames</c> with nothing in it. An export
+    /// leaves it out and an import does not take it, or it would clear the one here (PLAN.md 4.3).
+    /// </summary>
+    internal static bool IsEmptyList(string name, JsonNode? value) =>
+        name is "commands" or "keys" or "renames" && value switch
+        {
+            null => true,
+            JsonObject pairs => pairs.Count == 0,
+            JsonArray items => items.Count == 0,
+            JsonValue text => text.TryGetValue(out string? line) && string.IsNullOrWhiteSpace(line),
+            _ => false,
+        };
+
     internal JsonObject ToJsonObject() => JsonSerializer.SerializeToNode(this, JsonOptions)!.AsObject();
 
+    /// <summary>
+    /// <paramref name="current"/> with a profile's settings of these <paramref name="names"/>: each replaces the
+    /// one here, but the saved commands are merged by name (PLAN.md 4.3).
+    /// </summary>
     internal static AppSettings WithProfile(
         AppSettings current,
         JsonObject incoming,
@@ -129,7 +147,7 @@ public sealed record AppSettings
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(incoming);
         ArgumentNullException.ThrowIfNull(names);
-        List<string> considered = [.. names.Where(incoming.ContainsKey)];
+        List<string> considered = [.. names.Where(name => incoming.ContainsKey(name) && !IsEmptyList(name, incoming[name]))];
         changed = [];
         if (considered.Count == 0)
         {
@@ -171,6 +189,14 @@ public sealed record AppSettings
         foreach (string name in counted)
         {
             resultJson[name] = readJson[name]?.DeepClone();
+        }
+
+        if (counted.Contains("commands") &&
+            SavedCommands.TryParse(current.Commands, out IReadOnlyList<SavedCommand> here, out _) &&
+            SavedCommands.TryParse(read.Commands, out IReadOnlyList<SavedCommand> theirs, out _))
+        {
+            IReadOnlyList<SavedCommand> merged = SavedCommands.WithProfile(here, theirs);
+            resultJson["commands"] = merged.SequenceEqual(here) ? current.Commands : SavedCommands.ToText(merged);
         }
 
         if (counted.Contains("checkForUpdates") && !incoming.ContainsKey("updateInterval"))
