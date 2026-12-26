@@ -165,6 +165,26 @@ public sealed class TerminalNativeTests
         host.Output("\u001bc\u001b[3J\u001bP0;1;1!z!200;79;\u001b\\" + string.Concat(Enumerable.Repeat("\u001b[0*z", 3_000)));
         host.Invoke(() => TerminalNative.SelectAll(host.Control));
         Assert.AreEqual(262_000, host.Invoke(() => TerminalNative.GetSelection(host.Control))?.Count(c => c == 'y'), "one write's macro text is limited");
+
+        // A full history whose lines wrap in a narrower window comes back whole, and the cursor keeps its row in a lower
+        // window that gets higher again: a local tab's program goes on writing there (PLAN.md 6).
+        host.Output("\u001bc\u001b[3J" + string.Join("\r\n", Enumerable.Range(1, 12_000).Select(i => $"w{i} {new string('x', 60)}")) + "\r\nprompt>");
+        string before = AllText();
+        host.Size(400, 600);
+        host.Size(800, 600);
+        string after = AllText();
+        Assert.IsTrue(before == after, $"narrower and wider: {after.Count(c => c == '\n')} lines of {before.Count(c => c == '\n')} are left");
+        host.Size(800, 300);
+        string row = host.Answer("\u001b[6n");
+        StringAssert.StartsWith(row, "\u001b[");
+        host.Size(800, 600);
+        Assert.AreEqual(row, host.Answer("\u001b[6n"), "the cursor's row, lower and higher");
+
+        string AllText() => host.Invoke(() =>
+        {
+            TerminalNative.SelectAll(host.Control);
+            return TerminalNative.TakeSelection(host.Control)?.TrimEnd() ?? string.Empty;
+        });
     }
 
     [TestMethod]
@@ -699,6 +719,23 @@ public sealed class TerminalNativeTests
 
         public void Output(string text) => _dispatcher.Invoke(() => _connection.Raise(text));
 
+        /// <summary>What the terminal answers to a query.</summary>
+        public string Answer(string query)
+        {
+            _connection.Input = string.Empty;
+            Output(query);
+            WaitUntil(() => _connection.Input.Length > 0);
+            return _connection.Input;
+        }
+
+        /// <summary>Gives the window another size and waits until the terminal has it.</summary>
+        public void Size(double width, double height)
+        {
+            (int Columns, int Rows) old = Invoke(() => (Control.Columns, Control.Rows));
+            Invoke(() => (_window.Width, _window.Height) = (width, height));
+            WaitUntil(() => Invoke(() => (Control.Columns, Control.Rows)) != old);
+        }
+
         /// <summary>Raises the output on the calling thread, as the app's reader thread does.</summary>
         public void OutputHere(string text) => _connection.Raise(text);
 
@@ -763,15 +800,15 @@ public sealed class TerminalNativeTests
         {
             public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
 
+            public volatile string Input = string.Empty;
+
             public void Raise(string text) => TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
 
             public void Start()
             {
             }
 
-            public void WriteInput(string data)
-            {
-            }
+            public void WriteInput(string data) => Input += data;
 
             public void Resize(uint rows, uint columns)
             {

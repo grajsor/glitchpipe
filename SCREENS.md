@@ -955,7 +955,8 @@ Its other states share the row:
 - **Find bar:** a 220 px `BarField`, the `Aa` match-case toggle 4 px after it
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
   `BtnDown` fill), `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and
-  `×`; the status text is hidden while it is open.
+  `×`; the status text is hidden while it is open, and what a copy or a paste could not
+  do stands at the right of the row for its five seconds, in `Warn` on `Bg`, over the bar in a narrow tab.
 - **Ended RDP tab:** also a card in the middle of the tab, at most 480 wide,
   padded 16: a 15 px title, the cause, a `Dim` detail, then `Reconnect` and
   `Edit Session…` (`Button.Small`, 8 px apart).
@@ -1039,7 +1040,8 @@ keyboard paste): `paste 3 lines · Enter pastes · click the text to edit` in
 (pre-selected) and `Cancel`. Enter pastes and Escape cancels; in the text Enter
 adds a line and `Ctrl+Enter` pastes. It is its own window, so it can sit over
 the native terminal; Escape, a click in the terminal, another tab or the window
-losing focus cancel it.
+losing focus cancel it. With the connection gone, `Paste` leaves it open and the
+status line says `not connected · nothing was pasted` in `Warn`.
 
 ### 7.12 The link tip
 

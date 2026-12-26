@@ -133,11 +133,10 @@ public sealed class LogText
                     }
 
                     break;
-                case '\n':
-                    Emit('\n', output);
-                    break;
-                case '\t':
-                    Emit('\t', output);
+                // Inside a title or a picture the terminal does not act on
+                // these; inside a CSI, or after an ESC, it does.
+                case '\n' or '\t' when _state is not (State.Osc or State.String):
+                    Emit(c, output);
                     break;
                 // CR and every other C0 control are removed.
             }

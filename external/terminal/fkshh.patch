@@ -16,11 +16,23 @@ index 4b95aa1..7593274 100644
  {
  #pragma warning(push)
  #pragma warning(disable : 26462) // The value pointed to by '...' is assigned only once, mark it as a pointer to const (con.4).
+diff --git a/src/buffer/out/search.h b/src/buffer/out/search.h
+index 304de1a..879523e 100644
+--- a/src/buffer/out/search.h
++++ b/src/buffer/out/search.h
+@@ -36,6 +36,7 @@
+     Search() = default;
+ 
+     bool IsStale(const Microsoft::Console::Render::IRenderData& renderData, const std::wstring_view& needle, SearchFlag flags) const noexcept;
++    bool IsFor(const std::wstring_view& needle, SearchFlag flags) const noexcept { return _needle == needle && _flags == flags; } // fkshh
+     void Reset(Microsoft::Console::Render::IRenderData& renderData, const std::wstring_view& needle, SearchFlag flags, bool reverse);
+ 
+     void MoveToPoint(til::point anchor) noexcept;
 diff --git a/src/buffer/out/textBuffer.cpp b/src/buffer/out/textBuffer.cpp
-index bb36c1f..9b6f510 100644
+index bb36c1f..bf2bcc1 100644
 --- a/src/buffer/out/textBuffer.cpp
 +++ b/src/buffer/out/textBuffer.cpp
-@@ -1007,10 +1007,17 @@
+@@ -1007,11 +1007,38 @@
      _firstRow = 0;
      ScrollRows(startAbsolute, rowsToKeep, -startAbsolute);
  
@@ -28,6 +40,12 @@ index bb36c1f..9b6f510 100644
 -    for (auto y = rowsToKeep; y <= end; ++y)
 +    // fkshh: the other rows are taken back instead of reset (_commit makes them again, blank),
 +    // so that the next time, and a search for the last character, read only the rows in use.
++    _takeBackRows(rowsToKeep);
++}
++
++// fkshh: Destructs all ROWs but the first rowsToKeep, for a buffer whose _firstRow is 0. Their memory stays committed.
++void TextBuffer::_takeBackRows(const til::CoordType rowsToKeep) noexcept
++{
 +    const auto end = _commitWatermark;
 +    const auto keep = _buffer.get() + _bufferRowStride * (gsl::narrow_cast<size_t>(rowsToKeep) + 1); // + the scratchpad
 +    if (keep < end)
@@ -38,10 +56,25 @@ index bb36c1f..9b6f510 100644
 +            std::destroy_at(reinterpret_cast<ROW*>(it));
 +        }
 +        _commitWatermark = keep;
++    }
++}
++
++// fkshh: Makes the buffer less high, without copying: for one that was made as high as can be, because how many rows
++// its text takes is known only once it is in (Terminal::UserResize). One that has come round keeps its height.
++void TextBuffer::LowerHeight(const til::CoordType height) noexcept
++{
++    if (_firstRow != 0 || height < 1 || height >= _height)
++    {
++        return;
      }
++
++    _takeBackRows(height);
++    _bufferEnd = _buffer.get() + _bufferRowStride * (gsl::narrow_cast<size_t>(height) + 1);
++    _height = gsl::narrow_cast<uint16_t>(height);
  }
  
-@@ -1643,10 +1650,22 @@
+ // Routine Description:
+@@ -1643,10 +1670,22 @@
  
      if (!hyperlinks.empty())
      {
@@ -68,7 +101,7 @@ index bb36c1f..9b6f510 100644
  
          const auto total = TotalRowCount();
          // Loop through all the rows in the buffer except the first row -
-@@ -1673,8 +1692,9 @@
+@@ -1673,8 +1712,9 @@
          // Now delete obsolete references from our map
          for (auto hyperlinkReference : firstRowRefs)
          {
@@ -79,7 +112,21 @@ index bb36c1f..9b6f510 100644
      }
  }
  
-@@ -3222,6 +3242,7 @@
+@@ -3204,6 +3244,13 @@
+         // Here, we need to un-map the `newCursorPos.y` from the underlying Y coordinate to the API coordinate
+         // and so we do `(y - _firstRow) % height`, but we add `+ newHeight` to avoid getting negative results.
+         newCursorPos.y = (newCursorPos.y - newBuffer._firstRow + newHeight) % newHeight;
++
++        // fkshh: and so do the positions asked for; one whose row was written over is above the buffer.
++        if (positionInfo)
++        {
++            positionInfo->mutableViewportTop -= newY - newHeight;
++            positionInfo->visibleViewportTop -= newY - newHeight;
++        }
+     }
+ 
+     newBuffer.CopyProperties(oldBuffer);
+@@ -3222,6 +3269,7 @@
  void TextBuffer::AddHyperlinkToMap(std::wstring_view uri, uint16_t id)
  {
      _hyperlinkMap[id] = uri;
@@ -87,7 +134,7 @@ index bb36c1f..9b6f510 100644
  }
  
  // Method Description:
-@@ -3318,6 +3339,8 @@
+@@ -3318,6 +3366,8 @@
  {
      _hyperlinkMap = other._hyperlinkMap;
      _hyperlinkCustomIdMap = other._hyperlinkCustomIdMap;
@@ -97,7 +144,7 @@ index bb36c1f..9b6f510 100644
  }
  
 diff --git a/src/buffer/out/textBuffer.hpp b/src/buffer/out/textBuffer.hpp
-index be6ee82..f71e09c 100644
+index be6ee82..d2c80fd 100644
 --- a/src/buffer/out/textBuffer.hpp
 +++ b/src/buffer/out/textBuffer.hpp
 @@ -49,6 +49,8 @@
@@ -109,15 +156,16 @@ index be6ee82..f71e09c 100644
  #include "cursor.h"
  #include "Row.hpp"
  #include "TextAttribute.hpp"
-@@ -138,6 +140,7 @@
+@@ -138,6 +140,8 @@
      void CopyRow(const til::CoordType srcRow, const til::CoordType dstRow, TextBuffer& dstBuffer) const;
  
      til::CoordType TotalRowCount() const noexcept;
 +    til::CoordType CommittedRowCount() const noexcept { return _estimateOffsetOfLastCommittedRow() + 1; } // fkshh
++    void LowerHeight(const til::CoordType height) noexcept; // fkshh
  
      const TextAttribute& GetCurrentAttributes() const noexcept;
  
-@@ -196,6 +199,7 @@
+@@ -196,6 +200,7 @@
      std::wstring GetHyperlinkUriFromId(uint16_t id) const;
      uint16_t GetHyperlinkId(std::wstring_view uri, std::wstring_view id);
      void RemoveHyperlinkFromMap(uint16_t id) noexcept;
@@ -125,7 +173,15 @@ index be6ee82..f71e09c 100644
      std::wstring GetCustomIdFromId(uint16_t id) const;
      void CopyHyperlinkMaps(const TextBuffer& OtherBuffer);
  
-@@ -350,6 +354,8 @@
+@@ -335,6 +340,7 @@
+     til::point _GetWordEndForAccessibility(const til::point target, const std::wstring_view wordDelimiters, const til::point limit) const;
+     til::point _GetWordEndForSelection(const til::point target, const std::wstring_view wordDelimiters) const;
+     void _PruneHyperlinks();
++    void _takeBackRows(const til::CoordType rowsToKeep) noexcept; // fkshh
+ 
+     std::wstring _commandForRow(const til::CoordType rowOffset, const til::CoordType bottomInclusive, const bool clipAtCursor = false) const;
+     MarkExtents _scrollMarkExtentForRow(const til::CoordType rowOffset, const til::CoordType bottomInclusive) const;
+@@ -350,6 +356,8 @@
  
      std::unordered_map<uint16_t, std::wstring> _hyperlinkMap;
      std::unordered_map<std::wstring, uint16_t> _hyperlinkCustomIdMap;
@@ -135,7 +191,7 @@ index be6ee82..f71e09c 100644
  
      // This block describes the state of the underlying virtual memory buffer that holds all ROWs, text and attributes.
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..0d0dcf7 100644
+index 2b32d77..83c205d 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -19,6 +19,10 @@
@@ -317,7 +373,7 @@ index 2b32d77..0d0dcf7 100644
      this->_renderer->TriggerSelection();
  
      return S_OK;
-@@ -729,6 +790,382 @@
+@@ -729,6 +790,425 @@
      return false;
  }
  
@@ -395,8 +451,10 @@ index 2b32d77..0d0dcf7 100644
 +
 +// fkshh: find in the buffer, as ControlCore::Search does for Windows Terminal:
 +// highlights every match, focuses the current one and scrolls it into view.
-+// total/current are 0 when nothing matches; current is zero-based.
-+HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current)
++// total/current are 0 when nothing matches; current is zero-based. Without
++// scroll the view stays, and so does the current match if its text is still
++// there: for a search made again because the text changed.
++HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll)
 +try
 +{
 +    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
@@ -412,15 +470,50 @@ index 2b32d77..0d0dcf7 100644
 +    SearchFlag flags{};
 +    WI_SetFlagIf(flags, SearchFlag::CaseInsensitive, !caseSensitive);
 +    const std::wstring_view needle{ text };
-+    const auto stale = searcher.IsStale(*publicTerminal->_terminal, needle, flags);
++    // The terminal's highlights move with the text, the searcher's results do not; a resize clears the terminal's only.
++    using ::Microsoft::Terminal::Core::Terminal;
++    const auto highlights = publicTerminal->_terminal->GetSearchHighlights();
++    const auto stale = searcher.IsStale(*publicTerminal->_terminal, needle, flags) ||
++                       (highlights.empty() && !searcher.Results().empty());
 +    if (stale || execute)
 +    {
 +        std::vector<til::point_span> oldResults;
 +        if (stale)
 +        {
-+            oldResults = searcher.ExtractResults();
++            oldResults.assign(highlights.begin(), highlights.end());
++            const auto focused = publicTerminal->_terminal->GetSearchHighlightFocused();
++            const auto again = searcher.IsFor(needle, flags);
++            const auto number = publicTerminal->_terminal->FkshhSearchNumber();
 +            searcher.Reset(*publicTerminal->_terminal, needle, flags, !forward);
-+            publicTerminal->_terminal->SetSearchHighlights(searcher.Results());
++
++            // Reset starts at the selection, if there is one. That is for a new text: the same one goes on from this
++            // screen's current match, or a step would come to the same match again after every output.
++            const auto& results = searcher.Results();
++            if (focused && (again || !scroll))
++            {
++                searcher.MoveToPoint(focused->start);
++            }
++            else if (again && !results.empty())
++            {
++                const auto last = results.size() - 1;
++                auto index = forward ? 0 : last; // this screen has had none yet
++                if (number < Terminal::FkshhMatchLeft)
++                {
++                    index = std::min(number, last); // a resize has cleared the highlights
++                }
++                else if (number == Terminal::FkshhMatchLeft && (execute || !oldResults.empty()))
++                {
++                    // It stood before the first one now, so a step comes to that or, backwards, round to the last.
++                    index = execute && forward ? last : 0;
++                }
++                searcher.MoveToPoint(til::at(results, index).start);
++            }
++
++            if (!again)
++            {
++                publicTerminal->_terminal->FkshhForgetMainHighlights();
++            }
++            publicTerminal->_terminal->SetSearchHighlights(results);
 +        }
 +
 +        if (execute)
@@ -428,11 +521,14 @@ index 2b32d77..0d0dcf7 100644
 +            searcher.FindNext(!forward);
 +        }
 +
-+        publicTerminal->_terminal->SetSearchHighlightFocused(gsl::narrow<size_t>(std::max<ptrdiff_t>(0, searcher.CurrentMatch())));
++        publicTerminal->_terminal->SetSearchHighlightFocused(searcher.Results().empty() ? Terminal::FkshhNoMatch : gsl::narrow<size_t>(searcher.CurrentMatch()));
 +        publicTerminal->_renderer->TriggerSearchHighlight(oldResults);
 +    }
 +
-+    publicTerminal->_terminal->ScrollToSearchHighlight(0);
++    if (scroll)
++    {
++        publicTerminal->_terminal->ScrollToSearchHighlight(0);
++    }
 +    if (const auto index = searcher.CurrentMatch(); index >= 0)
 +    {
 +        *total = gsl::narrow<int>(searcher.Results().size());
@@ -455,11 +551,13 @@ index 2b32d77..0d0dcf7 100644
 +    }
 +
 +    const auto lock = publicTerminal->_terminal->LockForWriting();
-+    auto& searcher = publicTerminal->_fkshhSearch;
++    const auto highlights = publicTerminal->_terminal->GetSearchHighlights();
++    const std::vector<til::point_span> oldResults{ highlights.begin(), highlights.end() };
 +    publicTerminal->_terminal->SetSearchHighlights({});
 +    publicTerminal->_terminal->SetSearchHighlightFocused(0);
-+    publicTerminal->_renderer->TriggerSearchHighlight(searcher.Results());
-+    searcher = {};
++    publicTerminal->_terminal->FkshhForgetMainHighlights();
++    publicTerminal->_renderer->TriggerSearchHighlight(oldResults);
++    publicTerminal->_fkshhSearch = {};
 +    return S_OK;
 +}
 +CATCH_RETURN()
@@ -590,7 +688,8 @@ index 2b32d77..0d0dcf7 100644
 +
 +// fkshh: rebuilds the detected-URL patterns only when the screen changed since
 +// the last rebuild: the buffer, its mutation id and the scroll offset (V24: an
-+// unchanged screen, however much the pointer moves, costs no rescan). While
++// unchanged screen, however much the pointer moves, costs no rescan), or when the
++// core threw them away, as it does for every scroll, also one that moves nothing. While
 +// output streams the id changes between any two hovers, so a changed screen is
 +// rescanned at most every 100 ms, as Windows Terminal's own refresh is throttled
 +// (vetting E-6); a scroll or another buffer rescans at once.
@@ -603,7 +702,7 @@ index 2b32d77..0d0dcf7 100644
 +    if (_fkshhPatternsValid &&
 +        _fkshhPatternsBuffer == &buffer &&
 +        _fkshhPatternsOffset == offset &&
-+        (_fkshhPatternsMutation == mutation || now - _fkshhPatternsTick < 100))
++        (_fkshhPatternsMutation == mutation ? !_terminal->FkshhPatternsCleared() : now - _fkshhPatternsTick < 100))
 +    {
 +        return;
 +    }
@@ -700,7 +799,7 @@ index 2b32d77..0d0dcf7 100644
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
-@@ -788,12 +1225,18 @@
+@@ -788,12 +1268,18 @@
      return flags;
  }
  
@@ -722,7 +821,45 @@ index 2b32d77..0d0dcf7 100644
  }
  
  bool HwndTerminal::_SendMouseEvent(UINT uMsg, WPARAM wParam, LPARAM lParam) noexcept
-@@ -1031,6 +1474,49 @@
+@@ -952,6 +1438,14 @@
+         const auto lock = publicTerminal->_terminal->LockForWriting();
+ 
+         auto& renderSettings = publicTerminal->_terminal->GetRenderSettings();
++
++        // fkshh: a program's own colours go first, or they would be saved below as the defaults. Not by the default
++        // aliases: until the first theme those are still colours 7 and 0.
++        renderSettings.RestoreDefaultIndexed256ColorTable();
++        renderSettings.RestoreDefaultColorTableEntry(TextColor::CURSOR_COLOR);
++        renderSettings.SetColorAliasIndex(ColorAlias::DefaultForeground, TextColor::DEFAULT_FOREGROUND);
++        renderSettings.SetColorAliasIndex(ColorAlias::DefaultBackground, TextColor::DEFAULT_BACKGROUND);
++
+         renderSettings.SetColorTableEntry(TextColor::DEFAULT_FOREGROUND, theme.DefaultForeground);
+         renderSettings.SetColorTableEntry(TextColor::DEFAULT_BACKGROUND, theme.DefaultBackground);
+         renderSettings.SetColorTableEntry(TextColor::SELECTION_BACKGROUND, theme.DefaultSelectionBackground);
+@@ -968,6 +1462,22 @@
+         renderSettings.SaveDefaultSettings();
+ 
+         publicTerminal->_terminal->SetCursorStyle(static_cast<Microsoft::Console::VirtualTerminal::DispatchTypes::CursorStyle>(theme.CursorStyle));
++    }
++
++    FkshhSetFont(terminal, fontFamily, fontSize, newDpi);
++}
++
++// fkshh: the font alone (a zoom): the colours and the cursor that a program has set stay, and so do the defaults.
++void _stdcall FkshhSetFont(void* terminal, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi)
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return;
++    }
++
++    {
++        const auto lock = publicTerminal->_terminal->LockForWriting();
+ 
+         publicTerminal->_desiredFont = { fontFamily, 0, DEFAULT_FONT_WEIGHT, static_cast<float>(fontSize), CP_UTF8 };
+         publicTerminal->_desiredFont.SetEnableBuiltinGlyphs(true);
+@@ -1031,6 +1541,49 @@
      {
          _WriteTextToConnection(*out);
      }
@@ -773,7 +910,7 @@ index 2b32d77..0d0dcf7 100644
  
  // Routine Description:
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..edd7f39 100644
+index 68ffc73..cdf592a 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
 @@ -4,6 +4,7 @@
@@ -784,7 +921,7 @@ index 68ffc73..edd7f39 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -54,10 +55,44 @@
+@@ -54,10 +55,47 @@
  __declspec(dllexport) bool _stdcall TerminalIsSelectionActive(void* terminal);
  __declspec(dllexport) void _stdcall DestroyTerminal(void* terminal);
  __declspec(dllexport) void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
@@ -802,10 +939,13 @@ index 68ffc73..edd7f39 100644
 +__declspec(dllexport) HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
 +__declspec(dllexport) const wchar_t* _stdcall FkshhGetSelection(void* terminal);
 +
++// fkshh: what TerminalSetTheme does for the font, without the colours and the cursor.
++__declspec(dllexport) void _stdcall FkshhSetFont(void* terminal, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
++
 +// fkshh: find in the buffer (Windows Terminal's ControlCore::Search, without its
 +// select-on-close), select all, and the link under a cell (an OSC 8 link, or a
 +// detected URL once detection is on).
-+__declspec(dllexport) HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current);
++__declspec(dllexport) HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll);
 +__declspec(dllexport) HRESULT _stdcall FkshhClearSearch(void* terminal);
 +__declspec(dllexport) HRESULT _stdcall FkshhSelectAll(void* terminal);
 +__declspec(dllexport) HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
@@ -830,7 +970,7 @@ index 68ffc73..edd7f39 100644
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -76,7 +111,7 @@
+@@ -76,7 +114,7 @@
      void SendOutput(std::wstring_view data);
      HRESULT Refresh(const til::size windowSize, _Out_ til::size* dimensions);
      void RegisterScrollCallback(std::function<void(int, int, int)> callback);
@@ -839,7 +979,7 @@ index 68ffc73..edd7f39 100644
      ::Microsoft::Console::Render::IRenderData* GetRenderData() const noexcept;
      HWND GetHwnd() const noexcept;
  
-@@ -102,7 +137,7 @@
+@@ -102,7 +140,7 @@
      FontInfoDesired _desiredFont;
      FontInfo _actualFont;
      int _currentDpi;
@@ -848,7 +988,7 @@ index 68ffc73..edd7f39 100644
      ::Microsoft::WRL::ComPtr<HwndTerminalAutomationPeer> _uiaProvider;
  
      std::unique_ptr<::Microsoft::Terminal::Core::Terminal> _terminal;
-@@ -123,6 +158,39 @@
+@@ -123,6 +161,39 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -888,14 +1028,15 @@ index 68ffc73..edd7f39 100644
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +203,27 @@
+@@ -135,6 +206,28 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
 +    friend HRESULT _stdcall FkshhSetWordDelimiters(void* terminal, LPCWSTR delimiters);
 +    friend HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
 +    friend const wchar_t* _stdcall FkshhGetSelection(void* terminal);
-+    friend HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current);
++    friend void _stdcall FkshhSetFont(void* terminal, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
++    friend HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll);
 +    friend HRESULT _stdcall FkshhClearSearch(void* terminal);
 +    friend HRESULT _stdcall FkshhSelectAll(void* terminal);
 +    friend HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
@@ -916,7 +1057,7 @@ index 68ffc73..edd7f39 100644
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
-@@ -151,7 +240,7 @@
+@@ -151,7 +244,7 @@
  
      void _ClearSelection();
  
@@ -926,10 +1067,10 @@ index 68ffc73..edd7f39 100644
  
      void _SendKeyEvent(WORD vkey, WORD scanCode, WORD flags, bool keyDown) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-index 60ce76f..893b02f 100644
+index 60ce76f..3eafe7e 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,19 @@
+@@ -21,3 +21,20 @@
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
@@ -943,6 +1084,7 @@ index 60ce76f..893b02f 100644
 +  FkshhGetSelection
 +  FkshhSearch
 +  FkshhSelectAll
++  FkshhSetFont
 +  FkshhSetHistorySize
 +  FkshhSetHoveredCell
 +  FkshhSetKeywords
@@ -963,10 +1105,72 @@ index 2af748b..a5611fe 100644
        <Reference>
          <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
 diff --git a/src/cascadia/TerminalCore/Terminal.cpp b/src/cascadia/TerminalCore/Terminal.cpp
-index 81c944e..ca9731d 100644
+index 81c944e..00d4b4a 100644
 --- a/src/cascadia/TerminalCore/Terminal.cpp
 +++ b/src/cascadia/TerminalCore/Terminal.cpp
-@@ -480,6 +480,7 @@
+@@ -304,6 +304,8 @@
+         return S_FALSE;
+     }
+ 
++    _fkshhClearSearchHighlights(); // fkshh: the text is wrapped anew
++
+     if (_inAltBuffer())
+     {
+         // _deferredResize will indicate to UseMainScreenBuffer() that it needs to reflow the main buffer.
+@@ -321,8 +323,9 @@
+         return S_OK;
+     }
+ 
+-    const auto newBufferHeight = std::clamp(viewportSize.height + _scrollbackLines, 1, SHRT_MAX);
+-    const til::size bufferSize{ viewportSize.width, newBufferHeight };
++    // fkshh: as high as can be, so that no text is lost when its lines take more rows at the new width; lowered below
++    // to what the text needs. The memory is only reserved: a row that is not used costs nothing.
++    til::size bufferSize{ viewportSize.width, SHRT_MAX };
+ 
+     // If the original buffer had _no_ scroll offset, then we should be at the
+     // bottom in the new buffer as well. Track that case now.
+@@ -385,7 +388,7 @@
+     // * Where the bottom of the text in the new buffer is (and using that to
+     //   calculate another proposed top location).
+ 
+-    const auto newCursorPos = newTextBuffer->GetCursor().GetPosition();
++    auto newCursorPos = newTextBuffer->GetCursor().GetPosition(); // fkshh: not const
+ #pragma warning(push)
+ #pragma warning(disable : 26496) // cpp core checks wants this const, but it's assigned immediately below...
+     auto newLastChar = newCursorPos;
+@@ -446,6 +449,13 @@
+     // First make sure the top is >=0
+     proposedTop = std::max(0, proposedTop);
+ 
++    // fkshh: The buffer gets the rows of the setting, or as many as the text and the screen take, so the history of a
++    // terminal that was made narrower can be longer than the setting until it fits again. The rows below the text count
++    // too: a screen that was cleared stays one, and the screen stays where ConPTY has it.
++    const auto rowsNeeded = proposedTop + viewportSize.height;
++    newTextBuffer->LowerHeight(std::max(rowsNeeded, viewportSize.height + _scrollbackLines));
++    bufferSize.height = newTextBuffer->TotalRowCount();
++
+     // If the new bottom would be below the bottom of the buffer, then slide the
+     // top up so that we'll still fit within the buffer.
+     const auto newView = Viewport::FromDimensions({ 0, proposedTop }, viewportSize);
+@@ -453,6 +463,17 @@
+     if (proposedBottom > bufferSize.height)
+     {
+         proposedTop = ::base::ClampSub(proposedTop, ::base::ClampSub(proposedBottom, bufferSize.height));
++
++        // fkshh: It has as many rows as there can be, so the oldest go and the screen keeps its place: less than a screen
++        // of them, as the text ends in it.
++        const auto over = proposedBottom - bufferSize.height;
++        for (auto i = 0; i < over; ++i)
++        {
++            newTextBuffer->IncrementCircularBuffer();
++        }
++        newCursorPos.y = std::max(0, newCursorPos.y - over);
++        newTextBuffer->GetCursor().SetPosition(newCursorPos);
++        positionInfo.visibleViewportTop -= over;
+     }
+ 
+     // Keep the cursor in the mutable viewport
+@@ -480,6 +501,7 @@
  
  void Terminal::Write(std::wstring_view stringView)
  {
@@ -974,7 +1178,89 @@ index 81c944e..ca9731d 100644
      _stateMachine->ProcessString(stringView);
  }
  
-@@ -1460,6 +1461,418 @@
+@@ -1225,6 +1247,7 @@
+ // - INVARIANT: this function can only be called if the caller has the writing lock on the terminal
+ void Terminal::UpdatePatternsUnderLock()
+ {
++    _fkshhPatternsCleared = false; // fkshh
+     _InvalidatePatternTree();
+     const auto visStart = _VisibleStartIndex();
+     const auto visEnd = _VisibleEndIndex();
+@@ -1250,6 +1273,7 @@
+     {
+         _InvalidatePatternTree();
+         _patternIntervalTree = {};
++        _fkshhPatternsCleared = true; // fkshh
+     }
+ }
+ 
+@@ -1308,6 +1332,7 @@
+ {
+     _assertLocked();
+     _searchHighlights = highlights;
++    _fkshhSearchRowsLeft = 0; // fkshh
+ }
+ 
+ // Method Description:
+@@ -1319,8 +1344,57 @@
+     _searchHighlightFocused = focusedIdx;
+ }
+ 
++// fkshh: Moves the highlights up by the rows that have left the top of the buffer since the last time, as the text has.
++// It is done when they are asked for (once a frame), not for every line printed: there can be many thousands of them.
++void Terminal::_fkshhMoveSearchHighlights() const noexcept
++{
++    const auto rows = gsl::narrow_cast<til::CoordType>(std::min<int64_t>(std::exchange(_fkshhSearchRowsLeft, 0), SHRT_MAX)); // no buffer has more
++    if (rows <= 0 || _searchHighlights.empty())
++    {
++        return;
++    }
++
++    // They are in the text's order, so those that have left, or whose beginning has, are the first.
++    const auto kept = std::find_if(_searchHighlights.begin(), _searchHighlights.end(), [&](const auto& s) { return s.start.y >= rows; });
++    const auto left = gsl::narrow_cast<size_t>(kept - _searchHighlights.begin());
++    _searchHighlights.erase(_searchHighlights.begin(), kept);
++    for (auto& s : _searchHighlights)
++    {
++        s.start.y -= rows;
++        s.end.y -= rows;
++    }
++
++    if (_searchHighlightFocused < FkshhMatchLeft)
++    {
++        _searchHighlightFocused = _searchHighlightFocused >= left ? _searchHighlightFocused - left : FkshhMatchLeft;
++    }
++}
++
++// fkshh: The rows of the highlights hold other text from now on. The caller has everything drawn again. The focused one's
++// number stays: the text has the same matches in the same order.
++void Terminal::_fkshhClearSearchHighlights() noexcept
++{
++    _fkshhMoveSearchHighlights();
++    _searchHighlights.clear();
++}
++
++size_t Terminal::FkshhSearchNumber() const noexcept
++{
++    _assertLocked();
++    _fkshhMoveSearchHighlights();
++    return _searchHighlightFocused;
++}
++
++void Terminal::FkshhForgetMainHighlights() noexcept
++{
++    _assertLocked();
++    _fkshhMainHighlights.clear();
++    _fkshhMainHighlightFocused = FkshhNoMatch;
++}
++
+ void Terminal::ScrollToSearchHighlight(til::CoordType searchScrollOffset)
+ {
++    _fkshhMoveSearchHighlights();
+     if (_searchHighlightFocused < _searchHighlights.size())
+     {
+         const auto focused = til::at(_searchHighlights, _searchHighlightFocused);
+@@ -1460,6 +1534,418 @@
      return PointTree{ std::move(intervals) };
  }
  
@@ -1394,7 +1680,7 @@ index 81c944e..ca9731d 100644
  void Terminal::AddMarkFromUI(ScrollbarData mark,
                               til::CoordType y)
 diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
-index 2c8ca83..db7f025 100644
+index 2c8ca83..e9e0490 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
 +++ b/src/cascadia/TerminalCore/Terminal.hpp
 @@ -41,6 +41,9 @@
@@ -1407,7 +1693,7 @@ index 2c8ca83..db7f025 100644
  // fwdecl unittest classes
  #ifdef UNIT_TESTING
  namespace TerminalCoreUnitTests
-@@ -226,6 +229,26 @@
+@@ -226,6 +229,35 @@
      bool IsSelectionActive() const noexcept override;
      bool IsBlockSelection() const noexcept override;
      void ClearSelection() override;
@@ -1419,6 +1705,15 @@ index 2c8ca83..db7f025 100644
 +    // fkshh: URL detection, which Windows Terminal turns on from its settings.
 +    void FkshhSetDetectUrls(bool enabled) { _detectURLs = enabled; _updateUrlDetection(); }
 +    bool FkshhDetectsUrls() const noexcept { return _detectURLs; }
++    // fkshh: the detected URLs were thrown away since they were last looked for. A scroll does, also one that moves nothing.
++    bool FkshhPatternsCleared() const noexcept { return _fkshhPatternsCleared; }
++    // fkshh: the focused search highlight's number, which it keeps when a resize clears the highlights; or that this
++    // screen has had none, or that it has left the top of the buffer.
++    static constexpr size_t FkshhNoMatch = SIZE_MAX;
++    static constexpr size_t FkshhMatchLeft = SIZE_MAX - 1;
++    size_t FkshhSearchNumber() const noexcept;
++    // The main screen's highlights, which wait while the alternate screen is up, are not for this search.
++    void FkshhForgetMainHighlights() noexcept;
 +    // fkshh: keywords coloured while drawing (FkshhSetKeywords). The spec is
 +    // the export's: "RRGGBB\tw\ttext" or "RRGGBB\tr\tpattern" entries split by
 +    // '\n'; empty turns it off. The caller holds the write lock; the renderer
@@ -1434,7 +1729,21 @@ index 2c8ca83..db7f025 100644
      void SelectNewRegion(const til::point coordStart, const til::point coordEnd) override;
      til::point GetSelectionAnchor() const noexcept override;
      til::point GetSelectionEnd() const noexcept override;
-@@ -445,6 +468,56 @@
+@@ -362,8 +394,11 @@
+     std::optional<std::wstring> _startingTitle;
+     std::optional<til::color> _startingTabColor;
+ 
+-    std::vector<til::point_span> _searchHighlights;
+-    size_t _searchHighlightFocused = 0;
++    // fkshh: mutable, as the highlights move with the text when they are asked for (_fkshhSearchRowsLeft).
++    mutable std::vector<til::point_span> _searchHighlights;
++    mutable size_t _searchHighlightFocused = 0;
++    void _fkshhMoveSearchHighlights() const noexcept;
++    void _fkshhClearSearchHighlights() noexcept;
+ 
+     mutable std::vector<til::point_span> _lastSelectionSpans;
+     mutable til::generation_t _lastSelectionGeneration{};
+@@ -445,6 +480,64 @@
      void _InvalidatePatternTree();
      void _InvalidateFromCoords(const til::point start, const til::point end);
  
@@ -1488,14 +1797,32 @@ index 2c8ca83..db7f025 100644
 +    int _fkshhPlainScans = 0;
 +    int _fkshhRegexScans = 0;
 +
++    // fkshh: how many rows have left the top of the buffer since the search highlights were last moved, and whether the
++    // detected URLs were thrown away. Down here, not to shift the fields that every line printed uses.
++    mutable int64_t _fkshhSearchRowsLeft = 0;
++    bool _fkshhPatternsCleared = false;
++    // fkshh: the main screen's search highlights while the alternate screen is up.
++    std::vector<til::point_span> _fkshhMainHighlights;
++    size_t _fkshhMainHighlightFocused = FkshhNoMatch;
++
      // Since virtual keys are non-zero, you assume that this field is empty/invalid if it is.
      struct KeyEventCodes
      {
 diff --git a/src/cascadia/TerminalCore/TerminalApi.cpp b/src/cascadia/TerminalCore/TerminalApi.cpp
-index efbffb5..dde92a3 100644
+index efbffb5..5d0011e 100644
 --- a/src/cascadia/TerminalCore/TerminalApi.cpp
 +++ b/src/cascadia/TerminalCore/TerminalApi.cpp
-@@ -83,7 +83,11 @@
+@@ -57,6 +57,9 @@
+         position.y = std::clamp(position.y, 0, bufferSize.height - viewSize.height);
+ 
+         const auto viewportDelta = position.y - _GetMutableViewport().Origin().y;
++        // fkshh: to the top of the buffer it goes with its text, when the history is erased (ED 3). Without a branch, here
++        // and in NotifyBufferRotation: they run for every line printed, and one costs plain output some 1 %.
++        _fkshhSearchRowsLeft -= (position.y == 0) * viewportDelta;
+         _mutableViewport = Viewport::FromDimensions(position, viewSize);
+         _PreserveUserScrollOffset(viewportDelta);
+         _NotifyScrollEvent();
+@@ -83,7 +86,11 @@
  
  void Terminal::WarningBell()
  {
@@ -1508,7 +1835,7 @@ index efbffb5..dde92a3 100644
  }
  
  void Terminal::SetWindowTitle(const std::wstring_view title)
-@@ -96,7 +100,10 @@
+@@ -96,7 +103,10 @@
          {
              _title.emplace(title);
          }
@@ -1520,7 +1847,7 @@ index efbffb5..dde92a3 100644
      }
  }
  
-@@ -158,7 +165,10 @@
+@@ -158,7 +168,10 @@
  {
      if (_clipboardOperationsAllowed && _focused)
      {
@@ -1532,7 +1859,7 @@ index efbffb5..dde92a3 100644
      }
  }
  
-@@ -236,7 +246,10 @@
+@@ -236,7 +249,10 @@
  
  void Terminal::PlayMidiNote(const int noteNumber, const int velocity, const std::chrono::microseconds duration)
  {
@@ -1544,8 +1871,60 @@ index efbffb5..dde92a3 100644
  }
  
  void Terminal::UseAlternateScreenBuffer(const TextAttribute& attrs)
+@@ -250,6 +266,11 @@
+ 
+     ClearSelection();
+ 
++    // fkshh: the search highlights are the main buffer's and wait for it; the new one has none yet
++    _fkshhMoveSearchHighlights();
++    _fkshhMainHighlights = std::exchange(_searchHighlights, {});
++    _fkshhMainHighlightFocused = std::exchange(_searchHighlightFocused, FkshhNoMatch);
++
+     // Create a new alt buffer
+     _altBuffer = std::make_unique<TextBuffer>(_altBufferSize,
+                                               attrs,
+@@ -304,6 +325,11 @@
+ 
+     ClearSelection();
+ 
++    // fkshh: the main buffer's search highlights are back, the alt buffer's go. The resize below clears them if it wraps anew.
++    _fkshhSearchRowsLeft = 0;
++    _searchHighlights = std::exchange(_fkshhMainHighlights, {});
++    _searchHighlightFocused = std::exchange(_fkshhMainHighlightFocused, FkshhNoMatch);
++
+     _mainBuffer->SetAsActiveBuffer(true);
+ 
+     if (_deferredResize.has_value())
+@@ -405,6 +431,8 @@
+         }
+     }
+ 
++    _fkshhSearchRowsLeft += delta; // fkshh: the search highlights move with the text too, when they are asked for
++
+     // manually erase our pattern intervals since the locations have changed now
+     if (!_patternIntervalTree.empty())
+     {
+diff --git a/src/cascadia/TerminalCore/terminalrenderdata.cpp b/src/cascadia/TerminalCore/terminalrenderdata.cpp
+index 6422734..7aa8c58 100644
+--- a/src/cascadia/TerminalCore/terminalrenderdata.cpp
++++ b/src/cascadia/TerminalCore/terminalrenderdata.cpp
+@@ -129,12 +129,14 @@
+ std::span<const til::point_span> Terminal::GetSearchHighlights() const noexcept
+ {
+     _assertLocked();
++    _fkshhMoveSearchHighlights();
+     return _searchHighlights;
+ }
+ 
+ const til::point_span* Terminal::GetSearchHighlightFocused() const noexcept
+ {
+     _assertLocked();
++    _fkshhMoveSearchHighlights();
+     if (_searchHighlightFocused < _searchHighlights.size())
+     {
+         return &til::at(_searchHighlights, _searchHighlightFocused);
 diff --git a/src/cascadia/WpfTerminalControl/NativeMethods.cs b/src/cascadia/WpfTerminalControl/NativeMethods.cs
-index d5839ac..dcb7fd2 100644
+index d5839ac..00c4111 100644
 --- a/src/cascadia/WpfTerminalControl/NativeMethods.cs
 +++ b/src/cascadia/WpfTerminalControl/NativeMethods.cs
 @@ -17,7 +17,7 @@
@@ -1557,11 +1936,50 @@ index d5839ac..dcb7fd2 100644
  
          public enum WindowMessage : int
          {
+@@ -221,6 +221,10 @@
+         [DllImport("Microsoft.Terminal.Control.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall, PreserveSig = true)]
+         public static extern void TerminalSetTheme(IntPtr terminal, [MarshalAs(UnmanagedType.Struct)] TerminalTheme theme, string fontFamily, short fontSize, int newDpi);
+ 
++        // fkshh
++        [DllImport("Microsoft.Terminal.Control.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall, PreserveSig = true)]
++        public static extern void FkshhSetFont(IntPtr terminal, string fontFamily, int fontSize, int newDpi);
++
+         [DllImport("Microsoft.Terminal.Control.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall, PreserveSig = true)]
+         public static extern void TerminalSetFocused(IntPtr terminal, bool focused);
+ 
 diff --git a/src/cascadia/WpfTerminalControl/TerminalContainer.cs b/src/cascadia/WpfTerminalControl/TerminalContainer.cs
-index 13a458d..227771e 100644
+index 13a458d..44e225b 100644
 --- a/src/cascadia/WpfTerminalControl/TerminalContainer.cs
 +++ b/src/cascadia/WpfTerminalControl/TerminalContainer.cs
-@@ -428,9 +428,9 @@
+@@ -140,7 +140,27 @@
+             var dpiScale = VisualTreeHelper.GetDpi(this);
+ 
+             NativeMethods.TerminalSetTheme(this.terminal, theme, fontFamily, fontSize, (int)dpiScale.PixelsPerInchX);
++            this.ResizeToControl();
++        }
+ 
++        /// <summary>
++        /// fkshh: sets the font alone: the colors and the cursor that a program has set stay.
++        /// </summary>
++        /// <param name="fontFamily">The font family to use in the terminal.</param>
++        /// <param name="fontSize">The font size to use in the terminal.</param>
++        internal void SetFont(string fontFamily, short fontSize)
++        {
++            var dpiScale = VisualTreeHelper.GetDpi(this);
++
++            NativeMethods.FkshhSetFont(this.terminal, fontFamily, fontSize, (int)dpiScale.PixelsPerInchX);
++            this.ResizeToControl();
++        }
++
++        /// <summary>
++        /// fkshh: fits the rows and columns to the control after another font.
++        /// </summary>
++        internal void ResizeToControl()
++        {
+             // Validate before resizing that we have a non-zero size.
+             if (!this.RenderSize.IsEmpty && !this.TerminalControlSize.IsEmpty
+                 && this.TerminalControlSize.Width != 0 && this.TerminalControlSize.Height != 0)
+@@ -428,9 +448,9 @@
              this.TerminalScrolled?.Invoke(this, (viewTop, viewHeight, bufferSize));
          }
  
@@ -1574,7 +1992,7 @@ index 13a458d..227771e 100644
      }
  }
 diff --git a/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs b/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
-index 611cde5..73a5cef 100644
+index 611cde5..982cb91 100644
 --- a/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
 +++ b/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
 @@ -19,7 +19,7 @@
@@ -1586,7 +2004,29 @@ index 611cde5..73a5cef 100644
  
          /// <summary>
          /// Initializes a new instance of the <see cref="TerminalControl"/> class.
-@@ -247,20 +247,24 @@
+@@ -102,6 +102,21 @@
+             }
+         }
+ 
++        /// <summary>
++        /// fkshh: Sets the font alone, as <see cref="SetTheme"/> does: the colors and the cursor that a program has set stay.
++        /// </summary>
++        /// <param name="fontFamily">The font family to use in the terminal.</param>
++        /// <param name="fontSize">The font size to use in the terminal.</param>
++        public void SetFont(string fontFamily, short fontSize)
++        {
++            if (PresentationSource.FromVisual(this) == null)
++            {
++                return;
++            }
++
++            this.termContainer.SetFont(fontFamily, fontSize);
++        }
++
+         /// <summary>
+         /// Gets the selected text in the terminal, clearing the selection. Otherwise, returns an empty string.
+         /// </summary>
+@@ -247,20 +262,24 @@
  
          private void TermControl_UserScrolled(object sender, int delta)
          {

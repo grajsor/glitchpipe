@@ -54,6 +54,7 @@ public partial class App : Application, IDisposable
         Ssh.App.MainWindow.QuitAll(sessionEnd: true);
         SessionView.FinishForwardWrites(); // Windows may not wait for OnExit
         RunMark.End();
+        SessionLog.WaitForEnds(); // after the mark: Windows may not wait for a folder that is gone
         Current.Shutdown();
     }
 
@@ -490,6 +491,7 @@ public partial class App : Application, IDisposable
     protected override void OnExit(ExitEventArgs e)
     {
         SessionView.FinishForwardWrites();
+        SessionLog.WaitForEnds();
         Dispose();
         base.OnExit(e);
         UpdateSwap.SeeItUp(); // after an update, and the lock is free for the new copy

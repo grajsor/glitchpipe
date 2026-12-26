@@ -58,6 +58,9 @@ public partial class FileConsole : UserControl
     /// <summary>F2, F5, F6, F7 and F8 from the command line.</summary>
     public event Action<KeyCommand>? PaneKey;
 
+    /// <summary>Another program holds the clipboard: what was not done, for the tab's status line; null once a copy or a paste has worked.</summary>
+    public event Action<string?>? ClipboardHeld;
+
     public string Prompt
     {
         get => _editor?.Prompt ?? string.Empty;
@@ -298,20 +301,7 @@ public partial class FileConsole : UserControl
             {
                 handled = true;
                 FocusConsole();
-                string? selection = _terminal is null ? null : TerminalNative.TakeSelection(_terminal);
-                if (!string.IsNullOrEmpty(selection))
-                {
-                    try
-                    {
-                        Clipboard.SetText(selection);
-                    }
-                    catch (ExternalException)
-                    {
-                        // Another process holds the clipboard.
-                    }
-
-                    _rightPressTookSelection = true;
-                }
+                _rightPressTookSelection = ConfirmSelectionCopy();
             }
             else if (msg.message == WmRButtonUp)
             {
@@ -500,27 +490,40 @@ public partial class FileConsole : UserControl
         }
     }
 
-    private void CopySelection()
+    /// <summary>As in a terminal tab (PLAN.md 6). True when the press was spent on the marked text and must not paste.</summary>
+    private bool ConfirmSelectionCopy()
     {
         if (_terminal is null)
         {
-            return;
+            return false;
         }
 
-        string? selection = TerminalNative.GetSelection(_terminal);
+        bool marked = !string.IsNullOrEmpty(TerminalNative.GetSelection(_terminal));
+        if (!marked || CopySelection())
+        {
+            _ = TerminalNative.TakeSelection(_terminal);
+        }
+
+        return marked;
+    }
+
+    /// <summary>False when another program holds the clipboard.</summary>
+    private bool CopySelection()
+    {
+        string? selection = _terminal is null ? null : TerminalNative.GetSelection(_terminal);
         if (string.IsNullOrEmpty(selection))
         {
-            return;
+            return true;
         }
 
-        try
+        if (!ClipboardWatch.TryCopy(selection))
         {
-            Clipboard.SetText(selection);
+            ClipboardHeld?.Invoke("nothing was copied");
+            return false;
         }
-        catch (ExternalException)
-        {
-            // Another process holds the clipboard.
-        }
+
+        ClipboardHeld?.Invoke(null);
+        return true;
     }
 
     private void Paste()
@@ -530,17 +533,17 @@ public partial class FileConsole : UserControl
             return;
         }
 
-        try
+        if (!ClipboardWatch.TryRead(out string text))
         {
-            if (Clipboard.ContainsText())
-            {
-                GiveUpTab();
-                _editor.Paste(Clipboard.GetText());
-            }
+            ClipboardHeld?.Invoke("nothing was pasted");
+            return;
         }
-        catch (ExternalException)
+
+        ClipboardHeld?.Invoke(null);
+        if (text.Length > 0)
         {
-            // Another process holds the clipboard.
+            GiveUpTab();
+            _editor.Paste(text);
         }
     }
 
