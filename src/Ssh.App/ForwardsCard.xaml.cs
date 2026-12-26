@@ -157,9 +157,7 @@ public partial class ForwardsCard : UserControl
         ForwardUnsaved.Visibility = _target.DiffersFromSaved ? Visibility.Visible : Visibility.Collapsed;
         if (!editable)
         {
-            ForwardPortField.Clear();
-            ForwardTargetField.Clear();
-            ForwardLineField.Clear();
+            ClearTyped();
             ForwardPreview.Visibility = Visibility.Collapsed;
         }
     }
@@ -299,27 +297,32 @@ public partial class ForwardsCard : UserControl
         ForwardPreview.Visibility = Visibility.Visible;
     }
 
-    private async void Add_Click(object sender, RoutedEventArgs e)
+    private async void Add_Click(object sender, RoutedEventArgs e) => _ = await AddTypedAsync();
+
+    /// <summary>Adds what is typed; false when it is refused, and the card says why.</summary>
+    private async Task<bool> AddTypedAsync()
     {
         if (!TryReadLine(out string line, out string lineError))
         {
             ShowError(lineError);
-            return;
+            return false;
         }
 
         if (!PortForward.TryParseAll(line, out IReadOnlyList<PortForward> parsed, out string parseError))
         {
             ShowError(parseError);
-            return;
+            return false;
         }
 
         if (parsed.Count != 1)
         {
             ShowError("one forward per Add");
-            return;
+            return false;
         }
 
         ShowError(string.Empty);
+        bool byLine = ForwardLineField.Text.Trim().Length > 0;
+        (string Line, string Port, string Target) added = (ForwardLineField.Text, ForwardPortField.Text, ForwardTargetField.Text);
         ForwardAdd.IsEnabled = false;
         try
         {
@@ -327,17 +330,59 @@ public partial class ForwardsCard : UserControl
             if (reason is not null)
             {
                 ShowError(reason);
-                return;
+                return false;
             }
 
-            ForwardLineField.Clear();
+            // Only what was added goes: the other way's fields, and what was typed while the server answered, stay.
+            if (byLine)
+            {
+                if (ForwardLineField.Text == added.Line)
+                {
+                    ForwardLineField.Clear();
+                    if (FieldsSayNoMoreThan(parsed[0]))
+                    {
+                        ClearFields();
+                    }
+                }
+            }
+            else if ((ForwardPortField.Text, ForwardTargetField.Text) == (added.Port, added.Target))
+            {
+                ClearFields();
+            }
+
             Refresh();
+            return true;
         }
         finally
         {
             ForwardAdd.IsEnabled = _target.CanEdit;
         }
     }
+
+    private void ClearTyped()
+    {
+        ForwardLineField.Clear();
+        ClearFields();
+    }
+
+    private void ClearFields()
+    {
+        ForwardPortField.Clear();
+        ForwardTargetField.Clear();
+        _targetEdited = false; // the next port fills it in again
+    }
+
+    /// <summary>The port and target are the forward that came as a line, or only its port with a target the app filled in.</summary>
+    private bool FieldsSayNoMoreThan(PortForward added) =>
+        TryReadLine(out string line, out _) &&
+        PortForward.TryParse(line, out PortForward? typed) &&
+        (typed == added || (!_targetEdited && PortForward.SameListenEndpoint(typed, added)));
+
+    /// <summary>Something is typed that Add has not taken yet; a target the app filled in is nothing typed.</summary>
+    private bool HasTyped =>
+        ForwardLineField.Text.Trim().Length > 0 ||
+        ForwardPortField.Text.Trim().Length > 0 ||
+        (_targetEdited && ForwardKindCombo.SelectedIndex != 2 && ForwardTargetField.Text.Trim().Length > 0);
 
     private async void Remove_Click(object sender, RoutedEventArgs e)
     {
@@ -383,7 +428,19 @@ public partial class ForwardsCard : UserControl
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
-    private void Done_Click(object sender, RoutedEventArgs e) => DoneRequested?.Invoke();
+    private async void Done_Click(object sender, RoutedEventArgs e)
+    {
+        // What stands in the fields looks like one of the list: it goes along, or says why it can not (PLAN.md 3.5).
+        while (HasTyped)
+        {
+            if (!await AddTypedAsync())
+            {
+                return;
+            }
+        }
+
+        DoneRequested?.Invoke();
+    }
 
     private void ShowError(string text)
     {

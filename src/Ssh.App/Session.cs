@@ -524,6 +524,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
     public bool AgentForwarded { get; private set; }
 
+    /// <summary>This shell asked the server for agent forwarding.</summary>
+    public bool AgentForwardingAsked { get; private set; }
+
     /// <summary>The authenticated public key blob; null for password, keyboard-interactive and Kerberos.</summary>
     public byte[]? AuthenticatedKeyBlob { get; private set; }
 
@@ -615,6 +618,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// opens: with it off that channel stays a plain pass-through on one pipe.
     /// </summary>
     public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
+
+    /// <summary>
+    /// Whether agent forwarding is allowed at all (Settings), read as a shell asks for it, as an agent channel opens and
+    /// at each of its requests: taken back, it holds for a connection that is already up (PLAN.md 3.10).
+    /// </summary>
+    public Func<bool> MayForwardAgent { get; set; } = () => true;
 
     /// <summary>True once the user allowed every signature on this connection.</summary>
     public bool AgentSigningAllowed => _shared?.AgentSigningAllowed ?? Volatile.Read(ref _agentSigningAllowed) != 0;
@@ -1514,6 +1523,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             _shared = owner,
             _agentCounter = _agentCounter ?? this,
+            MayForwardAgent = MayForwardAgent,
             _client = client,
             _options = _options,
             TerminalType = TerminalType,
@@ -3673,6 +3683,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             AgentForwarded = false;
             AgentForwardedAllKeys = false;
             AgentForwardedHasKey = false;
+            AgentForwardingAsked = false;
             if (_options.ForwardAgent)
             {
                 if (_options.ForwardAllAgentKeys)
@@ -3688,9 +3699,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                     ? ScopedAgentStream.EveryKey(
                                         request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                         CountAgentSignature,
-                                        request => NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns())
+                                        request => MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns()))
                                     : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
-                                out Stream stream);
+                                out Stream stream,
+                                MayForwardAgent);
                             return stream;
                         });
                         _agentAnswered = true;
@@ -3713,15 +3725,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                                     allowed,
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
-                                    request => NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns()),
-                                out Stream stream);
+                                    request => MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(request) : !AsksBeforeAgentSigns())),
+                                out Stream stream,
+                                MayForwardAgent);
                             return stream;
                         });
                         _agentAnswered = true;
                     }
                 }
 
-                AgentForwarded = InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
+                // Switched off since the login began: not asked for, but a Duplicate may ask later (PLAN.md 3.10).
+                AgentForwardingAsked = MayForwardAgent();
+                AgentForwarded = AgentForwardingAsked && InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true;
             }
 
             // X11 forwarding (PLAN.md 3.11): a one-time cookie for this

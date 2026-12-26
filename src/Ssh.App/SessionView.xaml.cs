@@ -513,7 +513,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _sharedWith = string.Empty;
     private string _rdpConnectedStatus = string.Empty;
     private Brush _rdpConnectedBrush = Brushes.Gray;
-    private bool _agentOffInSettings;
+    /// <summary>The tab's session wants its agent forwarded; the status line says what came of it, in Warn.</summary>
+    private bool _agentWanted;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
     private IntPtr _terminalHwnd;
@@ -2010,6 +2011,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _fontSize = FormFontSize();
         _logWanted = LogCheck.IsChecked == true;
         _x11Asked = (settings ?? new SavedSession()).OptionsWith(AppSettings.Current).X11;
+        _agentWanted = ForwardAgentCheck.IsChecked == true;
         ApplyTerminalFont();
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bridge.HoldForLog(_logWanted);
@@ -3548,9 +3550,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private const string NoJump = "none";
 
-    /// <summary>The tab's connection asked to forward the agent: the status line says how that went, in Warn.</summary>
-    private bool _forwardAgentAsked;
-
     /// <summary>The X server the tab's connection asked to forward X11 to, or null.</summary>
     private X11Display? _x11Asked;
 
@@ -3656,6 +3655,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         UpdateAgentForwardingState();
+        if (_connected && before.AgentForwarding != after.AgentForwarding)
+        {
+            UpdateConnectedStatus();
+        }
+
         if (IsLocal)
         {
             // A local tab's font is the settings' own pair (PLAN.md 3.15): an edit in its box shows at once.
@@ -5095,7 +5099,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
-        _agentOffInSettings = ForwardAgentCheck.IsChecked == true && !AppSettings.Current.AgentForwarding;
+        _agentWanted = ForwardAgentCheck.IsChecked == true;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         TakeSavedForwards();
         List<PortForward> forwards = [.. options.Forwards];
@@ -5109,7 +5113,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Forwards = [.. GroupForwardsAreElsewhere() ? tabForwards.Except(_groupForwards) : tabForwards],
             };
         }
-        _forwardAgentAsked = options.ForwardAgent;
         _x11Asked = options.X11;
 
         if (target.StartsWith('@') && _connectFromForm)
@@ -5637,6 +5640,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var session = new Session();
         session.AgentSignQuestion = question => AskAgentSign(session, question);
         session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
+        session.MayForwardAgent = () => AppSettings.Current.AgentForwarding;
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bridge.HoldForLog(logWanted);
         session.DataReceived += _bridge.Output;
@@ -6038,6 +6042,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _saveOfferPassword?.Dispose();
         _saveOfferPassword = new ProtectedSecret(password);
         SaveOfferText.Text = $"save the password for {session.User}@{session.Host}?";
+        ProgressNotice.TipWhenCut(SaveOfferText);
         SaveOffer.Visibility = Visibility.Visible;
         StatusLinks.Visibility = Visibility.Collapsed;
     }
@@ -10498,6 +10503,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string hostKey = string.IsNullOrEmpty(session.HostKeyAlgorithm) ? "host key" : session.HostKeyAlgorithm;
+        bool agentForwarded = session.AgentForwarded && AppSettings.Current.AgentForwarding;
         string warnings =
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
@@ -10505,15 +10511,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 .Where(forward => forward.Status == ForwardStatus.Refused)
                 .Select(forward => $" · fwd {forward.Forward.Display}: target refused")) +
             (session.ExposedForwards.Count > 0 ? $" · exposed beyond this machine: {string.Join(", ", session.ExposedForwards)}" : string.Empty) +
-            (session.AgentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
-            (_agentOffInSettings && session.HasShell ? " · agent forwarding off in settings" : string.Empty) +
-            (_forwardAgentAsked && session.HasShell && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
+            (agentForwarded && session.AgentForwardedAllKeys ? " · agent forwarded · every key" : string.Empty) +
+            (!_agentWanted || !session.HasShell || agentForwarded ? string.Empty
+                : !AppSettings.Current.AgentForwarding ? " · agent forwarding off in settings"
+                : session.AgentForwardingAsked ? " · agent forwarding refused"
+                : " · agent forwarding after a reconnect") +
             (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
             (_logFailure.Length > 0 ? $" · {_logFailure}" : string.Empty) +
             (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
         string details =
-            (session.AgentForwarded && !session.AgentForwardedAllKeys
+            (agentForwarded && !session.AgentForwardedAllKeys
                 ? session.AgentForwardedHasKey ? " · agent forwarded · 1 key" : " · agent forwarded · no key"
                 : string.Empty) +
             (session.X11Forwarded ? $" · X11 to {_x11Asked}" : string.Empty) +
@@ -10539,7 +10547,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
             $"{hostKey} {session.HostKeyFingerprint}{terminal}{refusalReasons}" +
             (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
-        Brush brush = warnings.Length > 0 || (session.HasShell && (_forwardAgentAsked || _x11Asked is not null)) || _delegationAsked
+        Brush brush = warnings.Length > 0 || (session.HasShell && (session.AgentForwardingAsked || _x11Asked is not null)) || _delegationAsked
             ? WarnBrush
             : DimBrush;
         SetStatus(visible, brush, full);
@@ -10576,7 +10584,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             [
                 new QuestionChoice("Allow for this connection", () =>
                 {
-                    session.AllowAgentSigning();
+                    if (AppSettings.Current.AgentForwarding)
+                    {
+                        session.AllowAgentSigning(); // switched off meanwhile, it counts as Deny and leaves nothing behind
+                    }
+
                     answer.TrySetResult(true);
                 }),
             ],
@@ -10605,7 +10617,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        return answer.Task.Result;
+        // Forwarding can have been switched off while the question stood: then an Allow is none.
+        return answer.Task.Result && AppSettings.Current.AgentForwarding;
     }
 
     /// <summary>The terminal's input buffer filled: some input did not reach the server (PLAN.md 3.7).</summary>

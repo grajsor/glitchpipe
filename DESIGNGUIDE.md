@@ -539,13 +539,13 @@ keyboard to where it was.
 The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 
 - the menu: `Panel` fill, 1 px `BtnLine` border, radius 5, padding 3, no drop
-  shadow, 13 px monospace;
+  shadow, 13 px monospace; it scrolls when it is taller than the screen;
 - an item: `Fg` text, padding `10,4`, the shortcut in `Dim` on the right, a
   submenu arrow where it has items (both `SelFg` while highlighted), the check 16 px after the text (14 px,
   `Acc`, the checkbox's glyph, collapsed while unchecked); highlighted
   `HotBg`; disabled opacity 0.5;
 - a separator: a 1 px `Line` with 4 px above and below;
-- a submenu: the same `Panel`/`BtnLine` box.
+- a submenu: the same `Panel`/`BtnLine` box, which scrolls the same way.
 
 ### Tooltips
 

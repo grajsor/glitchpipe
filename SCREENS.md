@@ -574,7 +574,8 @@ same control is the live tab's Forwards card:
 - The footer, saved (the dialog's page): `Cancel`, `Done` and `Add` on the
   right; no `Save to session` and no unsaved note.
 - In the dialog the editor edits a working copy of the form's list: no state,
-  no `Open in browser`. `Done` copies it back to the form; `Cancel` and Escape
+  no `Open in browser`. `Done` adds what is typed and not added yet, then copies
+  the list back to the form; `Cancel` and Escape
   go back to the form with the list unchanged (Escape never closes the
   dialog). The keyboard starts on `port` and comes back on `Edit forwards…`.
 - In the card it edits the live tab: Escape or a click outside closes the card
@@ -702,10 +703,12 @@ values end, with `Put back every key` under the list at the value edge. Its
 section cards are the places (`everywhere`, `sessions drawer`, `file tab`,
 `find bar`, `paste box`). A row is a form row: the label in the 144 label
 column (130 for the text, one line in the interface font, so labels stay
-short: `second paste`, `to command line`), the changed row's 6 px round `Acc`
+short: `second paste`, `to command line`; one that does not fit ends in `…` and
+is its own tooltip), the changed row's 6 px round `Acc`
 dot 4 px before the value edge, then the key in a read-only box across the
 whole value column, the key left in it (`Ctrl+Alt+Shift+Key`; `Alt+1…9` for
-go to tab; `none` for a command with no key). Inside the box at its right end:
+go to tab, `Ctrl+Alt+arrows` for the two group commands; `none` for a command
+with no key). Inside the box at its right end:
 `press the new key` (11 px, `Dim`) while the box has the keyboard, and `↺`
 (`Button.Small`, 20 high) on a changed row; Backspace alone in the box sets
 `none` (its tooltip says so). The key is `Fg`, `Dim` for an unchanged `none`,
@@ -1027,7 +1030,7 @@ Its other states share the row:
   Cancel, Escape and × close the page, and only Accept trusts the key.
 - **Save offer:** after an SSH login with a password typed in the terminal,
   `save the password for user@host?` in `Warn` 12 px, `CharacterEllipsis`, at
-  most 320 px, then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
+  most 320 px (cut, it is its own tooltip), then `Save`, `Not now` and `Never` (`Button.Bar`, 8 px before
   Save and 6 px between). The offer sits right of the status text, inside the
   bar; it never takes the keyboard and the terminal keeps it. It stays until
   Save, Not now, Never, the tab ending or reconnecting.

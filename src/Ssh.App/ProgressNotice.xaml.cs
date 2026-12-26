@@ -183,7 +183,10 @@ public partial class ProgressNotice : UserControl
 
     /// <summary>The text's width as <paramref name="block"/> draws it, rounded up as its layout is.</summary>
     internal static double WidthOf(TextBlock block, string text) =>
-        Math.Ceiling(new FormattedText(
+        Math.Ceiling(ExactWidthOf(block, text));
+
+    private static double ExactWidthOf(TextBlock block, string text) =>
+        new FormattedText(
             text,
             CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight,
@@ -192,7 +195,20 @@ public partial class ProgressNotice : UserControl
             Brushes.Black,
             null,
             TextOptions.GetTextFormattingMode(block),
-            VisualTreeHelper.GetDpi(block).PixelsPerDip).WidthIncludingTrailingWhitespace);
+            VisualTreeHelper.GetDpi(block).PixelsPerDip).WidthIncludingTrailingWhitespace;
+
+    /// <summary>A line that is cut with <c>…</c> is its own tooltip; one that fits has none.</summary>
+    internal static void TipWhenCut(TextBlock block)
+    {
+        block.ToolTip = block.Text;
+        block.ToolTipOpening -= OnTipOpening;
+        block.ToolTipOpening += OnTipOpening;
+    }
+
+    /// <summary>A block's layout rounds to a device pixel: half of one is no cut.</summary>
+    private static void OnTipOpening(object sender, ToolTipEventArgs e) =>
+        e.Handled = sender is TextBlock block &&
+            ExactWidthOf(block, block.Text) <= block.ActualWidth + (0.5 / VisualTreeHelper.GetDpi(block).DpiScaleX);
 
     private void ShowDetail(string text, bool percent)
     {

@@ -410,8 +410,7 @@ public sealed class KeyMap
             return other.Key switch
             {
                 >= Key.D1 and <= Key.D9 when other.Modifiers == goTo.Modifiers => other.ToString(),
-                Key.None when other.Modifiers == goTo.Modifiers => other.ToString(),
-                _ => null,
+                _ => null, // focus group's and move tab to group's go with an arrow
             };
         }
 
