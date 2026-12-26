@@ -1974,6 +1974,26 @@ public sealed partial class LiveTests
                 Assert.IsTrue(await output.WaitForAsync("allowed-42", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(2, asked, "the allowed signature was asked too");
                 Assert.AreEqual(4, session.AgentSignatures);
+
+                // Switched off in Settings while connected (PLAN.md 3.10): the server
+                // gets neither the key list nor a signature; switched on again, it does.
+                bool on = false;
+                session.MayForwardAgent = () => on;
+                int from = output.Text.Length;
+                int signed = agent.Signed.Count;
+                await WriteAsync(session,
+                    "ssh-add -l; ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo off-$((3*3))'; echo still-$((5*4))\r");
+                Assert.IsTrue(await output.WaitForAsync("still-20", TimeSpan.FromSeconds(20)), output.Text);
+                string off = output.Text[from..];
+                Assert.IsFalse(off.Contains("fixture (RSA)", StringComparison.Ordinal), "switched off, the server got the key list:\n" + off);
+                Assert.IsFalse(off.Contains("off-9", StringComparison.Ordinal), "switched off, the server logged in with the agent's key:\n" + off);
+                Assert.AreEqual(signed, agent.Signed.Count, "switched off, the agent signs nothing");
+                on = true;
+                await WriteAsync(session,
+                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo again-$((7*3))'\r");
+                Assert.IsTrue(await output.WaitForAsync("again-21", TimeSpan.FromSeconds(20)), "switched on again, it signs:\n" + output.Text);
                 return output.Text;
             }
         });
