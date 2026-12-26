@@ -32,7 +32,8 @@ follow_reset() { rm -rf "$FOLLOW_STATE"; mkdir -p "$FOLLOW_STATE"; }
 # of its three tasks (a run started there by hand; Forgejo queues its own) it
 # waits, at most BUSY_MINUTES, so a stuck task ends the job instead of hanging
 # it. The heartbeat begins with the run and not before: a wait for the VM to be
-# free must not keep a cancelled run's watchdog quiet.
+# free must not keep a cancelled run's watchdog quiet. The status file goes
+# first: a login lost on its way back may have started this id once already.
 start_run() {
     rm -f "$FOLLOW_STATE/beat"
     free_by=$(( $(date +%s) + BUSY_MINUTES * 60 ))
@@ -45,6 +46,7 @@ if (-not (State '$TASK')) { 'missing'; return }
 if (4 -in (State 'shh-gate'), (State 'shh-focus'), (State 'shh-probe')) { 'busy'; return }
 Set-Content -Path '$HEARTBEAT' -Value (Get-Date -Format o)
 $1 | ConvertTo-Json | Set-Content '$REQUEST'
+Remove-Item '$STATUS' -ErrorAction SilentlyContinue
 [void]\$folder.GetTask('$TASK').Run(\$null)
 'sent'
 for (\$i = 0; \$i -lt 80; \$i++) {

@@ -91,6 +91,8 @@ resolve() {
     # leave the JSON string it is written into on the VM.
     printf '%s' "$filter" | grep -Eq '^[A-Za-z0-9_.~=!&|(), -]+$' \
         || die "the filter may only hold letters, digits and _ . ~ = ! & | ( ) , - and spaces"
+    # It goes to the VM on a command line, which Windows ends at 8191 characters.
+    [ ${#filter} -le 2000 ] || die "the filter has ${#filter} characters, at most 2000 go: name the tests by a shorter part (Name~...) or make two runs"
     case $catalogue in true|false) ;; *) die "catalogue must be true or false" ;; esac
     case $windows_rdp in true|false) ;; *) die "windows_rdp must be true or false" ;; esac
 
