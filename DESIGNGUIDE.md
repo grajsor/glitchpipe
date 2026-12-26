@@ -537,7 +537,7 @@ checked item shows a checkmark (below); unchecked items reserve no space. An
 item that turns something on or off is checkable and keeps its name; no item
 changes its name to show its state. An item that puts a thing on a list or takes
 it off names the one it will do (`Add …`, `Remove …`). Escape closes a menu and returns the
-keyboard to where it was.
+keyboard to where it was. Every item that can be picked and is the app's own has an access key (section 8).
 
 The theme templates every menu (`ContextMenu`, `MenuItem`, `Separator`):
 
@@ -635,6 +635,18 @@ an editor) every key belongs to it except the app's own keys. The app's keys
 are defaults the user can change, and every place that names a key names the
 current one. Escape closes the topmost thing that is open. Questions are asked
 in the app, never in a system dialog, with Cancel the default.
+
+**Access keys.** A menu's items and a dialog's buttons have a letter, underlined as Windows is set:
+in a menu the letter picks the item, in a dialog Alt and the letter press the button.
+
+- No letter twice in what one menu or dialog can show at once; the same item has the same letter
+  everywhere. The usual letters where they are usual (Copy C, Paste P, Close C, Exit X), else the first letter,
+  else one that is easy to see.
+- None for a name the user gave (an underscore in it is written twice, or it would become one), for a button that every row of a list
+  has, for `OK` and `Cancel` (Enter and Escape), or for a question that can come by itself: typing must not answer it.
+- None in a window whose content owns the keyboard: WPF looks for access keys in the whole window, so one button's
+  letter would be taken from the terminal beside it. A dialog, a popup and a menu are windows of their own.
+- The accessible name has no underscore.
 
 ### Accessibility
 

@@ -142,7 +142,7 @@ public partial class SearchPage : UserControl
     private void ShowRunning(bool running)
     {
         _running = running;
-        SearchButton.Content = running ? "Stop" : "Search";
+        SearchButton.Content = running ? "S_top" : "_Search";
     }
 
     private void ShowProblem(bool shown)

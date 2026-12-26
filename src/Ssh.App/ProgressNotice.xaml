@@ -19,6 +19,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Mark"
                                Grid.Column="0"
@@ -39,8 +40,17 @@
                                Style="{StaticResource Status}"
                                Visibility="Collapsed"
                                automation:AutomationProperties.AutomationId="FilesProgressDetail" />
-                    <Button x:Name="ShowButton"
+                    <Button x:Name="RetryButton"
                             Grid.Column="3"
+                            Content="Try Again"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource Button.Bar}"
+                            Visibility="Collapsed"
+                            Click="RetryButton_Click"
+                            automation:AutomationProperties.AutomationId="FilesProgressRetry" />
+                    <Button x:Name="ShowButton"
+                            Grid.Column="4"
                             Content="Show"
                             Margin="8,0,0,0"
                             VerticalAlignment="Center"
@@ -49,7 +59,7 @@
                             Click="ShowButton_Click"
                             automation:AutomationProperties.AutomationId="FilesProgressShow" />
                     <Button x:Name="CloseButton"
-                            Grid.Column="4"
+                            Grid.Column="5"
                             Content="×"
                             Margin="8,0,0,0"
                             VerticalAlignment="Center"

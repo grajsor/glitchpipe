@@ -310,8 +310,8 @@ public partial class ExportSheet : UserControl
 
         if (_readOnly)
         {
-            ExportSessionsButton.Content = "Export 0 Sessions…";
-            AutomationProperties.SetName(ExportSessionsButton, ExportSessionsButton.Content.ToString()!);
+            ExportSessionsButton.Content = "_Export 0 Sessions…";
+            AutomationProperties.SetName(ExportSessionsButton, "Export 0 Sessions…");
             ExportSessionsButton.IsEnabled = false;
             ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
             ExportList.IsEnabled = false;
@@ -379,7 +379,7 @@ public partial class ExportSheet : UserControl
         string label = profileTicked
             ? "Export Profile…"
             : selected == 1 ? "Export 1 Session…" : $"Export {selected} Sessions…";
-        ExportSessionsButton.Content = label;
+        ExportSessionsButton.Content = "_" + label;
         AutomationProperties.SetName(ExportSessionsButton, label);
 
         string problem = string.Empty;

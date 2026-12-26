@@ -313,7 +313,7 @@
                                                      automation:AutomationProperties.Name="Word delimiters"
                                                      automation:AutomationProperties.AutomationId="WordDelimitersField" />
                                             <Button Grid.Column="1"
-                                                    Content="Default"
+                                                    Content="De_fault"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="DefaultDelimiters_Click"
@@ -398,7 +398,7 @@
                                                        Style="{StaticResource FieldHint}"
                                                        automation:AutomationProperties.AutomationId="BellToneHint" />
                                             <Button x:Name="PlayBellToneButton"
-                                                    Content="Play"
+                                                    Content="_Play"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="PlayBellTone_Click"
@@ -687,7 +687,7 @@
                                                      automation:AutomationProperties.Name="Wake program"
                                                      automation:AutomationProperties.AutomationId="WakeProgramField" />
                                             <Button Grid.Column="1"
-                                                    Content="Browse…"
+                                                    Content="_Browse…"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="BrowseWakeProgram_Click"
@@ -743,7 +743,7 @@
                                                       automation:AutomationProperties.AutomationId="AgentKeyField" />
                                             <Button x:Name="AgentKeyAddButton"
                                                     Grid.Column="1"
-                                                    Content="Add"
+                                                    Content="A_dd"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="AgentKeyAdd_Click"
@@ -785,7 +785,7 @@
                                                      automation:AutomationProperties.Name="Editor"
                                                      automation:AutomationProperties.AutomationId="EditorField" />
                                             <Button Grid.Column="1"
-                                                    Content="Browse…"
+                                                    Content="_Browse…"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="BrowseEditor_Click"
@@ -805,7 +805,7 @@
                                                      automation:AutomationProperties.Name="Viewer"
                                                      automation:AutomationProperties.AutomationId="ViewerField" />
                                             <Button Grid.Column="1"
-                                                    Content="Browse…"
+                                                    Content="B_rowse…"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="BrowseViewer_Click"
@@ -945,24 +945,24 @@
                                             </Grid>
                                             <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
                                                 <Button x:Name="StartupUpButton"
-                                                        Content="Up"
+                                                        Content="_Up"
                                                         Click="StartupUp_Click"
                                                         automation:AutomationProperties.Name="Move the session up"
                                                         automation:AutomationProperties.AutomationId="StartupUpButton" />
                                                 <Button x:Name="StartupDownButton"
-                                                        Content="Down"
+                                                        Content="Do_wn"
                                                         Margin="8,0,0,0"
                                                         Click="StartupDown_Click"
                                                         automation:AutomationProperties.Name="Move the session down"
                                                         automation:AutomationProperties.AutomationId="StartupDownButton" />
                                                 <Button x:Name="StartupActiveButton"
-                                                        Content="Make Active"
+                                                        Content="_Make Active"
                                                         Margin="8,0,0,0"
                                                         Click="StartupActive_Click"
                                                         automation:AutomationProperties.Name="Make the session active after startup"
                                                         automation:AutomationProperties.AutomationId="StartupActiveButton" />
                                                 <Button x:Name="StartupRemoveButton"
-                                                        Content="Remove"
+                                                        Content="_Remove"
                                                         Margin="8,0,0,0"
                                                         Click="StartupRemove_Click"
                                                         automation:AutomationProperties.Name="Remove the session"
@@ -983,7 +983,7 @@
                                                       automation:AutomationProperties.AutomationId="StartupAddCombo" />
                                             <Button x:Name="StartupAddButton"
                                                     Grid.Column="1"
-                                                    Content="Add"
+                                                    Content="A_dd"
                                                     Margin="8,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Click="StartupAdd_Click"
@@ -1098,7 +1098,7 @@
                         <!-- Under the list, at the value edge. -->
                         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Left" Margin="155,12,0,12">
                             <Button x:Name="KeysPutBackButton"
-                                    Content="Put Back Every Key"
+                                    Content="Put _Back Every Key"
                                     Click="KeysPutBack_Click"
                                     ToolTip="every key back to its default; Apply or OK saves it"
                                     automation:AutomationProperties.Name="Put Back Every Key"
@@ -1142,7 +1142,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="DefaultsSettingsButton"
-                            Content="Defaults"
+                            Content="Defaul_ts"
                             Click="Defaults_Click"
                             automation:AutomationProperties.Name="Defaults settings"
                             automation:AutomationProperties.AutomationId="DefaultsSettingsButton" />
@@ -1153,7 +1153,7 @@
                                 automation:AutomationProperties.Name="Cancel settings"
                                 automation:AutomationProperties.AutomationId="CancelSettingsButton" />
                         <Button x:Name="ApplySettingsButton"
-                                Content="Apply"
+                                Content="_Apply"
                                 Margin="8,0,0,0"
                                 Click="Apply_Click"
                                 automation:AutomationProperties.Name="Apply settings"

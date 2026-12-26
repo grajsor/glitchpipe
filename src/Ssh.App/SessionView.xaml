@@ -93,7 +93,7 @@
                                                        VerticalAlignment="Center"
                                                        automation:AutomationProperties.AutomationId="HostKeyState" />
                                             <Button x:Name="ForgetHostKeysButton"
-                                                    Content="Forget Host Keys"
+                                                    Content="For_get Host Keys"
                                                     Style="{StaticResource Button.Small}"
                                                     Margin="8,0,0,0"
                                                     Click="ForgetHostKeysButton_Click"
@@ -182,7 +182,7 @@
                                                        VerticalAlignment="Center"
                                                        automation:AutomationProperties.AutomationId="PasswordState" />
                                             <Button x:Name="ForgetPasswordButton"
-                                                    Content="Forget Saved Password"
+                                                    Content="Forget Saved _Password"
                                                     Style="{StaticResource Button.Small}"
                                                     Margin="8,0,0,0"
                                                     Visibility="Collapsed"
@@ -190,7 +190,7 @@
                                                     automation:AutomationProperties.Name="Forget Saved Password"
                                                     automation:AutomationProperties.AutomationId="ForgetPasswordButton" />
                                             <Button x:Name="AskAgainButton"
-                                                    Content="Ask Again"
+                                                    Content="As_k Again"
                                                     Style="{StaticResource Button.Small}"
                                                     Margin="8,0,0,0"
                                                     Visibility="Collapsed"
@@ -211,7 +211,7 @@
                                                           automation:AutomationProperties.Name="Key path"
                                                           automation:AutomationProperties.AutomationId="KeyPathField" />
                                                 <Button Grid.Column="1"
-                                                        Content="Browse…"
+                                                        Content="_Browse…"
                                                         Margin="8,0,0,0"
                                                         Click="BrowseKey_Click"
                                                         automation:AutomationProperties.AutomationId="BrowseKeyButton" />
@@ -368,7 +368,7 @@
 
                                 <!-- PLAN.md 3.4: per-connection options; empty or "default" uses the settings. -->
                                 <Button x:Name="AdvancedButton"
-                                        Content="Show Advanced"
+                                        Content="Show _Advanced"
                                         Margin="0,0,0,10"
                                         HorizontalAlignment="Left"
                                         Click="AdvancedButton_Click"
@@ -399,7 +399,7 @@
                                                              automation:AutomationProperties.AutomationId="WakeMacField" />
                                                     <Button x:Name="WakeLookupButton"
                                                             Grid.Column="1"
-                                                            Content="Look Up"
+                                                            Content="_Look Up"
                                                             Style="{StaticResource Button.Small}"
                                                             Margin="8,0,0,0"
                                                             Click="WakeLookupButton_Click"
@@ -473,7 +473,7 @@
                                                                        automation:AutomationProperties.AutomationId="ProxyPasswordHint" />
                                                         </Grid>
                                                         <Button x:Name="ForgetProxyPasswordButton"
-                                                                Content="Forget"
+                                                                Content="_Forget"
                                                                 Style="{StaticResource Button.Small}"
                                                                 Margin="8,0,0,0"
                                                                 VerticalAlignment="Center"
@@ -503,7 +503,7 @@
                                                                    Margin="0,0,0,0"
                                                                    automation:AutomationProperties.AutomationId="FormForwardsNone" />
                                                         <Button x:Name="EditForwardsButton"
-                                                                Content="Edit Forwards…"
+                                                                Content="Edit For_wards…"
                                                                 Style="{StaticResource Button.Small}"
                                                                 HorizontalAlignment="Left"
                                                                 Margin="0,6,0,0"
@@ -615,19 +615,19 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button x:Name="ConnectButton"
-                                        Content="Connect"
+                                        Content="_Connect"
                                         MinWidth="96"
                                         Padding="18,5"
                                         automation:AutomationProperties.AutomationId="ConnectButton"
                                         Click="ConnectButton_Click" />
                                 <Button x:Name="SaveSessionButton"
-                                        Content="Save"
+                                        Content="_Save"
                                         Margin="8,0,0,0"
                                         automation:AutomationProperties.Name="Save session"
                                         automation:AutomationProperties.AutomationId="SaveSessionButton"
                                         Click="FormSave_Click" />
                                 <Button x:Name="SaveConnectButton"
-                                        Content="Save &amp; Connect"
+                                        Content="Sa_ve &amp; Connect"
                                         Margin="8,0,0,0"
                                         automation:AutomationProperties.AutomationId="SaveConnectButton"
                                         Click="FormSaveConnect_Click" />
@@ -838,6 +838,15 @@
                        Text="not connected"
                        automation:AutomationProperties.AutomationId="StatusLine"
                        automation:AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="MarkingText"
+                       Grid.Column="0"
+                       Style="{StaticResource Status}"
+                       Foreground="{StaticResource Acc}"
+                       VerticalAlignment="Center"
+                       Text="marking · Enter copies · Escape ends · Shift+arrows mark"
+                       Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="MarkingText"
+                       automation:AutomationProperties.LiveSetting="Polite" />
             <TextBlock x:Name="StatusLatency"
                        SizeChanged="SaveOffer_Room"
                        Grid.Column="1"
@@ -897,15 +906,24 @@
             <!-- What the hidden status line says in passing. Over the bar where there is no room beside it. -->
             <TextBlock x:Name="FindNote"
                        Grid.Column="0"
-                       Style="{StaticResource Status}"
                        Foreground="{StaticResource Warn}"
                        Background="{StaticResource Bg}"
                        HorizontalAlignment="Right"
                        VerticalAlignment="Center"
                        IsHitTestVisible="False"
-                       Visibility="{Binding Visibility, ElementName=FindBar}"
                        automation:AutomationProperties.AutomationId="FindNote"
-                       automation:AutomationProperties.LiveSetting="Polite" />
+                       automation:AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Status}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Visibility, ElementName=StatusText}" Value="Collapsed">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <StackPanel x:Name="SaveOffer"
                         SizeChanged="SaveOffer_Room"
                         Grid.Column="2"

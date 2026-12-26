@@ -70,7 +70,7 @@
                       automation:AutomationProperties.AutomationId="SearchInside" />
             <Button x:Name="SearchButton"
                     DockPanel.Dock="Right"
-                    Content="Search"
+                    Content="_Search"
                     MinWidth="96"
                     Padding="18,5"
                     Click="Search_Click"
@@ -146,7 +146,7 @@
         <DockPanel Grid.Row="6" Margin="0,12,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="GoButton"
-                        Content="Go There"
+                        Content="_Go There"
                         IsEnabled="False"
                         Click="Go_Click"
                         automation:AutomationProperties.AutomationId="SearchGoThere" />
@@ -155,7 +155,7 @@
                         IsEnabled="False"
                         Click="View_Click"
                         automation:AutomationProperties.AutomationId="SearchView" />
-                <Button Content="Close"
+                <Button Content="_Close"
                         Margin="8,0,0,0"
                         Click="Close_Click"
                         automation:AutomationProperties.AutomationId="SearchClose" />

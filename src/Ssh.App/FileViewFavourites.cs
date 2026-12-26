@@ -154,8 +154,10 @@ public partial class FileView
         string shown = FileText.Shortened(whole, FavouriteLength);
         var item = new MenuItem
         {
-            // A TextBlock, as a text would lose its first _ to an access key.
-            Header = new TextBlock { Text = verb + shown, Margin = new Thickness(16, 0, 0, 0) },
+            // Add and Remove have their first letter as an access key; a folder's name has none, and keeps its _.
+            Header = verb.Length > 0
+                ? new AccessText { Text = "_" + verb + shown.Replace("_", "__", StringComparison.Ordinal), Margin = new Thickness(16, 0, 0, 0) }
+                : new TextBlock { Text = shown, Margin = new Thickness(16, 0, 0, 0) },
             InputGestureText = key,
             ToolTip = shown == whole ? null : whole,
         };

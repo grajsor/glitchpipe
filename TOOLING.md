@@ -569,7 +569,7 @@ rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 ### What the terminal patch changes in the WPF host
 
 Windows Terminal's own control does most of the first ones; its WPF host at this
-release does not. The last six are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
+release does not. Most of the last nine are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
 when it reaches a release, look at each of these first.
 
 | Change | Where | On main |
@@ -577,6 +577,7 @@ when it reaches a release, look at each of these first.
 | The wheel is arrow keys on the alternate screen (`?1007`), and `MK_SHIFT` in a message counts as Shift | `HwndTerminal::_CanSendVTMouseInput` | the wheel; Shift by the key only |
 | The wheel scrolls by Windows' setting: -1 a page, 0 nothing, any number of lines, small steps add up | `TerminalControl.xaml.cs` | the wheel over the terminal |
 | A left press captures the mouse; a mark ends at the view's edge | `HwndTerminalWndProc`, `_MoveSelection` | yes |
+| A drag ends at the nearest edge of a cell, also where a program has the mouse (Windows Terminal does not then), and always takes the letter it began on along (Windows Terminal leaves it out in a drag down and to the left) | `_MoveSelection`, `Terminal::FkshhDragSelection` | look: it is `ControlInteractivity`'s |
 | A click counts from the last press, by the message's time | `_StartSelection` | yes, by the time it is handled |
 | OSC 52: the window's thread copies, without the terminal's lock (`WM_FKSHH_COPY`) | `Initialize`, `_fkshhCopyWaitingText` | by a callback |
 | Drawing that failed starts again: in software, then when shown or focused (`WM_FKSHH_RENDER_FAILED`) | `_fkshhRenderFailed`, `_fkshhResumePainting` | in software only |
@@ -588,6 +589,9 @@ when it reaches a release, look at each of these first.
 | A repeated search goes on from this screen's current match, also with marked text (`Search::Reset` starts at the mark), and can leave the view where it is (`FkshhSearch`'s `scroll`) | `FkshhSearch` | starts at the mark |
 | The font can change alone, without the scheme's colours and cursor, which take away what a program has set: for a zoom | `TerminalControl.SetFont`, `FkshhSetFont` (`TerminalSetTheme` uses it) | only with the theme |
 | A new theme takes away the colours a program has set before it saves its own as the defaults, or a reset would bring the program's back | `TerminalSetTheme` | |
+| Mark mode: the core has it, the host gives it no key. While it is on no key and no text of an input method is sent; its place is drawn as one marked cell; output that takes its selection away ends the mode too | `FkshhMarkText`, `FkshhMarkKey`, `Terminal::FkshhMarkKey`, `GetSelectionSpans`, `NotifyBufferRotation` | |
+| Only the newest place of the scroll bar waits for the window's thread, not one for each line printed | `TerminalControl.xaml.cs` | |
+| A key that ends an input method's word comes after the word (`FlushPendingComposition`, as Windows Terminal; not tried with such a keyboard) | `_SendKeyEvent` | |
 | The links are looked for again after a scroll that moved nothing: it throws them away too | `_clearPatternTree`, `_fkshhUpdatePatternsUnderLock` | |
 
 ## Tests
@@ -1057,7 +1061,7 @@ code can already read or replace those files.
 | `SSH_BELL_TRACE=<file>` | appends one line per bell action (`bell <tab> · mark`, `· flash <ms> ms`, `· beep <hz> Hz <ms> ms`, `· taskbar`) per Settings `Play` (`bell settings · play …`) and per taskbar call for a failed save (`attention · taskbar`), and sounds nothing |
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
-| `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer (`%LOCALAPPDATA%\ssh\view` otherwise) |
+| `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer, and files dropped from a mail or a zip folder until they are copied (`%LOCALAPPDATA%\ssh\view` otherwise) |
 | `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for Forgejo's own address |
 | `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in ones, only with a server on this PC; the signed exe's own version is then not compared with the tag |
 | `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, with an `SSH_UPDATE_URL` on this PC, or on Forgejo in a development build; alone it only hides a dev build's age |

@@ -12,6 +12,7 @@ public enum ImportSource
     SshConfig,
     PuTTY,
     SecureCrt,
+    RdpFiles,
 }
 
 /// <summary>
@@ -251,13 +252,14 @@ public static class SessionImport
     private static string ReplacedBy(int mine, int theirs) => $"your {mine} {(mine == 1 ? "is" : "are")} replaced by {theirs}";
 
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
-    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.SecureCrt];
+    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.SecureCrt, ImportSource.RdpFiles];
 
     public static string SourceName(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "shh export file",
         ImportSource.PuTTY => "PuTTY",
         ImportSource.SecureCrt => "SecureCRT",
+        ImportSource.RdpFiles => ".rdp files",
         _ => "~/.ssh/config",
     };
 
@@ -267,11 +269,12 @@ public static class SessionImport
         ImportSource.ShhFile => string.Empty,
         ImportSource.PuTTY => "putty",
         ImportSource.SecureCrt => "securecrt",
+        ImportSource.RdpFiles => "rdp",
         _ => "ssh config",
     };
 
-    /// <summary>Whether the source is a file or folder the user picks with Browse….</summary>
-    public static bool NeedsPath(ImportSource source) => source is ImportSource.ShhFile;
+    /// <summary>Whether there is nothing to read before the user picks a file with Browse….</summary>
+    public static bool NeedsPath(ImportSource source) => source is ImportSource.ShhFile or ImportSource.RdpFiles;
 
     /// <summary>Whether Browse… is offered: a file source needs it, SecureCRT may read another Config folder.</summary>
     public static bool CanBrowse(ImportSource source) => NeedsPath(source) || BrowsesFolder(source);
@@ -279,10 +282,14 @@ public static class SessionImport
     /// <summary>Whether Browse… picks a folder rather than a file.</summary>
     public static bool BrowsesFolder(ImportSource source) => source is ImportSource.SecureCrt;
 
+    /// <summary>Whether Browse… takes several files at once.</summary>
+    public static bool BrowsesFiles(ImportSource source) => source is ImportSource.RdpFiles;
+
     /// <summary>The Browse… dialog's filter for a file source.</summary>
     public static string BrowseFilter(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "shh export (*.json)|*.json|All files|*.*",
+        ImportSource.RdpFiles => "Remote Desktop files (*.rdp)|*.rdp|All files|*.*",
         _ => "All files|*.*",
     };
 
@@ -317,9 +324,11 @@ public static class SessionImport
         return null;
     }
 
-    /// <summary>Reads a source. It never writes to it, and nothing in it runs.</summary>
-    public static ImportResult Load(ImportSource source, string? path = null)
+    /// <summary>Reads a source, from what Browse… chose if anything. It never writes to it, and nothing in it runs.</summary>
+    public static ImportResult Load(ImportSource source, params IReadOnlyList<string> paths)
     {
+        ArgumentNullException.ThrowIfNull(paths);
+        string? path = paths.Count > 0 ? paths[0] : null;
         switch (source)
         {
             case ImportSource.ShhFile:
@@ -341,6 +350,8 @@ public static class SessionImport
                 return PuttyImport.Load();
             case ImportSource.SecureCrt:
                 return SecureCrtImport.Load(path);
+            case ImportSource.RdpFiles:
+                return RdpFileImport.Load(paths);
             default:
                 string configPath = path ?? SshConfig.ConfiguredPath;
                 return File.Exists(configPath)
@@ -1035,11 +1046,19 @@ public static class SessionImport
         if (!whole)
         {
             // Settings no such source has. `here.ForwardAgent &&`: the form keeps `every key` while forwarding is off,
-            // and turning that on must not bring it along.
+            // and turning that on must not bring it along. The four sharing switches are one setting below, but a source
+            // may say only some of them: one with the app's default stays as it is here, like any other setting.
             file = file with
             {
                 ForwardAllAgentKeys = here.ForwardAgent && here.ForwardAllAgentKeys,
-                Rdp = file.Rdp with { LeaveKeys = here.Rdp.LeaveKeys },
+                Rdp = file.Rdp with
+                {
+                    LeaveKeys = here.Rdp.LeaveKeys,
+                    Clipboard = file.Rdp.Clipboard && here.Rdp.Clipboard,
+                    Drives = file.Rdp.Drives || here.Rdp.Drives,
+                    Printers = file.Rdp.Printers && here.Rdp.Printers,
+                    SmartCards = file.Rdp.SmartCards || here.Rdp.SmartCards,
+                },
             };
         }
 

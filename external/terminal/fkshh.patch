@@ -191,7 +191,7 @@ index be6ee82..d2c80fd 100644
  
      // This block describes the state of the underlying virtual memory buffer that holds all ROWs, text and attributes.
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..83c205d 100644
+index 2b32d77..52912f3 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -19,6 +19,10 @@
@@ -225,7 +225,21 @@ index 2b32d77..83c205d 100644
          fontSize = _terminal->_actualFont.GetSize(); // measured in pixels, not DIP
      }
      POINT ptSuggestion = {
-@@ -129,7 +137,7 @@
+@@ -84,6 +92,13 @@
+ 
+ void HwndTerminal::TsfDataProvider::HandleOutput(std::wstring_view text)
+ {
++    {
++        const auto lock = _terminal->_terminal->LockForReading();
++        if (_terminal->_terminal->FkshhMarking())
++        {
++            return; // fkshh: as the keys, nothing typed is sent while text is marked with the keyboard
++        }
++    }
+     _terminal->_WriteTextToConnection(text);
+ }
+ 
+@@ -129,7 +144,7 @@
      {
          if (_IsMouseMessage(uMsg))
          {
@@ -234,7 +248,7 @@ index 2b32d77..83c205d 100644
              {
                  // GH#6401: Capturing the mouse ensures that we get drag/release events
                  // even if the user moves outside the window.
-@@ -165,6 +173,7 @@
+@@ -165,6 +180,7 @@
              }
              break;
          case WM_LBUTTONDOWN:
@@ -242,7 +256,7 @@ index 2b32d77..83c205d 100644
              LOG_IF_FAILED(publicTerminal->_StartSelection(lParam));
              return 0;
          case WM_LBUTTONUP:
-@@ -199,6 +208,18 @@
+@@ -199,6 +215,18 @@
                  return 0;
              }
              CATCH_LOG();
@@ -261,7 +275,7 @@ index 2b32d77..83c205d 100644
          case WM_DESTROY:
              // Release Terminal's hwnd so Teardown doesn't try to destroy it again
              publicTerminal->_hwnd.release();
-@@ -303,9 +324,40 @@
+@@ -303,9 +331,40 @@
  
      _renderEngine = std::move(engine);
  
@@ -304,7 +318,7 @@ index 2b32d77..83c205d 100644
      _renderer->EnablePainting();
  
      _multiClickTime = std::chrono::milliseconds{ GetDoubleClickTime() };
-@@ -327,6 +379,7 @@
+@@ -327,6 +386,7 @@
      // These two callbacks have a dangling reference to `this`; let's just clear them
      _terminal->SetWriteInputCallback(nullptr);
      _terminal->SetCopyToClipboardCallback(nullptr);
@@ -312,7 +326,7 @@ index 2b32d77..83c205d 100644
  
      if (auto localHwnd{ _hwnd.release() })
      {
-@@ -356,13 +409,13 @@
+@@ -356,13 +416,13 @@
  
      try
      {
@@ -329,7 +343,7 @@ index 2b32d77..83c205d 100644
  {
      _pfnWriteCallback = callback;
  }
-@@ -489,7 +542,7 @@
+@@ -489,7 +549,7 @@
  }
  CATCH_LOG()
  
@@ -338,7 +352,7 @@ index 2b32d77..83c205d 100644
  try
  {
      const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
-@@ -635,7 +688,11 @@
+@@ -635,7 +695,11 @@
  
      this->_terminal->SetBlockSelection(altPressed);
  
@@ -351,7 +365,7 @@ index 2b32d77..83c205d 100644
  
      // This formula enables the number of clicks to cycle properly between single-, double-, and triple-click.
      // To increase the number of acceptable click states, simply increment MAX_CLICK_COUNT and add another if-statement
-@@ -655,7 +712,6 @@
+@@ -655,7 +719,6 @@
          this->_terminal->ClearSelection();
          _singleClickTouchdownPos = cursorPosition;
  
@@ -359,21 +373,36 @@ index 2b32d77..83c205d 100644
          _lastMouseClickPos = cursorPosition;
      }
      this->_renderer->TriggerSelection();
-@@ -696,7 +752,12 @@
+@@ -679,6 +742,7 @@
+     RETURN_HR_IF(E_NOT_VALID_STATE, fontSize.area() == 0); // either dimension = 0, area == 0
+ 
+     // This is a copy of ControlInteractivity::PointerMoved
++    auto began = false; // fkshh
+     if (_singleClickTouchdownPos)
+     {
+         const auto touchdownPoint = *_singleClickTouchdownPos;
+@@ -691,12 +755,19 @@
+         if (distanceSquared >= maxDistanceSquared)
+         {
+             _terminal->SetSelectionAnchor(touchdownPoint / fontSize);
++            began = true;
+             // stop tracking the touchdown point
+             _singleClickTouchdownPos = std::nullopt;
          }
      }
  
 -    this->_terminal->SetSelectionEnd(cursorPosition / fontSize);
-+    // fkshh: outside the window the end stays at the view's edge, as ControlCore::SetEndSelectionPoint keeps it.
-+    auto cell = cursorPosition / fontSize;
++    // fkshh: the end is the nearest edge of a cell, as Windows Terminal has it (GH#5099): half a letter is enough. Outside
++    // the window it stays at the view's edge, as ControlCore::SetEndSelectionPoint keeps it.
++    til::point cell{ (cursorPosition.x + fontSize.width / 2) / fontSize.width, cursorPosition.y / fontSize.height };
 +    const auto view = this->_terminal->GetViewport().Dimensions();
 +    cell.x = std::clamp(cell.x, 0, view.width);
 +    cell.y = std::clamp(cell.y, 0, view.height - 1);
-+    this->_terminal->SetSelectionEnd(cell);
++    this->_terminal->FkshhDragSelection(cell, began);
      this->_renderer->TriggerSelection();
  
      return S_OK;
-@@ -729,6 +790,425 @@
+@@ -729,6 +800,428 @@
      return false;
  }
  
@@ -499,7 +528,10 @@ index 2b32d77..83c205d 100644
 +                auto index = forward ? 0 : last; // this screen has had none yet
 +                if (number < Terminal::FkshhMatchLeft)
 +                {
-+                    index = std::min(number, last); // a resize has cleared the highlights
++                    // A resize has cleared the highlights. A very narrow terminal cuts rows at the top, and the matches in
++                    // them: with fewer than before the number counts from the newest.
++                    const auto cut = std::max(publicTerminal->_terminal->FkshhSearchCleared(), results.size()) - results.size();
++                    index = std::min(number - std::min(number, cut), last);
 +                }
 +                else if (number == Terminal::FkshhMatchLeft && (execute || !oldResults.empty()))
 +                {
@@ -799,11 +831,55 @@ index 2b32d77..83c205d 100644
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
-@@ -788,12 +1268,18 @@
+@@ -788,12 +1281,62 @@
      return flags;
  }
  
 -bool HwndTerminal::_CanSendVTMouseInput() const noexcept
++// fkshh: marking with the keyboard, Windows Terminal's mark mode, on or off (nothing is marked then). It starts at the
++// marked text, at find's current match, at the top of a view that is scrolled back, or at the cursor. While it is on, no
++// key and no text of an input method is sent. A press, a resize, the other screen, and text that leaves the history end it.
++HRESULT _stdcall FkshhMarkText(void* terminal, bool on)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return E_INVALIDARG;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    publicTerminal->_terminal->FkshhMarkText(on);
++    publicTerminal->_renderer->TriggerSelection();
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: a key pressed while marking, with the modifiers held now: 2 when it was one of the mode's, 1 when it was not (0
++// asks only), 0 when marking is not on. Copying and ending are the caller's.
++int _stdcall FkshhMarkKey(void* terminal, WORD vkey)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal)
++    {
++        return 0;
++    }
++
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    if (publicTerminal->_terminal->FkshhMarkKey(getControlKeyState(), vkey))
++    {
++        publicTerminal->_renderer->TriggerSelection();
++        return 2;
++    }
++    return publicTerminal->_terminal->FkshhMarking() ? 1 : 0;
++}
++catch (...)
++{
++    LOG_CAUGHT_EXCEPTION();
++    return 0;
++}
++
 +bool HwndTerminal::_CanSendVTMouseInput(UINT uMsg, WPARAM wParam) const noexcept
  {
      // Only allow the transit of mouse events if shift isn't pressed.
@@ -821,7 +897,40 @@ index 2b32d77..83c205d 100644
  }
  
  bool HwndTerminal::_SendMouseEvent(UINT uMsg, WPARAM wParam, LPARAM lParam) noexcept
-@@ -952,6 +1438,14 @@
+@@ -851,6 +1394,9 @@
+         return;
+     }
+ 
++    // fkshh: as Windows Terminal: when a key ends an input method's word (Korean), the word goes before the key (GH#20244).
++    _tsfHandle.FlushPendingComposition();
++
+     auto modifiers = getControlKeyState();
+     if (WI_IsFlagSet(flags, ENHANCED_KEY))
+     {
+@@ -864,6 +1410,10 @@
+     TerminalInput::OutputType out;
+     {
+         const auto lock = _terminal->LockForReading();
++        if (_terminal->FkshhMarking() && ::Terminal::IsInputKey(vkey))
++        {
++            return; // fkshh: see FkshhMarkText
++        }
+         out = _terminal->SendKeyEvent(vkey, scanCode, modifiers, keyDown);
+     }
+     if (out)
+@@ -885,6 +1435,11 @@
+     {
+         const auto lock = _terminal->LockForWriting();
+ 
++        if (_terminal->FkshhMarking())
++        {
++            return; // fkshh: see FkshhMarkText
++        }
++
+         if (_terminal->IsSelectionActive())
+         {
+             _ClearSelection();
+@@ -952,6 +1507,14 @@
          const auto lock = publicTerminal->_terminal->LockForWriting();
  
          auto& renderSettings = publicTerminal->_terminal->GetRenderSettings();
@@ -836,7 +945,7 @@ index 2b32d77..83c205d 100644
          renderSettings.SetColorTableEntry(TextColor::DEFAULT_FOREGROUND, theme.DefaultForeground);
          renderSettings.SetColorTableEntry(TextColor::DEFAULT_BACKGROUND, theme.DefaultBackground);
          renderSettings.SetColorTableEntry(TextColor::SELECTION_BACKGROUND, theme.DefaultSelectionBackground);
-@@ -968,6 +1462,22 @@
+@@ -968,6 +1531,22 @@
          renderSettings.SaveDefaultSettings();
  
          publicTerminal->_terminal->SetCursorStyle(static_cast<Microsoft::Console::VirtualTerminal::DispatchTypes::CursorStyle>(theme.CursorStyle));
@@ -859,7 +968,7 @@ index 2b32d77..83c205d 100644
  
          publicTerminal->_desiredFont = { fontFamily, 0, DEFAULT_FONT_WEIGHT, static_cast<float>(fontSize), CP_UTF8 };
          publicTerminal->_desiredFont.SetEnableBuiltinGlyphs(true);
-@@ -1031,6 +1541,49 @@
+@@ -1031,6 +1610,49 @@
      {
          _WriteTextToConnection(*out);
      }
@@ -910,7 +1019,7 @@ index 2b32d77..83c205d 100644
  
  // Routine Description:
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..cdf592a 100644
+index 68ffc73..95701a3 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
 @@ -4,6 +4,7 @@
@@ -921,7 +1030,7 @@ index 68ffc73..cdf592a 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -54,10 +55,47 @@
+@@ -54,10 +55,49 @@
  __declspec(dllexport) bool _stdcall TerminalIsSelectionActive(void* terminal);
  __declspec(dllexport) void _stdcall DestroyTerminal(void* terminal);
  __declspec(dllexport) void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
@@ -943,11 +1052,13 @@ index 68ffc73..cdf592a 100644
 +__declspec(dllexport) void _stdcall FkshhSetFont(void* terminal, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
 +
 +// fkshh: find in the buffer (Windows Terminal's ControlCore::Search, without its
-+// select-on-close), select all, and the link under a cell (an OSC 8 link, or a
-+// detected URL once detection is on).
++// select-on-close), select all, mark mode, and the link under a cell (an OSC 8
++// link, or a detected URL once detection is on).
 +__declspec(dllexport) HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll);
 +__declspec(dllexport) HRESULT _stdcall FkshhClearSearch(void* terminal);
 +__declspec(dllexport) HRESULT _stdcall FkshhSelectAll(void* terminal);
++__declspec(dllexport) HRESULT _stdcall FkshhMarkText(void* terminal, bool on);
++__declspec(dllexport) int _stdcall FkshhMarkKey(void* terminal, WORD vkey);
 +__declspec(dllexport) HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
 +__declspec(dllexport) const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
 +
@@ -970,7 +1081,7 @@ index 68ffc73..cdf592a 100644
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -76,7 +114,7 @@
+@@ -76,7 +116,7 @@
      void SendOutput(std::wstring_view data);
      HRESULT Refresh(const til::size windowSize, _Out_ til::size* dimensions);
      void RegisterScrollCallback(std::function<void(int, int, int)> callback);
@@ -979,7 +1090,7 @@ index 68ffc73..cdf592a 100644
      ::Microsoft::Console::Render::IRenderData* GetRenderData() const noexcept;
      HWND GetHwnd() const noexcept;
  
-@@ -102,7 +140,7 @@
+@@ -102,7 +142,7 @@
      FontInfoDesired _desiredFont;
      FontInfo _actualFont;
      int _currentDpi;
@@ -988,7 +1099,7 @@ index 68ffc73..cdf592a 100644
      ::Microsoft::WRL::ComPtr<HwndTerminalAutomationPeer> _uiaProvider;
  
      std::unique_ptr<::Microsoft::Terminal::Core::Terminal> _terminal;
-@@ -123,6 +161,39 @@
+@@ -123,6 +163,39 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -1028,7 +1139,7 @@ index 68ffc73..cdf592a 100644
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +206,28 @@
+@@ -135,6 +208,30 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -1039,6 +1150,8 @@ index 68ffc73..cdf592a 100644
 +    friend HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll);
 +    friend HRESULT _stdcall FkshhClearSearch(void* terminal);
 +    friend HRESULT _stdcall FkshhSelectAll(void* terminal);
++    friend HRESULT _stdcall FkshhMarkText(void* terminal, bool on);
++    friend int _stdcall FkshhMarkKey(void* terminal, WORD vkey);
 +    friend HRESULT _stdcall FkshhSetUrlDetection(void* terminal, bool enabled);
 +    friend const wchar_t* _stdcall FkshhGetHyperlinkAt(void* terminal, int column, int row);
 +    friend int _stdcall FkshhSetHoveredCell(void* terminal, int column, int row);
@@ -1057,7 +1170,7 @@ index 68ffc73..cdf592a 100644
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
-@@ -151,7 +244,7 @@
+@@ -151,7 +248,7 @@
  
      void _ClearSelection();
  
@@ -1067,10 +1180,10 @@ index 68ffc73..cdf592a 100644
  
      void _SendKeyEvent(WORD vkey, WORD scanCode, WORD flags, bool keyDown) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-index 60ce76f..3eafe7e 100644
+index 60ce76f..d207a92 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,20 @@
+@@ -21,3 +21,22 @@
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
@@ -1082,6 +1195,8 @@ index 60ce76f..3eafe7e 100644
 +  FkshhGetKeywordSpans
 +  FkshhGetPatternScans
 +  FkshhGetSelection
++  FkshhMarkKey
++  FkshhMarkText
 +  FkshhSearch
 +  FkshhSelectAll
 +  FkshhSetFont
@@ -1105,7 +1220,7 @@ index 2af748b..a5611fe 100644
        <Reference>
          <!-- Do not propagate microsoft.ui.xaml upwards as a private dependency. -->
 diff --git a/src/cascadia/TerminalCore/Terminal.cpp b/src/cascadia/TerminalCore/Terminal.cpp
-index 81c944e..00d4b4a 100644
+index 81c944e..39d7653 100644
 --- a/src/cascadia/TerminalCore/Terminal.cpp
 +++ b/src/cascadia/TerminalCore/Terminal.cpp
 @@ -304,6 +304,8 @@
@@ -1202,7 +1317,7 @@ index 81c944e..00d4b4a 100644
  }
  
  // Method Description:
-@@ -1319,8 +1344,57 @@
+@@ -1319,8 +1344,134 @@
      _searchHighlightFocused = focusedIdx;
  }
  
@@ -1237,7 +1352,11 @@ index 81c944e..00d4b4a 100644
 +void Terminal::_fkshhClearSearchHighlights() noexcept
 +{
 +    _fkshhMoveSearchHighlights();
-+    _searchHighlights.clear();
++    if (!_searchHighlights.empty()) // a second resize before the next search has none to count
++    {
++        _fkshhSearchCleared = _searchHighlights.size();
++        _searchHighlights.clear();
++    }
 +}
 +
 +size_t Terminal::FkshhSearchNumber() const noexcept
@@ -1254,13 +1373,86 @@ index 81c944e..00d4b4a 100644
 +    _fkshhMainHighlightFocused = FkshhNoMatch;
 +}
 +
++// fkshh: SetSelectionEnd for a drag. The letter it began on is always marked: the pivot stands after it as long as the
++// drag goes back in the text (in a block: to the left), else before it. Windows Terminal decides that once, by the first
++// movement to the left or right (GH#9955), so there a drag down and to the left leaves the letter out.
++void Terminal::FkshhDragSelection(const til::point viewportPos, const bool began)
++{
++    if (began)
++    {
++        _fkshhPivotAfterLetter = false;
++    }
++    if (_selection->active && _multiClickSelectionMode == SelectionExpansion::Char)
++    {
++        const auto to = _ConvertToBufferCell(viewportPos, true);
++        auto letter = _selection->pivot;
++        letter.x -= _fkshhPivotAfterLetter;
++        _fkshhPivotAfterLetter = _selection->blockSelection ? to.x <= letter.x : to <= letter;
++        letter.x += _fkshhPivotAfterLetter;
++        _selection.write()->pivot = letter;
++    }
++    SetSelectionEnd(viewportPos);
++}
++
++// fkshh: whether text is being marked with the keyboard. The mode alone does not say so: its selection may be gone.
++bool Terminal::FkshhMarking() const noexcept
++{
++    _assertLocked();
++    return _selectionMode == SelectionInteractionMode::Mark && _selection->active;
++}
++
++void Terminal::FkshhMarkText(const bool on)
++{
++    if (on == FkshhMarking())
++    {
++        return;
++    }
++    if (on)
++    {
++        _selectionMode = SelectionInteractionMode::None; // or ToggleMarkMode() would end a mode whose selection is gone
++        ToggleMarkMode();
++        std::ignore = _selection.write(); // drawn anew, also when it was there before
++    }
++    else
++    {
++        ClearSelection();
++    }
++}
++
++// fkshh: as ControlCore::TryMarkModeKeybinding, without the keys for links, copying and leaving. False when the key is
++// none of the mode's, or there is no text to mark any more.
++bool Terminal::FkshhMarkKey(const ControlKeyStates mods, const WORD vkey)
++{
++    if (!FkshhMarking())
++    {
++        return false;
++    }
++    if (_selection->end.y > _GetMutableViewport().BottomInclusive())
++    {
++        ClearSelection(); // the history was erased, and the text it stood in with it
++        return false;
++    }
++    if (vkey == 'A' && mods.IsCtrlPressed() && !mods.IsAltPressed() && !mods.IsShiftPressed())
++    {
++        SelectAll();
++        _selectionMode = SelectionInteractionMode::Mark; // it would be over, and the next key typed
++        return true;
++    }
++    if (const auto params = ConvertKeyEventToUpdateSelectionParams(mods, vkey))
++    {
++        UpdateSelection(params->first, params->second, mods);
++        return true;
++    }
++    return false;
++}
++
  void Terminal::ScrollToSearchHighlight(til::CoordType searchScrollOffset)
  {
 +    _fkshhMoveSearchHighlights();
      if (_searchHighlightFocused < _searchHighlights.size())
      {
          const auto focused = til::at(_searchHighlights, _searchHighlightFocused);
-@@ -1460,6 +1534,418 @@
+@@ -1460,6 +1611,418 @@
      return PointTree{ std::move(intervals) };
  }
  
@@ -1680,7 +1872,7 @@ index 81c944e..00d4b4a 100644
  void Terminal::AddMarkFromUI(ScrollbarData mark,
                               til::CoordType y)
 diff --git a/src/cascadia/TerminalCore/Terminal.hpp b/src/cascadia/TerminalCore/Terminal.hpp
-index 2c8ca83..e9e0490 100644
+index 2c8ca83..ced6e5a 100644
 --- a/src/cascadia/TerminalCore/Terminal.hpp
 +++ b/src/cascadia/TerminalCore/Terminal.hpp
 @@ -41,6 +41,9 @@
@@ -1693,7 +1885,7 @@ index 2c8ca83..e9e0490 100644
  // fwdecl unittest classes
  #ifdef UNIT_TESTING
  namespace TerminalCoreUnitTests
-@@ -226,6 +229,35 @@
+@@ -226,6 +229,43 @@
      bool IsSelectionActive() const noexcept override;
      bool IsBlockSelection() const noexcept override;
      void ClearSelection() override;
@@ -1714,6 +1906,14 @@ index 2c8ca83..e9e0490 100644
 +    size_t FkshhSearchNumber() const noexcept;
 +    // The main screen's highlights, which wait while the alternate screen is up, are not for this search.
 +    void FkshhForgetMainHighlights() noexcept;
++    // How many highlights a resize has cleared; the number above counts among them.
++    size_t FkshhSearchCleared() const noexcept { return _fkshhSearchCleared; }
++    // fkshh: a drag that marks letters goes to another cell edge; began, when it has just been anchored.
++    void FkshhDragSelection(til::point viewportPos, bool began);
++    // fkshh: marking with the keyboard (FkshhMarkText, FkshhMarkKey): the mark mode Windows Terminal has.
++    bool FkshhMarking() const noexcept;
++    void FkshhMarkText(bool on);
++    bool FkshhMarkKey(ControlKeyStates mods, WORD vkey);
 +    // fkshh: keywords coloured while drawing (FkshhSetKeywords). The spec is
 +    // the export's: "RRGGBB\tw\ttext" or "RRGGBB\tr\tpattern" entries split by
 +    // '\n'; empty turns it off. The caller holds the write lock; the renderer
@@ -1729,7 +1929,7 @@ index 2c8ca83..e9e0490 100644
      void SelectNewRegion(const til::point coordStart, const til::point coordEnd) override;
      til::point GetSelectionAnchor() const noexcept override;
      til::point GetSelectionEnd() const noexcept override;
-@@ -362,8 +394,11 @@
+@@ -362,8 +402,11 @@
      std::optional<std::wstring> _startingTitle;
      std::optional<til::color> _startingTabColor;
  
@@ -1743,7 +1943,7 @@ index 2c8ca83..e9e0490 100644
  
      mutable std::vector<til::point_span> _lastSelectionSpans;
      mutable til::generation_t _lastSelectionGeneration{};
-@@ -445,6 +480,64 @@
+@@ -445,6 +488,66 @@
      void _InvalidatePatternTree();
      void _InvalidateFromCoords(const til::point start, const til::point end);
  
@@ -1801,6 +2001,8 @@ index 2c8ca83..e9e0490 100644
 +    // detected URLs were thrown away. Down here, not to shift the fields that every line printed uses.
 +    mutable int64_t _fkshhSearchRowsLeft = 0;
 +    bool _fkshhPatternsCleared = false;
++    size_t _fkshhSearchCleared = 0;
++    bool _fkshhPivotAfterLetter = false; // FkshhDragSelection
 +    // fkshh: the main screen's search highlights while the alternate screen is up.
 +    std::vector<til::point_span> _fkshhMainHighlights;
 +    size_t _fkshhMainHighlightFocused = FkshhNoMatch;
@@ -1809,7 +2011,7 @@ index 2c8ca83..e9e0490 100644
      struct KeyEventCodes
      {
 diff --git a/src/cascadia/TerminalCore/TerminalApi.cpp b/src/cascadia/TerminalCore/TerminalApi.cpp
-index efbffb5..5d0011e 100644
+index efbffb5..5377012 100644
 --- a/src/cascadia/TerminalCore/TerminalApi.cpp
 +++ b/src/cascadia/TerminalCore/TerminalApi.cpp
 @@ -57,6 +57,9 @@
@@ -1895,7 +2097,17 @@ index efbffb5..5d0011e 100644
      _mainBuffer->SetAsActiveBuffer(true);
  
      if (_deferredResize.has_value())
-@@ -405,6 +431,8 @@
+@@ -393,6 +419,9 @@
+         if (selection->end.y < delta)
+         {
+             selection->active = false;
++            _selectionMode = SelectionInteractionMode::None; // fkshh: the rest of ClearSelection()
++            _selectionEndpoint = SelectionEndpoint::None;
++            _anchorInactiveSelectionEndpoint = false;
+         }
+         else
+         {
+@@ -405,6 +434,8 @@
          }
      }
  
@@ -1905,10 +2117,25 @@ index efbffb5..5d0011e 100644
      if (!_patternIntervalTree.empty())
      {
 diff --git a/src/cascadia/TerminalCore/terminalrenderdata.cpp b/src/cascadia/TerminalCore/terminalrenderdata.cpp
-index 6422734..7aa8c58 100644
+index 6422734..0b8d39f 100644
 --- a/src/cascadia/TerminalCore/terminalrenderdata.cpp
 +++ b/src/cascadia/TerminalCore/terminalrenderdata.cpp
-@@ -129,12 +129,14 @@
+@@ -111,6 +111,14 @@
+     if (_selection.generation() != _lastSelectionGeneration)
+     {
+         _lastSelectionSpans = _GetSelectionSpans();
++        // fkshh: marking with the keyboard, nothing marked yet: its place is drawn as one marked cell. (Windows Terminal
++        // draws markers beside the text for it.)
++        if (FkshhMarking() && _selection->start == _selection->end)
++        {
++            auto at = _selection->start;
++            at.x = std::min(at.x, _activeBuffer().GetSize().RightInclusive());
++            _lastSelectionSpans = _activeBuffer().GetTextSpans(at, { at.x + 1, at.y }, false, false);
++        }
+         _lastSelectionGeneration = _selection.generation();
+     }
+ 
+@@ -129,12 +137,14 @@
  std::span<const til::point_span> Terminal::GetSearchHighlights() const noexcept
  {
      _assertLocked();
@@ -1992,19 +2219,22 @@ index 13a458d..44e225b 100644
      }
  }
 diff --git a/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs b/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
-index 611cde5..982cb91 100644
+index 611cde5..b6a92e3 100644
 --- a/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
 +++ b/src/cascadia/WpfTerminalControl/TerminalControl.xaml.cs
-@@ -19,7 +19,7 @@
+@@ -19,7 +19,10 @@
      /// </summary>
      public partial class TerminalControl : UserControl
      {
 -        private int accumulatedDelta = 0;
++        private readonly object scrollLock = new object(); // fkshh: for the two below
++        private (int viewTop, int viewHeight, int bufferSize) scrolledTo;
++        private bool scrollWaits;
 +        private long accumulatedDelta = 0; // fkshh: in 120ths of a line
  
          /// <summary>
          /// Initializes a new instance of the <see cref="TerminalControl"/> class.
-@@ -102,6 +102,21 @@
+@@ -102,6 +105,21 @@
              }
          }
  
@@ -2026,7 +2256,7 @@ index 611cde5..982cb91 100644
          /// <summary>
          /// Gets the selected text in the terminal, clearing the selection. Otherwise, returns an empty string.
          /// </summary>
-@@ -247,20 +262,24 @@
+@@ -247,28 +265,50 @@
  
          private void TermControl_UserScrolled(object sender, int delta)
          {
@@ -2058,6 +2288,32 @@ index 611cde5..982cb91 100644
                  this.termContainer.UserScroll((int)this.scrollbar.Value);
              });
          }
+ 
+         private void TermControl_TerminalScrolled(object sender, (int viewTop, int viewHeight, int bufferSize) e)
+         {
++            // fkshh: until the history is full every line printed comes here, so only the newest place waits for the window.
++            lock (this.scrollLock)
++            {
++                this.scrolledTo = e;
++                if (this.scrollWaits)
++                {
++                    return;
++                }
++
++                this.scrollWaits = true;
++            }
++
+             this.Dispatcher.InvokeAsync(() =>
+             {
++                lock (this.scrollLock)
++                {
++                    e = this.scrolledTo;
++                    this.scrollWaits = false;
++                }
++
+                 this.scrollbar.Minimum = 0;
+                 this.scrollbar.Maximum = e.bufferSize - e.viewHeight;
+                 this.scrollbar.Value = e.viewTop;
 diff --git a/src/host/_stream.cpp b/src/host/_stream.cpp
 index 8e578ca..40ce174 100644
 --- a/src/host/_stream.cpp

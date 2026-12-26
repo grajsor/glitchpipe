@@ -138,7 +138,7 @@ public partial class RenamePage : UserControl
     {
         _running = true;
         _before = Keyboard.FocusedElement;
-        RenameButton.Content = "Stop";
+        RenameButton.Content = "S_top";
         RenameButton.IsEnabled = true;
         if (IsKeyboardFocusWithin && !NameList.IsKeyboardFocusWithin)
         {
@@ -177,7 +177,7 @@ public partial class RenamePage : UserControl
     internal void End(string? line, int good, bool canUndo)
     {
         _running = false;
-        RenameButton.Content = "Rename";
+        RenameButton.Content = "_Rename";
         FieldsPart.IsEnabled = true;
         UndoButton.IsEnabled = canUndo;
         ShowNamesLine();
@@ -444,7 +444,7 @@ public partial class RenamePage : UserControl
         SaveField.Text = SavedCombo.SelectedIndex > 0 ? _saved[SavedCombo.SelectedIndex - 1].Name : string.Empty;
         SavedCombo.Visibility = Visibility.Hidden;
         SaveField.Visibility = Visibility.Visible;
-        SaveButton.Content = "Save";
+        SaveButton.Content = "_Save";
         SaveProblem.Text = string.Empty;
         _ = SaveField.Focus();
         SaveField.SelectAll();
@@ -455,7 +455,7 @@ public partial class RenamePage : UserControl
         _saving = false;
         SaveField.Visibility = Visibility.Collapsed;
         SavedCombo.Visibility = Visibility.Visible;
-        SaveButton.Content = "Save…";
+        SaveButton.Content = "_Save…";
         SaveProblem.Text = string.Empty;
     }
 

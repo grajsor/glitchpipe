@@ -71,7 +71,7 @@
                         Margin="16,0,0,0"
                         PreviewMouseDown="Buttons_PreviewMouseDown">
                 <Button x:Name="StartButton"
-                        Content="Start"
+                        Content="_Start"
                         MinWidth="96"
                         Padding="18,5"
                         IsDefault="True"
@@ -90,7 +90,7 @@
                         Click="Yes_Click"
                         automation:AutomationProperties.AutomationId="SynchroniseYes" />
                 <Button x:Name="BackButton"
-                        Content="Back"
+                        Content="_Back"
                         Margin="8,0,0,0"
                         Visibility="Collapsed"
                         Click="Back_Click"

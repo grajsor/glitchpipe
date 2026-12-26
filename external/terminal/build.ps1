@@ -23,12 +23,13 @@
 #   (AdaptDispatch and the text buffer are shared). Listed in TOOLING.md, "The
 #   terminal patch's limits".
 # - The WPF host does what Windows Terminal's own control does (the wheel, the
-#   mouse outside the window, OSC 52, failed drawing, input methods, NUL).
+#   mouse outside the window, a drag's letters, OSC 52, failed drawing, input
+#   methods, NUL).
 #   Listed in TOOLING.md, "What the terminal patch changes in the WPF host".
 # - The terminal core keeps the whole history when the terminal gets narrower,
 #   and moves the find highlights with the text. Listed in the same table.
 #
-# What the patch adds to the native DLL (fifteen exports), and the FkshhPgd
+# What the patch adds to the native DLL (seventeen exports), and the FkshhPgd
 # link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
@@ -37,6 +38,8 @@
 #   FkshhSearch(term, text, …, scroll)    find: ControlCore::Search's highlights and current match, scrolled to if asked
 #   FkshhClearSearch(term)                end a find, selecting nothing
 #   FkshhSelectAll(term)                  select the whole buffer
+#   FkshhMarkText(term, bool)             the core's mark mode: text is marked with the keyboard, and no key is sent
+#   FkshhMarkKey(term, vkey)              a key for that mode; says whether it was one of its own and whether it is still on
 #   FkshhSetFont(term, family, size, dpi) the font alone, for the WPF wrapper's SetFont: a program's colours and cursor stay
 #   FkshhSetUrlDetection(term, bool)      detect plain-text URLs (OSC 8 links are always known)
 #   FkshhGetHyperlinkAt(term, col, row)   the link at a visible cell, or null

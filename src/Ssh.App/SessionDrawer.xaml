@@ -76,49 +76,49 @@
 
         <!-- A session row's menu (PLAN.md 4.2); Move To and the keys are filled as it opens. -->
         <ContextMenu x:Key="DrawerRowMenu" x:Shared="False" Opened="RowMenu_Opened">
-            <MenuItem Header="Open" Click="RowOpen_Click" />
-            <MenuItem Header="Open in New Tab" Click="RowOpenInNewTab_Click" />
+            <MenuItem Header="_Open" Click="RowOpen_Click" />
+            <MenuItem Header="Open in New _Tab" Click="RowOpenInNewTab_Click" />
             <Separator />
-            <MenuItem Header="Edit…" Click="RowEdit_Click" />
-            <MenuItem Header="Duplicate" Click="RowDuplicate_Click" />
-            <MenuItem Header="Favourite" IsCheckable="True" Click="RowFavorite_Click" />
-            <MenuItem Header="Colour">
-                <MenuItem Header="none" Tag="none" Click="RowColour_Click" />
-                <MenuItem Header="red" Tag="red" Click="RowColour_Click" />
-                <MenuItem Header="amber" Tag="amber" Click="RowColour_Click" />
-                <MenuItem Header="green" Tag="green" Click="RowColour_Click" />
-                <MenuItem Header="blue" Tag="blue" Click="RowColour_Click" />
-                <MenuItem Header="violet" Tag="violet" Click="RowColour_Click" />
+            <MenuItem Header="_Edit…" Click="RowEdit_Click" />
+            <MenuItem Header="D_uplicate" Click="RowDuplicate_Click" />
+            <MenuItem Header="_Favourite" IsCheckable="True" Click="RowFavorite_Click" />
+            <MenuItem Header="_Colour">
+                <MenuItem Header="_none" Tag="none" Click="RowColour_Click" />
+                <MenuItem Header="_red" Tag="red" Click="RowColour_Click" />
+                <MenuItem Header="_amber" Tag="amber" Click="RowColour_Click" />
+                <MenuItem Header="_green" Tag="green" Click="RowColour_Click" />
+                <MenuItem Header="_blue" Tag="blue" Click="RowColour_Click" />
+                <MenuItem Header="_violet" Tag="violet" Click="RowColour_Click" />
             </MenuItem>
-            <MenuItem Header="Move To" />
-            <MenuItem Header="Sort A–Z" Click="RowSortAZ_Click" />
-            <MenuItem Header="Sort Z–A" Click="RowSortZA_Click" />
+            <MenuItem Header="_Move To" />
+            <MenuItem Header="Sort _A–Z" Click="RowSortAZ_Click" />
+            <MenuItem Header="Sort _Z–A" Click="RowSortZA_Click" />
             <Separator />
-            <MenuItem Header="Delete" Click="RowDelete_Click" />
+            <MenuItem Header="_Delete" Click="RowDelete_Click" />
         </ContextMenu>
 
         <!-- A saved layout row's menu (PLAN.md 4.5). -->
         <ContextMenu x:Key="DrawerLayoutMenu" x:Shared="False">
-            <MenuItem Header="Open" Click="LayoutOpen_Click" />
-            <MenuItem Header="Rename…" Click="LayoutRename_Click" />
-            <MenuItem Header="Delete" Click="LayoutDelete_Click" />
+            <MenuItem Header="_Open" Click="LayoutOpen_Click" />
+            <MenuItem Header="_Rename…" Click="LayoutRename_Click" />
+            <MenuItem Header="_Delete" Click="LayoutDelete_Click" />
         </ContextMenu>
 
         <!-- A folder row's menu (PLAN.md 4.2). -->
         <ContextMenu x:Key="DrawerFolderMenu" x:Shared="False" Opened="FolderMenu_Opened">
-            <MenuItem Header="Rename…" Click="FolderRename_Click" />
-            <MenuItem Header="Colour">
-                <MenuItem Header="none" Tag="none" Click="FolderColour_Click" />
-                <MenuItem Header="red" Tag="red" Click="FolderColour_Click" />
-                <MenuItem Header="amber" Tag="amber" Click="FolderColour_Click" />
-                <MenuItem Header="green" Tag="green" Click="FolderColour_Click" />
-                <MenuItem Header="blue" Tag="blue" Click="FolderColour_Click" />
-                <MenuItem Header="violet" Tag="violet" Click="FolderColour_Click" />
+            <MenuItem Header="_Rename…" Click="FolderRename_Click" />
+            <MenuItem Header="_Colour">
+                <MenuItem Header="_none" Tag="none" Click="FolderColour_Click" />
+                <MenuItem Header="_red" Tag="red" Click="FolderColour_Click" />
+                <MenuItem Header="_amber" Tag="amber" Click="FolderColour_Click" />
+                <MenuItem Header="_green" Tag="green" Click="FolderColour_Click" />
+                <MenuItem Header="_blue" Tag="blue" Click="FolderColour_Click" />
+                <MenuItem Header="_violet" Tag="violet" Click="FolderColour_Click" />
             </MenuItem>
-            <MenuItem Header="Sort A–Z" Click="FolderSortAZ_Click" />
-            <MenuItem Header="Sort Z–A" Click="FolderSortZA_Click" />
-            <MenuItem Header="Sort Folders A–Z" Click="FolderSortFolders_Click" />
-            <MenuItem Header="Delete Folder" Click="FolderDelete_Click" />
+            <MenuItem Header="Sort _A–Z" Click="FolderSortAZ_Click" />
+            <MenuItem Header="Sort _Z–A" Click="FolderSortZA_Click" />
+            <MenuItem Header="Sort _Folders A–Z" Click="FolderSortFolders_Click" />
+            <MenuItem Header="_Delete Folder" Click="FolderDelete_Click" />
         </ContextMenu>
     </UserControl.Resources>
 
@@ -233,20 +233,20 @@
                     <Button.ContextMenu>
                         <ContextMenu x:Name="DrawerMoreMenu">
                             <MenuItem x:Name="DrawerNewFolder"
-                                      Header="New Folder…"
+                                      Header="New _Folder…"
                                       Click="DrawerNewFolder_Click"
                                       automation:AutomationProperties.AutomationId="DrawerNewFolder" />
                             <MenuItem x:Name="DrawerImport"
-                                      Header="Import…"
+                                      Header="_Import…"
                                       Click="DrawerImport_Click"
                                       automation:AutomationProperties.AutomationId="DrawerImport" />
                             <MenuItem x:Name="DrawerExport"
-                                      Header="Export…"
+                                      Header="_Export…"
                                       Click="DrawerExport_Click"
                                       automation:AutomationProperties.AutomationId="DrawerExport" />
                             <Separator />
                             <MenuItem x:Name="DrawerSettings"
-                                      Header="Settings…"
+                                      Header="Settin_gs…"
                                       Click="DrawerSettings_Click"
                                       automation:AutomationProperties.AutomationId="DrawerSettings" />
                         </ContextMenu>

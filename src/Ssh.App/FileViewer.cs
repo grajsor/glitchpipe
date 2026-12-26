@@ -74,8 +74,8 @@ public sealed class FileViewer : FrameworkElement, IDisposable
     /// <summary>How far the wheel has turned since the last whole row.</summary>
     private int _wheel;
     private readonly System.Windows.Threading.DispatcherTimer _dragTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "Copy", InputGestureText = "Ctrl+C" };
-    private readonly System.Windows.Controls.MenuItem _selectAllItem = new() { Header = "Select All", InputGestureText = "Ctrl+A" };
+    private readonly System.Windows.Controls.MenuItem _copyItem = new() { Header = "_Copy", InputGestureText = "Ctrl+C" };
+    private readonly System.Windows.Controls.MenuItem _selectAllItem = new() { Header = "Select _All", InputGestureText = "Ctrl+A" };
 
     /// <summary>More than this is not copied: it is read whole and handed to the clipboard whole.</summary>
     private const long CopyMost = 10L * 1024 * 1024;

@@ -68,7 +68,7 @@ public partial class ForwardsCard : UserControl
     private void ApplyMode()
     {
         bool live = _target.IsLive;
-        ForwardClose.Content = live ? "Close" : "Cancel";
+        ForwardClose.Content = live ? "_Close" : "Cancel";
         AutomationProperties.SetName(ForwardClose, live ? "Close forwards" : "Cancel forwards");
         ForwardDone.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
 

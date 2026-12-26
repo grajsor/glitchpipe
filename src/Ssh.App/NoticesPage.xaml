@@ -8,7 +8,7 @@
              automation:AutomationProperties.AutomationId="NoticesPage">
     <DockPanel>
         <Button DockPanel.Dock="Bottom"
-                Content="Back"
+                Content="_Back"
                 HorizontalAlignment="Right"
                 Margin="0,14,0,0"
                 MinWidth="96"

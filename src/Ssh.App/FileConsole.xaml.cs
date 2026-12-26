@@ -21,9 +21,12 @@ public partial class FileConsole : UserControl
     private const int WmSysKeyDown = 0x0104;
     private const int WmChar = 0x0102;
     private const int WmSetFocus = 0x0007;
+    private const int WmMouseMove = 0x0200;
+    private const int WmLButtonDown = 0x0201;
     private const int WmLButtonUp = 0x0202;
     private const int WmRButtonDown = 0x0204;
     private const int WmRButtonUp = 0x0205;
+    private const int MkLButton = 0x1;
     private const int VkDown = 0x28;
 
     private TerminalControl? _terminal;
@@ -38,6 +41,8 @@ public partial class FileConsole : UserControl
     /// <summary>A Tab that waits for its answer; null too once it was given up.</summary>
     private CancellationTokenSource? _completing;
     private bool _rightPressTookSelection;
+    private IntPtr _pressed; // where the left button went down
+    private bool _dragged; // and whether the pointer has left that place since
     private bool _closed;
 
     public FileConsole()
@@ -298,6 +303,17 @@ public partial class FileConsole : UserControl
 
         if (msg.message is not (WmKeyDown or WmSysKeyDown))
         {
+            // As in a terminal tab: a click marks nothing, and a move this short is one.
+            if (msg.message == WmLButtonDown)
+            {
+                (_pressed, _dragged) = (msg.lParam, false);
+            }
+            else if (msg.message == WmMouseMove && ((long)msg.wParam & MkLButton) != 0)
+            {
+                _dragged |= SessionView.Distance(msg.lParam, _pressed) > AppSettings.Current.ClickDriftPixels;
+                handled = !_dragged;
+            }
+
             if (msg.message == WmLButtonUp)
             {
                 CopySelection();
