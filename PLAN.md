@@ -1951,7 +1951,8 @@ HelpText, where a test's timeout names it.
 - **Questions** are asked in the drawer's message line, never in the header bar
   (a click there would close the drawer). **Errors:** a `sessions.json` that
   cannot be read shows its one `Bad` sentence in the drawer and turns off
-  everything that writes.
+  everything that writes; `New Connection` stays, as its form connects without
+  the file and has only `Save` off.
 - **New Connection** opens the dialog with no session but the selected folder
   (no tab), closes the drawer and focuses the host field.
 - **The actions:** one row under the launch card, nothing at the bottom:
