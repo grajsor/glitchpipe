@@ -3146,6 +3146,41 @@ public sealed partial class LiveTests
         Assert.IsNotNull(error);
         StringAssert.Contains(error.Message, "cannot read known_hosts");
         Assert.IsFalse(asked, "an unreadable known_hosts is a hard failure, never a prompt");
+
+        // Nor does an open connection go on when its server renews the keys with another host key, or with one revoked by now.
+        int questions = 0;
+        string open = NewKnownHostsPath();
+        (Session session, _) = await OpenShellAsync(ModernPort, PasswordAuth(), open, _ => ++questions > 0);
+        await using (session)
+        {
+            string line = File.ReadAllLines(open).Single();
+            byte[] own = Convert.FromBase64String(line.Split(' ')[2]);
+            byte[] swapped = [.. own[..^32], .. other];
+            Assert.IsTrue(TrustsRenewal(session, own), "the key the connection began with goes on");
+            Assert.IsFalse(TrustsRenewal(session, swapped), "another host key ends the open connection");
+            File.AppendAllText(open, $"@revoked {line}\n");
+            Assert.IsFalse(TrustsRenewal(session, own), "a key revoked meanwhile ends it too");
+        }
+
+        Assert.AreEqual(1, questions, "only the first connect asks");
+    }
+
+    /// <summary>
+    /// What an open connection answers to the ed25519 host key of a key renewal. No sshd changes its key in the middle of
+    /// a connection, so SSH.NET's own handler is called with one.
+    /// </summary>
+    private static bool TrustsRenewal(Session session, byte[] hostKey)
+    {
+        object client = typeof(Session)
+            .GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(session) ?? throw new AssertFailedException("the session has no connection");
+        using var key = new Renci.SshNet.Security.ED25519Key(new Renci.SshNet.Security.SshKeyData(hostKey));
+        var e = new Renci.SshNet.Common.HostKeyEventArgs(new Renci.SshNet.Security.KeyHostAlgorithm("ssh-ed25519", key));
+        CollectionAssert.AreEqual(hostKey, e.HostKey, "the key as the server sends it");
+        typeof(Renci.SshNet.BaseClient)
+            .GetMethod("Session_HostKeyReceived", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(client, [null, e]);
+        return e.CanTrust;
     }
 
     [TestMethod]
