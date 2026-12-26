@@ -57,41 +57,17 @@ public sealed class VtModes
     private bool _private;
     private bool _intermediate;
     private bool _subParameter;
-    private bool _x10;
-    private bool _normal;
-    private bool _buttonEvent;
-    private bool _anyEvent;
     private int _cursorValue;
     private bool _cursorSpace;
 
-    public MouseTracking Mouse
-    {
-        get
-        {
-            if (_anyEvent)
-            {
-                return MouseTracking.AnyEvent;
-            }
-
-            if (_buttonEvent)
-            {
-                return MouseTracking.ButtonEvent;
-            }
-
-            if (_normal)
-            {
-                return MouseTracking.Normal;
-            }
-
-            return _x10 ? MouseTracking.X10 : MouseTracking.None;
-        }
-    }
+    /// <summary>The mouse mode that is on: one at a time, as in the control.</summary>
+    public MouseTracking Mouse { get; private set; }
 
     public bool SgrMouse { get; private set; }
 
     public bool BracketedPaste { get; private set; }
 
-    /// <summary>On the alternate screen (47, 1047, 1049): vim, less, top.</summary>
+    /// <summary>On the alternate screen (1049; the control has no 47 and 1047): vim, less, top.</summary>
     public bool AlternateScreen { get; private set; }
 
     /// <summary>How many parameter characters a CSI may carry before it is ignored whole.</summary>
@@ -122,11 +98,15 @@ public sealed class VtModes
 
     /// <summary>
     /// Whether the last cursor style seen since <see cref="ClearCursorToDefault"/>
-    /// was DECSCUSR 0 (<c>ESC [ 0 q</c>): a program reset the cursor to the
+    /// was DECSCUSR 0 (<c>ESC [ 0 q</c>) or a full reset (<c>ESC c</c>, which
+    /// makes the control's cursor blink): a program reset the cursor to the
     /// terminal's default. <see cref="ClearCursorToDefault"/> starts the check
     /// for a chunk.
     /// </summary>
     public bool CursorToDefault { get; private set; }
+
+    /// <summary>The last cursor style shown (DECSCUSR 1 to 6); 0 is the terminal's default.</summary>
+    public int CursorStyle { get; private set; }
 
     /// <summary>Between sequences: text the app adds here cannot split one.</summary>
     public bool InGround => _state == State.Ground;
@@ -253,8 +233,9 @@ public sealed class VtModes
                 {
                     _state = State.Escape;
                 }
-                else if (c >= '@' && c <= '~')
+                else if (c > '/')
                 {
+                    // Digits end it too: ESC ( 0, the line-drawing characters.
                     _state = State.Ground;
                 }
 
@@ -354,13 +335,12 @@ public sealed class VtModes
                 break;
             case 'c':
                 // RIS: a full reset turns every mode off, the alternate screen too (V11).
-                _x10 = false;
-                _normal = false;
-                _buttonEvent = false;
-                _anyEvent = false;
+                Mouse = MouseTracking.None;
                 SgrMouse = false;
                 BracketedPaste = false;
                 AlternateScreen = false;
+                CursorToDefault = true;
+                CursorStyle = 0;
                 _state = State.Ground;
                 break;
             default:
@@ -504,13 +484,10 @@ public sealed class VtModes
 
         if (c == 'q' && _cursorSpace)
         {
-            if (_cursorValue == 0)
+            if (_cursorValue <= 6)
             {
-                CursorToDefault = true;
-            }
-            else if (_cursorValue <= 6)
-            {
-                CursorToDefault = false;
+                CursorToDefault = _cursorValue == 0;
+                CursorStyle = _cursorValue;
             }
 
             _state = State.Ground;
@@ -599,17 +576,19 @@ public sealed class VtModes
     {
         switch (mode)
         {
-            case 9:
-                _x10 = on;
+            // As in the control: switching one of 1000, 1002 and 1003, on or
+            // off, ends the others. It does not know 9, so 9 off ends only 9.
+            case 9 when on || Mouse == MouseTracking.X10:
+                Mouse = on ? MouseTracking.X10 : MouseTracking.None;
                 break;
             case 1000:
-                _normal = on;
+                Mouse = on ? MouseTracking.Normal : MouseTracking.None;
                 break;
             case 1002:
-                _buttonEvent = on;
+                Mouse = on ? MouseTracking.ButtonEvent : MouseTracking.None;
                 break;
             case 1003:
-                _anyEvent = on;
+                Mouse = on ? MouseTracking.AnyEvent : MouseTracking.None;
                 break;
             case 1006:
                 SgrMouse = on;
@@ -617,7 +596,7 @@ public sealed class VtModes
             case 2004:
                 BracketedPaste = on;
                 break;
-            case 47 or 1047 or 1049:
+            case 1049:
                 AlternateScreen = on;
                 break;
         }
@@ -749,6 +728,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
     private volatile bool _serverSetsClipboard = true;
+    private volatile bool _watchShown;
     private volatile IShellInput? _shell;
     private readonly ClipboardGuard _clipboardGuard = new();
 
@@ -764,6 +744,22 @@ public sealed class TerminalBridge : ITerminalConnection
     /// thread, so the tab only queues UI work once per transition.
     /// </summary>
     public event Action? ActivityArrived;
+
+    /// <summary>
+    /// The control has parsed text it was given, the app's own too: raised once,
+    /// on the thread that gave it, until <see cref="WatchShown"/> is set again.
+    /// </summary>
+    public event Action? Shown;
+
+    /// <summary>
+    /// The next text raises <see cref="Shown"/> (the find bar). Not set, a chunk
+    /// costs the reading of this field.
+    /// </summary>
+    public bool WatchShown
+    {
+        get => _watchShown;
+        set => _watchShown = value;
+    }
 
     /// <summary>
     /// A chunk carried a bell (a BEL the parser saw in its ground state). Raised
@@ -785,7 +781,9 @@ public sealed class TerminalBridge : ITerminalConnection
     /// <summary>
     /// The connection whose output this shows. Another one starts the
     /// <see cref="ClipboardGuard"/> over: a connection that broke in the middle
-    /// of a cancelled OSC 52 must not swallow the next one's first lines.
+    /// of a cancelled OSC 52 must not swallow the next one's first lines. So it
+    /// is set before the connection's first output is read: later, the guard
+    /// would lose its place in that output, and an answer to it would be dropped.
     /// </summary>
     public IShellInput? Shell
     {
@@ -800,7 +798,10 @@ public sealed class TerminalBridge : ITerminalConnection
             lock (_showGate)
             {
                 _shell = value;
-                _clipboardGuard.Reset();
+                if (value is not null)
+                {
+                    _clipboardGuard.Reset(); // not at an end: the reader may still have output of the old one
+                }
             }
 
             // A connection that ended inside a multi-byte character leaves its
@@ -838,6 +839,10 @@ public sealed class TerminalBridge : ITerminalConnection
                 if (value is not null && _logPending is { Length: > 0 } held)
                 {
                     value.Write(held.ToString());
+                    if (held.Length > LogPendingCap)
+                    {
+                        value.GiveUp(); // more came than is held: no log with a hole
+                    }
                 }
 
                 _logPending = null;
@@ -846,13 +851,13 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>The output that arrives before a wanted log is open; at most <see cref="LogPendingCap"/> characters.</summary>
+    /// <summary>The output that arrives before a wanted log is open; nothing is added past <see cref="LogPendingCap"/> characters.</summary>
     private StringBuilder? _logPending;
 
     /// <summary>A cursor reset that came while a sequence was open; sent once it is closed.</summary>
     private bool _cursorPending;
 
-    private const int LogPendingCap = 256 * 1024;
+    private const int LogPendingCap = 2 * 1024 * 1024;
 
     /// <summary>
     /// A log is wanted for the session about to start: its first output (the
@@ -906,6 +911,10 @@ public sealed class TerminalBridge : ITerminalConnection
     /// <summary>Bytes from the remote, on the session's reader thread; the span is borrowed.</summary>
     public void Output(ReadOnlySpan<byte> data)
     {
+        // A log whose folder is behind holds the output up here, before the
+        // locks that the window's thread takes too.
+        _log?.WaitForRoom();
+
         string text;
         char[] chars = ArrayPool<char>.Shared.Rent(data.Length + 4);
         try
@@ -952,9 +961,9 @@ public sealed class TerminalBridge : ITerminalConnection
                 {
                     log.Write(text);
                 }
-                else if (_logPending is { } pending && pending.Length < LogPendingCap)
+                else if (_logPending is { } pending && pending.Length <= LogPendingCap)
                 {
-                    _ = pending.Append(text, 0, Math.Min(text.Length, LogPendingCap - pending.Length));
+                    _ = pending.Append(text);
                 }
             }
 
@@ -1031,7 +1040,8 @@ public sealed class TerminalBridge : ITerminalConnection
 
     /// <summary>
     /// Resets the terminal and empties its scrollback, ordered with the output
-    /// path: no reset can land inside a chunk that is being shown.
+    /// path: no reset can land inside a chunk that is being shown. The settings'
+    /// cursor follows, as the reset makes the control's own blink.
     /// </summary>
     public void Reset()
     {
@@ -1042,7 +1052,34 @@ public sealed class TerminalBridge : ITerminalConnection
                 return;
             }
 
-            ShowCore("\u001bc\u001b[3J");
+            // ESC < first: in VT52 mode the rest would be text.
+            ShowCore("\u001b<\u001bc\u001b[3J" + SettingsCursor);
+        }
+    }
+
+    /// <summary>
+    /// Takes back the colours a program has set: 0 to 255 (OSC 4), the text's,
+    /// the background's, the cursor's and the selection's (OSC 10, 11, 12, 17).
+    /// </summary>
+    internal const string OwnColours =
+        "\u001b]104\u001b\\\u001b]110\u001b\\\u001b]111\u001b\\\u001b]112\u001b\\\u001b]117\u001b\\";
+
+    /// <summary>
+    /// Runs the control's SetTheme, ordered with the output path. It takes the
+    /// colours a program has set away, and sets the settings' cursor: a program's
+    /// is shown again, but not inside a cut sequence.
+    /// </summary>
+    public void ChangeTheme(Action setTheme)
+    {
+        ArgumentNullException.ThrowIfNull(setTheme);
+        lock (_showGate)
+        {
+            setTheme();
+            string cursor = $"\u001b[{Modes.CursorStyle} q";
+            if (!_detached && Modes.InGround && Modes.CursorStyle != 0 && cursor != SettingsCursor)
+            {
+                ShowCore(cursor);
+            }
         }
     }
 
@@ -1057,6 +1094,13 @@ public sealed class TerminalBridge : ITerminalConnection
         finally
         {
             _showing--;
+        }
+
+        // After the control has the text: a search that follows a set of WatchShown saw it, or this raises.
+        if (_watchShown)
+        {
+            _watchShown = false;
+            Shown?.Invoke();
         }
 
         if (EchoTracePath is not null)

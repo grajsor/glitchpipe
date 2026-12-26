@@ -351,6 +351,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>The shell failed right after its start, with nothing sent to it (PLAN.md 3.16).</summary>
     private volatile bool _shellFailedAtOnce;
 
+    /// <summary>The reader is handing a piece of output over, which a log whose folder is behind can hold up.</summary>
+    private volatile bool _delivering;
+
     /// <summary>The thread that hands the output to the terminal: what is written from it is the terminal's own answer.</summary>
     private int _readerThread;
 
@@ -378,6 +381,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public event SessionDataHandler? DataReceived;
 
     public event Action<string>? Closed;
+
+    /// <summary>
+    /// Raised once by <see cref="ConnectAsync"/>, on its thread, when the login is through and before the shell's first
+    /// output is read: what the terminal answers to that output must find its way back.
+    /// </summary>
+    public event Action? ShellStarting;
 
     /// <summary>
     /// Raised at most once, on the reader thread, after the last output: the server ended the shell at once and
@@ -1405,6 +1414,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         CompressionAlgorithm = connectionInfo.CurrentClientCompressionAlgorithm ?? string.Empty;
 
         WatchShell(shell);
+        ShellStarting?.Invoke();
         StartShell(shell);
     }
 
@@ -1853,6 +1863,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             int count;
             while ((count = shell.Read(buffer, 0, buffer.Length)) > 0)
             {
+                _delivering = true;
                 try
                 {
                     DataReceived?.Invoke(buffer.AsSpan(0, count));
@@ -1866,6 +1877,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     _handlerFailed = true;
                     _lastError = $"terminal handler failed: {OneLine(ex.Message)}";
                     break;
+                }
+                finally
+                {
+                    _delivering = false;
                 }
             }
         }
@@ -1932,17 +1947,23 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            if (_shellFailedAtOnce && !shell.CanWrite)
+            if (!shell.CanWrite)
             {
-                return; // its channel is closed: the reader says whether the connection goes on
+                return; // its channel is closed: the reader ends it after the last output, or says that the connection goes on
+            }
+
+            // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
+            _ = SpinWait.SpinUntil(() => _lastError is not null || !shell.CanWrite, TimeSpan.FromMilliseconds(200));
+
+            // A send that waited for the server's window is let go before the channel or the client says that it ended.
+            if (!shell.CanWrite || _client is not { IsConnected: true, EndedWith: null })
+            {
+                return; // the reader or the monitor ends it, after the last output and as the exit or the loss it is
             }
 
             // Input can no longer reach the remote: the session is over even if
             // reads still work. Say why instead of ignoring keystrokes.
             _writerFailed = true;
-
-            // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
-            _ = SpinWait.SpinUntil(() => _lastError is not null, TimeSpan.FromMilliseconds(200));
             _lastError ??= ServerClosed(ex) ?? $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
@@ -2138,6 +2159,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 GiveUpWhenSilent(client, ref received, ref silentLooks);
                 if (!client.IsConnected && !(_shellFailedAtOnce && _shellExited.IsSet && HasShell)) // the reader ends that one
                 {
+                    if (_shell is { DataAvailable: true } || _delivering)
+                    {
+                        continue; // the end comes after the last output, for the log and the modes it leaves (PLAN.md 5, 6)
+                    }
+
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
                     return;
                 }

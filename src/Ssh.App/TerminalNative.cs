@@ -77,14 +77,16 @@ public static class TerminalNative
     /// Finds <paramref name="text"/> in the buffer and scrolls the current match
     /// into view (Windows Terminal's ControlCore::Search). A changed text or
     /// case starts over; <paramref name="step"/> moves to the next match in
-    /// <paramref name="forward"/>'s direction. Returns the matches and the
-    /// current one, zero-based; (0, 0) when nothing matches.
+    /// <paramref name="forward"/>'s direction. Without <paramref name="scroll"/>
+    /// the matches are only brought up to date: the view stays where it is and
+    /// the current match stays the current one. Returns the matches and the
+    /// current one, zero-based from the oldest; (0, 0) when nothing matches.
     /// </summary>
-    public static (int Total, int Current) Find(TerminalControl control, string text, bool forward, bool caseSensitive, bool step)
+    public static (int Total, int Current) Find(TerminalControl control, string text, bool forward, bool caseSensitive, bool step, bool scroll = true)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(text);
-        int hr = FkshhSearch(Handle(control), text, forward, caseSensitive, step, out int total, out int current);
+        int hr = FkshhSearch(Handle(control), text, forward, caseSensitive, step, out int total, out int current, scroll);
         Marshal.ThrowExceptionForHR(hr);
         return (total, current);
     }
@@ -402,7 +404,8 @@ public static class TerminalNative
         [MarshalAs(UnmanagedType.U1)] bool caseSensitive,
         [MarshalAs(UnmanagedType.U1)] bool execute,
         out int total,
-        out int current);
+        out int current,
+        [MarshalAs(UnmanagedType.U1)] bool scroll);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     [DefaultDllImportSearchPaths(OurFolder)]

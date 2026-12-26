@@ -286,7 +286,9 @@ ssh.slnx -c Release` works too.
   crashed the line feed on a processor without AVX (microsoft/terminal#21082).
   So the patch keeps `ROW::_init` out of line (`__declspec(noinline)` in
   `Row.cpp`), and the script disassembles the three native files and fails when
-  AVX stands in a function not known to check for it. The check trusts those
+  AVX stands in a function not known to check for it. A function's jump table,
+  which dumpbin shows as instructions too, does not count: addresses in a row of
+  code further up in the same function. The check trusts those
   functions by name, so with a new compiler or terminal version look at them
   again. Once a Visual Studio update has the fix, take both out together; the
   check cannot tell you when: without the `noinline`, `_init`'s own guarded AVX
@@ -551,8 +553,8 @@ rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 
 ### What the terminal patch changes in the WPF host
 
-Windows Terminal's own control does most of this; its WPF host at this release
-does not. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
+Windows Terminal's own control does most of the first ones; its WPF host at this
+release does not. The last six are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
 when it reaches a release, look at each of these first.
 
 | Change | Where | On main |
@@ -566,6 +568,12 @@ when it reaches a release, look at each of these first.
 | Input methods get the cursor's place on the screen | `TsfDataProvider::GetCursorPosition` | yes |
 | The write callback has a length, so a NUL gets through | `_WriteTextToConnection`, `TerminalContainer.OnWrite` | yes |
 | A keyword regex has 384 of ICU's units for one scan (some 64 ms), then it is left out until the keywords are set again | `Terminal::FkshhRescanKeywordRegexes` | |
+| A narrower terminal loses no history: the main buffer is made as high as can be (memory is only reserved), and after the text is in lowered to what the text and the screen below it need, at least screen and setting, at most 32,767 rows. There the oldest rows go and the screen keeps its place, as ConPTY goes on at its own row | `Terminal::UserResize`, `TextBuffer::LowerHeight`, the end of `TextBuffer::Reflow` | cut at screen and setting; no buffer stops at 32,767 rows any more, so "as high as can be" needs another number |
+| The find highlights move with the text once the history is full, and go with a resize and an erased history; the move is made once a frame, not for every line. The main screen's wait while the other screen is up | `Terminal::NotifyBufferRotation`, `_fkshhMoveSearchHighlights`, `UseAlternateScreenBuffer`, `UseMainScreenBuffer` | not moved; Windows Terminal searches again when output pauses |
+| A repeated search goes on from this screen's current match, also with marked text (`Search::Reset` starts at the mark), and can leave the view where it is (`FkshhSearch`'s `scroll`) | `FkshhSearch` | starts at the mark |
+| The font can change alone, without the scheme's colours and cursor, which take away what a program has set: for a zoom | `TerminalControl.SetFont`, `FkshhSetFont` (`TerminalSetTheme` uses it) | only with the theme |
+| A new theme takes away the colours a program has set before it saves its own as the defaults, or a reset would bring the program's back | `TerminalSetTheme` | |
+| The links are looked for again after a scroll that moved nothing: it throws them away too | `_clearPatternTree`, `_fkshhUpdatePatternsUnderLock` | |
 
 ## Tests
 
@@ -1670,8 +1678,12 @@ Windows Terminal's own parser and renderer in one process
 - **The wheel:** the control makes arrow keys of it in a program that has the
   whole screen (`ShouldSendAlternateScroll`). The app dispatches the message
   itself inside `TerminalBridge.NotTyped`, so they are not relayed as typed text.
-  For Shift's faster wheel it dispatches the message several times with Shift
-  hidden, since the control makes one arrow key a message and none with Shift.
+  The control makes one arrow key of a message, however far it turns, and none with
+  Shift: the app dispatches a message for each notch, and for Shift's faster wheel all
+  of them several times with Shift hidden. It also drops what is over a notch at each
+  key and sideways report, so for those the app collects the small steps, as for its
+  own mouse reports and the zoom (`SessionView.WheelNotches`); the history gets them
+  as they come.
 
 **Output path.** The session's reader thread drains SSH.NET's `ShellStream`
 and hands the text straight to the control, which parses it synchronously on
@@ -1723,11 +1735,13 @@ from the shell's channel (`OnShellRequest`): a shell that failed within 5 s of i
 start, with nothing sent to it, on a connection that is still up 500 ms later is an
 account without a shell, not an exit (PLAN.md 3.16).
 
-**Reconnect keeps the scrollback in place.** Resetting the scroll region homes
-the cursor, and leaving the alternate screen restores a saved cursor even when
-none was saved; the reset after a disconnect therefore saves and restores the
-cursor around the first and only leaves the alternate screen when the
-terminal is on it (`VtModes.AlternateScreen`).
+**Reconnect keeps the scrollback in place.** The reset after a disconnect
+(`SessionView.ResetTerminalModes`) always leaves the alternate screen, as the
+terminal can be on it without `VtModes` knowing (8-bit controls, a macro). That
+restores a saved cursor even on the normal screen, so the cursor is saved right
+before. The margins go with DECSTR (`ESC [!p`), which leaves the cursor where it
+is; `ESC [r` would home it. Making the lines from the cursor's down single width
+moves it, so it is saved and restored around that.
 
 **tmux TrueColor.** tmux 3.6's stock `terminal-features` for `xterm*` does not
 include the `RGB` flag (`tmux info | grep -i RGB` prints `RGB: [missing]`). To

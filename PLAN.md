@@ -1674,17 +1674,29 @@ read: <error>`); Use Backup still works.
 SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
 `<name>` being the saved session's name or the host for a typed tab, every
 character Windows cannot use turned into `_`; a second file in the same second
-gets `-2`, `-3` and so on. Its first line is
+gets `-2`, `-3` and so on, also when two tabs start theirs in the same moment. Its first line is
 `== <user>@<host>:<port> · started <yyyy-MM-dd HH:mm:ss> ==` and, when it ends
 (Log to File unticked, disconnect, a reconnect, tab close, app exit or logoff), its last
 line is `== stopped <yyyy-MM-dd HH:mm:ss> ==`. While a log is still being
 opened, a second Log to File does nothing. The text is the output as the user
-reads it: escape sequences and C0 controls except tab and line feed removed,
+reads it: escape sequences removed, with the line breaks and tabs inside a
+title or a picture, which the terminal does not show either; C0 controls except tab and line feed removed,
 CR removed, UTF-8 without a BOM; with `logTimestamps` each line starts with the
-time its first character arrived. It flushes when no text has come for a
-second. At 100 MB a log ends with `== continued in <file> ==` and a new file
+time its first character arrived. Text is in the file a second after it came
+at the latest. At 100 MB a log ends with `== continued in <file> ==` and a new file
 starts, named as a new log is, whose second line is `== continued from <file>
 ==` before the output. RDP and file tabs never log.
+
+A log's own thread writes its files, so the window never waits for the folder. Up to 4 MiB of
+text wait for it; then the output waits too, so a slow folder slows the output of its tab and
+the log stays whole. A dead one (a file server that is gone) holds the
+output up for 5 s, once: when it has taken nothing for that long, the log stops with what it has
+and the status line says why (6). Log to File unticked, a disconnect and the tab's close let the
+output go at once. Output that comes before the log is open (up to 2 million characters) is
+written first; with more, the log stops too, since it would have a hole. When a log cannot be
+opened, that text is dropped, and one turned on later starts there. Closing a tab does not wait
+for its log: the thread goes on writing. The end of the app (exit, sign-out, an update's
+restart) waits until every log has its last text and last line, 2 s at most for all together.
 
 **Loading and saving:**
 
@@ -2448,7 +2460,7 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
 | `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer, with no mark (the user): `group` (combo `in the tab group`) at the group's content rectangle — under its strip, to its bottom edge, at its left edge, 300 wide, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`: its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user), no slide, a 1 px `Line` border all round; `window` (combo `full height, marked`) at the content area's left edge, full height, and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must); with one group `group` and `window` fill the content area (and `window` draws no mark) and `plus` still hangs under the `+`; measured from the keyboard group at the moment the launcher opens; an unknown value reads as `group` and the rest of the file is kept |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user). A font is a family name of at most 100 characters: `\`, `/`, `:` (so URI schemes too) and `,` are refused as `font must be a font family name` |
-| `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) brings back this cursor and its blink, not the terminal's built-in default |
+| `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) or full reset (ESC c, as `reset` sends) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `theme` | `dark` | the app's own colours: `dark`, `light` or `windows` (as Windows' app mode, `AppsUseLightTheme`, following it live), edited as the `theme` row on the Appearance page, shown as `dark`, `light`, `as Windows`; a change repaints every open window on Save, with no restart; while Windows' high contrast is on the app takes Windows' colours whatever this says (8), and the row and `dark shade` are greyed, keeping their values, with the note `high contrast is on in Windows: the app uses its colours`, all following a change while Settings is open; the terminal keeps its own colours (`colorScheme`) in every theme; an unknown value reads as `dark` and the rest of the file is kept |
 | `windowColours` | `blueGrey` | the dark theme's background (`Bg`, `Panel`, `Line`, and the drawer's folder bars), edited as the `dark shade` row on the Appearance page: `grey`, `blueGrey` or `darkBlue`, shown as `grey`, `blue-grey` and `dark blue`; a change repaints every open window on Save, with no restart; greyed, keeping its value, while `theme` is `light`; the terminal keeps its own colours (`colorScheme`); an unknown value reads as `blueGrey` and the rest of the file is kept |
@@ -2573,7 +2585,9 @@ the defaults; a bad one, as above.
   | white | `#E5E5E5` | `#FFFFFF` |
 
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
-  through exactly.
+  through exactly. A program may change the colours (OSC 4, 10, 11, 12): they are
+  the scheme's again when it resets them, when its connection ends, and after a
+  change of scheme.
 - **Keyword highlighting:** when `highlightKeywords` is on, the four lines
   (`highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan`)
   colour their words in every SSH and local tab as output is drawn
@@ -2599,24 +2613,60 @@ the defaults; a bad one, as above.
   every match and scrolling the current one into view. `Aa` matches case:
   off finds any case, on only the exact case; Alt+C toggles it while the bar
   has the keyboard, it searches again at once, and the choice stays for that
-  tab. Enter
-  goes to the next older match (`forward=false`), Shift+Enter to the previous;
-  a step past an end wraps. Escape or `×` calls `ClearFind` (no highlight, no
+  tab. Enter and `↑`
+  go to the next older match (`forward=false`), Shift+Enter and `↓` to the newer
+  one; a step past an end wraps, and the count is always from the newest. A step
+  before the typed text was searched (within the 150 ms) searches it and stays on
+  the match it finds. While the bar is open the matches follow the text: once
+  nothing was printed for 100 ms, and about once a second while output does not
+  pause, the terminal is searched again, so that new matches are coloured and
+  counted; the view does not move and the current match stays the current one. The
+  same after a resize or zoom, a reset, and when a program goes to the alternate
+  screen or leaves it. A search takes 6 to 30 ms with 10,000 lines of 80
+  characters and 25 to 90 ms with 32,000, and output waits for it, so the next one
+  comes at the soonest after twenty times as long. A tab that is not on screen searches when it is
+  shown again. Escape or `×` calls `ClearFind` (no highlight, no
   selection) and gives the terminal the keyboard. Alt+C and Escape work from any
   control in the bar; Enter and Space press a focused button, and Enter,
   Shift+Enter step the find from the field (D31). The copy and paste keys act on the
   field while the bar has the keyboard, never on the terminal; in the paste box on
   its text. An empty field clears the
-  highlights and the count. A click in the terminal closes the bar. The bar
+  highlights and the count. The highlights move with the text while a program
+  prints, those that leave the history go; another width takes them away until the
+  search that follows. A step goes on from the match shown last, whatever was printed since and
+  whether text is marked or not; when that one has left the history, from the first
+  that is left. Only a new word starts at the marked text. Each screen has its own
+  matches: a full-screen program begins at its newest, and when it ends the match from
+  before is the current one again. A click in the terminal closes the bar. The bar
   belongs to its tab: switching hides it and coming back shows its text. An
   RDP tab has no find.
+- **A narrower terminal loses no history:** its lines wrap into more rows, and the
+  history grows with them, past `scrollbackLines`, up to the control's 32,767 rows;
+  only what does not fit there goes, the oldest first. So a tab put beside another, a
+  divider dragged there and back or a few steps of zoom leave the text as it was. It
+  goes back to the setting at a resize after which the text and the empty rows of the
+  screen below it fit; until then it may be longer, and a full history gets longer by
+  up to a screen each time the terminal goes there and back with output in between.
+  The screen keeps its place at every resize: old text does not come back into it, and
+  one that was cleared stays clear.
 - **Reset Screen and Scrollback:** in the window's tab menu, for an SSH or local
   terminal. It shows `ESC c` (RIS) and `ESC [3J` (erase scrollback) through the
   same output path, under one show lock, so a reset never lands inside a chunk
   being shown. The history is empty, the character set and modes are back to
-  their defaults, the connection stays up, and nothing is sent to the server;
-  the status line says `screen reset`. The shell redraws its prompt on its next
-  output.
+  their defaults, the cursor to the settings' one, the connection stays up, and
+  nothing is sent to the server; the status line says `screen reset`. The shell
+  redraws its prompt on its next output.
+- **Nothing a program switched on outlives its connection.** When a connection or a
+  local program ends, the terminal keeps its text, its history and the cursor's
+  place, and everything else is as in a new one: the normal screen, the keys (the
+  kitty keyboard protocol, application and Win32 modes), the mouse, paste and focus
+  reports, insert mode, margins, origin mode, wrapping, a reversed screen, tab
+  stops, character sets, macros, an open link, the scheme's colours and the
+  settings' cursor. A sequence cut off in the middle swallows nothing of what
+  follows, and the lines from the cursor's down are of single width and height.
+  Done with escape sequences, so the app's own mode parser follows. A font a
+  program has loaded into the terminal (DECDLD) stays until Reset Screen and
+  Scrollback, as no sequence removes it.
 - **Links:** `Ctrl`+click on an OSC 8 link or a plain-text URL opens it in the
   default browser; URL detection is on for every terminal. Only absolute
   `http`/`https` URIs open — `file:`, UNC, `javascript:`, `ms-*:`, `mailto:`
@@ -2632,7 +2682,7 @@ the defaults; a bad one, as above.
   and no tip. The underline and the tip go when the pointer leaves, a key other
   than a modifier is pressed, the view scrolls, or the tab changes. The
   detected links are found again only when the screen changed (new output, a
-  scroll, the other screen), so moving the pointer over a still screen costs
+  scroll, also one that moves nothing, the other screen), so moving the pointer over a still screen costs
   nothing. A refused open says
   `cannot open the link` in the status line, `Bad`.
   Beside the grid (the strips below) there is no link: nothing is underlined
@@ -2643,9 +2693,10 @@ the defaults; a bad one, as above.
   and right of the last column that holds no whole cell is not spread over the
   cells.
 - **Zoom:** `Ctrl` with plus or minus (numpad or main row) or `Ctrl`+wheel
-  makes the font a point bigger or smaller, within 6–36; `Ctrl+0` goes back
-  to the tab's size. As in Windows Terminal: per tab, never saved, kept over
-  a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead.
+  makes the font a point bigger or smaller for each press or notch, within
+  6–36; `Ctrl+0` goes back to the tab's size. As in Windows Terminal: per tab, never saved, kept over
+  a reconnect, and a program that takes the mouse gets `Ctrl`+wheel instead. The keys
+  work in a tab whose connection has ended too. A cursor shape and colours a program has set stay.
 - **Wheel:** scrolls the history by Windows' setting: that many lines a notch,
   a page with `One screen at a time`, nothing at 0. In a program that has the
   whole screen and does not take the mouse (less, man, vim) it sends that program
@@ -2656,6 +2707,10 @@ the defaults; a bad one, as above.
   turns for each. Where a program takes the mouse beside the history, `Shift` is
   what scrolls the history, at its own speed; during a selection it changes nothing.
   They go to that tab only, never to the others under Send Input to All Tabs.
+  A touchpad and a fine wheel send a notch in many small steps: arrow keys, what a
+  program that takes the mouse gets, and `Ctrl`+wheel's zoom come once for each whole
+  notch. What is left counts towards the next one, a turn the other way starts
+  over, and several notches at once count for each. Every tab counts for itself.
 - **Copy,** as SecureCRT with copy on select: the control's own selection is
   used, with the app's `wordDelimiters` set on every new terminal and on every
   open one when the setting changes. A double-click (with or without Shift)
@@ -2667,18 +2722,23 @@ the defaults; a bad one, as above.
   one that a program saw begin stays the program's when Shift comes later. For
   every button, whoever got its press gets its release: a Shift+right-click
   pastes also when Shift is let go first, and a program that stops or starts
-  taking the mouse in between gets no half of a click.
+  taking the mouse in between gets no half of a click. A release that never came
+  here is told to the program when the mouse goes to another window, or with the next
+  move that has no button down.
   A drag may leave the terminal: the mark follows to the edge, and letting go outside copies as inside. The release of a double-click or drag copies
   through `FkshhGetSelection`, which does **not** clear the selection, so it
   stays on screen; a press whose release drifted no more than
   `clickDriftPixels` (5 by default) is a click and copies nothing; a press
   that follows a drag is a new click even inside the double-click interval
   (only a press after a click can be a double-click's second); `Ctrl+Shift+C`
-  does the same. A right press while the
-  marked text is still on screen reads it once more through upstream's
-  `TerminalGetSelection` (which clears it), puts it on the clipboard and
-  clears the marker: the marker's disappearance confirms the copy, and that
-  press does not paste. The next right press pastes. A plain double-click
+  does the same, also in a tab whose connection has ended. A right press while the
+  marked text is still on screen reads it once more, puts it on the clipboard and
+  then clears the marker (upstream's `TerminalGetSelection`): the marker's
+  disappearance confirms the copy, and that press does not paste. The next right
+  press pastes. While another
+  program holds the clipboard the app tries for a quarter of a second; then nothing
+  is copied, the marker stays and the status line says `another program holds the
+  clipboard · nothing was copied` in `Warn`. A plain double-click
   with mouse reporting on still goes to the program; Shift+double-click
   selects. The control's word rules, not the app's, decide what a delimiter
   run selects. A left press focuses the terminal itself (`FocusTerminal`), so a
@@ -2687,18 +2747,24 @@ the defaults; a bad one, as above.
   (`rightClickPastes` turns the plain one off), `Ctrl+Shift+V` or `Shift+Insert`,
   with nothing selected
   (a right press on a selection clears it first, as above), filtered (2.4) and
-  bracketed when the program asked for it. Before it is sent, the app jumps
+  bracketed when the program asked for it. When another program holds the clipboard
+  the status line says `another program holds the clipboard · nothing was pasted`,
+  as for a copy. Before it is sent, the app jumps
   to the bottom when `scrollToBottomOnInput` is on (the control's own snap
   covers typed keys); the seam `TerminalHost`'s `HelpText` says
   `terminal · scrolled back N` while the view is above the buffer end. A paste
   over 1 MiB or of 100,000 lines or more asks first in the header:
   `paste 2.3 MiB (41,000 lines) into <tab title>?`, action `Paste`, Cancel
-  focused. Text with a line break first opens the **paste box** (unless `editMultiLinePaste` is off): a popup with the
+  focused. One over 8 MiB, the most that can wait to be sent (below), is not asked
+  about: the status line says `too big to paste · 8 MiB at most`. Text with a line break first opens the **paste box** (unless `editMultiLinePaste` is off): a popup with the
   text to edit titled `paste N lines · Enter pastes · click the text to edit`,
   `Paste` pre-selected and `Cancel`; Enter pastes, Escape cancels, and in the
-  text Enter adds a line and `Ctrl+Enter` pastes. A click in the terminal,
+  text Enter adds a line and `Ctrl+Enter` pastes. Ctrl+Z takes back what was edited
+  since the box opened, never what an earlier paste had in it. A click in the terminal,
   another tab or the window losing focus cancels it too. It is a popup, so it
-  can sit over the native terminal.
+  can sit over the native terminal. When the connection is gone by the time the box or
+  the size question is answered, nothing is pasted and the status line says `not
+  connected · nothing was pasted`; the box stays open with its text.
 - **Macros and repeats have a limit:** a program may define macros and repeat
   a letter, as in Windows Terminal, but one read of the server's output prints
   at most 262,144 characters of macro text and 4 million repeated letters,
@@ -2722,7 +2788,8 @@ the defaults; a bad one, as above.
   OSC 52 the status line warns ` · clipboard write blocked` until the next
   connection or until the setting is turned on again. A new connection starts
   the guard over, so a connection that broke mid-sequence does not swallow the
-  next one's first lines.
+  next one's first lines; it does so before the first output is read, from
+  where on the terminal's answers and the keys go to the server.
   The window's own thread puts the text on the clipboard, after the read that
   held it, so a program that sets it never holds up the window.
 - **When drawing fails** (a graphics driver that is replaced or keeps
@@ -2739,9 +2806,13 @@ the defaults; a bad one, as above.
   `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
   fingerprint, terminal type and grid size, then the refusal reasons; the
-  visible line stays one row. While a log runs the visible line gains
+  visible line stays one row. What a copy or a paste could not do (above) stands
+  there for five seconds, in `Warn`; a copy or a paste that works, or anything new the line has to
+  say, ends it sooner, and the line says again what it said before. While the find bar
+  is open it stands at the right of the row, over the bar in a narrow tab. While a log runs the visible line gains
   ` · logging` and the tooltip ` · logging to <path>`; a log that cannot be
-  written stops and the warning is ` · log not written: <reason>`. `latency · <n> ms` at
+  written stops and the warning is ` · log not written: <reason>`, or ` · log stopped ·
+  the folder does not keep up` (5). `latency · <n> ms` at
   its right end for a connected tab. SSH: how long the server took to answer a
   `keepalive@openssh.com` request on the tab's own connection, asked every 5 s,
   so it covers the whole way (jump host and proxy included) and what a key
@@ -2791,7 +2862,9 @@ the defaults; a bad one, as above.
   encoded array over without a second copy. The UI thread never waits. A
   resize is sent by the same writer as the keys, in order with them; the
   window never waits for the network to take it.
-- **Mode parser bound:** the app tracks mouse and paste modes itself. A CSI
+- **Mode parser bound:** the app tracks mouse and paste modes itself, as the control
+  has them: one mouse mode at a time (switching 1000, 1002 or 1003 on or off ends the
+  others), and `?1049` is the only alternate screen. A CSI
   that cannot be a DECSET/DECRST (no `?` at entry, or an intermediate) is
   skipped to its final byte without being buffered, and a private sequence's
   parameters are capped at `VtModes.MaxParameterLength` (1024 characters);
@@ -2844,7 +2917,9 @@ the defaults; a bad one, as above.
     group or another, closes without moving it to another tab.
   - **Shown is watched:** a shown tab gets no new-output or bell mark, and
     becoming shown clears them (`IsShown` replaces `IsActive` in
-    `ResetActivity`, the output and bell paths and `ShowsBellMark`). A shown
+    `ResetActivity`, the output and bell paths and `ShowsBellMark`). Gone
+    behind another tab, it gets them again, whether it had the keyboard or
+    not. A shown
     tab's RDP login, host-key and jump-host questions still wait for the
     keyboard (`IsActive`), with the `Warn` `!` on the pill.
   - **Dragging.** A pill dragged along its strip reorders. Once the
@@ -4094,7 +4169,9 @@ to the pane last used (the keyboard goes back to the part that had it), Ctrl+Dow
 either; Ctrl+C stops a running command at once, else drops the line, else stops
 the copies; Ctrl+Shift+V and Shift+Insert paste (Ctrl+V does nothing, as in a
 terminal tab), and a paste is filtered and never runs. Right-click copies a selection or
-pastes, as in a terminal.
+pastes, as in a terminal (6), and the status line says the same when another program holds the
+clipboard, for five seconds; then, or after a copy or a paste that works, it says
+again what it said before.
 
 ### 7.2 Windows
 

@@ -187,6 +187,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusRowInSight();
         Console.PaneKey += RunKey;
+        Console.ClipboardHeld += OnClipboardHeld;
+        _heldTimer.Tick += (_, _) => EndHeld();
         LeftPane.Failed += ShowFailed;
         RightPane.Failed += ShowFailed;
         LeftPane.Warned += message => ShowStatus(message, "Warn");
@@ -903,6 +905,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _disposed = true;
         FavouriteFolders.Shared.Changed -= ShowStars;
         _watch.Stop();
+        _heldTimer.Stop();
         DropHeldProgress();
         LeftPane.StopWatching();
         RightPane.StopWatching();
@@ -2824,6 +2827,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     private void ShowStatus(string text, string brush)
     {
+        // Newer than the clipboard's word, which does not come back over it.
+        _heldTimer.Stop();
+        _underHeld = null;
         StatusLine.Text = FileWords.Visible(text);
         StatusLine.Foreground = (Brush)(TryFindResource(brush) ?? Brushes.Gray);
         ShowWholeLine();
@@ -2838,6 +2844,39 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         if (!SelectionShown && !_viewerOpen)
         {
             UpdateStatus();
+        }
+    }
+
+    private readonly DispatcherTimer _heldTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+
+    /// <summary>What the line said before the clipboard's word, while that stands there.</summary>
+    private (string Text, Brush Brush)? _underHeld;
+
+    /// <summary>What the command line's copy or paste could not do, for a few seconds as in a terminal tab; null when one has worked.</summary>
+    private void OnClipboardHeld(string? undone)
+    {
+        if (undone is null)
+        {
+            EndHeld();
+            return;
+        }
+
+        var under = _underHeld ?? (StatusLine.Text, StatusLine.Foreground);
+        ShowStatus("another program holds the clipboard · " + undone, "Warn");
+        _underHeld = under;
+        _heldTimer.Start();
+    }
+
+    private void EndHeld()
+    {
+        if (!_disposed && _underHeld is var (text, brush))
+        {
+            ShowStatus(text, "Dim");
+            StatusLine.Foreground = brush;
+            if (SelectionShown && !_viewerOpen)
+            {
+                UpdateStatus(); // the selection's line, or a folder that opens: as it is now, not as it was under the word
+            }
         }
     }
 

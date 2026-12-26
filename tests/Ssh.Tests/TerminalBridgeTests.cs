@@ -18,10 +18,8 @@ public sealed class TerminalBridgeTests
         Assert.IsTrue(modes.AlternateScreen, "vim, less, top");
         modes.Feed("\u001b[?1049l");
         Assert.IsFalse(modes.AlternateScreen);
-        modes.Feed("\u001b[?47h");
-        Assert.IsTrue(modes.AlternateScreen, "the old form");
-        modes.Feed("\u001b[?1047l");
-        Assert.IsFalse(modes.AlternateScreen);
+        modes.Feed("\u001b[?47h\u001b[?1047h");
+        Assert.IsFalse(modes.AlternateScreen, "the control does not know the old forms");
     }
 
     [TestMethod]
@@ -36,9 +34,9 @@ public sealed class TerminalBridgeTests
         Assert.AreEqual(MouseTracking.ButtonEvent, modes.Mouse);
         Assert.IsTrue(modes.BracketedPaste);
 
-        // Turning off a mode that is not the active one changes nothing.
+        // Turning off any of the mouse modes ends the one that is on, as in the control.
         modes.Feed("\u001b[?1000l");
-        Assert.AreEqual(MouseTracking.ButtonEvent, modes.Mouse);
+        Assert.AreEqual(MouseTracking.None, modes.Mouse);
 
         modes.Feed("\u001b[?1002l\u001b[?1006l\u001b[?2004l");
         Assert.AreEqual(MouseTracking.None, modes.Mouse);
@@ -236,7 +234,7 @@ public sealed class TerminalBridgeTests
     }
 
     [TestMethod]
-    public void Mouse_modes_fall_back_to_the_next_active_mode()
+    public void Mouse_modes_replace_each_other_as_in_the_control()
     {
         var modes = new VtModes();
         modes.Feed("\u001b[?1000h");
@@ -244,15 +242,13 @@ public sealed class TerminalBridgeTests
         modes.Feed("\u001b[?1002h");
         Assert.AreEqual(MouseTracking.ButtonEvent, modes.Mouse);
         modes.Feed("\u001b[?1002l");
-        Assert.AreEqual(MouseTracking.Normal, modes.Mouse, "1000 is still enabled");
-        modes.Feed("\u001b[?1000l");
-        Assert.AreEqual(MouseTracking.None, modes.Mouse);
+        Assert.AreEqual(MouseTracking.None, modes.Mouse, "1000 ended when 1002 came");
         modes.Feed("\u001b[?1003h");
         Assert.AreEqual(MouseTracking.AnyEvent, modes.Mouse);
         modes.Feed("\u001b[?1000h");
-        Assert.AreEqual(MouseTracking.AnyEvent, modes.Mouse);
-        modes.Feed("\u001b[?1003l");
         Assert.AreEqual(MouseTracking.Normal, modes.Mouse);
+        modes.Feed("\u001b[?1003l");
+        Assert.AreEqual(MouseTracking.None, modes.Mouse);
     }
 
     [TestMethod]
@@ -348,7 +344,7 @@ public sealed class TerminalBridgeTests
         Assert.IsNull(resetError);
 
         string all = string.Concat(shown);
-        Assert.AreEqual("chunk\u001bc\u001b[3J", all, "the whole chunk, then one reset");
+        Assert.AreEqual("chunk\u001b<\u001bc\u001b[3J", all, "the whole chunk, then one reset");
         Assert.AreEqual(1, all.Split("\u001bc\u001b[3J", StringSplitOptions.None).Length - 1, "one reset");
         Assert.IsFalse(bridge.Modes.BracketedPaste, "RIS resets bracketed paste");
         Assert.IsFalse(bridge.Modes.SgrMouse, "RIS resets mouse reporting");

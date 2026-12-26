@@ -837,14 +837,14 @@
                         Content="↑"
                         Style="{StaticResource Button.Bar}"
                         Margin="4,0,0,0"
-                        automation:AutomationProperties.Name="Previous match"
+                        automation:AutomationProperties.Name="Older match"
                         automation:AutomationProperties.AutomationId="FindPrev"
                         Click="FindPrev_Click" />
                 <Button x:Name="FindNext"
                         Content="↓"
                         Style="{StaticResource Button.Bar}"
                         Margin="4,0,0,0"
-                        automation:AutomationProperties.Name="Next match"
+                        automation:AutomationProperties.Name="Newer match"
                         automation:AutomationProperties.AutomationId="FindNext"
                         Click="FindNext_Click" />
                 <TextBlock x:Name="FindResult"
@@ -860,6 +860,18 @@
                         automation:AutomationProperties.AutomationId="FindClose"
                         Click="FindClose_Click" />
             </StackPanel>
+            <!-- What the hidden status line says in passing. Over the bar where there is no room beside it. -->
+            <TextBlock x:Name="FindNote"
+                       Grid.Column="0"
+                       Style="{StaticResource Status}"
+                       Foreground="{StaticResource Warn}"
+                       Background="{StaticResource Bg}"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False"
+                       Visibility="{Binding Visibility, ElementName=FindBar}"
+                       automation:AutomationProperties.AutomationId="FindNote"
+                       automation:AutomationProperties.LiveSetting="Polite" />
             <StackPanel x:Name="SaveOffer"
                         Grid.Column="2"
                         Margin="12,0,0,0"

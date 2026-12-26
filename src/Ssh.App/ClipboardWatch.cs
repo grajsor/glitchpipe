@@ -7,6 +7,8 @@ using System.Windows.Interop;
 namespace Ssh.App;
 
 /// <summary>
+/// The terminals' copy and paste, which do not wait long for a program that
+/// holds the clipboard (PLAN.md 6), and the clipboard's trace:
 /// <c>SSH_CLIPBOARD_TRACE=&lt;file&gt;</c>: one line for every clipboard change
 /// the main window is told about, with the sequence number, the owner window's
 /// process and class, and the text's length. The text itself is never written.
@@ -20,10 +22,71 @@ internal static class ClipboardWatch
     private const int WmClipboardUpdate = 0x031D;
     private const int ReadAttempts = 5;
     private const int ReadRetryMilliseconds = 10;
+    private const int HeldMilliseconds = 250;
 
     private static string? _path;
     private static HwndSource? _source;
     private static bool _started;
+
+    /// <summary>False when another program holds the clipboard: nothing was copied.</summary>
+    internal static bool TryCopy(string text)
+    {
+        if (!CanOpen())
+        {
+            return false;
+        }
+
+        try
+        {
+            Clipboard.SetText(text);
+            return true;
+        }
+        catch (ExternalException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The clipboard's text, empty when it holds none. False when another program holds the clipboard.</summary>
+    internal static bool TryRead(out string text)
+    {
+        text = string.Empty;
+        if (!CanOpen())
+        {
+            return false;
+        }
+
+        try
+        {
+            text = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty;
+            return true;
+        }
+        catch (ExternalException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Asked before WPF is: to copy it tries for a second on the window's thread, and a paste may get an empty text from it
+    /// instead of an error. Most programs hold the clipboard for a few milliseconds only.
+    /// </summary>
+    private static bool CanOpen()
+    {
+        long until = Environment.TickCount64 + HeldMilliseconds;
+        while (!OpenClipboard(IntPtr.Zero))
+        {
+            if (Environment.TickCount64 >= until)
+            {
+                return false;
+            }
+
+            Thread.Sleep(ReadRetryMilliseconds);
+        }
+
+        _ = CloseClipboard();
+        return true;
+    }
 
     /// <summary>
     /// Listens on <paramref name="window"/>'s handle. Does nothing without
@@ -145,6 +208,14 @@ internal static class ClipboardWatch
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenClipboard(IntPtr owner);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseClipboard();
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetClipboardOwner();

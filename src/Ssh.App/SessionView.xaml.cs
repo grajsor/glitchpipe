@@ -263,7 +263,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     // tab (PLAN.md 3.1, the status line).
     private DispatcherTimer? _latencyTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+
+    // While the find bar is open its matches follow the text (FollowFind).
+    private readonly DispatcherTimer _findFollowTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private bool _findTextChanged;
+    private long _findFollowed;
+    private TimeSpan _findFollowCost;
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer _passingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(5) };
     private bool _findOpen;
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
@@ -521,6 +528,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     // Mouse state for the terminal window (UI thread only).
     private int _buttonsDown; // the program saw these go down
     private int _ownButtons; // these went down for the app or the control
+    private int _wheelTurned; // what the wheel has turned of its next whole notch, up above 0
+    private int _wheelTurnedSideways; // the same of a turn sideways, right above 0
     private bool _rightPressShift;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _selectionGesture;
@@ -545,7 +554,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _findTimer.Stop();
             RunFind(step: false, forward: false);
         };
+        _findFollowTimer.Tick += (_, _) => FollowFindTick();
         _linkTipTimer.Tick += (_, _) => ShowLinkTip();
+        _passingTimer.Tick += (_, _) => EndPassingWord();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
@@ -562,6 +573,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _login = new LoginPrompt(_bridge.Show);
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
+        _bridge.Shown += () => _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, FollowFind);
         _bridge.BellRang += OnBellRang;
         _bridge.ClipboardBlocked += OnClipboardBlocked;
         _bridge.ServerSetsClipboard = AppSettings.Current.ServerSetsClipboard;
@@ -693,7 +705,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>
     /// Its group's front tab, so it is on screen (PLAN.md 7, tab groups).
     /// Becoming shown clears its marks, as becoming active does: a tab being
-    /// looked at raises nothing.
+    /// looked at raises nothing. Gone behind, its next output lights it, whether
+    /// or not it had the keyboard.
     /// </summary>
     public bool IsShown
     {
@@ -705,9 +718,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
+            ResetActivity();
             if (value)
             {
-                ResetActivity();
+                FollowFind();
             }
 
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
@@ -1228,8 +1242,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         else
         {
-            FindResult.Text = string.Empty;
-            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
+            ClearFind();
         }
     }
 
@@ -1241,16 +1254,24 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _findOpen = false;
+        ClearFind();
+        FindBar.Visibility = Visibility.Collapsed;
+        StatusText.Visibility = Visibility.Visible;
+        FocusTerminal();
+    }
+
+    /// <summary>No word to find: no highlight, no count, and nothing follows the output.</summary>
+    private void ClearFind()
+    {
         _findTimer.Stop();
+        _findFollowTimer.Stop();
+        _bridge.WatchShown = false;
         if (_terminal is not null)
         {
             _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
         }
 
         FindResult.Text = string.Empty;
-        FindBar.Visibility = Visibility.Collapsed;
-        StatusText.Visibility = Visibility.Visible;
-        FocusTerminal();
     }
 
     /// <summary>
@@ -1271,7 +1292,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void RunFind(bool step, bool forward)
+    private void RunFind(bool step, bool forward, bool scroll = true)
     {
         if (!_findOpen || _terminal is null)
         {
@@ -1281,13 +1302,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string text = FindField.Text;
         if (text.Length == 0)
         {
-            _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
-            FindResult.Text = string.Empty;
+            ClearFind();
             return;
         }
 
+        // One press is one search, as in the viewer's bar: what was just typed, or else the next match of it.
+        if (_findTimer.IsEnabled)
+        {
+            _findTimer.Stop();
+            step = forward = false;
+        }
+
+        _bridge.WatchShown = true; // before the search: what is printed after it is told
         (int total, int current) = (0, 0);
-        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: FindCaseToggle.IsChecked == true, step)))
+        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: FindCaseToggle.IsChecked == true, step, scroll)))
         {
             FindResult.Text = "find failed";
             FindResult.Foreground = (Brush)FindResource("Bad");
@@ -1302,7 +1330,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         FindResult.Foreground = (Brush)FindResource("Dim");
-        FindResult.Text = $"{(forward ? current + 1 : total - current)} of {total}";
+        FindResult.Text = $"{total - current} of {total}"; // from the newest, whichever way the step went
+    }
+
+    /// <summary>
+    /// The text the matches stand in changed (output, a reset, the alternate
+    /// screen, a new size), or the tab is on screen again: search again soon.
+    /// </summary>
+    private void FollowFind()
+    {
+        if (_findOpen && FindField.Text.Length > 0)
+        {
+            _findTextChanged = true;
+            _findFollowTimer.Start(); // a running one goes on: its next tick looks
+        }
+    }
+
+    /// <summary>
+    /// Searches again, without moving the view, once nothing was printed for
+    /// 100 ms, or once a second while output does not pause. The search holds the
+    /// terminal's lock, so output and this thread wait for it (up to 30 ms with
+    /// 10,000 lines, 90 with 32,000): the next one comes at the soonest after
+    /// twenty times as long.
+    /// </summary>
+    private void FollowFindTick()
+    {
+        if (!IsShown)
+        {
+            _findFollowTimer.Stop(); // nobody sees it; IsShown starts it again
+            return;
+        }
+
+        bool printing = _findTextChanged;
+        _findTextChanged = false;
+        TimeSpan since = Stopwatch.GetElapsedTime(_findFollowed);
+        if (_findTimer.IsEnabled || since < 20 * _findFollowCost || (printing && since < TimeSpan.FromSeconds(1)))
+        {
+            _bridge.WatchShown = true;
+            return;
+        }
+
+        _findFollowTimer.Stop();
+        long from = Stopwatch.GetTimestamp();
+        RunFind(step: false, forward: false, scroll: false);
+        _findFollowed = Stopwatch.GetTimestamp();
+        _findFollowCost = Stopwatch.GetElapsedTime(from, _findFollowed);
     }
 
     private void FindField_TextChanged(object sender, TextChangedEventArgs e)
@@ -1314,13 +1386,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (FindField.Text.Length == 0)
         {
-            _findTimer.Stop();
-            if (_terminal is not null)
-            {
-                _ = TerminalCall(() => TerminalNative.ClearFind(_terminal));
-            }
-
-            FindResult.Text = string.Empty;
+            ClearFind();
             return;
         }
 
@@ -1374,9 +1440,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RunFind(step: false, forward: false);
     }
 
-    private void FindPrev_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: true);
+    // The arrows go the way they point: ↑ to the older match, as Enter does.
+    private void FindPrev_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: false);
 
-    private void FindNext_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: false);
+    private void FindNext_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: true);
 
     private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
 
@@ -1930,9 +1997,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shared.Closed += OnSessionClosed;
         shared.ShellEndedAtOnce += OnShellEndedAtOnce;
         shared.Backlog.Full += OnBacklogFull;
+        _bridge.Shell = shared;
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
-        _bridge.Shell = shared;
         SendSize(shared);
         _connected = true;
         HasConnected = true;
@@ -3688,7 +3755,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ColorScheme scheme = AppSettings.Current.ColorScheme;
         if (font != _appliedFont || scheme != _appliedScheme)
         {
-            _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme));
+            if (scheme == _appliedScheme)
+            {
+                // The font alone: the colours and the cursor that a program has set stay.
+                _terminal.SetFont(font.Family, (short)font.Size);
+            }
+            else
+            {
+                _bridge.ChangeTheme(() => _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme)));
+            }
+
             _cellPixelsKey = default; // a new font can leave the pixels, rows and columns as they were
             TerminalSurface.Background = ThemeBackgroundBrush(scheme);
             _appliedFont = font;
@@ -3704,7 +3780,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             Math.Clamp(size + _zoom, AppSettings.MinFontSize, AppSettings.MaxFontSize));
     }
 
-    /// <summary>One point bigger (1), smaller (-1), or back to the tab's size (0).</summary>
+    /// <summary>That many points bigger (above 0) or smaller (below), or back to the tab's size (0).</summary>
     private void Zoom(int step)
     {
         int size = _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize;
@@ -4373,6 +4449,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // A closed tab stops its sweep: an active Forever clock keeps the
         // render loop and the whole view alive (A-4).
         StopBusy();
+        _passingTimer.Stop();
+        _findFollowTimer.Stop();
         PasteBox.IsOpen = false;
         DetachPasteBoxWindow();
         // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
@@ -4428,9 +4506,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connected = false;
         ResetActivity();
 
-        // The tab closes, or the app exits or logs off: the log's tail and its
-        // stopped line are written before the process can end (vetting R45-1).
-        StopLog(update: false, wait: true);
+        // The log's own thread writes its tail and the stopped line; the end of
+        // the app waits for that (App.OnExit, vetting R45-1).
+        StopLog(update: false);
         _bridge.Shell = null;
         if (_local is { } localShell)
         {
@@ -5479,6 +5557,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _bridge.HoldForLog(logWanted);
         session.DataReceived += _bridge.Output;
         session.DataReceived += NoteShellFirstOutput;
+        session.ShellStarting += () => _bridge.Shell = session;
         _closedInConnect = null;
         session.Closed += OnSessionClosed;
         session.ShellEndedAtOnce += OnShellEndedAtOnce;
@@ -5500,6 +5579,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             if (_disposed || cancellationToken.IsCancellationRequested)
             {
+                _bridge.Shell = null;
                 await session.DisposeAsync();
                 SetConnecting(false);
                 StopBusy();
@@ -5579,7 +5659,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _forwardsBaselineSet = true;
         }
 
-        _bridge.Shell = session;
         SendSize(session);
         _connected = true;
         HasConnected = true;
@@ -7813,6 +7892,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _columns = Math.Max(columns, 1);
         _rows = Math.Max(rows, 1);
+        FollowFind(); // the text is wrapped anew
         _session?.Resize(_columns, _rows);
         _local?.Resize(_columns, _rows);
         if (IsConnected)
@@ -7901,15 +7981,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (_terminal is not null)
         {
-            CopyText(TerminalNative.GetSelection(_terminal), why);
+            _ = CopyText(TerminalNative.GetSelection(_terminal), why);
         }
     }
 
     /// <summary>
     /// A right press with the marked text still on screen copies it once more
     /// and clears it: the marker's disappearance confirms the text is on the
-    /// clipboard (PLAN.md 6). True when the press was spent on that and must
-    /// not paste.
+    /// clipboard (PLAN.md 6), so it stays when the copy failed. True when the
+    /// press was spent on that and must not paste.
     /// </summary>
     private bool ConfirmSelectionCopy()
     {
@@ -7918,27 +7998,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        CopyText(TerminalNative.TakeSelection(_terminal), "right-press-selection");
+        if (CopyText(TerminalNative.GetSelection(_terminal), "right-press-selection"))
+        {
+            _ = TerminalNative.TakeSelection(_terminal);
+        }
+
         return true;
     }
 
-    private static void CopyText(string? text, string why)
+    /// <summary>False when another program holds the clipboard; the status line has said so then.</summary>
+    private bool CopyText(string? text, string why)
     {
         if (string.IsNullOrEmpty(text))
         {
-            return;
+            return true;
         }
 
         TraceClipboardWrite(text.Length, why);
-        try
+        if (!ClipboardWatch.TryCopy(text))
         {
-            Clipboard.SetText(text);
-            TraceGesture($"copy-done why={why}");
+            SayInPassing("another program holds the clipboard · nothing was copied");
+            return false;
         }
-        catch (ExternalException)
-        {
-            // Another process holds the clipboard; the text is simply not copied.
-        }
+
+        TraceGesture($"copy-done why={why}");
+        EndPassingWord();
+        return true;
     }
 
     private static void TraceClipboardWrite(int length, string why)
@@ -7968,60 +8053,35 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void Paste(IntPtr point = default)
     {
-        if (_login.IsAsking)
-        {
-            // A login question takes the clipboard as one line, filtered like
-            // the server's paste: LF becomes CR, controls are dropped, and a
-            // trailing newline submits the answer.
-            string loginText;
-            try
-            {
-                if (!Clipboard.ContainsText())
-                {
-                    TracePaste("no-text", 0);
-                    return;
-                }
-
-                loginText = Clipboard.GetText();
-            }
-            catch (ExternalException)
-            {
-                TracePaste("clipboard-locked", 0);
-                return;
-            }
-
-            string filteredLogin = PasteFilter.Filter(loginText);
-            TracePaste("login", filteredLogin.Length);
-            _ = _login.Feed(filteredLogin);
-            return;
-        }
-
-        if (!HasShell)
+        bool asking = _login.IsAsking;
+        if (!asking && !HasShell)
         {
             TracePaste("no-session", 0);
             return;
         }
 
-        string text;
-        try
-        {
-            if (!Clipboard.ContainsText())
-            {
-                TracePaste("no-text", 0);
-                return;
-            }
-
-            text = Clipboard.GetText();
-        }
-        catch (ExternalException)
+        if (!ClipboardWatch.TryRead(out string text))
         {
             TracePaste("clipboard-locked", 0);
+            SayInPassing("another program holds the clipboard · nothing was pasted");
             return;
         }
 
+        EndPassingWord();
         if (text.Length == 0)
         {
-            TracePaste("empty", 0);
+            TracePaste("no-text", 0);
+            return;
+        }
+
+        if (asking)
+        {
+            // A login question takes the clipboard as one line, filtered like
+            // the server's paste: LF becomes CR, controls are dropped, and a
+            // trailing newline submits the answer.
+            string filteredLogin = PasteFilter.Filter(text);
+            TracePaste("login", filteredLogin.Length);
+            _ = _login.Feed(filteredLogin);
             return;
         }
 
@@ -8030,6 +8090,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (PasteFilter.NeedsConfirmation(filtered))
         {
             (double mib, int lines) = PasteFilter.SizeOf(filtered);
+            double most = (_session?.Backlog ?? _local!.Backlog).Limit / (1024.0 * 1024.0);
+            if (mib > most)
+            {
+                // It goes out as one piece, which the input's queue would refuse after the question.
+                SayInPassing(string.Create(CultureInfo.InvariantCulture, $"too big to paste · {most:0} MiB at most"));
+                return;
+            }
+
             string question = string.Create(
                 CultureInfo.InvariantCulture,
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
@@ -8045,6 +8113,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         if (HasShell)
                         {
                             SendPasteNow(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste), text);
+                        }
+                        else
+                        {
+                            SayInPassing(NotPasted);
                         }
                     },
                     near: this);
@@ -8065,6 +8137,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         SendPaste(text);
     }
+
+    private const string NotPasted = "not connected · nothing was pasted";
 
     /// <summary>
     /// Match Windows Terminal's paste filter: drop C0/C1 controls (which
@@ -8140,7 +8214,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string normalized = text.ReplaceLineEndings("\n");
         int lines = normalized.TrimEnd('\n').Split('\n').Length;
         PasteBoxTitle.Text = $"paste {lines} line{(lines == 1 ? string.Empty : "s")} · Enter pastes · click the text to edit";
+        PasteBoxText.IsUndoEnabled = false;
         PasteBoxText.Text = normalized.ReplaceLineEndings(Environment.NewLine);
+        PasteBoxText.IsUndoEnabled = true; // from here on: Ctrl+Z takes back the user's edits only
         DetachPasteBoxWindow();
         _pasteBoxWindow = Window.GetWindow(this);
         if (_pasteBoxWindow is { } window)
@@ -8180,8 +8256,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void PasteBoxPaste_Click(object sender, RoutedEventArgs e)
     {
         string text = PasteBoxText.Text;
+        if (text.Length > 0 && !HasShell)
+        {
+            SayInPassing(NotPasted); // the box keeps the text and what was edited in it
+            return;
+        }
+
         PasteBox.IsOpen = false;
-        if (text.Length > 0 && HasShell)
+        if (text.Length > 0)
         {
             SendPaste(text);
         }
@@ -8240,7 +8322,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _pasteBoxSource = null;
         }
 
-        PasteBoxText.Clear(); // clipboard text does not linger in the box
+        PasteBoxText.IsUndoEnabled = false; // clipboard text does not linger in the box, nor in its Ctrl+Z
+        PasteBoxText.Clear();
         if (IsConnected && IsActive)
         {
             FocusTerminalByItself(); // a question or another box may have closed it
@@ -8393,7 +8476,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// paste shortcuts paste through <see cref="Paste"/> instead of the
     /// control's unfiltered paste; a right press while the marked text is on
     /// screen copies it once more and clears the marker instead, so the press
-    /// confirms the copy rather than pasting;</item>
+    /// confirms the copy rather than pasting (<see cref="ConfirmSelectionCopy"/>);</item>
     /// <item>Tab and Shift+Tab go to the server, never to WPF's focus
     /// navigation;</item>
     /// <item>so do the arrow keys, Home, End, Page Up and Page Down, handed
@@ -8681,6 +8764,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         else if (msg.message == WmMouseMove)
         {
+            if (_buttonsDown != 0 && (keys & MkAnyButton) == 0)
+            {
+                // The move says that no button is down: the release never came here.
+                ReleaseProgramsButtons();
+                _ = ReleaseCapture();
+            }
+
             programs = !_selectionGesture && (_ownButtons & 1) == 0 && (!shift || _buttonsDown != 0);
         }
 
@@ -8693,7 +8783,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
 
             handled = true;
-            for (int turn = 0; turn < turns; turn++)
+            int reports = msg.message == WmMouseWheel ? Math.Abs(WheelNotches(msg)) * turns : 1;
+            for (int sent = 0; sent < reports; sent++)
             {
                 ReportMouse(msg, keys, tracking);
             }
@@ -8720,7 +8811,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // After mouse reporting, as Windows Terminal: a program that asked gets Ctrl+wheel.
             case WmMouseWheel when (keys & MkControl) != 0:
                 handled = true;
-                Zoom((short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? 1 : -1);
+                if (WheelNotches(msg) is int points and not 0)
+                {
+                    Zoom(points);
+                }
+
                 return;
 
             case WmMouseWheel:
@@ -8853,23 +8948,62 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private static void GestureShift(ref MSG msg, MouseTracking tracking) =>
         msg.wParam = tracking == MouseTracking.None ? msg.wParam & ~MkShift : msg.wParam | MkShift;
 
+    /// <summary>How far a wheel message turns, in 120ths of a notch: up (or right) above 0, down (or left) below.</summary>
+    private static int WheelTurn(MSG msg) => (short)(((long)msg.wParam >> 16) & 0xFFFF);
+
+    /// <summary>
+    /// The whole notches the wheel has turned with this message, down below 0. A
+    /// touchpad and a fine wheel send a notch in many small steps: what is not a
+    /// whole one yet waits for the next, and a turn the other way starts over.
+    /// </summary>
+    private int WheelNotches(MSG msg)
+    {
+        int turn = WheelTurn(msg);
+        ref int turned = ref (msg.message == WmMouseHWheel ? ref _wheelTurnedSideways : ref _wheelTurned);
+        if (Math.Sign(turn) == -Math.Sign(turned))
+        {
+            turned = 0;
+        }
+
+        (int notches, turned) = Math.DivRem(turned + turn, WheelNotch);
+        return notches;
+    }
+
     /// <summary>
     /// Hands the control a turn of the wheel. In a program that has the whole
     /// screen it makes arrow keys of it (PLAN.md 6), which nobody typed: they
-    /// are this tab's only.
+    /// are this tab's only. The control makes one key (or sideways report) of a
+    /// message, however far it turns, so it gets a message for each notch.
     /// </summary>
-    private static void DispatchWheel(ref MSG msg, ref bool handled, int turns = 1)
+    private void DispatchWheel(ref MSG msg, ref bool handled, int turns = 1)
     {
         handled = true;
         MSG wheel = msg;
+
+        // The control drops what is over a notch at each key or report it makes, so for those it gets whole ones only.
+        // For the history it collects the small steps itself.
+        int whole = msg.message == WmMouseHWheel || _bridge.Modes is { AlternateScreen: true, Mouse: MouseTracking.None }
+            ? WheelNotches(msg) * WheelNotch
+            : WheelTurn(msg);
+        void Turn()
+        {
+            for (int left = whole; left != 0;)
+            {
+                int step = Math.Clamp(left, -WheelNotch, WheelNotch);
+                left -= step;
+                wheel.wParam = (step << 16) | (int)((long)wheel.wParam & 0xFFFF);
+                _ = DispatchMessage(ref wheel);
+            }
+        }
+
         if (turns == 1)
         {
-            TerminalBridge.NotTyped(() => _ = DispatchMessage(ref wheel));
+            TerminalBridge.NotTyped(Turn);
             return;
         }
 
-        // The control makes one arrow key of a message, however far it turns, and none
-        // while Shift is held: it looks at this thread's keys, so they say no for a moment.
+        // The control makes no arrow key while Shift is held: it looks at this
+        // thread's keys, so they say no for a moment.
         wheel.wParam &= ~MkShift;
         byte[] held = new byte[256];
         _ = GetKeyboardState(held);
@@ -8882,7 +9016,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 for (int turn = 0; turn < turns; turn++)
                 {
-                    _ = DispatchMessage(ref wheel);
+                    Turn();
                 }
             });
         }
@@ -8960,7 +9094,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             case WmMouseWheel:
                 if (tracking != MouseTracking.X10)
                 {
-                    int wheel = (short)(((long)msg.wParam >> 16) & 0xFFFF) > 0 ? MouseReport.WheelUp : MouseReport.WheelDown;
+                    int wheel = WheelTurn(msg) > 0 ? MouseReport.WheelUp : MouseReport.WheelDown;
                     report = MouseReport.Encode(wheel, false, false, column, row, alt, control, sgr);
                 }
 
@@ -9111,6 +9245,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int WmMButtonDblClk = 0x209;
     private const int WmMouseWheel = 0x20A;
     private const int WmMouseHWheel = 0x20E;
+    private const int WheelNotch = 120;
     private const int FastWheelTurns = 5;
     private const int WmCaptureChanged = 0x215;
     private const int WmSetCursor = 0x20;
@@ -9376,25 +9511,45 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
 
     /// <summary>
-    /// A program that was full-screen when the connection ended never undoes its
-    /// modes. Leave them with the connection: back to the normal screen (where
-    /// the scrollback is), no mouse reporting or bracketed paste, cursor shown.
+    /// A program that was running when the connection ended never undoes what it
+    /// switched on in the terminal, so nothing of it is left here for the next
+    /// shell (PLAN.md 6): what the control's own Terminal::HardResetWithoutErase
+    /// undoes, as sequences, so that <see cref="VtModes"/> follows. The text, the
+    /// scrollback and the cursor's place stay: a reconnect's output goes below
+    /// the old.
     /// </summary>
     private void ResetTerminalModes()
     {
-        // Alternate screens (1049/1047/47), mouse reporting and encodings
-        // (1000/1002/1003/1005/1006/1015/1016), focus reporting (1004),
-        // bracketed paste (2004), application cursor keys (1), the normal
-        // keypad (DECKPNM: numpad Enter is Enter again, not ESC O M), cursor
-        // shown (25), full scroll region, ASCII charset, default colours. Resetting
-        // the scroll region homes the cursor, so it is saved and restored
-        // around it: a reconnect's output then goes below the old.
-        // Leaving the alternate screen restores the cursor saved on entering
-        // it; on the normal screen that would home the cursor, so only then.
         _bridge.Show(
-            (_bridge.Modes.AlternateScreen ? "\u001b[?1049l\u001b[?1047l\u001b[?47l" : string.Empty) +
-            "\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?1016l" +
-            "\u001b[?1004l\u001b[?2004l\u001b[?9001l\u001b[?1l\u001b>\u001b[?25h\u001b7\u001b[r\u001b8\u001b(B\u001b[0m" + CursorStyleSequence);
+            // Leaves VT52 mode, where the rest would be text. Its ESC also ends a
+            // sequence that was cut off, which would swallow what follows.
+            "\u001b<" +
+            // The normal screen. Always, as the control can be on the other one
+            // without the app's parser knowing (8-bit controls, a macro). It restores
+            // the cursor saved on entering; on the normal screen that is this one.
+            "\u001b7\u001b[?1049l" +
+            // The first page, and the page written to is the one shown.
+            "\u001b[1 P\u001b[?64h" +
+            // UTF-8, with C1 controls neither read nor sent.
+            "\u001b%G\u001b F" +
+            // DECSTR: cursor shown, insert, origin and application modes, margins,
+            // wrapping, character sets and the text's attributes. It leaves the
+            // cursor where it is.
+            "\u001b[!p" +
+            // Reversed screen (5), X10 mouse (9, the app's own), 132 columns allowed
+            // (40), Backspace's code (67), sixel placement (80), erase colour (117),
+            // mouse (1000 to 1003, 1005, 1006), focus (1004), bracketed paste (2004),
+            // held drawing (2026), Win32 keys (9001); keys repeat (8), the wheel's
+            // arrow keys (1007); Enter without a line feed (20).
+            "\u001b[?5;9;40;67;80;117;1000;1002;1003;1004;1005;1006;2004;2026;9001l\u001b[?8;1007h\u001b[20l" +
+            // The kitty keyboard protocol's whole stack (it holds eight), tab stops,
+            // DECSACE, macros, an open link.
+            "\u001b[<8u\u001b[?5W\u001b[*x\u001bP0;1!z\u001b\\\u001b]8;;\u001b\\" +
+            TerminalBridge.OwnColours +
+            // Double-width and double-height lines, from the cursor's down: what
+            // stands above keeps its look.
+            "\u001b7" + string.Concat(Enumerable.Repeat("\u001b#5\u001b[B", (int)_rows)) + "\u001b8" +
+            CursorStyleSequence);
     }
 
     // ------------------------------------------------------------------- state
@@ -10061,7 +10216,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (generation != _logGeneration || _log is not null || IsRdp || !HasShell)
             {
                 // The tab stopped wanting a log meanwhile: close what it made.
-                _ = Task.Run(log.Dispose);
+                log.Close();
                 return;
             }
 
@@ -10085,7 +10240,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             if (generation == _logGeneration)
             {
-                _logFailure = ex.Message;
+                _logFailure = $"log not written: {ex.Message}";
+                _bridge.HoldForLog(false); // a log turned on later starts there
             }
         }
         finally
@@ -10099,30 +10255,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UpdateConnectedStatus();
     }
 
-    /// <summary>
-    /// Stops the log. <paramref name="wait"/>: the tab is closing, and the app
-    /// may exit right after it, so the flush and the stopped line are written
-    /// now; otherwise they are written off the window's thread (vetting I-5, R45-1).
-    /// </summary>
-    private void StopLog(bool update = true, bool wait = false)
+    /// <summary>Stops the log, whose own thread writes its last text and the stopped line (vetting I-5).</summary>
+    private void StopLog(bool update = true)
     {
         // A start still in flight must not attach to a tab that stopped wanting
         // a log (vetting I-5).
         _logGeneration++;
-        if (_log is { } log)
-        {
-            _bridge.Log = null;
-            _log = null;
-            if (wait)
-            {
-                log.Dispose();
-            }
-            else
-            {
-                _ = Task.Run(log.Dispose);
-            }
-        }
-
+        _bridge.Log = null; // with what is held for a log that is not open yet
+        _log?.Close();
+        _log = null;
         if (update)
         {
             UpdateConnectedStatus();
@@ -10134,7 +10275,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_local is { } local)
         {
             string localWarnings =
-                (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty) +
+                (_logFailure.Length > 0 ? $" · {_logFailure}" : string.Empty) +
                 (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
             string localDetails = _log is not null ? " · logging" : string.Empty;
             string localVisible = $"running · {local.ProgramName}{localWarnings}{localDetails}";
@@ -10164,7 +10305,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             (_forwardAgentAsked && session.HasShell && !session.AgentForwarded ? " · agent forwarding refused" : string.Empty) +
             (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
-            (_logFailure.Length > 0 ? $" · log not written: {_logFailure}" : string.Empty) +
+            (_logFailure.Length > 0 ? $" · {_logFailure}" : string.Empty) +
             (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
         string details =
             (session.AgentForwarded && !session.AgentForwardedAllKeys
@@ -10501,8 +10642,33 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private static string LatencyFigure(TimeSpan span) =>
         span < TimeSpan.FromMilliseconds(1) ? "<1 ms" : $"{span.TotalMilliseconds:0} ms";
 
+    /// <summary>What the line said before a passing word, while one stands there.</summary>
+    private (string Text, Brush Brush, string Full)? _underPassingWord;
+
+    /// <summary>What a copy or a paste just now could not do: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
+    private void SayInPassing(string text)
+    {
+        var under = _underPassingWord ?? (StatusText.Text, StatusText.Foreground, AutomationProperties.GetHelpText(StatusText));
+        SetStatus(text, WarnBrush);
+        FindNote.Text = text; // the find bar stands where the line is
+        _underPassingWord = under;
+        _passingTimer.Start();
+    }
+
+    private void EndPassingWord()
+    {
+        if (_underPassingWord is var (text, brush, full))
+        {
+            SetStatus(text, brush, full);
+        }
+    }
+
     private void SetStatus(string text, Brush brush, string? full = null)
     {
+        // Newer than a passing word, which does not come back over it.
+        _passingTimer.Stop();
+        _underPassingWord = null;
+        FindNote.Text = string.Empty;
         StatusText.Text = text;
         StatusText.Foreground = brush;
         string help = full ?? text;
@@ -10884,8 +11050,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
         }
-        else if ((IsConnected || _login.IsAsking) &&
-            (copy || keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e)))
+        else if ((copy && _terminal is not null) ||
+            ((IsConnected || _login.IsAsking) && (keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e))))
         {
             e.Handled = true;
             if (copy)
@@ -10903,7 +11069,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // Font zoom, as Windows Terminal: plus, minus (numpad or main row) or
         // 0 to reset, Ctrl by default; zoom in also with Shift, for a US "+".
-        if (IsConnected && ZoomStep(keys, e) is int step)
+        // As the copy above, also when the connection has ended.
+        if (_terminal is not null && ZoomStep(keys, e) is int step)
         {
             e.Handled = true;
             Zoom(step);

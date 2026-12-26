@@ -13,7 +13,7 @@
 # when) or to change fkshh.patch; then run the suite and commit bin/ with the
 # new $Tag/$Commit here.
 #
-# Apart from what it adds, the patch changes upstream's code in three ways:
+# Apart from what it adds, the patch changes upstream's code in four ways:
 # - ROW::_init is kept out of line, because MSVC 14.52 otherwise puts AVX
 #   outside its check (see "no AVX outside its check" below).
 # - One write has limits (PLAN.md 6), as the terminal is locked until it ends:
@@ -25,16 +25,19 @@
 # - The WPF host does what Windows Terminal's own control does (the wheel, the
 #   mouse outside the window, OSC 52, failed drawing, input methods, NUL).
 #   Listed in TOOLING.md, "What the terminal patch changes in the WPF host".
+# - The terminal core keeps the whole history when the terminal gets narrower,
+#   and moves the find highlights with the text. Listed in the same table.
 #
-# What the patch adds to the native DLL (fourteen exports), and the FkshhPgd
+# What the patch adds to the native DLL (fifteen exports), and the FkshhPgd
 # link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
 #   FkshhSetSnapOnInput(term, bool)       the core's scroll-to-bottom on typing
 #   FkshhGetSelection(term)               the selection, read without clearing it
-#   FkshhSearch(term, text, …)            find: ControlCore::Search's highlights, current match and scroll
+#   FkshhSearch(term, text, …, scroll)    find: ControlCore::Search's highlights and current match, scrolled to if asked
 #   FkshhClearSearch(term)                end a find, selecting nothing
 #   FkshhSelectAll(term)                  select the whole buffer
+#   FkshhSetFont(term, family, size, dpi) the font alone, for the WPF wrapper's SetFont: a program's colours and cursor stay
 #   FkshhSetUrlDetection(term, bool)      detect plain-text URLs (OSC 8 links are always known)
 #   FkshhGetHyperlinkAt(term, col, row)   the link at a visible cell, or null
 #   FkshhSetHoveredCell(term, col, row)   underline the link under the pointer, as Windows Terminal does on hover
@@ -201,20 +204,42 @@ foreach ($file in $native, $managed, $conpty, $openConsole) {
 # check first or are called behind a check. Code after a function's closing int 3
 # may be another function's cold part, which dumpbin does not name. memcpy always
 # has AVX: not seeing it there means no names (no .pdb), not a clean file.
+# A function's jump tables stand behind its code, and dumpbin reads them as
+# instructions too: an address that begins with 62, C4 or C5 is no AVX.
+function Test-JumpTable([string[]] $listing, [string] $function, [string] $line) {
+    # The function's bytes from its first line to the one after this.
+    $at = [array]::IndexOf($listing, $line)
+    $label = [array]::LastIndexOf($listing, "${function}:", $at)
+    if ($label -lt 0 -or $listing[$label + 1] -notmatch '^  ([0-9A-F]{16}): ') { return $false }
+    $start = [Convert]::ToInt64($Matches[1], 16)
+    $hex = foreach ($row in $listing[($label + 1)..($at + 3)]) { if ($row -match '^  (?:[0-9A-F]{16}:|                 )((?: [0-9A-F]{2}){1,6})(?: |$)') { $Matches[1].Trim().Split(' ') } else { break } }
+    # A table is at least two addresses in a row, four bytes each, counted from the image's base, of code further up in
+    # the same function. This line is in one if its first byte is.
+    $address = [Convert]::ToInt64($line.Substring(2, 16), 16)
+    $entry = $address - $address % 4 - $start
+    $inside = foreach ($offset in ($entry - 4), $entry, ($entry + 4)) {
+        if ($offset -lt 0 -or $offset + 4 -gt @($hex).Count) { $false; continue }
+        $target = ($start -band -bnot 0xFFFFFFFL) + [Convert]::ToInt64(-join $hex[($offset + 3)..$offset], 16)
+        $target -ge $start -and $target -lt $start + $offset
+    }
+    return $inside[1] -and ($inside[0] -or $inside[2])
+}
 $dumpbin = Get-Item "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
 $checked = '^(\?_init@ROW@@AEAAXXZ|memcpy|memset|wmemchr|wmemcmp|__std_\w+|`anonymous namespace''::_[A-Z].*)$'
 foreach ($file in $native, $conpty, $openConsole) {
     $function = 'code without a name'
     $named = $false
-    switch -Regex -CaseSensitive (& $dumpbin /nologo /disasm $file) {
+    $listing = & $dumpbin /nologo /disasm $file
+    $listed = $LASTEXITCODE
+    switch -Regex -CaseSensitive ($listing) {
         '^(\S.*):$' { $function = $Matches[1] }
         '^  [0-9A-F]{16}: CC ' { $function = $function -replace '^(?!code )', 'code after ' }
         '^  [0-9A-F]{16}: ((26|2E|36|3E|64|65|67) )*(C4|C5|62) ' {
             if ($function -ceq 'memcpy') { $named = $true }
-            if ($function -cnotmatch $checked) { Fail "$(Split-Path $file -Leaf) has AVX outside the functions known to check for it, in ${function}: $($_.Trim())" }
+            if ($function -cnotmatch $checked -and -not (Test-JumpTable $listing $function $_)) { Fail "$(Split-Path $file -Leaf) has AVX outside the functions known to check for it, in ${function}: $($_.Trim())" }
         }
     }
-    if ($LASTEXITCODE -ne 0 -or -not $named) { Fail "dumpbin did not name the functions of $file (exit $LASTEXITCODE; is its .pdb there?)" }
+    if ($listed -ne 0 -or -not $named) { Fail "dumpbin did not name the functions of $file (exit $listed; is its .pdb there?)" }
 }
 
 # --- into the repository ---------------------------------------------------------
