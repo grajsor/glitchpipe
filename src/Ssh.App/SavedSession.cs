@@ -1103,14 +1103,14 @@ public sealed class SavedSessionStore
 
         try
         {
-            using var held = new FileStream(BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // Open to nobody's writes while it is read below.
+            using var backup = new FileStream(BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return true; // whoever took the file has the backup too: what is in it nobody knows yet
         }
-
-        return new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
     }
 
     /// <summary>

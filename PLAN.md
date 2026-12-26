@@ -788,7 +788,7 @@ the form or the drawer; a tab that the target opened already is left out, a targ
 theirs, and all tabs are there before the first one connects. Until the recorded tabs are
 open (a notice is still up, the crash notice is not answered, or the saved sessions cannot be read) they stay in
 `tabs.json` behind the windows that are open. When the saved sessions cannot be read at the start (4.1), no recorded
-tab of a saved session can open: the drawer opens and says why, and after `Use Backup` the start goes on where it stopped,
+tab of a saved session can open: the drawer opens and says why, and after `Use Backup`, or once the drawer opens and can read them, the start goes on where it stopped,
 with the recorded tabs and, unless the start skips them, the startup sessions. `Reopen` on a crash notice then counts as
 answered only once the tabs are open. A held `tabs.json` or `sessions.json` is waited for up to a second, once.
 
@@ -1603,7 +1603,7 @@ lists only when the file changed.
 Before every save the file as it was is copied to `sessions.json.bak`, inside
 the save's lock and only if that file loaded. A file that does not load offers
 `Use Backup` in the drawer when the backup loads: the bad file is kept as
-`sessions.json.bad` and the backup becomes the file, with no moment without one; a file that can be read by then stays (`sessions.json can be read again`). A file that is gone while a backup with
+`sessions.json.bad` and the backup becomes the file, with no moment without one (one that may be moved but not read is moved); a file that can be read by then stays (`sessions.json can be read again`). A file that is gone while a backup with
 sessions in it is there counts as one that does not load (`sessions.json is gone · its backup is still there`): it is never taken for an empty
 list, whose next two saves would replace the backup too. Nor is it while the backup itself is held. Who wants to begin anew deletes `sessions.json.bak` as well (README). Without saved sessions to show, the drawer opens with the reason, not the
 connection form; the form says it as well, since its `Save` is off. A layout is not opened, and closes nothing, while its sessions cannot be read. While the file does not
@@ -3864,7 +3864,7 @@ written to `unsent-edits.json` beside the copies, after any the run already
 listed; the next start says `1 edit was not saved to the server: nginx.conf on web-1` (or `<N> edits
 were not saved to the server: …`, three of them by name, then `and 4 more`) with `Open Folder`, and deletes the list once the notice was
 on screen; from then each copy is kept for another week, however old it is. The same moment writes `not saved.txt` beside the copies, for the user to read: each edit's place on
-its server and its copy here. `Open Folder` shows that file, or the copy when there is only one. A crash
+its server and its copy here, earlier ones too while their copies are there. `Open Folder` shows that file, or the copy when there is only one. A crash
 lists them the same way before the app ends. A save that failed or was cancelled is on the list from that moment until it is
 saved, so that a power cut or Task Manager loses nothing; an edit that is listed by a copy of the app that still
 runs is not told by the start of another one, and stays on the list. Edit copies older than a week are

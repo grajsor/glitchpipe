@@ -90,7 +90,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private static LastWindowsFile? s_toReopen;
 
-    /// <summary>The start could not read the saved sessions: it goes on after <c>Use Backup</c>, in whichever window.</summary>
+    /// <summary>The start could not read the saved sessions: it goes on once a drawer can, in whichever window.</summary>
     private static bool s_startWaitsForSessions;
 
     /// <summary>The start was asked for something of its own: no startup sessions (PLAN.md 7.2).</summary>
@@ -200,7 +200,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.LocalEditRequested += EditLocalProgram;
         _drawerContent.LocalProgramPicked += PickLocalProgram;
         _drawerContent.SessionsChanged += RefreshColours;
-        _drawerContent.BackupUsed += GoOnWithStart;
+        _drawerContent.SessionsBack += GoOnWithStart;
         _drawerContent.NewSessionRequested += NewSessionHere;
         _drawerContent.SettingsRequested += () => OpenSettings();
         _drawerContent.ImportRequested += OpenImport;
@@ -1074,7 +1074,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    /// <summary><c>Use Backup</c> after a start that could not read the saved sessions: what that start could not open.</summary>
+    /// <summary>The saved sessions can be read after a start that could not: what that start could not open.</summary>
     private void GoOnWithStart()
     {
         if (!s_startWaitsForSessions)

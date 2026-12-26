@@ -150,15 +150,22 @@ public static class UnsentEditStore
     }
 
     /// <summary>
-    /// For the user to read, also after the notice is gone: each edit's place on its server and its copy here. It goes with
-    /// the old copies (<see cref="ServerEdits.CleanOld"/>).
+    /// For the user to read, also after the notice is gone: each edit's place on its server and its copy here. Earlier ones
+    /// stay as long as their copies do; it goes with the old copies (<see cref="ServerEdits.CleanOld"/>).
     /// </summary>
-    private static void WriteForUser(IEnumerable<UnsentEdit> edits)
+    private static void WriteForUser(IReadOnlyList<UnsentEdit> edits)
     {
+        string path = Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList);
+        string line = Environment.NewLine;
         try
         {
-            SafeFile.WriteAllText(Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList), string.Concat(edits.Select(edit =>
-                $"{FileWords.Visible($"{edit.Host}:{edit.ServerPath}")}{Environment.NewLine}    {edit.Copy}{Environment.NewLine}{Environment.NewLine}")));
+            IEnumerable<string> earlier = !File.Exists(path) ? [] : File.ReadAllText(path)
+                .Split(line + line, StringSplitOptions.RemoveEmptyEntries)
+                .Where(entry => entry.Split(line) is [_, var copy] && File.Exists(copy.Trim()) && !edits.Any(edit => IsCopy(edit, copy.Trim())));
+            SafeFile.WriteAllText(path, string.Concat(edits
+                .Select(edit => $"{FileWords.Visible($"{edit.Host}:{edit.ServerPath}")}{line}    {edit.Copy}")
+                .Concat(earlier.ToList())
+                .Select(entry => entry + line + line)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
         {
