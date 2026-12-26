@@ -38,6 +38,7 @@ REPO_DIR="$VM_HOME\\repos\\shh"
 STATUS="$REPO_DIR\\artifacts\\gate.status"
 LOG="$REPO_DIR\\artifacts\\gate.log"
 HEARTBEAT="$VM_HOME\\gate-heartbeat.txt"
+REQUEST="$VM_HOME\\gate-request.json"
 TASK=shh-gate
 KIND=gate
 SERVER=https://scm.safehex.se
@@ -75,7 +76,7 @@ vmps() {
 }
 vm() { printf '%s\n' "$1" | vmps; }
 
-# follow, follow_reset and stream_log: the run's log and phases as it runs.
+# start_run and follow: the run's start, and its log and phases as it runs.
 . "$(dirname "$0")/follow.sh"
 
 # YYMMDD.N with a real date and N from 1 to 65535.
@@ -166,65 +167,9 @@ resolve() {
     out skip "$skip"; out id "$id"; out sha "$sha"
 }
 
-# The VM is busy with any of its three tasks: a gate started by hand while a
-# focus run tests must wait for it, as focus.sh waits for a gate (vetting K-5).
-busy() {
-    s=$(vm "@('shh-gate','shh-focus','shh-probe') | ForEach-Object { (Get-ScheduledTask -TaskName \$_ -ErrorAction SilentlyContinue).State }") \
-        || return 2
-    printf '%s' "$s" | tr -d '\r' | grep -qx Running
-}
-
 start() {
     : "${ID:?}" "${REF:?}" "${MODE:?}"
-    # No heartbeat while this job only waits for the VM: an older job's
-    # marker in the shared workspace goes first (vmps).
-    rm -f "$FOLLOW_STATE/beat"
-    # No pipe here: its status would be tr's, and an unreachable VM would pass.
-    state=$(vm '(Get-ScheduledTask -TaskName shh-gate).State' 2>/dev/null) \
-        || die "the build VM ($VM) is unreachable"
-    state=$(printf '%s' "$state" | tr -d '\r\n')
-    [ -n "$state" ] || die "the build VM has no shh-gate task"
-
-    # A gate, probe or focus run started by hand on the VM (outside Forgejo,
-    # which queues its own runs) is waited for, not failed on: at most
-    # BUSY_MINUTES, so a stuck task ends the job instead of hanging it.
-    busy_rc=0
-    busy || busy_rc=$?
-    if [ "$busy_rc" = 0 ]; then
-        echo "the build VM is busy (a gate, probe or focus run); waiting up to $BUSY_MINUTES minutes"
-        deadline=$(( $(date +%s) + BUSY_MINUTES * 60 ))
-        lost=0
-        while :; do
-            [ "$(date +%s)" -lt "$deadline" ] || die "the build VM stayed busy for $BUSY_MINUTES minutes"
-            sleep 30
-            busy_rc=0
-            busy || busy_rc=$?
-            if [ "$busy_rc" = 2 ]; then
-                lost=$((lost + 1))
-                [ $lost -ge 4 ] && die "lost the build VM while waiting for it to be free"
-            else
-                lost=0
-                [ "$busy_rc" = 0 ] || break
-            fi
-        done
-        echo "the build VM is free"
-    elif [ "$busy_rc" = 2 ]; then
-        die "lost the build VM while asking whether it is busy"
-    fi
-
-    follow_reset
-    touch "$FOLLOW_STATE/beat"
-    vmps >/dev/null <<EOF
-@{ id = '$ID'; ref = '$REF'; sha = '${SHA:-}'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true } | ConvertTo-Json | Set-Content '$VM_HOME\\gate-request.json'
-Start-ScheduledTask -TaskName shh-gate
-EOF
-    i=0
-    while [ $i -lt 12 ]; do
-        sleep 5
-        if status | grep -q "^$ID gate started"; then status; return 0; fi
-        i=$((i + 1))
-    done
-    die "shh-gate did not start the run within 60 s"
+    start_run "@{ id = '$ID'; ref = '$REF'; sha = '${SHA:-}'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true }"
 }
 
 # Fails when the VM can't be asked, so wait can tell a lost VM from a quiet one.

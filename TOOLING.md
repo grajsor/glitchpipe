@@ -1456,7 +1456,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    cleanup.
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
    Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
-   tests, Windows host tests) prints the VM's `gate.log` every 10 s as it grows,
+   tests, Windows host tests) prints the VM's `gate.log` every few seconds as it grows,
    ends when its phase's line comes, and fails when the phase fails.
    - So Forgejo shows each phase as a step with its own time, and a red step
      where it broke.
@@ -1467,7 +1467,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      is stopped.
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
-   - The shared code is `ci/runner/follow.sh`.
+   - The shared code is `ci/runner/follow.sh`: each look at the VM is one login for
+     the task's state, the status lines and the new log lines, and so is the start.
    - **A cancelled job stops its run on the VM.** Forgejo's cancel stops only
      the runner's step, never the VM task. So once `start` has started the
      run, every call the job makes to the VM (`vmps`) also writes
