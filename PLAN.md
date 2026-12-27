@@ -44,7 +44,7 @@ to this file first.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
 - When PuTTY on this PC has a key of that type for the host and port
-  (`HKCU\Software\SimonTatham\PuTTY\SshHostKeys`), the unknown key's question says so on a line
+  (`HKCU\Software\SimonTatham\PuTTY\SshHostKeys`; `SSH_PUTTY_HOST_KEYS` replaces the key for tests), the unknown key's question says so on a line
   of its own: `PuTTY on this PC already trusts this key.`, or `PuTTY on this PC has a different
   ED25519 key for this host. This is expected only if the server's keys were changed on purpose.` It
   is still the user who answers; nothing is taken over from PuTTY and nothing is written there. A
@@ -5345,7 +5345,7 @@ A copy with a test's instance name (`SSH_INSTANCE_NAME`) checks by itself only w
 The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
 or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
 any proxy, which would send even that request to another machine. While a switch is set that says
-whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`, `SSH_FOLDERS`),
+whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`, `SSH_PUTTY_HOST_KEYS`, `SSH_FOLDERS`),
 or any other variable that the app reads for its tests (`SSH_KEY_TRACE` writes down every key), About names it in a row of its own, `switches`, in `Warn`:
 `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`. `SSH_AUTH_SOCK` is not one of them (2.3).
 
@@ -5466,7 +5466,7 @@ stay only for what only the window shows:
   [TOOLING.md](TOOLING.md#tests).
 - **Isolation:** tests point `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`,
   `SSH_SETTINGS`, `SSH_CONFIG`, `SSH_KEY_DIR` and `SSH_CREDENTIAL_PREFIX` at
-  their own folder and `SSH_AUTH_SOCK` at their own agent (`TestAgent`) or at
+  their own folder, `SSH_PUTTY_HOST_KEYS` at no key and `SSH_AUTH_SOCK` at their own agent (`TestAgent`) or at
   none, restore `recent.json`, and never touch the user's
   `~/.ssh`. `SSH_RECONNECT_INTERVAL` and `SSH_RECONNECT_GIVEUP` (seconds)
   shorten reconnect.

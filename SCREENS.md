@@ -1100,7 +1100,8 @@ Its other states share the row:
   at the form width (`The authenticity of host '[host]:port' can't be
   established.` and `ED25519 key fingerprint is SHA256:…`, or the
   `known_hosts` sentence and `This is expected only if the server's keys were
-  changed on purpose.`), then `Accept and Save` (`Accept` under one more line
+  changed on purpose.`), one more line when PuTTY has a key for that host (PLAN.md 2.1), as in the
+  terminal, then `Accept and Save` (`Accept` under one more line
   when `known_hosts` is UTF-16 and the key is not saved) and `Cancel` at the bottom
   right, 8 px apart. **Cancel is the default** and has the keyboard; Accept,
   Cancel, Escape and × close the page, and only Accept trusts the key.

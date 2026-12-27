@@ -257,7 +257,7 @@ public static class AgentKeyring
         return value;
     }
 
-    private static byte[] ReadBytes(byte[] data, ref int position)
+    internal static byte[] ReadBytes(byte[] data, ref int position)
     {
         uint length = ReadUInt32(data, ref position);
         if (length > (uint)(data.Length - position))
