@@ -1920,6 +1920,9 @@ default: `open ssh:// links with GlitchPipe` in Settings, Connections. Any web p
 - **Windows decides:** an app can only offer itself, and the user chooses it on Windows' page. The card says how it stands: `Windows does not open them here yet` with
   `Choose in Windows…`, which opens that page (`ms-settings:defaultapps?registeredAppUser=GlitchPipe`), `Windows opens them here`, or, when another copy of the app
   has them, `they open <its exe>` beside an empty box; ticking it moves them here. It is read again when the dialog comes back to the front.
+  When OK closes Settings with the box newly ticked and Windows does not open the links here yet, the question card says so: `Windows does not open ssh:// links with GlitchPipe yet`,
+  with `Choose in Windows…`, which opens the same page, and `Cancel`, the default. Not after Apply, where the button is in view.
+  The card goes by itself once Windows opens the links here or the app is no longer offered: looked at when Settings closes, when a window comes to the front and when a link arrives.
   An update keeps the exe's path and changes nothing. An exe that was moved shows its old path there until the box is ticked again: nothing is written at a start.
 
 ## 4. Saved sessions
@@ -2745,7 +2748,8 @@ with Browse…`; an ini file over 4 MiB or with more than 2,000 sites is refused
 - **Mapped:** SFTP and SCP sites (`FSProtocol` 0 to 2, or not there) become ssh sessions: `HostName` (a `user@` in it is
   the user), `PortNumber`, `UserName` (empty: ask), `PublicKeyFile` (key auth with that file; none:
   password auth), `Compression`, `AgentFwd`, `PingInterval` (minutes) plus `PingIntervalSecs` when `PingType` is
-  on, and `ProxyMethod` 1–3 as PuTTY's. What is not there has WinSCP's default: it writes only what differs.
+  on, `ProxyMethod` 1–3 as PuTTY's, and `SftpServer`, the site's own command for its SFTP server, as the session's files command (3.4), so the row says
+  `runs a command for its files`; empty or `Default` is none. In an SCP site, where WinSCP does not run it, or over the field's limits it is not taken, only noted. What is not there has WinSCP's default: it writes only what differs.
 - **One name in several folders** is numbered as SecureCRT's is, noted `named 'web' in WinSCP`.
 - **Jump hosts:** a `Tunnel` becomes one. It is the site that logs in to `TunnelHostName` with the same port, user and key
   and has no tunnel itself; without such a site a session of its own comes along, named as the host and noted
@@ -2754,7 +2758,7 @@ with Browse…`; an ini file over 4 MiB or with more than 2,000 sites is refused
 - **Passwords** (WinSCP only scrambles them) are never decoded, taken, shown or logged.
 - **Refused:** FTP, WebDAV and S3 sites (`FTP session, not ssh`), no host.
 - **Noted,** in one note as PuTTY's: stored password, stored jump host password, stored proxy password, file encryption
-  key (files WinSCP encrypted stay so here), sftp server command, shell, listing command, commands after login, login
+  key (files WinSCP encrypted stay so here), an sftp server command that is not taken, shell, listing command, commands after login, login
   without authentication, certificate file, Kerberos delegation, other name for the host key.
 
 #### `.rdp` files
@@ -3225,8 +3229,8 @@ the defaults; a bad one, as above.
   change of scheme.
 - **Keyword highlighting:** when `highlightKeywords` is on, the four lines
   (`highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan`)
-  colour their words, in the terminal's scheme's bright red, yellow, green and cyan (in Solarized
-  Dark, whose bright ones are mostly greys, the normal ones), in every SSH and local tab as output is drawn
+  colour their words, in the terminal's scheme's bright red, yellow, green and cyan (the normal ones in Solarized
+  Dark, whose bright ones are mostly greys, and in Light, whose bright ones are its darker ones), in every SSH and local tab as output is drawn
   (`FkshhSetKeywords`): whole words, case ignored, or `/…/` ICU regexes,
   coloured within 100 ms while output streams. A regex that needs more than 64 ms
   for one look at the screen is left out until the keywords change, and a
@@ -3774,7 +3778,8 @@ the defaults; a bad one, as above.
   mouse has the keys also when a terminal or the command line had the keyboard.
   **Search Commands…** (`≡`, or `Ctrl+Shift+P`) opens a list of every command over the active tab: a field at the
   top, the commands under it, each with its name, the submenu it stands in, its key and, when it cannot run now,
-  greyed with the reason. Up, Down and the Page keys move the mark, Enter or a click runs the row; on a greyed row
+  greyed with the reason. What the menu ticks (Log to File, Send Input to All Tabs, Leave This Tab Out) says `on` there
+  while it is, before the reason when it is greyed as well. Up, Down and the Page keys move the mark, Enter or a click runs the row; on a greyed row
   they do nothing. Escape, its key again or a click elsewhere closes it, and so does any other key of the window's
   that does something. Every typed word must occur in the name, the submenu, the key or, for the file tab's
   commands, the Keyboard page's label, in any order. What can run stands first, and among that the names in which

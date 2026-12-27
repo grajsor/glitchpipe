@@ -250,6 +250,9 @@ internal static partial class LinkRegistration
         }
     }
 
+    /// <summary>What is said when <see cref="OpenWindowsPageAsync"/> could not open the page.</summary>
+    public const string NoWindowsPage = "Windows' page did not open · Windows Settings, Apps, Default apps";
+
     /// <summary>Windows' page where the user chooses the app for these links; false when it did not open.</summary>
     public static Task<bool> OpenWindowsPageAsync() => Seam is not null
         ? Task.FromResult(true)
