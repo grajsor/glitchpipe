@@ -5012,6 +5012,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
+            RestoreDirectory = true,
             InitialDirectory = Session.KeyDirectory,
             CheckFileExists = true,
             Filter = "All files|*.*",

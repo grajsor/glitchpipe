@@ -428,16 +428,17 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     /// an absolute PATH entry, never the app's or the current folder, which
     /// Windows' own search tries first (PLAN.md 3.15 "on the path", review F057).
     /// Null when not found there, or for a name with a folder. Without a
-    /// <paramref name="path"/> the app's own PATH is searched.
+    /// <paramref name="path"/> the app's own PATH is searched, and
+    /// <paramref name="extensions"/> are those tried for a name without one.
     /// </summary>
-    internal static string? Resolve(string fileName, string? path = null)
+    internal static string? Resolve(string fileName, string? path = null, IEnumerable<string>? extensions = null)
     {
         if (fileName.Length == 0 || fileName.IndexOfAny(['\\', '/', ':']) >= 0)
         {
             return null;
         }
 
-        string[] names = Path.HasExtension(fileName) ? [fileName] : [fileName + ".exe", fileName];
+        string[] names = Path.HasExtension(fileName) ? [fileName] : [.. (extensions ?? [".exe", string.Empty]).Select(extension => fileName + extension)];
         IEnumerable<string> folders = new[] { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) }
             .Concat((path ?? Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
                 .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

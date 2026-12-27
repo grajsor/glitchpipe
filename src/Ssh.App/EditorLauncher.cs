@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using Microsoft.Win32;
 
 namespace Ssh.App;
 
@@ -77,10 +78,42 @@ public static class EditorLauncher
         _ = Task.Run(() => StartViewer(program, path, failed));
     }
 
-    /// <summary>cmd.exe expands <c>%…%</c> even inside quotes: a batch program never gets such a name.</summary>
+    /// <summary>
+    /// The program that Settings names. A bare name is looked for where installed programs are: Windows' folders, the
+    /// PATH and Windows' own list of programs (<c>App Paths</c>). Windows itself would look in the current folder and in
+    /// the app's first, and those can be a download folder. As typed when it is in none of them.
+    /// </summary>
+    internal static string Find(string program) =>
+        program.Length == 0 || program.IndexOfAny(['\\', '/', ':', '"']) >= 0 ? program
+        : LocalShell.Resolve(program, extensions: [".com", ".exe", ".bat", ".cmd"]) ?? Listed(program) ?? program;
+
+    private static string? Listed(string program)
+    {
+        string key = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{(Path.HasExtension(program) ? program : program + ".exe")}";
+        try
+        {
+            foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                using RegistryKey? found = root.OpenSubKey(key);
+                if (found?.GetValue(null) is string path && path.Trim().Trim('"') is var file && Path.IsPathFullyQualified(file) && File.Exists(file))
+                {
+                    return file;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // Then Windows finds it, or says that it does not.
+        }
+
+        return null;
+    }
+
+    /// <summary>cmd.exe expands <c>%…%</c> even inside quotes: a batch program never gets such a name. A lone <c>%</c> stays as it is, unless the batch file itself could take it for an argument (<c>%1</c>, <c>%~</c>).</summary>
     private static void RefuseForBatch(string program, string path)
     {
-        if (IsBatch(program) && path.Contains('%', StringComparison.Ordinal))
+        if (IsBatch(program) && path.IndexOf('%', StringComparison.Ordinal) is int at and >= 0 &&
+            (path.IndexOf('%', at + 1) >= 0 || (at + 1 < path.Length && (path[at + 1] == '~' || char.IsAsciiDigit(path[at + 1])))))
         {
             throw new InvalidOperationException("a file name with % is not passed to a batch file");
         }
@@ -108,7 +141,7 @@ public static class EditorLauncher
         string? failure = null;
         try
         {
-            using Process? started = Process.Start(ViewerStart(program, path));
+            using Process? started = Process.Start(ViewerStart(Find(program), path));
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException or System.ComponentModel.Win32Exception)
         {
@@ -165,13 +198,13 @@ public static class EditorLauncher
     /// <summary>
     /// Types that connect, install or set something when they are opened, and that
     /// Windows does not list as dangerous either: remote sessions, app packages,
-    /// troubleshooters, themes, and searches that can lead to a server elsewhere.
+    /// troubleshooters, themes, add-ins, and searches and queries that can lead to a server elsewhere.
     /// </summary>
     private static readonly string[] ActsWhenOpened =
     [
         ".rdp", ".ica", ".msrcincident", ".application", ".xbap", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller",
         ".winget", ".vsix", ".wsb", ".diagcab", ".diagcfg", ".diagpkg", ".themepack", ".deskthemepack",
-        ".search-ms", ".searchconnector-ms", ".osdx",
+        ".search-ms", ".searchconnector-ms", ".osdx", ".pbk", ".vsto", ".xll", ".wll", ".iqy", ".oqy", ".dqy", ".rqy",
     ];
 
     /// <summary>
@@ -242,7 +275,7 @@ public static class EditorLauncher
     /// <summary>Starts it off the UI thread; a failure is reported back on the UI thread.</summary>
     private static void Start(string path, Action<string>? failed)
     {
-        string editor = AppSettings.Current.Editor.Trim();
+        string editor = Find(AppSettings.Current.Editor.Trim());
         string? failure = null;
         try
         {

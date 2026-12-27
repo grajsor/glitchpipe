@@ -5,14 +5,18 @@ using System.Threading;
 
 namespace Ssh.App;
 
+/// <summary>One signature the server asks the forwarded agent for (PLAN.md 3.10).</summary>
+/// <param name="KeyBlob">The public key blob from the request; empty when it cannot be read.</param>
+/// <param name="Gone">Cancelled when the channel ends: nobody waits for the signature any more.</param>
+public sealed record SignQuestion(byte[] KeyBlob, CancellationToken Gone = default);
+
 /// <summary>
 /// The server's agent channel, answered only for the key this session logged
 /// in with. Frames are untrusted: a bad length, a truncated or unknown frame,
 /// or a request for another key gets a failure, never a forwarded request.
-/// <see cref="EveryKey"/> is the "every key" channel while each signature is
-/// asked about: every request goes to the agent unchanged, except a sign
-/// request this stream refuses (an RSA sign without SHA-2, a malformed one) or
-/// the user refuses.
+/// <see cref="EveryKey"/> is the "every key" channel: it lists and signs with
+/// every key, and refuses the rest as well, so a server can neither add a key to
+/// the agent, nor remove one, nor lock it.
 /// </summary>
 public sealed class ScopedAgentStream : Stream
 {
@@ -22,6 +26,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly Action? _signRequested;
     private readonly Func<SignQuestion, bool>? _ask;
     private readonly bool _everyKey;
+    private readonly bool _oldRsa;
     private readonly object _gate = new();
     private readonly List<byte> _incoming = [];
     private readonly List<byte[]> _outgoing = [];
@@ -47,26 +52,28 @@ public sealed class ScopedAgentStream : Stream
         _allowed = [.. allowed.Select(blob => blob.ToArray())];
     }
 
-    private ScopedAgentStream(Func<byte[], Task<byte[]>> exchange, Action? signRequested, Func<SignQuestion, bool> ask)
+    private ScopedAgentStream(Func<byte[], Task<byte[]>> exchange, Action? signRequested, Func<SignQuestion, bool> ask, bool oldRsa)
     {
         _exchange = exchange ?? throw new ArgumentNullException(nameof(exchange));
         _signRequested = signRequested;
         _ask = ask ?? throw new ArgumentNullException(nameof(ask));
         _allowed = [];
         _everyKey = true;
+        _oldRsa = oldRsa;
     }
 
     /// <summary>
-    /// The "every key" channel while the user is asked before each signature
-    /// (PLAN.md 3.10). Requests are answered off SSH.NET's receive thread, as in
-    /// the scoped mode, so a question never stalls the connection; each goes to
-    /// the agent unchanged, and a refused signature is answered with a failure
-    /// in its turn.
+    /// The "every key" channel (PLAN.md 3.10). Requests are answered off SSH.NET's
+    /// receive thread, as in the scoped mode, so a question never stalls the
+    /// connection; a list or sign request goes to the agent unchanged, and a
+    /// refused one is answered with a failure in its turn.
     /// </summary>
+    /// <param name="oldRsa">An RSA signature with SHA-1 passes: an <c>ssh</c> on an old server knows no other.</param>
     public static ScopedAgentStream EveryKey(
         Func<byte[], Task<byte[]>> exchange,
         Action? signRequested,
-        Func<SignQuestion, bool> ask) => new(exchange, signRequested, ask);
+        Func<SignQuestion, bool> ask,
+        bool oldRsa = false) => new(exchange, signRequested, ask, oldRsa);
 
     public override bool CanRead => true;
     public override bool CanSeek => false;
@@ -317,18 +324,18 @@ public sealed class ScopedAgentStream : Stream
             return Sign(body);
         }
 
-        if (_everyKey)
+        if (body is not [11])
         {
-            byte[] passed = _exchange(body).GetAwaiter().GetResult();
-            return passed.Length == 0 ? [AgentFailure] : passed;
+            return [AgentFailure];
         }
 
-        if (body.Length == 1 && body[0] == 11)
+        if (!_everyKey)
         {
             return Identities();
         }
 
-        return [5];
+        byte[] listed = _exchange(body).GetAwaiter().GetResult();
+        return listed.Length == 0 ? [AgentFailure] : listed;
     }
 
     private byte[] Identities()
@@ -392,7 +399,7 @@ public sealed class ScopedAgentStream : Stream
         // (PLAN.md 2.3): a request without the flags, or an answer of another
         // kind, is refused here rather than passed on (V3).
         uint flags = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(position, 4));
-        bool rsa = IsRsa(blob);
+        bool rsa = !_oldRsa && IsRsa(blob);
         if (rsa && (flags & (AgentRsaSha2_256 | AgentRsaSha2_512)) == 0)
         {
             return [AgentFailure];

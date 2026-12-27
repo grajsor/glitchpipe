@@ -387,7 +387,9 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - Windows' own libraries that the app calls, Explorer and Notepad are taken from
   Windows' own folders, never from the app's or the current one, as a local
   program's bare name is (3.15); only a Notepad that is not in System32 (the
-  Store's) is left to Windows to find by name.
+  Store's) is left to Windows to find by name. An editor, a viewer or a wake program named without a folder is looked for in
+  Windows' folders, on the `PATH` and in Windows' list of installed programs (`App Paths`) first; only one that is in none of them is left to Windows.
+  One that turns out to be a batch file (`code` is `code.cmd`) gets no file name in which `cmd.exe` would replace something (`%PATH%`, `%1`).
 
 ## 3. Connecting
 
@@ -1148,8 +1150,9 @@ agent.
   Password, keyboard-interactive and Kerberos sessions have no session key,
   so the forwarded agent is empty. `every key in the agent` (one box under the
   `forward agent` checkbox, greyed while it is off and keeping its value)
-  restores full forwarding; root on the server can then sign with every key you
-  hold while the session lasts, so it is a deliberate per-session choice.
+  lists and signs with all of them; root on the server can then sign with every key you
+  hold while the session lasts, so it is a deliberate per-session choice. Nothing else is passed on in either
+  mode: a server can add no key to the agent, remove none, and not lock it (an `ssh-add <key>` run on the server is refused).
 - `ScopedAgentStream` parses the server's `auth-agent@openssh.com` channel:
   `REQUEST_IDENTITIES` is answered with only the allowed blob, a `SIGN_REQUEST`
   for it is forwarded and answered unchanged, and every other request — or
@@ -1186,9 +1189,7 @@ agent.
   count is above zero and after the clauses above: ` · agent used 3×`. The
   count is the tab's own, starts at zero with each connection, and lasts while
   the tab is connected; a Duplicate, which shares the connection, shows the
-  same count. Both modes count: the scoped stream, and a pass-through on the
-  "every key" stream that reads only each frame's length and type byte and
-  changes nothing. The status line is rebuilt at most four times a second
+  same count. Both modes count. The status line is rebuilt at most four times a second
   however fast the count rises, and the last value is always shown.
 - **A global switch:** Settings' `allow agent forwarding`, off by default, is
   required before any session forwards. With it off the form hides `forward
@@ -1213,11 +1214,8 @@ agent.
   the server's program sees the agent fail; `Allow for This Connection` stops
   asking until the connection ends. The `agent used N×` count includes refused
   signatures. The question is asked off SSH.NET's receive thread, so the
-  connection's other channels keep running while it waits; in the "every key"
-  mode each agent channel opened while the setting is on answers every request
-  through its own connection to the agent, as the scoped mode does; one opened
-  with the setting off is a plain pass-through and ends at its next request once
-  the setting is on, so that the program's next channel asks. **One question at a
+  connection's other channels keep running while it waits. Each request goes to
+  the agent through a connection of its own and has 60 s for its answer, in both modes. **One question at a
   time:** programs that ask together on one connection are shown one after the
   other, and the 60 s of each begin when its turn comes (they run on while
   another question or a dialog is in front). One whose program has gone meanwhile is not shown, or goes from
@@ -1227,7 +1225,8 @@ agent.
   sign is denied. A sign request the channel would refuse anyway — another key
   in the scoped mode, an RSA sign without the SHA-2 flags, a malformed one — is
   refused without asking; in the "every key" mode with the question on, an RSA
-  key signs only with `rsa-sha2-256`/`rsa-sha2-512`, as in the scoped mode.
+  key signs only with `rsa-sha2-256`/`rsa-sha2-512`, as in the scoped mode. With the question off as a channel opens,
+  that channel signs with SHA-1 too: the `ssh` of an old server knows nothing else.
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
@@ -5299,7 +5298,8 @@ The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only f
 or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
 any proxy, which would send even that request to another machine. While a switch is set that says
 whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`, `SSH_FOLDERS`),
-About names it in a row of its own, `switches`, in `Warn`: `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`.
+or any other variable that the app reads for its tests (`SSH_KEY_TRACE` writes down every key), About names it in a row of its own, `switches`, in `Warn`:
+`SSH_KNOWN_HOSTS · set outside the app, meant for its tests`. `SSH_AUTH_SOCK` is not one of them (2.3).
 
 A ready update shows a pill `update <tag>` in every window's title bar before
 its menu button. Clicking a window's pill opens the update card in that window,

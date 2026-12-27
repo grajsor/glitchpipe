@@ -26,7 +26,7 @@ public partial class AboutPage : UserControl
         _licences = Link("licences", "AboutLicences", "Acc", () => LicencesRequested?.Invoke());
         AboutParts.Inlines.Add(new Run("SSH.NET, Windows Terminal, BouncyCastle, .NET · "));
         AboutParts.Inlines.Add(_licences);
-        string[] switches = [.. TrustSwitches.Where(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 })];
+        string[] switches = [.. Switches.Where(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 })];
         if (switches.Length > 0)
         {
             AboutSwitches.Text = $"{string.Join(", ", switches)} · set outside the app, meant for its tests";
@@ -53,9 +53,22 @@ public partial class AboutPage : UserControl
         AboutFaultsLabel.Visibility = Visibility.Visible;
     }
 
-    /// <summary>The environment's switches that say whom the app trusts: for a server's key, or for an update.</summary>
-    private static readonly string[] TrustSwitches =
-        ["SSH_KNOWN_HOSTS", "SSH_RDP_KNOWN_HOSTS", "SSH_FOLDERS", "SSH_UPDATE_URL", "SSH_UPDATE_KEY", "SSH_UPDATE_VERSION"];
+    /// <summary>
+    /// Every variable that the app reads for its tests, those that say whom it trusts first. Not <c>SSH_AUTH_SOCK</c>, which
+    /// is the user's own, nor <c>SSH_UPDATE_FAILED</c>, which the app sets itself.
+    /// </summary>
+    private static readonly string[] Switches =
+    [
+        "SSH_KNOWN_HOSTS", "SSH_RDP_KNOWN_HOSTS", "SSH_FOLDERS", "SSH_UPDATE_URL", "SSH_UPDATE_KEY", "SSH_UPDATE_VERSION",
+        "SSH_KEY_TRACE", "SSH_SETTINGS", "SSH_SESSIONS", "SSH_CREDENTIAL_PREFIX", "SSH_KEY_DIR", "SSH_CONFIG",
+        "SSH_BELL_TRACE", "SSH_CLIPBOARD_TRACE", "SSH_CRASH_DIR", "SSH_CREDENTIAL_TRACE", "SSH_DRAG_TRACE", "SSH_ECHO_TRACE",
+        "SSH_EDIT_DIR", "SSH_FAVOURITES", "SSH_FILES_HOME", "SSH_HOVER_TRACE", "SSH_INSTANCE_NAME", "SSH_KITTY_SESSIONS",
+        "SSH_LINK_REGISTRY", "SSH_LOGIN_PROMPT_SECONDS", "SSH_MAX_SHARED_SHELLS", "SSH_OPEN_EDITOR", "SSH_OPEN_FOLDER",
+        "SSH_OPEN_URI", "SSH_PRESS_TRACE", "SSH_PUTTY_SESSIONS", "SSH_RDP_KEYS_SEAM", "SSH_RDP_RECONNECT_ATTEMPTS",
+        "SSH_RDP_RESIZE", "SSH_RDP_TRACE", "SSH_READ_KIB", "SSH_RECENT", "SSH_RECENT_SESSIONS", "SSH_RECONNECT_GIVEUP",
+        "SSH_RECONNECT_INTERVAL", "SSH_SECURECRT_CONFIG", "SSH_TEST_CRASH", "SSH_TRACE_BINDINGS", "SSH_UPDATE_DELAY_MS",
+        "SSH_VIEW_DIR", "SSH_WAKE_BROADCAST", "SSH_WINDOW", "SSH_WINDOWS_THEME", "SSH_WINSCP_SESSIONS",
+    ];
 
     private readonly Hyperlink _licences;
 

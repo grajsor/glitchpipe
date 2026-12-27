@@ -122,7 +122,8 @@ public static class Wake
             return "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)";
         }
 
-        string program = AppSettings.Current.WakeProgram;
+        // Off the window's thread: a folder of the PATH can be on a server that does not answer.
+        string program = await Task.Run(() => EditorLauncher.Find(AppSettings.Current.WakeProgram), cancellationToken).ConfigureAwait(false);
         if (program.Length > 0)
         {
             return ProgramArguments(program, mac, host, port) is { } arguments
