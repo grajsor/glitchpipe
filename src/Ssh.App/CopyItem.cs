@@ -49,6 +49,12 @@ public sealed record CopyItem(CopyDirection Direction, string FromFolder, FileEn
     internal bool JustListed { get; init; }
 
     /// <summary>
+    /// The folder on the server that it goes into was made by this very copy, so nothing can be there yet. Only for an
+    /// OpenSSH server, whose plain rename and "make a folder" surely refuse a name that is there all the same.
+    /// </summary>
+    internal bool InNewFolder { get; init; }
+
+    /// <summary>
     /// A save's folder on the server as it was when the file was opened, with every link followed: the save goes only
     /// there, and only over a file. Null for all other work.
     /// </summary>

@@ -248,8 +248,9 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>Sets the changed time. A server that refuses it has the file all the same (PLAN.md 7.1).</summary>
+    /// <param name="asked">Called once the open file's time is asked for, before the answer; not when it goes by name.</param>
     /// <returns><see langword="false"/> when it refused.</returns>
-    private async Task<bool> SetTimeAsync(ServerTarget target, DateTime changed)
+    private async Task<bool> SetTimeAsync(ServerTarget target, DateTime changed, Action? asked = null)
     {
         if (changed == DateTime.MinValue)
         {
@@ -258,7 +259,15 @@ public sealed partial class CopyQueue
 
         try
         {
-            await SetAsync(target, open => open.SetLastWriteTimeUtcAsync(WithinSftp(changed), CancellationToken.None), named => Stamp(named, changed)).ConfigureAwait(false);
+            await SetAsync(
+                target,
+                open =>
+                {
+                    Task setting = open.SetLastWriteTimeUtcAsync(WithinSftp(changed), CancellationToken.None);
+                    asked?.Invoke();
+                    return setting;
+                },
+                named => Stamp(named, changed)).ConfigureAwait(false);
             return true;
         }
         catch (SftpException ex) when (IsRefusal(ex))
@@ -266,6 +275,24 @@ public sealed partial class CopyQueue
             return false;
         }
     }
+
+    /// <summary>
+    /// Sets a new file's changed time and closes it. OpenSSH does what it is asked in the order it is asked, so there the
+    /// close goes right behind the time, and both cost one wait. The time comes first in what is told, too: why it failed
+    /// is the reason, and a refused one is no failure.
+    /// </summary>
+    /// <returns><see langword="false"/> when the server refused the time.</returns>
+    private async Task<bool> SetTimeAndCloseAsync(ServerTarget target, DateTime changed)
+    {
+        Task? closing = null;
+        bool timeKept = await SetTimeAsync(target, changed, _server.IsOpenSsh ? () => LetGo(closing = target.CloseAsync()) : null).ConfigureAwait(false);
+        await (closing ?? target.CloseAsync()).ConfigureAwait(false);
+        return timeKept;
+    }
+
+    /// <summary>Another failure may come first, and then nobody waits for this one.</summary>
+    private static void LetGo(Task task) =>
+        _ = task.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
     /// <summary>The server does not do it, for this file or at all. "No such file" is none: something happened to the file then.</summary>
     private static bool IsRefusal(SftpException ex) =>
