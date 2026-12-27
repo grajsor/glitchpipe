@@ -64,8 +64,8 @@ The saved sessions' colours (7.15) add `Violet` (`#B58CFF`).
 
 The terminal is the Windows Terminal control: its own surface, painted black,
 never a design token: it keeps its colour scheme in the dark, light and
-high-contrast themes alike. Its colours are the ANSI palette of the colour
-scheme setting, xterm by default (`SessionView.MakeTheme`); 256-colour and
+high-contrast themes alike. Its colours are the ANSI palette of its session's
+scheme, else of the colour scheme setting, xterm by default (`SessionView.MakeTheme`); 256-colour and
 24-bit escapes pass through exactly. Messages the app writes into it
 (`[connection lost: …]`) are plain bracketed text, not styled.
 
@@ -105,16 +105,16 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
 
 - **Labels:** `host`, `port`, `user`, `if empty`, `method`, `key`, `type`,
   `font`, `size`, `name`, `folder`, `keepalive`, `compression`, `proxy`,
-  `jump host`, `ports`, `variables`, `direction`, `passwords`.
+  `jump host`, `gateway`, `allow older algorithms`, `ports`, `variables`, `direction`, `passwords`.
 - **Actions:** `Connect`, `Save`, `Save & Connect`, `Cancel`,
   `Show Advanced`, `Edit Forwards…`, `New Connection…`, `New Folder…`, `Import…`,
   `Export…`, `Reconnect`, `Edit Session…`, `Stop`, `Add`, `Done`, `Remove`,
   `Open in Browser`, `Save to Session`, `Defaults`, `Apply`, `OK`.
 - **Section card names:** `import`, `export`, `connection`, `authentication`, `terminal`, `rdp`,
-  `saved session`, `network`, `forwarding`, `environment`, `after login`,
+  `saved session`, `network`, `forwarding`, `environment`, `after login`, `files`,
   `saved commands`, `add` (the Forwards editor), `copy and paste`,
   `scrollback`, `bell`, `highlight`, `logs`, `defaults`, `reconnect`, `wake`,
-  `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
+  `ssh:// links`, `agent forwarding`, `agent keys`, `connect at startup`, `everywhere`, `sessions drawer`,
   `file tab`, `find bar`, `paste box`, `commands`.
 - **Glyphs that are controls:** `×` close, `≡` the tab menu (and in the file tab a pane's menu), `▾` a drop-down, `+` new tab, `⚡` connect
   at startup, `★` a favourite mark (not a control; in the file tab, with `☆`, the button of the favourite folders), `⤒` no folder, `↑`/`↓` find, `·` separators, `…` for something
@@ -184,7 +184,7 @@ Every form-like surface here uses the guide's one grid: the connection form,
 Settings, the Forwards editor, Import and Export.
 
 - The label column is 144 for the longest labels, `scrollback lines` and
-  `proxy password`.
+  `gateway password`.
 - The value column is 500 for the `user` row: a 200 choice, 12, the inline
   `if empty` label, 8, a 200 choice, with room for a wider font.
 
@@ -193,8 +193,8 @@ Settings, the Forwards editor, Import and Export.
 | Class | Holds |
 |---|---|
 | number (72) | port, font size, keepalive, click drift, scrollback lines, a forward's port |
-| choice (200) | protocol, if empty (inside the form's card it fills the user row's rest), method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, colour, passwords |
-| name (336) | jump host, font, a saved session's name, password, proxy password, environment |
+| choice (200) | protocol, if empty (inside the form's card it fills the user row's rest), gateway user, method, type, compression, audio, keys, tab title, tab width, a forward's direction, folder, colour, terminal colours, passwords |
+| name (336) | jump host, gateway, font, a saved session's name, password, proxy password, gateway password, environment |
 | value (500) | host, key path, forwards list, word delimiters, notes |
 
 The rows with two fields (ending at the value edge, the second label 12 px
@@ -315,10 +315,10 @@ Down` (`Shift+PageDown`), `Reset Screen and Scrollback`), `All Tabs ▸`
 (`Send Input to All Tabs`, `Leave This Tab Out`, a separator, `Reconnect
 All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
 separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
-(`Import…`, `Export…`); a separator; `New Window` (`Ctrl+Shift+N`),
+(`Import…`, `Export…`); a separator; `Search Commands…` (`Ctrl+Shift+P`), `New Window` (`Ctrl+Shift+N`),
 `Settings…`, `About`; a separator; `Exit`. With no tab the menu reads
-`Layouts ▸`, `Sessions ▸`, `New Window`, `Settings…`, `About`, `Exit`.
-`Sessions ▸`, `New Window`, `Settings…`, `About` and `Exit` are on `≡` only,
+`Layouts ▸`, `Sessions ▸`, `Search Commands…`, `New Window`, `Settings…`, `About`, `Exit`.
+`Sessions ▸`, `Search Commands…`, `New Window`, `Settings…`, `About` and `Exit` are on `≡` only,
 never a pill's menu. With a file tab in front `≡` has them after `Close Tab`,
 `All Tabs ▸` (`Reconnect All`, `Join All Tabs`, `Arrange Tabs…`) and `Layouts ▸`. A separator shows only between two shown items. Greyed and
 hidden items follow DESIGNGUIDE 6, Menus.
@@ -333,7 +333,7 @@ The rule is DESIGNGUIDE 8, what has none PLAN.md 7. The letters:
 
 | Where | Letters |
 |---|---|
-| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **N** New Window, **G** Settings…, **O** About, **X** Exit |
+| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **H** Search Commands…, **N** New Window, **G** Settings…, **O** About, **X** Exit |
 | its submenus | Send Command: **E** Edit Commands…; Terminal: **L** Log to File, **U** Scroll Page Up, **D** Scroll Page Down, **R** Reset Screen and Scrollback; All Tabs: **S** Send Input to All Tabs, **L** Leave This Tab Out, **R** Reconnect All, **J** Join All Tabs, **A** Arrange Tabs…; Layouts: **S** Save Layout…; Sessions: **I** Import…, **E** Export… |
 | a session's menu | **O** Open, **T** Open in New Tab, **E** Edit…, **U** Duplicate, **F** Favourite, **C** Colour, **M** Move To (**N** no folder), **A** Sort A–Z, **Z** Sort Z–A, **D** Delete |
 | a folder's, a layout's | **R** Rename…, **C** Colour, **A** Sort A–Z, **Z** Sort Z–A, **F** Sort Folders A–Z, **D** Delete Folder; **O** Open, **R** Rename…, **D** Delete |
@@ -344,7 +344,7 @@ The rule is DESIGNGUIDE 8, what has none PLAN.md 7. The letters:
 | the star's, the drives', the viewer's | **A** Add, **R** Remove; each drive's letter; **C** Copy, **A** Select All |
 | the connection form | **C** Connect, **S** Save, **V** Save & Connect, **A** Show and Hide Advanced, **B** Browse…, **G** Forget Host Keys and Forget Certificate, **P** Forget Saved Password, **K** Ask Again, **L** Look Up, **F** Forget (the proxy's password), **W** Edit Forwards… |
 | the forwards card and its page | **D** Add, **S** Save to Session, **C** Close, **N** Done |
-| Settings | **A** Apply, **T** Defaults, on their pages **F** Default (delimiters), **P** Play, **B** Browse… (**R** the viewer's), **D** Add, **U** Up, **W** Down, **M** Make Active, **R** Remove, **B** Put Back Every Key |
+| Settings | **A** Apply, **T** Defaults, on their pages **F** Default (delimiters), **P** Play, **B** Browse… (**R** the viewer's), **W** Choose in Windows…, **D** Add, **U** Up, **W** Down, **M** Make Active, **R** Remove, **B** Put Back Every Key |
 | import, export | **I** Import …, **B** Browse…, **D** Decrypt; **E** Export …, then **O** Open Folder |
 | rename, search | **R** Rename, **U** Undo, **S** Save, **D** Delete, **C** Close; **S** Search, **G** Go There, **V** View, **C** Close; in both **T** Stop |
 | synchronise | **S** Start; asked: **C** Copy, **D** Delete or Copy and Delete, **B** Back |
@@ -404,7 +404,7 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   own at the top of its rectangle. A group's front tab that does not have the
   keyboard is the active pill's shape in `Fg` instead of `Bright`; the group
   with the keyboard is `Bright`.
-- Pills: a title (at most 120 px, shrinking to 40 with the strip), an optional
+- Pills: a title (at most 120 px, 200 with `name, shell title`, shrinking to 40 with the strip), an optional
   activity mark (a `Warn` `!` in its place while the tab asks), a badge, and
   on the active pill only a `×`; active `Bg`/`Bright` (joined to the
   content), others transparent/`Dim`; the pill whose question is on the card
@@ -414,6 +414,9 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   selection.
 - A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
   end, stopping when the pointer leaves or the pill is pressed.
+- With `tab title` at `name, shell title` a connected SSH pill reads
+  `web-01 · ~/app` (PLAN.md 7), and its tooltip has two lines:
+  `web-01 · alice@web-01.example.com`, then the shell's whole title.
 - Right: the caption buttons (minimize, maximize, close). Double-clicking the
   header, outside a button, maximizes; right-clicking it opens the tab menu at
   the pointer, the build-age badge included; a right-click on the logo opens
@@ -487,7 +490,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 │   … terminal (or rdp), saved session                       │
 │ [Show Advanced]                                            │
 │   … network, forwarding, environment, after login,         │
-│     saved commands                                         │
+│     files, saved commands                                  │
 ├────────────────────────────────────────────────────────────┤
 │ [ Connect ] [Save] [Save & Connect] [Cancel]               │
 │ message line                                               │
@@ -504,14 +507,23 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   `connection`, `authentication`, `terminal`, `rdp` (rdp only, in place of
   `terminal`), `saved session`, then `Show Advanced` (a button at the cards'
   left edge, 10 px under the card above) and `network`, `forwarding`,
-  `environment`, `after login`, `saved commands`. Inside a card the value
+  `environment`, `after login`, `files`, `saved commands`. Inside a card the value
   column is 478 (section 5); the first card is 12 px under the dialog's top.
 - Every row is a `FormRow`: a `FormLabel` in the 144 column, then its value at
   the card's value edge in a 72 / 200 / 336 / 478 field. Host + port, font +
   size and the user row's inline `if empty` end at the value column's end.
+- The `terminal` card has `type`, `font` with `size`, and `terminal colours`: a list
+  whose first entry is `default (xterm)`, with the name of Settings' scheme, then the schemes.
+  Before each name stands a chip (`SchemeCombo`): the scheme's background with a 1 px
+  `FieldLine` border, corner radius 2 and padding 3,2, on it red, green, yellow, blue,
+  magenta and cyan, 4×8 each; then 8 px. A name too long for the closed box ends in `…`.
 - The `saved session` card has `name`, `folder` and `colour`, then the
   checkboxes `connect at startup`, `open in its
   own window` (shown for SSH and RDP) and `log to file`.
+- The `files` card has one row, `command`: a drop-down one can type in, as wide as the value column (478), with the tooltip `runs on
+  the server; empty is the server's own SFTP`; its list has `sudo /usr/lib/openssh/sftp-server`, `sudo /usr/libexec/openssh/sftp-server`
+  and `sudo /usr/lib/ssh/sftp-server`, each with its systems as the tooltip. The wheel over it scrolls the form and never changes the command. Under it, in `FieldNote`: `serves the Files tab in place of the server's own
+  SFTP · it must not ask for a password`.
 - Under `host`, when `known_hosts` has keys for it: `host keys known ·
   ED25519, RSA` (`Status`) and `Forget Host Keys` (`Button.Small`), at the
   value edge. For rdp, when a certificate is pinned for it and its jump host:
@@ -528,12 +540,18 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 - An empty `proxy password` box whose proxy has a saved password holds
   `saved · leave empty to use it`, `Dim` 12 px, as the drawer's empty filter holds its
   words, with `Forget` (`Button.Small`) 8 px beside the box.
+- The last row of `network`, for ssh, is the `FormCheck` `allow older algorithms`
+  (`OlderAlgorithmsCheck`); while it is ticked a `FieldNote` stands under it, `used only
+  when the server has nothing newer`. After a refusal that it would end the form opens
+  with the advanced options shown, scrolled to the box, which has the keyboard.
 - `Show Advanced` reveals the network, forwarding, environment, after-login
   and saved-commands cards; the button then reads `Hide Advanced`.
 - RDP shows the `rdp` card instead of `terminal` (four `FormCheck` boxes 26
   apart, then `audio` and `keys` as choice fields, then the `FormCheck` `leave with
   Ctrl+Alt+arrows`), and in `network` only the
-  jump host and wake rows.
+  jump host, gateway and wake rows. `gateway` is under `jump host`; once something is typed in it `gateway user`
+  (with the hint `empty: the same login`) and `gateway password` (as `proxy password`, with its `Forget`) come up
+  under it. With a jump host chosen the `gateway` row holds the hint `not with a jump host` in place of its box.
 - Fields that do not apply are hidden, not disabled (DESIGNGUIDE 1, rule 11).
 - The actions: `Connect` (wider, `MinWidth` 96, padding `18,5`), `Save`,
   `Save & Connect`, `Cancel`; then the message line, 13 px, `Bad` for an error
@@ -659,14 +677,15 @@ column is 478 (section 5). A page without sections is one card with no head.
 Only the chosen page shows: Appearance (one card: `interface font`,
 `terminal font` and `size`, `tab title`, `sessions drawer`, `theme`, `dark
 shade`, `terminal colours` with its swatches under it, `tab font` and `width`,
-`cursor`, `blink`; `sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
+`cursor`, `blink`; `tab title` is a `ChoiceWidth` combo: `user@host`, `user@name`,
+`name`, `host`, `name, shell title`; `sessions drawer` is a `ChoiceWidth` combo after `tab title` with `in the tab group`,
 `under the +`, `full height, marked`;
 `theme` is a `ChoiceWidth` combo after `sessions drawer`: `dark`, `light`,
 `as Windows`, with, under it only in high contrast, a `FieldNote`
 `high contrast is on in Windows: the app uses its colours`;
 `dark shade` is a `ChoiceWidth` combo above `terminal colours`: `grey`,
 `blue-grey`, `dark blue`, greyed while `theme` is `light` and in high
-contrast), Terminal (`copy and paste`, `scrollback`, `bell`,
+contrast; the list of `terminal colours` has the chips of the connection form's, 7.3), Terminal (`copy and paste`, `scrollback`, `bell`,
 `logs`, `highlight`; `bell` is `bell`, then `tone` (72 px, `Hz`) with a `Play` button 8 px
 after the hint, then `length` (72 px, `ms`); `logs` is the log folder with its
 note, `timestamp each line`, then `keep logs` (60 px, `days · 0 keeps them
@@ -675,7 +694,10 @@ Connections (`defaults`, `reconnect` —
 `reconnect automatically` as a `FormCheck`, then `retry after` (the delays
 field at `ChoiceWidth`, `seconds; the last repeats` 8 px after it) and
 `give up after` (`NumberWidth`, `minutes, 0 for never`), both greyed while the
-switch is off — `wake`, `agent forwarding`, `agent keys`: a 12 px message
+switch is off — `wake`, `ssh:// links`: the `FormCheck` `open ssh:// links with GlitchPipe`, the
+`FieldNote` `a link shows where it goes and asks before anything connects` and, under it in the note's size, how it stands: nothing while the box
+is off or not applied yet, `Windows does not open them here yet` in `Warn` with `Choose in Windows…` (`Button.Small`) 8 px after it,
+`Windows opens them here` in `Dim`, or `they open <exe>` in `Dim` when another copy has them — `agent forwarding`, `agent keys`: a 12 px message
 line (the agent and its count, or `no SSH agent …` in `Warn`), a row a key in
 `Mono` 12 px — type 80 px, short fingerprint (the whole one its tooltip),
 the comment in `Dim` in what is left with an ellipsis, `Remove` at the right —
@@ -949,7 +971,7 @@ message                                 [Export Profile…] [Cancel]
   is 60 and `auth` 80 wide; `name`, `folder`, `host` and `user` share the rest. A cell
   that is cut ends in `…` and has its text as the tooltip. The text of an unticked row is
   `Dim`, on a selected row `SelFg`. On the second line `jump host … not exported`
-  is `Warn`, `has saved password` and `has saved proxy password` are `Dim`.
+  is `Warn`, `has saved password`, `has saved proxy password` and `has saved gateway password` are `Dim`.
 - Tab stops at the header's box (`ExportAllCheck`, `all sessions`), at one row and
   at that row's box; the arrow keys go from row to row.
 - `ExportPartsRow` is a `FormRow` with the `include` label and a
@@ -997,7 +1019,8 @@ The visible line leads with the host (and a non-default port): `connected ·
 192.0.2.12`, then warnings and details; a running log adds ` · logging`, a
 tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, and
 a forwarded agent the server has used adds ` · agent used N×` once N is above
-zero. A tab whose account has no shell says `connected · no shell · 192.0.2.12`
+zero. Older algorithms are the first warning: `connected · 192.0.2.12 · older algorithms`,
+or `· older algorithms to bastion` when only the jump host needs them. A tab whose account has no shell says `connected · no shell · 192.0.2.12`
 (PLAN.md 3.16), and its tooltip has no terminal type and grid. The latency is a
 text of its own right of it, in the same style, 8 px
 away: `latency · 12 ms`, `<1 ms` or `no answer`, with the lowest in its tooltip;
@@ -1055,7 +1078,8 @@ Its other states share the row:
   comes on the same page: its instruction and its question stand in `Fg` 12 px over the
   full width between `user` and the box, at most 154 high (11 lines); longer ones scroll
   and open at the end, where the question is. The box's label is `answer`, and the box is
-  a plain one when the server wants the answer shown.
+  a plain one when the server wants the answer shown. An RD Gateway with a user of its own asks on the same page, before the
+  computer's: the target line is `gateway gw.example.com · for pc-07.example.com`.
   Catalogue: `18-rdp-login.png`.
 - **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
   6, The message page): the information icon, a heading and one fact a line, buttons at the
@@ -1095,7 +1119,9 @@ all `Button.Small`, 8 px apart. With extra
 choices (`Question.More`) the action, the extra buttons and `Cancel` share one
 row 8 px under the text, left-aligned and 8 px apart, in that order
 (`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand
-beside the text. The card
+beside the text, but for a link's card, whose buttons are under it too: `Connect` and `Cancel` for `a link wants to connect to {user}@{host}, port {port}` and
+`a link wants to open {session} ({user}@{host})`, `OK` for `the link holds a password · not opened` and
+`the link holds more than user, host and port · not opened`. The card
 is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
@@ -1110,7 +1136,7 @@ is cancelled by a press anywhere but its card and its own pill, or by switching
 to another program), and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
 form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
-until it closes; an app's question waits while an overlay is being typed in,
+until it closes; an app's question, but for a link's, waits while an overlay is being typed in,
 and the card sits above the overlays, but never above another app in front of
 GlitchPipe. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing), and a question
@@ -1151,8 +1177,9 @@ the height (at least 150), above a 40 px key row, then the command line, `1*`
 border on top and 12/8 px inside, the terminal control filling it. The border is
 held 4 px above to 7 px below it (cursor `SizeNS`, no look of its
 own, as between groups) and moves the two rows' shares. Its prompt is
-`<host>:<folder>>` in `Acc`, the line in the default foreground; the line stays
-on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`.
+`<host>:<folder>>` in `Acc` (`root@<host>:<folder>>` with a files command for root), the line in the default foreground; the line stays
+on one row and scrolls sideways. The 24 px status is below, `Margin="12,0"`,
+in `Warn` with ` · older algorithms` after the host while the connection uses them.
 Either pane may show `this PC` or the server (at start left is `this PC`, right
 the server): its 31 px heading has a side drop-down `Button.Bar` at 12 px, at
 most 160 wide, 4 px before the path, not a tab stop — the side's name (`this PC`
@@ -1161,7 +1188,8 @@ it, at least 340 wide: a row per drive (its letter `C:` in 32 px, its name in
 `MenuNote` — `Dim`, `SelFg` while highlighted — at most 220 with an ellipsis, its
 free space where a menu's shortcut stands), a separator and the host, the current
 one ticked (and highlighted when Alt+F1 or Alt+F2 opened it); Escape closes it and the list keeps the keyboard. The drop-down's
-tooltip is `drives and server · Alt+F1` (`Alt+F2` on the right). 4 px on, a star `Button.Bar`
+tooltip is `drives and server · Alt+F1` (`Alt+F2` on the right). With a files command the server's side has `as root` (`as www-data`, `own
+command`) in `Warn` after it, 2 px more before it and 6 after, the command as its tooltip. 4 px on, a star `Button.Bar`
 at 12 px, not a tab stop: `☆`, or `★` in `Warn` in a folder that is a favourite, tooltip `favourite
 folders · Ctrl+D`. It opens a `ContextMenu` under it, at least 340 wide: `this PC` and the
 host as headings in `MenuNote` (not selectable, not faded), each over its folders, 16 px
@@ -1215,7 +1243,7 @@ at least 188 high. A row's list
 opens under its text, 11 px, scrolling, at most a third of the cards' height.
 `FilesProgress` carries the name part while a copy runs and the summary after it (`FilesProgressDetail` the right
 part), `FilesNotSaved` the not-saved line. The tab's pill is
-`files · <title>`; its badge says `copying` (`copying 61 %` once the share is known), `moving` or `deleting`,
+`files · <title>` (`root files · <title>` with a files command for root); its badge says `copying` (`copying 61 %` once the share is known), `moving` or `deleting`,
 and its mark is the `Warn` `!` while a question waits, else the same in `Bad` while a save is not done.
 While the panes are compared every name starts 14 px further in, behind a bold sign: `+` in
 `Ok`, `›` in `Warn`, `≠` in `Bad` (`SelFg` on a selected row in high contrast); a name that is
@@ -1331,6 +1359,20 @@ the app's `commands` box; the form's Advanced area has the session's own
 `saved commands` card. The import notice reads `<N> sessions found in
 <source> · import them?` with one `Import…` action.
 
+### 7.16 Search Commands
+
+A `Card` 660 wide (less in a narrower window), centred over the content area
+and 6 px below its top, a popup as the forwards card is: the field (6 px from
+the card's edges, empty it shows `search commands` in `Dim` 12 px), a 1 px
+`Line`, then 28 px rows, twelve in sight, and the list scrolls. A row, 10 px from the sides:
+the name (256 wide), the submenu it stands in (`Dim`; `Files` for the file
+tab's commands), the reason (`Dim`, 11 px) and the key (`Dim`), both at the
+right. The marked row is `RowSel` with its `Dim` words in `SelFg`, a row under
+the pointer `RowHover`; on a greyed row all but the reason is at half strength.
+The reasons are a few lowercase words: `nothing selected`, `not connected`,
+`it is the first`, `press its key`, `in a file tab`. Nothing found: `no command
+matches “<text>”` in `Dim`.
+
 ---
 
 ## 8. Accessibility here
@@ -1340,7 +1382,7 @@ the app's `commands` box; the form's Advanced area has the session's own
   connect; the app keys (PLAN.md 5); every question has Cancel and Escape.
 - The header's tabs, buttons and icon are the one exception to the guide's focus
   border: they show none (the user: no box around what is clicked in the bar).
-- A pill's accessible name is its title plus `tab`; its `ItemStatus` is the
+- A pill's accessible name is its title, a shell's part included, plus `tab`; its `ItemStatus` is the
   state word.
 - The `Polite` message lines: the connection line, the drawer, Settings, both
   sheets, the status line and the form's message.

@@ -35,7 +35,7 @@ internal static class SessionMerge
         (string host, int port) = Of(session => (session.Host, session.Port));
         (string user, bool askUser) = Of(session => (session.User, session.AskUser));
         (SavedSessionAuth auth, string keyPath) = Of(session => (session.Auth, session.KeyPath));
-        (string proxy, string jump) = Of(session => (session.Proxy, session.Jump));
+        (string proxy, string jump, string gateway, string gatewayUser) = Of(session => (session.Proxy, session.Jump, session.Rdp.Gateway, session.Rdp.GatewayUser));
         (bool forwardAgent, bool forwardAllAgentKeys) = Of(session => (session.ForwardAgent, session.ForwardAllAgentKeys));
 
         // A field that is not named here stays as the file has it.
@@ -52,13 +52,16 @@ internal static class SessionMerge
             Terminal = Of(session => session.Terminal),
             Startup = Of(session => session.Startup),
             OwnWindow = Of(session => session.OwnWindow),
-            Rdp = Of(session => session.Rdp),
+            Rdp = Of(session => session.Rdp with { Gateway = string.Empty, GatewayUser = string.Empty }) with { Gateway = gateway, GatewayUser = gatewayUser },
             Font = Of(session => session.Font),
             FontSize = Of(session => session.FontSize),
+            TerminalColours = Of(session => session.TerminalColours),
             KeepAlive = Of(session => session.KeepAlive),
             Compression = Of(session => session.Compression),
+            OlderAlgorithms = Of(session => session.OlderAlgorithms),
             Environment = Of(session => session.Environment),
             LoginCommands = Of(session => session.LoginCommands),
+            FilesCommand = Of(session => session.FilesCommand),
             Forwards = Of(session => session.Forwards),
             Proxy = proxy,
             ForwardAgent = forwardAgent,

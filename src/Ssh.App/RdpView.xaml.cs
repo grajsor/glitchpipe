@@ -56,6 +56,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     private readonly CbtProc _focusProc; // kept alive while the hook may call it
     private IntPtr _focusHook;
     private IntPtr _reconnectBox;
+    private bool _certificateBox;
     private long _typedAt;
 
     public RdpView()
@@ -71,6 +72,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.RequestGoFullScreen += OnRequestGoFullScreen;
         _control.Events.RequestLeaveFullScreen += OnRequestLeaveFullScreen;
         _control.Events.FocusReleased += OnFocusReleased;
+        _control.Events.WarningDisplayed += OnWarningDisplayed;
+        _control.Events.WarningDismissed += OnWarningDismissed;
         _control.Events.FatalError += OnFatalError;
         _control.Events.RoundTripMeasured += OnRoundTripMeasured;
         _life.PhaseChanged += OnPhaseChanged;
@@ -87,6 +90,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>True while the desktop is connected (not connecting, reconnecting or ended).</summary>
     public bool DesktopConnected => !_disposed && _life.Phase == RdpPhase.Connected;
+
+    /// <summary>The gateway refused the login it was given, and Windows asked for another in a window of its own (PLAN.md 3.13).</summary>
+    public bool GatewayRefusedLogin { get; private set; }
 
     /// <summary>Status-line text from the control.</summary>
     public event Action<string>? StatusChanged;
@@ -234,6 +240,8 @@ public sealed partial class RdpView : UserControl, IDisposable
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Send, () => DesktopLeft?.Invoke());
                 }
             }
+
+            _certificateBox |= (made.Style & CaptionStyle) == CaptionStyle && made.Instance == GetModuleHandle("mstscax.dll");
         }
 
         bool refused = code is FocusMoves or WindowActivates && _reconnectBox != IntPtr.Zero &&
@@ -242,6 +250,14 @@ public sealed partial class RdpView : UserControl, IDisposable
         Marshal.SetLastSystemError(error);
         return answer;
     }
+
+    /// <summary>
+    /// The control says that it asks something, not what. The warning about the computer's certificate is a box of its
+    /// own, seen by the hook above; the login window for a gateway is Windows'.
+    /// </summary>
+    private void OnWarningDisplayed() => _certificateBox = false;
+
+    private void OnWarningDismissed() => GatewayRefusedLogin |= !_certificateBox;
 
     /// <summary>Holds the keyboard of a desktop that reconnects.</summary>
     public void HoldKeyboard()
@@ -410,6 +426,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     [DllImport("user32.dll")]
     private static extern IntPtr SetWindowsHookExW(int hook, CbtProc callback, IntPtr module, uint thread);
 
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string name);
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool UnhookWindowsHookEx(IntPtr hook);
@@ -458,6 +477,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Events.RequestGoFullScreen -= OnRequestGoFullScreen;
         _control.Events.RequestLeaveFullScreen -= OnRequestLeaveFullScreen;
         _control.Events.FocusReleased -= OnFocusReleased;
+        _control.Events.WarningDisplayed -= OnWarningDisplayed;
+        _control.Events.WarningDismissed -= OnWarningDismissed;
         _control.Events.FatalError -= OnFatalError;
         _control.Events.RoundTripMeasured -= OnRoundTripMeasured;
         _life.PhaseChanged -= OnPhaseChanged;

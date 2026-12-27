@@ -626,12 +626,13 @@ public static class SessionImport
         }
 
         // "another login, another jump host, forwards"; "other forwards" when that comes first or after a "no proxy".
-        string[] single = ["login", "key", "jump host", "proxy", "terminal type", "font", "x11 display", "log setting"];
+        string[] single = ["login", "key", "jump host", "proxy", "gateway", "terminal type", "font", "x11 display", "log setting"];
         List<string> words = [];
         bool other = true;
         foreach (string word in differs)
         {
-            bool none = (word == "jump host" && taken.Jump.Length == 0) || (word == "proxy" && taken.Proxy.Length == 0);
+            bool none = (word == "jump host" && taken.Jump.Length == 0) || (word == "proxy" && taken.Proxy.Length == 0) ||
+                (word == "gateway" && taken.Rdp.Gateway.Length == 0);
             words.Add(none ? $"no {word}" : single.Contains(word) ? $"another {word}" : other ? $"other {word}" : word);
             other = none;
         }
@@ -854,11 +855,13 @@ public static class SessionImport
 
     /// <summary>
     /// The computers a session goes through, by their addresses (PLAN.md 2.4), and its own proxy, which the first
-    /// connection takes also when that is to a jump host (3.9). Null when one of them is not in <paramref name="sessions"/>.
+    /// connection takes also when that is to a jump host (3.9), or its RD Gateway. Null when one of them is not in <paramref name="sessions"/>.
     /// </summary>
     private static string? WayOf(SavedSession session, Dictionary<string, SavedSession> sessions)
     {
-        string way = session.ParsedProxy is { } proxy ? (proxy with { User = string.Empty }).ToString().ToUpperInvariant() + " " : string.Empty;
+        string way = session.ParsedProxy is { } proxy ? (proxy with { User = string.Empty }).ToString().ToUpperInvariant() + " "
+            : session.Rdp.Gateway.Length > 0 ? $"GATEWAY {session.Rdp.GatewayAddress.ToUpperInvariant()} "
+            : string.Empty;
 
         // One more than a chain can have (3.9), so that a loop ends.
         for (int hop = 0; hop < 5 && session.Jump.Length > 0; hop++)
@@ -877,7 +880,7 @@ public static class SessionImport
 
     /// <summary>
     /// The passwords of a file that an import takes, by their Credential Manager target: those of the sessions it
-    /// adds or replaces, of those that were already saved, and of their proxies. One that is saved here stays:
+    /// adds or replaces, of those that were already saved, and of their proxies and gateways. One that is saved here stays:
     /// the caller asks before it writes. <c>Unused</c> counts the file's passwords that belong to none of its
     /// sessions here, ticked or not; <c>LeftOut</c> those whose session here goes another way than the file's:
     /// it can be another computer.
@@ -910,7 +913,7 @@ public static class SessionImport
                 // By another way the same address can be another computer. When the file lacks a jump host only the names tell.
                 bool otherWay = WayOf(row.Session with { Jump = row.FileJump }, inFile) is { } way
                     ? way != WayOf(session, after)
-                    : (kept.Contains(name) && (row.Differs.Contains("jump host") || row.Differs.Contains("proxy"))) ||
+                    : (kept.Contains(name) && (row.Differs.Contains("jump host") || row.Differs.Contains("proxy") || row.Differs.Contains("gateway"))) ||
                         OtherWay(row, rows, outcome.Names, after, inFile, hop => kept.Contains(hop.Saved!.Name)) is not null;
                 if (!otherWay)
                 {
@@ -926,9 +929,9 @@ public static class SessionImport
                 }
             }
 
-            if (session.ParsedProxy is { User.Length: > 0 } proxy)
+            if (SavedPasswords.WayTargetOf(session) is { } onTheWay)
             {
-                Take(proxy.CredentialTarget);
+                Take(onTheWay);
             }
         }
 
@@ -936,9 +939,9 @@ public static class SessionImport
         {
             // A file from before 2026-12-24 has a remote desktop's without its jump host.
             used.UnionWith([SavedPasswords.CredentialTargetOf(session, asInFile), session.RdpCredentialTarget]);
-            if (session.ParsedProxy is { User.Length: > 0 } proxy)
+            if (SavedPasswords.WayTargetOf(session) is { } onTheWay)
             {
-                used.Add(proxy.CredentialTarget);
+                used.Add(onTheWay);
             }
         }
 
@@ -1027,20 +1030,25 @@ public static class SessionImport
     [
         ("jump host", s => s.Jump.ToUpperInvariant(), (mine, file) => mine with { Jump = file.Jump }),
         ("proxy", s => s.Proxy, (mine, file) => mine with { Proxy = file.Proxy }),
+        ("gateway", s => (s.Rdp.GatewayAddress.ToUpperInvariant(), s.Rdp.GatewayUser),
+            (mine, file) => mine with { Rdp = mine.Rdp with { Gateway = file.Rdp.Gateway, GatewayUser = file.Rdp.GatewayUser } }),
         ("forwards", s => s.Forwards, (mine, file) => mine with { Forwards = file.Forwards }),
         ("agent forwarding", s => (s.ForwardAgent, s.ForwardAgent && s.ForwardAllAgentKeys),
             (mine, file) => mine with { ForwardAgent = file.ForwardAgent, ForwardAllAgentKeys = file.ForwardAllAgentKeys }),
         ("kerberos delegation", s => s.DelegateKerberos, (mine, file) => mine with { DelegateKerberos = file.DelegateKerberos }),
         ("x11 display", s => s.X11, (mine, file) => mine with { X11 = file.X11 }),
         ("commands after login", s => s.LoginCommands, (mine, file) => mine with { LoginCommands = file.LoginCommands }),
+        ("files command", s => s.FilesCommand, (mine, file) => mine with { FilesCommand = file.FilesCommand }),
         ("saved commands", s => s.Commands, (mine, file) => mine with { Commands = file.Commands }),
         ("environment", s => s.Environment, (mine, file) => mine with { Environment = file.Environment }),
         ("log setting", s => s.Log, (mine, file) => mine with { Log = file.Log }),
         ("wake settings", s => (s.WakeMac, s.WakeWait), (mine, file) => mine with { WakeMac = file.WakeMac, WakeWait = file.WakeWait }),
         ("terminal type", s => s.Terminal, (mine, file) => mine with { Terminal = file.Terminal }),
         ("font", s => (s.Font, s.FontSize), (mine, file) => mine with { Font = file.Font, FontSize = file.FontSize }),
+        ("terminal colours", s => s.TerminalColours, (mine, file) => mine with { TerminalColours = file.TerminalColours }),
         ("keepalive", s => s.KeepAlive, (mine, file) => mine with { KeepAlive = file.KeepAlive }),
         ("compression", s => s.Compression, (mine, file) => mine with { Compression = file.Compression }),
+        ("older algorithms", s => s.OlderAlgorithms, (mine, file) => mine with { OlderAlgorithms = file.OlderAlgorithms }),
         ("sharing", s => (s.Rdp.Clipboard, s.Rdp.Drives, s.Rdp.Printers, s.Rdp.SmartCards),
             (mine, file) => mine with
             {
@@ -1076,6 +1084,8 @@ public static class SessionImport
                     Drives = file.Rdp.Drives || here.Rdp.Drives,
                     Printers = file.Rdp.Printers && here.Rdp.Printers,
                     SmartCards = file.Rdp.SmartCards || here.Rdp.SmartCards,
+                    GatewayUser = string.Equals(file.Rdp.GatewayAddress, here.Rdp.GatewayAddress, StringComparison.OrdinalIgnoreCase)
+                        ? here.Rdp.GatewayUser : file.Rdp.GatewayUser,
                 },
             };
         }
@@ -1116,7 +1126,7 @@ public static class SessionImport
             : null;
 
     /// <summary>Only a direct session wakes its host (PLAN.md 3.14).</summary>
-    private static bool Wakes(SavedSession session) => session.WakeMac.Length > 0 && session.Jump.Length == 0 && session.Proxy.Length == 0;
+    private static bool Wakes(SavedSession session) => session.WakeMac.Length > 0 && session.IsDirect;
 
     /// <summary>What the session does by itself or hands over once saved, since a file from someone else can set any of it (review F018).</summary>
     private static List<string> DoesOf(SavedSession session)
@@ -1134,6 +1144,7 @@ public static class SessionImport
         Say(session.ForwardAgent, session.ForwardAllAgentKeys ? "forwards every agent key" : "forwards the agent");
         Say(session.Auth == SavedSessionAuth.Kerberos && session.DelegateKerberos, "delegates the Kerberos ticket");
         Say(session.LoginCommands.Length > 0, "runs commands after login");
+        Say(session.FilesCommand.Length > 0, "runs a command for its files");
         _ = PortForward.TryParseAll(session.Forwards, out IReadOnlyList<PortForward> forwards, out _);
         Say(forwards.Any(forward => forward.Kind != ForwardKind.Remote && PortForward.IsLoopback(forward.BindHost)), "opens port forwards");
         Say(forwards.Any(forward => forward.Kind != ForwardKind.Remote && !PortForward.IsLoopback(forward.BindHost)), "opens ports here for your network");
@@ -1141,8 +1152,10 @@ public static class SessionImport
         Say(session.Proxy.Length > 0, $"goes through proxy {session.Proxy}");
         Say(session.X11.Length > 0, "forwards X11");
         Say(session.Environment.Length > 0, "sets environment variables");
+        Say(session.OlderAlgorithms, "allows older algorithms");
         Say(session.Log, "logs to a file");
         Say(Wakes(session), "wakes a host");
+        Say(session.Rdp.Gateway.Length > 0, $"goes through the gateway {session.Rdp.Gateway}, {(session.Rdp.GatewayUser.Length > 0 ? "with a login of its own" : "which gets your login")}");
         Say(session.Protocol == SessionProtocol.Rdp && session.Rdp.Drives, "shares this PC's drives");
         Say(session.Protocol == SessionProtocol.Rdp && session.Rdp.SmartCards, "shares smart cards");
         int commands = SavedCommands.TryParse(session.Commands, out IReadOnlyList<SavedCommand> parsed, out _) ? parsed.Count : 0;
@@ -1160,6 +1173,7 @@ public static class SessionImport
         {
             ("name", session.Name), ("folder", session.Folder), ("host", session.Host),
             ("user", session.User), ("jump host", session.Jump), ("proxy", session.Proxy),
+            ("gateway", session.Rdp.Gateway), ("gateway user", session.Rdp.GatewayUser),
         })
         {
             if (HasHidden(value))
@@ -1180,6 +1194,7 @@ public static class SessionImport
         User = Shown(session.User),
         Jump = Shown(session.Jump),
         Proxy = Shown(session.Proxy),
+        Rdp = session.Rdp with { Gateway = Shown(session.Rdp.Gateway), GatewayUser = Shown(session.Rdp.GatewayUser) },
         KeyPath = Shown(session.KeyPath),
     };
 

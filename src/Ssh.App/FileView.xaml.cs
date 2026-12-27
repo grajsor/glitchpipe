@@ -199,7 +199,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RightPane.MenuClosed += () => _closingKeyHeld = true;
         LeftPane.FolderChanged += () => OnPaneFolderChanged(LeftPane);
         RightPane.FolderChanged += () => OnPaneFolderChanged(RightPane);
-        Console.Init(this, StopCopies);
+        Console.Init(this, StopCopies, () => Terminal.TerminalScheme);
         Console.Focused += () => _consoleHadFocus = true;
         Console.PaneRequested += () => _activePane?.FocusRowInSight();
         Console.PaneKey += RunKey;
@@ -302,9 +302,20 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public SessionView Terminal { get; }
 
+    /// <summary>
+    /// Files (SFTP) on this terminal goes to this tab. Not to one that was left behind: its terminal is on another
+    /// server by now, or its session has another command for the files.
+    /// </summary>
+    internal bool IsFilesOf(SessionView terminal) =>
+        ReferenceEquals(Terminal, terminal) && (!terminal.IsConnected || terminal.OpensFilesOf(_files));
+
     public UIElement Element => this;
 
-    public string TabTitle => $"files · {Terminal.TabTitle}";
+    public string TabTitle => $"{(_files.CommandUser is { } user ? user + " " : string.Empty)}files · {Terminal.TabTitle}";
+
+    public string PillTitle => TabTitle;
+
+    public string? PillTip => null;
 
     public string TabAutomationName => $"{TabTitle} tab";
 
@@ -369,11 +380,16 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(e.PropertyName));
         }
+        else if (e.PropertyName == nameof(SessionView.TerminalScheme))
+        {
+            Console.SchemeChanged();
+        }
         else if (e.PropertyName == nameof(TabTitle))
         {
             // The file tab's pill carries the terminal's title (PLAN.md 7.1):
             // a rename of its session changes it, automation name and all.
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TabTitle)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PillTitle)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TabAutomationName)));
         }
     }
@@ -583,7 +599,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Set only when it changed: setting it draws the command line's row again, also under a running command.</summary>
     private void UpdatePrompt()
     {
-        string prompt = $"{_files.Name}:{SideFolder(local: false)}> ";
+        string prompt = $"{(_files.CommandUser is { } user ? user + "@" : string.Empty)}{_files.Name}:{SideFolder(local: false)}> ";
         if (!string.Equals(prompt, _promptShown, StringComparison.Ordinal))
         {
             _promptShown = prompt;
@@ -1124,7 +1140,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _editStatus = (text, brush ?? "Dim");
         _editSelection = SelectionKey();
-        ShowStatus(text, brush ?? "Dim");
+        (string words, string colour) = WithOlder(text, brush ?? "Dim");
+        ShowStatus(words, colour);
     }
 
     /// <summary>The active pane's folder and selection, as one key: the edit's line is about that many rows.</summary>
@@ -1682,7 +1699,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         string folder = pane.Folder;
         IFileSide side = pane.Side;
-        string host = side is RemoteFiles remote ? remote.Name : string.Empty;
+        string host = side is RemoteFiles remote ? remote.Name + (remote.CommandUser is { } user ? $" as {user}" : string.Empty) : string.Empty;
         _deleteAsked = new Question
         {
             Text = DeleteQuestion(side, selected, host),
@@ -2328,7 +2345,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             _files.IsConnected,
             _terminalClosed,
             Terminal.IsConnected,
-            Terminal.IsOnServerOf(_files));
+            Terminal.OpensFilesOf(_files));
         if (state != FilesState.Connected && _lastState == FilesState.Connected)
         {
             foreach (FilePane pane in new[] { LeftPane, RightPane })
@@ -2360,7 +2377,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 ShowLost($"connection lost · waiting for {Terminal.TabTitle} to reconnect", "Warn");
                 break;
             case FilesState.Gone:
-                ShowLost("connection lost · open Files (SFTP) from a connected tab", "Bad");
+                ShowLost(!_terminalClosed && Terminal.IsOnServerOf(_files)
+                    ? "connection lost · the session's files command has changed · open Files (SFTP) again"
+                    : "connection lost · open Files (SFTP) from a connected tab", "Bad");
                 break;
             case FilesState.Reopen:
                 if (!_reopening && DateTime.UtcNow >= _retryAfter)
@@ -2409,7 +2428,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         try
         {
             string? refusal = null;
-            RemoteFiles? files = await Task.Run(() => Terminal.OpenFiles(out refusal));
+            string command = _files.Command;
+            RemoteFiles? files = await Task.Run(() => Terminal.OpenFiles(command, out refusal));
             if (_disposed)
             {
                 if (files is not null)
@@ -2807,7 +2827,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     {
         if (_viewerOpen)
         {
-            WriteStatus(Viewer.StatusText, Viewer.HasFailed ? "Bad" : "Dim");
+            (string words, string brush) = WithOlder(Viewer.StatusText, Viewer.HasFailed ? "Bad" : "Dim");
+            WriteStatus(words, brush);
 
             // Their names for a screen reader too.
             ViewerWrap.Content = Viewer.Wrap ? "W Unwrap" : "W Wrap";
@@ -3117,15 +3138,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         // not the connected line a reload of the panes would put back.
         if (_edits is { AnyOpen: true } && _editStatus is { Text.Length: > 0 } edit)
         {
-            WriteStatus(edit.Text, edit.Brush);
+            (string text, string colour) = WithOlder(edit.Text, edit.Brush);
+            WriteStatus(text, colour);
             return;
         }
 
         (string words, string brush) = _lost ??
-            (_files.IsConnected ? ($"connected · {_files.Name}", "Dim") : ($"connection lost · {_files.WhyEnded}", "Warn"));
+            (_files.IsConnected ? WithOlder($"connected · {_files.Name}", "Dim") : ($"connection lost · {_files.WhyEnded}", "Warn"));
         WriteStatus(words + SelectionWords(_activePane) + (_holdHint ? " · hold the right button for the menu" : string.Empty), brush);
         _selectionStatus = StatusLine.Text;
     }
+
+    /// <summary>
+    /// The lines that stay, with the warning while the connection uses older algorithms (PLAN.md 7.1): this tab may be
+    /// all that is left of it.
+    /// </summary>
+    private (string Text, string Brush) WithOlder(string text, string brush) =>
+        _files is { IsConnected: true, OlderWarning: { Length: > 0 } older } ? (text + older, brush == "Bad" ? brush : "Warn") : (text, brush);
 
     /// <summary>What a pane could not do, and why.</summary>
     private void ShowFailed(string message)
@@ -3167,6 +3196,23 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     /// <summary>The one place the key row, the keyboard, the command line and (Task 5) the menu call.</summary>
     public void RunKey(KeyCommand command) => RunKey(command, null);
+
+    /// <summary>The menu commands of the pane in use, for the list of all commands (PLAN.md 7).</summary>
+    internal IEnumerable<MenuItem> CommandItems() => _activePane.CommandItems();
+
+    /// <summary><see cref="RunKey(KeyCommand)"/> does it; the other keys of the tab only move the keyboard or mark a row.</summary>
+    internal static bool Runs(KeyCommand command) => RowCommands.Contains(command) || MoreCommands.Contains(command);
+
+    /// <summary>Why none of the commands can be run now: the viewer lies over the panes.</summary>
+    internal string? CommandsHeld => _viewerOpen ? "the viewer is open" : null;
+
+    /// <summary>A terminal's menu command that the open viewer has too, with why it cannot run now; null for any other.</summary>
+    internal (string? Why, Action Run)? InViewer(string id) => !_viewerOpen ? null : id switch
+    {
+        "TabMenuCopy" => (Viewer.HasSelection ? null : "nothing selected", Viewer.Copy),
+        "TabMenuFind" => (null, OpenFind),
+        _ => null,
+    };
 
     /// <summary>What the last command said has had its time (PLAN.md 7.1).</summary>
     private void PutAwayMessage()

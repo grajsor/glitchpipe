@@ -109,9 +109,10 @@ public static class KeywordHighlight
     /// <summary>
     /// The control's list: one entry per token, red then yellow, green and
     /// cyan, as <c>RRGGBB\tw\ttext</c> or <c>RRGGBB\tr\tpattern</c>; empty when
-    /// highlighting is off or every line is empty.
+    /// highlighting is off or every line is empty. The colours are those of
+    /// <paramref name="scheme"/>, the terminal's own, else of the settings'.
     /// </summary>
-    public static string Spec(AppSettings settings)
+    public static string Spec(AppSettings settings, ColorScheme? scheme = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (!settings.HighlightKeywords)
@@ -120,7 +121,7 @@ public static class KeywordHighlight
         }
 
         var entries = new List<string>();
-        foreach ((_, string line, int colour) in Lines(settings))
+        foreach ((_, string line, int colour) in Lines(settings with { ColorScheme = scheme ?? settings.ColorScheme }))
         {
             string hex = colour.ToString("X6", CultureInfo.InvariantCulture);
             foreach ((string text, bool regex) in Parse(line))

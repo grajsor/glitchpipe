@@ -809,6 +809,12 @@ public partial class ImportSheet : UserControl
             parts.Add($"with tabs to {Named(preview.Targets)}");
         }
 
+        string[] gateways = [.. preview.Typed.Select(tab => tab.Rdp?.Gateway ?? string.Empty).Where(gateway => gateway.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (gateways.Length > 0)
+        {
+            parts.Add($"goes through the gateway {Named([.. gateways.Select(SessionImport.Shown)])}, which gets your login");
+        }
+
         if (preview.Typed.Any(tab => tab.Rdp is { Drives: true }))
         {
             parts.Add("shares this PC's drives");

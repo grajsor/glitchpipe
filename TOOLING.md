@@ -525,6 +525,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.36 | a dynamic forward answers a program whose target is refused with the SOCKS failure, knows SOCKS4a, refuses other commands than CONNECT, and gives on what a target said before the server closed the connection at once; a forwarded connection waits for its target as long as the server tries (a jump tunnel keeps the time limit), and one that is given up before the server has answered is closed when the answer comes; a shell whose server sends more than twice its window ends the connection; a refused session channel says the server's reason; a remote forward that was given up gives its port back after a long key exchange too | `ForwardedPortDynamic`, `ForwardedPortRemote` (`GiveBack`), `Channels/ChannelDirectTcpip`, `Channels/ClientChannel`, `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` | tried by hand on 2026-12-26 against a server on this PC | upstream answers and waits so, and holds a shell to its window |
 | fkshh.37 | a copy on the server that fails says so at once and with its own reason: the files are closed without waiting for the answer, except the target's after a copy that went through; an agent or X11 channel whose local end fails in any way is refused; a program that connects as its forward stops is told that, not of a disposed object; a forwarded connection is closed whatever a callback throws; a Kerberos login ends after 20 answers of the server; the files keep upstream's byte-order marks, so the patch no longer touches their first lines | `SftpClient` (`CopyDataAsync`), `Sftp/SftpUploadFile` (`CopyFromAsync`), `Channels/ChannelStreamForwarding`, `Channels/ChannelDirectTcpip`, `Channels/ForwardedOutput`, `GssapiWithMicAuthenticationMethod` | tried by hand on 2026-12-27 against a server on this PC | upstream has none of these parts without the patch, except the stopped forward |
 | fkshh.38 | the environment variables, agent and X11 forwarding and the shell are asked for together (`ShellStream.RequestShell`), and the answers are taken in the order of the requests; a forwarding's gate opens on its own yes. A request is never sent after the channel's own close, for which OpenSSH ends the whole connection | `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` |
+| fkshh.39 | in the Diffie-Hellman group exchange a group of another size than asked for (2048 to 8192 bits) is refused before the client's value is sent; when the two sides have nothing in common the exception carries everything the server offered (`SshConnectionException.ServerOffer`); a command may serve the files in place of the `sftp` subsystem, and one that ends or prints text first says so with its own words (`SftpCommandException`) | `KeyExchangeDiffieHellmanGroupExchange`, `Session` (`OnKeyExchangeInitReceived`), `Common/SshConnectionException`, `SubsystemSession`, `SftpClient`, `SshClient`, `Common/SftpCommandException` |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -880,7 +881,7 @@ Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_FAVOURITES`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
 `SSH_RDP_KNOWN_HOSTS`, `SSH_FILES_HOME`, `SSH_PUTTY_SESSIONS`,
-`SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS`, `SSH_WINDOWS_THEME`, `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
+`SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS`, `SSH_LINK_REGISTRY`, `SSH_WINDOWS_THEME`, `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
 (Credential Manager entries are stored as `ssh-test-<folder>:` and deleted
 when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
 pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file
@@ -1068,6 +1069,7 @@ code can already read or replace those files.
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
 | `SSH_PUTTY_SESSIONS`, `SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS` | where the PuTTY, KiTTY, SecureCRT and WinSCP imports read from: a key under `HKCU`, a folder for SecureCRT, a key or an ini file's full path for WinSCP |
+| `SSH_LINK_REGISTRY=<key>` | a key under `HKCU` that stands for `HKCU` itself for the `ssh://` links' three places (PLAN.md 3.17); Windows is then not told of a change, its page is not opened, and its choice is read under that key too |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
@@ -1754,7 +1756,7 @@ instructions AES-256-GCM goes first: SSH.NET needs 0.69 s of CPU instead of 1.06
 96 MB (documentation/BENCHMARKS.md), and the server saves too. Without them ChaCha20 goes first.
 
 **Terminal colours are not design tokens.** The interface uses the palette in
-`Palette.cs`. The terminal uses the colour scheme setting (`xterm` by
+`Palette.cs`. The terminal uses its session's colour scheme, else the setting's (`xterm` by
 default), set in `SessionView.MakeTheme`; the acceptance tests check all 16
 colours, the 256 cube and grey ramp and 24-bit colours pixel by pixel.
 
@@ -1765,7 +1767,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.38` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.39` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

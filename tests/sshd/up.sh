@@ -243,6 +243,22 @@ cat "$OUT"/client_ed25519.pub \
 sudo chown sshtest2fa:sshtest2fa /home/sshtest2fa/.ssh/authorized_keys
 sudo chmod 600 /home/sshtest2fa/.ssh/authorized_keys
 
+# The user whose files a command of its own serves (PLAN.md 7.1): it logs in with
+# the fixture's key only, and the SFTP server, without arguments, is all that its
+# sudo starts without a password.
+if ! id sshtestroot >/dev/null 2>&1; then
+  say "creating user sshtestroot"
+  sudo useradd -m -s /bin/bash sshtestroot
+  sudo usermod -p '*' sshtestroot # no password fits; the ! of a new user can also refuse its key
+fi
+sudo install -d -o sshtestroot -g sshtestroot -m 700 /home/sshtestroot/.ssh
+sudo install -o sshtestroot -g sshtestroot -m 600 "$OUT/client_ed25519.pub" /home/sshtestroot/.ssh/authorized_keys
+SUDOERS=$(mktemp)
+printf '%s\n' 'sshtestroot ALL=(root) NOPASSWD: /usr/lib/openssh/sftp-server ""' >"$SUDOERS"
+sudo visudo -cf "$SUDOERS" >/dev/null || die "visudo rejected the rule for sshtestroot"
+sudo install -m 440 "$SUDOERS" /etc/sudoers.d/shh-sshtestroot
+rm -f "$SUDOERS"
+
 # The daemons read PAM per login; this proves every config still parses. After
 # the keys: a new checkout has no host keys before section 3 makes them.
 # sshd -t needs its privilege-separation directory too: with the packaged

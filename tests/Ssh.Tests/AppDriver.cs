@@ -561,6 +561,7 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_CONFIG"] = Path.Combine(directory, "config");
         info.Environment["SSH_PUTTY_SESSIONS"] = $@"Software\GlitchPipeTests\NoPutty-{new DirectoryInfo(directory).Name}";
         info.Environment["SSH_KITTY_SESSIONS"] = $@"Software\GlitchPipeTests\NoKitty-{new DirectoryInfo(directory).Name}";
+        info.Environment["SSH_LINK_REGISTRY"] = $@"Software\GlitchPipeTests\NoLinks-{new DirectoryInfo(directory).Name}";
         info.Environment["SSH_WINSCP_SESSIONS"] = Path.Combine(directory, "winscp-none.ini");
         info.Environment["SSH_SECURECRT_CONFIG"] = Path.Combine(directory, "securecrt-none");
         info.Environment["SSH_KEY_DIR"] = Path.Combine(directory, "keys");

@@ -30,6 +30,13 @@ public sealed record RdpConnection(
     /// </summary>
     public bool CredSspOnly { get; init; }
 
+    /// <summary>The login at <see cref="RdpSettings.Gateway"/>, when there is one: its own, or the computer's.</summary>
+    public string GatewayUser { get; init; } = string.Empty;
+
+    public string GatewayDomain { get; init; } = string.Empty;
+
+    public string GatewayPassword { get; init; } = string.Empty;
+
     /// <summary>What <c>ToString</c> says: never the password, which a trace line or a message would then carry.</summary>
     private bool PrintMembers(StringBuilder builder)
     {
@@ -95,6 +102,14 @@ public sealed record RdpConnection(
    later): "CredSSP" keeps the control from any other. mstscax.dll
    10.0.26100.8875 takes it, and a name it does not know is E_UNEXPECTED
    (checked 2026-12-26).
+ - RD Gateway (checked 2026-12-27, the same mstscax.dll): IMsRdpClient6::TransportSettings2 = 506,
+   IMsRdpClientTransportSettings2: GatewayHostname = 210 (host:port is taken), GatewayUsageMethod = 211 (1 always,
+   2 only when it is needed), GatewayProfileUsageMethod = 212 (1 these settings, 0 the PC's default),
+   GatewayCredsSource = 213 (0 a password), GatewayCredSharing = 222, GatewayUsername = 223, GatewayDomain = 224,
+   GatewayPassword = 225 (put only). A gateway that refuses the login makes the control open Windows' login window on
+   this thread (OnAuthenticationWarningDisplayed = 18 comes just before it), with AllowPromptingForCredentials,
+   PromptForCredentials and PromptForCredsOnClient all false, whatever GatewayCredsSource and GatewayCredSharing are,
+   and also when that event's handler disconnects or fails.
 */
 
 /// <summary>
@@ -194,6 +209,22 @@ public sealed class RdpControl : AxHost
         ocx.Domain = connection.Domain;
         ocx.DesktopWidth = connection.Size.Width;
         ocx.DesktopHeight = connection.Size.Height;
+
+        if (connection.Settings.Gateway.Length > 0)
+        {
+            // Always through it. Its login is given to it even when it is the computer's own: sharing one login
+            // does not work with a password that an app sets.
+            dynamic transport = ocx.TransportSettings2;
+            transport.GatewayProfileUsageMethod = 1u;
+            transport.GatewayUsageMethod = 1u;
+            transport.GatewayHostname = connection.Settings.Gateway;
+            transport.GatewayCredsSource = 0u;
+            transport.GatewayCredSharing = 0u;
+            transport.GatewayUsername = connection.GatewayUser;
+            transport.GatewayDomain = connection.GatewayDomain;
+            transport.GatewayPassword = connection.GatewayPassword;
+            RdpTrace.Write("gateway always");
+        }
 
         advanced.RedirectDrives = connection.Settings.Drives;
         advanced.RedirectClipboard = connection.Settings.Clipboard;

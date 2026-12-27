@@ -81,6 +81,7 @@ public partial class MainWindow
 
         from.CloseDrawer();
         from._forwardsCard?.Close();
+        from._commandList?.Close();
 
         IReadOnlyList<Question> moving = from._questions.RemoveTab(tab);
         TabHooks hooks = from._detach[tab].Hooks;

@@ -135,6 +135,9 @@ public sealed class RdpLifecycle
     /// name or password was refused. GetErrorDescription returns nothing for
     /// these numbers, and "An internal error has occurred." for 8455 (checked
     /// 2026-12-26); their meanings are Microsoft's list for OnDisconnected.
+    /// From 50331648 on they are the RD Gateway's: the first three are a user or
+    /// password it did not take, the last the Cancel of the login window that
+    /// Windows then opens (seen 2026-12-27).
     /// </summary>
     public static string? FailureText(int reason, int extendedReason = 0, bool heldToCredSsp = false) => reason switch
     {
@@ -146,9 +149,13 @@ public sealed class RdpLifecycle
         6151 => "no domain controller could be reached to check the login · check the domain in the user name and the connection to its network",
         7175 => "wrong PIN for the smart card · check it before you try again: the card locks after a few wrong ones",
         8455 => PasswordNotTaken,
+        50331649 or 50331669 or 50331674 or 50331677 => GatewayRefused,
         _ when extendedReason == 10 => PasswordNotTaken,
         _ => null,
     };
+
+    /// <summary>The end of a tab whose RD Gateway did not take the login.</summary>
+    public const string GatewayRefused = "the gateway refused the login";
 
     // Microsoft's words are "saved credentials": the control calls every password so that the app hands it, a typed one too (seen 2026-12-26).
     private const string PasswordNotTaken = "the server does not accept a password sent by an app · ask its administrator to allow it";

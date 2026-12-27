@@ -179,6 +179,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly LoginPrompt _login;
 
     private string _tabTitle = "new";
+    private string _shellTitle = string.Empty;
+    private string _titleTaken = string.Empty;
+
+    // While titles come: the next one is shown when this has passed (TakeTitle).
+    private readonly DispatcherTimer _titleTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private string _badgeText = string.Empty;
     private Brush _badgeBrush = Brushes.Gray;
     private bool _hasBadge;
@@ -320,7 +325,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private TypedSecretKind _typedOnceSaved;
 
     /// <summary>
-    /// The logins, this tab's own and its jump hosts', whose saved password the server refused, by target, and
+    /// The logins, this tab's own, its jump hosts' and its RD Gateway's, whose saved password the server refused, by target, and
     /// <see cref="SavedPasswords.Writes"/> then: this tab asks for it from now on, until one works that is saved or
     /// a password is saved. Written on the connect's thread too.
     /// </summary>
@@ -355,6 +360,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
     internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
+
+    /// <summary>Why the last connect was refused when `allow older algorithms` would end that: the form then opens at the box. Empty otherwise.</summary>
+    private string _olderRefusal = string.Empty;
 
     /// <summary>
     /// What the form held right after the app filled it, with what the app itself
@@ -410,7 +418,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private RdpLoginRequest? _shownRdpLogin;
     private bool _rdpLoginSave;
     private Window? _rdpLoginWaitOwner;
-    private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool Save);
+    /// <summary><c>Gateway</c>: the RD Gateway's login, not the computer's.</summary>
+    private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool Save, bool Gateway);
+
+    /// <summary>
+    /// The gateway's password typed in the dialog (PLAN.md 3.13): it waits there while the computer's is asked, and goes
+    /// once the desktop is there or the attempt has ended.
+    /// </summary>
+    private sealed record RdpGatewayLogin(string Target, ProtectedSecret Password, bool Save);
+    private RdpGatewayLogin? _rdpGatewayLogin;
     private ModalDialog? _rdpHostKeyDialog;
     private RdpHostKeyRequest? _rdpHostKeyRequest;
     private Window? _rdpHostKeyWaitOwner;
@@ -439,6 +455,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
     private int _fontSize;
+
+    /// <summary>The terminal's scheme as its session has it; empty, and a word not known here, is the settings'.</summary>
+    private string _terminalColours = string.Empty;
+
+    /// <summary>A word not known here that filled the form: kept until a scheme is chosen.</summary>
+    private string _unknownTerminalColours = string.Empty;
 
     /// <summary>Ctrl+plus/minus and Ctrl+wheel, in points on top of the tab's size; per tab, never saved.</summary>
     private int _zoom;
@@ -587,6 +609,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         Overlay.OnWindowsClose(PasteBox, () => PasteBox.IsOpen = false);
         _passingTimer.Tick += (_, _) => EndPassingWord();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
+        FillTerminalColours();
         ShowDefaults();
         ApplyAuthVisibility(); // AuthCombo's first SelectionChanged runs before the rows below it exist
         ApplyProtocolVisibility();
@@ -602,6 +625,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _login = new LoginPrompt(_bridge.Show);
         _bridge.InputWithoutSession += OnInputWithoutSession;
         _bridge.ActivityArrived += OnActivityArrived;
+        _bridge.TitleArrived += OnTitleArrived;
+        _titleTimer.Tick += (_, _) => NextTitle();
         _bridge.Shown += () => _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, FollowFind);
         _bridge.BellRang += OnBellRang;
         _bridge.ClipboardBlocked += OnClipboardBlocked;
@@ -691,8 +716,32 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             if (Set(ref _tabTitle, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TabAutomationName)));
+                PillTitleChanged();
             }
         }
+    }
+
+    public string PillTitle =>
+        _shellTitle.Length == 0 ? TabTitle : TabTitles.WithShellTitle(TabTitle, _titleUser, _titleHost, _shellTitle);
+
+    public string? PillTip
+    {
+        get
+        {
+            if (_shellTitle.Length == 0)
+            {
+                return null;
+            }
+
+            string host = _titlePort == 22 ? _titleHost : Session.DisplayHost(_titleHost, _titlePort);
+            return $"{TabTitle} · {_titleUser}@{host}\n{_shellTitle}";
+        }
+    }
+
+    private void PillTitleChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillTitle)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillTip)));
     }
 
     public string BadgeText
@@ -1760,6 +1809,44 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ? linked.Colour
                 : current.FolderColours.TryGetValue(linked.Folder.Trim(), out string? linkedFolderColour) ? linkedFolderColour : string.Empty;
         SetLinkedSession(fresh ?? linked, freshColour);
+        if (fresh is { Protocol: SessionProtocol.Ssh })
+        {
+            FollowTerminalColours(fresh.TerminalColours);
+        }
+    }
+
+    /// <summary>
+    /// The session was saved with other terminal colours, in another tab or by
+    /// the drawer: this tab shows them at once, and its form has them for the
+    /// next connect. Others chosen in this tab and not saved stay.
+    /// </summary>
+    private void FollowTerminalColours(string colours)
+    {
+        string before = _formFilled.TerminalColours;
+        if (string.Equals(before, colours, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _formFilled = _formFilled with { TerminalColours = colours };
+        if (_formSnapshot is { } snapshot)
+        {
+            _formSnapshot = snapshot with
+            {
+                Form = snapshot.Form.TerminalColours == before ? snapshot.Form with { TerminalColours = colours } : snapshot.Form,
+                Filled = (snapshot.Filled.Form with { TerminalColours = colours }, snapshot.Filled.Login),
+            };
+        }
+
+        if (FormTerminalColours() == before)
+        {
+            ShowTerminalColours(colours);
+        }
+
+        if (_terminalColours == before)
+        {
+            UseTerminalColours(colours);
+        }
     }
 
     private void FillColours()
@@ -2162,9 +2249,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _loginCommands = settings?.LoginCommands ?? string.Empty;
 
         // What a connect takes from the form, the copy takes too: its font, its
-        // log and the X11 line on its status (review F102).
+        // colours, its log and the X11 line on its status (review F102).
         _font = FormFont();
         _fontSize = FormFontSize();
+        UseTerminalColours(FormTerminalColours());
         _logWanted = LogCheck.IsChecked == true;
         _x11Asked = (settings ?? new SavedSession()).OptionsWith(AppSettings.Current).X11;
         _agentWanted = ForwardAgentCheck.IsChecked == true;
@@ -2318,8 +2406,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Whether the live connection is to the server a file tab's files are of.</summary>
     internal bool IsOnServerOf(RemoteFiles files) => files.IsServerOf(_session);
 
+    /// <summary>The same server, and the command the session has for its files is the one they were opened with.</summary>
+    internal bool OpensFilesOf(RemoteFiles files) => IsOnServerOf(files) && _session?.FilesCommand == files.Command;
+
     /// <summary>The server's files on this tab's connection, for the file tab (PLAN.md 7.1).</summary>
-    internal RemoteFiles? OpenFiles(out string? refusal)
+    internal RemoteFiles? OpenFiles(out string? refusal) => OpenFiles(_session?.FilesCommand ?? string.Empty, out refusal);
+
+    /// <summary>The same with a given command, for a file tab that opens its files again.</summary>
+    internal RemoteFiles? OpenFiles(string command, out string? refusal)
     {
         if (_session is not { } session)
         {
@@ -2327,7 +2421,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return null;
         }
 
-        return session.OpenFiles(out refusal);
+        return session.OpenFiles(command, out refusal);
     }
 
     /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
@@ -2428,6 +2522,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _loginCommands = string.Empty;
         _font = AppSettings.Current.LocalFont;
         _fontSize = AppSettings.Current.LocalFontSize;
+        UseTerminalColours(string.Empty);
 
         string commandLine = LocalShell.Expand(AppSettings.Current.LocalProgram);
         if (commandLine.Length == 0)
@@ -2654,6 +2749,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // Nothing typed is kept for the next attempt to send (PLAN.md 2.4).
             PasswordField.Clear();
             ProxyPasswordField.Clear();
+            GatewayPasswordField.Clear();
+            ForgetRdpGatewayLogin();
             EndWithoutDialog();
             return;
         }
@@ -2756,7 +2853,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // A password, a host key or a certificate may have been saved or forgotten since the form was filled.
         UpdatePasswordState(_linkedSession ?? new SavedSession());
-        UpdateProxyPasswordState();
+        ProxyPasswordRow.Look();
+        GatewayPasswordRow.Look();
         UpdateHostKeyState();
         ApplyAuthVisibility();
         if (ConnectScreen.Parent is Panel parent)
@@ -2774,6 +2872,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : TryReadForm(name.Length > 0 ? name : "tab", out SavedSession before, out _)
                 ? (before with { Name = name }, (_formFilled, _formLogin), _linkedSession, _rdpSession)
                 : (FormAsItStands(name), (_formFilled, _formLogin), _linkedSession, _rdpSession);
+        bool atOlder = _olderRefusal.Length > 0 && !IsConnected && !FormIsRdp && OlderAlgorithmsCheck.IsChecked != true;
+        if (atOlder)
+        {
+            ShowAdvanced(true);
+            ShowMessage(_olderRefusal, "Bad");
+        }
+
         ConnectScreen.Visibility = Visibility.Visible;
         FormTitle.Visibility = Visibility.Collapsed;
         var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog") { SkipsHeldKey = true }; // Enter may have opened it
@@ -2789,7 +2894,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             if (IsFormShown && !_disposed)
             {
-                (FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
+                (atOlder ? OlderAlgorithmsCheck : FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
             }
         });
     }
@@ -2839,6 +2944,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             PutFormBack(before.Form, before.Filled, before.Linked);
             _rdpSession = before.Rdp; // a Connect that failed in the form had put its own there
+            if (!IsConnected)
+            {
+                // And its font and colours into the terminal.
+                _font = FormFont();
+                _fontSize = FormFontSize();
+                UseTerminalColours(FormTerminalColours());
+                ApplyTerminalFont();
+            }
+
             RecordChanged?.Invoke(); // the one it raised came before the fields were back
         }
 
@@ -2846,6 +2960,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         PasswordField.Clear();
         ProxyPasswordField.Clear();
+        GatewayPasswordField.Clear();
         if (!IsConnected && !IsPending)
         {
             _ranRdp = _ranRdpBeforeForm;
@@ -3313,6 +3428,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RdpAudioCombo.SelectedIndex = (int)session.Rdp.Audio;
         RdpKeysCombo.SelectedIndex = (int)session.Rdp.Keys;
         RdpLeaveKeysCheck.IsChecked = session.Rdp.LeaveKeys;
+        GatewayField.Text = session.Rdp.Gateway;
+        GatewayUserField.Text = session.Rdp.GatewayUser;
+        GatewayPasswordField.Clear();
         FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
         _dialog?.SetTitle(FormTitle.Text);
         FormName.Text = session.Name;
@@ -3335,10 +3453,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         FontCombo.SelectedItem = session.Font.Length > 0 ? session.Font : DefaultFontItem;
         FontSizeField.Text = session.FontSize > 0 ? session.FontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        ShowTerminalColours(session.TerminalColours);
         KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
+        OlderAlgorithmsCheck.IsChecked = session.OlderAlgorithms;
         EnvironmentField.Text = session.Environment;
         LoginCommandsField.Text = session.LoginCommands;
+        FilesCommandField.Text = session.FilesCommand;
         SessionCommandsField.Text = session.Commands;
         SetFormForwards(session.Forwards);
         ProxyField.Text = session.Proxy;
@@ -3353,15 +3474,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         X11Field.Text = session.X11;
         DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
         ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
-            session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.Environment.Length > 0 ||
-            session.LoginCommands.Length > 0 || session.Commands.Length > 0 ||
+            session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.OlderAlgorithms || session.Environment.Length > 0 ||
+            session.LoginCommands.Length > 0 || session.FilesCommand.Length > 0 || session.Commands.Length > 0 ||
             session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
             session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
         StartupCheck.IsChecked = session.Startup;
         OwnWindowCheck.IsChecked = session.OwnWindow;
         _passwordStateOf = session;
         UpdatePasswordState(session);
-        UpdateProxyPasswordState(); // also when the proxy is the same: Save may have kept a password for it
+        ProxyPasswordRow.Look(); // also when the proxy is the same: Save may have kept a password for it
+        GatewayPasswordRow.Look();
         UpdateHostKeyState();
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
@@ -3392,6 +3514,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         ArgumentNullException.ThrowIfNull(session);
         _editsSaved = true;
+        _olderRefusal = string.Empty;
         LoadSavedSessions();
         ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
             ?? session);
@@ -3404,10 +3527,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         });
     }
 
+    /// <summary>Edit Session… on a files command that failed: the form, at its field.</summary>
+    internal void ShowFilesCommand()
+    {
+        ShowForm();
+        ShowAdvanced(true);
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            FilesCommandField.Focus();
+            FilesCommandNote.BringIntoView(); // the row under it, so that the field is not cut
+        });
+    }
+
+    /// <summary>
+    /// A closed drop-down with the keyboard would take its next entry at a turn of the wheel, and here that
+    /// is another command, for root: the wheel scrolls the form instead.
+    /// </summary>
+    private void FilesCommandField_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!FilesCommandField.IsDropDownOpen)
+        {
+            e.Handled = true;
+            ((UIElement)FilesCommandField.Parent).RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent });
+        }
+    }
+
     /// <summary>The drawer's New Session: an empty form, in that folder, host field first.</summary>
     public void StartNewSession(string folder)
     {
         _editsSaved = false;
+        _olderRefusal = string.Empty;
         LoadSavedSessions();
         ClearForm();
         FormFolder.Text = folder;
@@ -3686,10 +3835,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             OwnWindow = OwnWindowCheck.IsChecked == true,
             Font = rdp ? string.Empty : FormFont(),
             FontSize = rdp ? 0 : FormFontSize(),
+            TerminalColours = rdp ? string.Empty : FormTerminalColours(),
             KeepAlive = rdp ? null : FormKeepAlive(),
             Compression = rdp ? null : FormCompression(),
+            OlderAlgorithms = !rdp && OlderAlgorithmsCheck.IsChecked == true,
             Environment = rdp ? string.Empty : EnvironmentField.Text,
             LoginCommands = rdp ? string.Empty : LoginCommandsField.Text,
+            FilesCommand = rdp ? string.Empty : FilesCommandField.Text,
             Commands = rdp ? string.Empty : SessionCommandsField.Text,
             Forwards = rdp ? string.Empty : FormForwardsText,
             Proxy = rdp ? string.Empty : ProxyField.Text,
@@ -3713,7 +3865,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         Audio = (RdpAudio)Math.Clamp(RdpAudioCombo.SelectedIndex, 0, 2),
         Keys = (RdpKeys)Math.Clamp(RdpKeysCombo.SelectedIndex, 0, 2),
         LeaveKeys = RdpLeaveKeysCheck.IsChecked == true,
+        Gateway = FormGateway(),
+        GatewayUser = FormGateway().Length > 0 ? GatewayUserField.Text : string.Empty,
     };
+
+    /// <summary>The gateway in the form; empty also with a jump host, which leaves it out (PLAN.md 3.13).</summary>
+    private string FormGateway() => FormJump().Length > 0 ? string.Empty : GatewayField.Text.Trim();
+
+    private void JumpCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowGatewayRows();
+
+    private void GatewayField_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ShowGatewayRows();
+        GatewayPasswordRow.Look();
+    }
+
+    /// <summary>The gateway's box, or why there is none, and its login once one is typed.</summary>
+    private void ShowGatewayRows()
+    {
+        if (GatewayLoginRows is null || GatewayNotUsed is null)
+        {
+            return; // the form is being made
+        }
+
+        bool jump = FormJump().Length > 0;
+        GatewayField.Visibility = jump ? Visibility.Collapsed : Visibility.Visible;
+        GatewayNotUsed.Visibility = jump ? Visibility.Visible : Visibility.Collapsed;
+        GatewayLoginRows.Visibility = FormGateway().Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     /// <summary>Empty is null (the default); anything not a number is -1, which validation refuses.</summary>
     private int? FormKeepAlive() =>
@@ -3760,7 +3939,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private async Task<string?> WakeIfAsleepAsync(SavedSession session, string host, int port, CancellationToken cancellationToken)
     {
-        if (session.WakeMac.Length == 0 || session.Jump.Length > 0 || session.Proxy.Length > 0)
+        if (session.WakeMac.Length == 0 || !session.IsDirect)
         {
             return null;
         }
@@ -3890,9 +4069,51 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : "seconds, empty is off";
     }
 
+    private void FillTerminalColours()
+    {
+        TerminalColoursCombo.Items.Add(DefaultSchemeChoice());
+        foreach (ColorScheme scheme in Enum.GetValues<ColorScheme>())
+        {
+            TerminalColoursCombo.Items.Add(new SchemeChoice(scheme));
+        }
+
+        TerminalColoursCombo.SelectedIndex = 0;
+        TerminalColoursCombo.SelectionChanged += (_, _) =>
+        {
+            if (TerminalColoursCombo.SelectedIndex > 0)
+            {
+                _unknownTerminalColours = string.Empty;
+            }
+        };
+    }
+
+    private static SchemeChoice DefaultSchemeChoice() =>
+        new(AppSettings.Current.ColorScheme, $"default ({ColorSchemes.DisplayName(AppSettings.Current.ColorScheme)})");
+
+    private void ShowTerminalColours(string colours)
+    {
+        ColorScheme? scheme = ColorSchemes.Named(colours);
+        TerminalColoursCombo.SelectedIndex = scheme is { } named ? (int)named + 1 : 0;
+        _unknownTerminalColours = scheme is null ? colours : string.Empty;
+    }
+
+    private string FormTerminalColours() => TerminalColoursCombo.SelectedIndex > 0
+        ? ColorSchemes.Word((ColorScheme)(TerminalColoursCombo.SelectedIndex - 1))
+        : _unknownTerminalColours;
+
     /// <summary>The settings saved: only what changed is applied again (vetting J-4).</summary>
     public void SettingsChanged(AppSettings before, AppSettings after)
     {
+        if (before.ColorScheme != after.ColorScheme)
+        {
+            bool chosen = TerminalColoursCombo.SelectedIndex <= 0;
+            TerminalColoursCombo.Items[0] = DefaultSchemeChoice();
+            if (chosen)
+            {
+                TerminalColoursCombo.SelectedIndex = 0;
+            }
+        }
+
         if (before.Compression != after.Compression || before.KeepAliveSeconds != after.KeepAliveSeconds)
         {
             ShowDefaults();
@@ -3913,9 +4134,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _ = TerminalNative.SetSnapOnInput(_terminal, AppSettings.Current.ScrollToBottomOnInput);
         }
 
-        if (_terminal is not null && KeywordHighlight.Spec(before) != KeywordHighlight.Spec(after))
+        if (_terminal is not null && KeywordHighlight.Spec(before, _appliedScheme) != KeywordHighlight.Spec(after, _appliedScheme))
         {
-            TerminalNative.SetKeywords(_terminal, KeywordHighlight.Spec(after));
+            TerminalNative.SetKeywords(_terminal, KeywordHighlight.Spec(after, _appliedScheme));
         }
 
         _bridge.ServerSetsClipboard = AppSettings.Current.ServerSetsClipboard;
@@ -3949,6 +4170,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (before.TabTitle != after.TabTitle)
         {
             RefreshTitle();
+            TakeTitle();
         }
     }
 
@@ -3978,6 +4200,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 ? _titleHost
                 : TabTitles.For(AppSettings.Current.TabTitle, _titleUser, _titleHost, IsOneOff ? string.Empty : _titleName);
         }
+
+        ShowShellTitle();
+        PillTitleChanged(); // the user@host it leaves out may be another
     }
 
     /// <summary>
@@ -4075,8 +4300,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FontSizeField.Text.Trim() is not { Length: > 0 } text ? 0 :
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ? size : -1;
 
+    /// <summary>The terminal's colours: its session's, else the settings' (PLAN.md 3.3).</summary>
+    internal ColorScheme TerminalScheme => ColorSchemes.Named(_terminalColours) ?? AppSettings.Current.ColorScheme;
+
+    private void UseTerminalColours(string colours)
+    {
+        if (_terminalColours == colours)
+        {
+            return;
+        }
+
+        _terminalColours = colours;
+        if (_terminal is null)
+        {
+            TerminalSurface.Background = ThemeBackgroundBrush(TerminalScheme); // until the terminal is made
+        }
+
+        ApplyTerminalFont();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TerminalScheme)));
+    }
+
     /// <summary>
-    /// The tab's terminal font: its session's, else the settings'
+    /// The tab's terminal font and colours: its session's, else the settings'
     /// default. Called on connect and when the default changes.
     /// </summary>
     public void ApplyTerminalFont()
@@ -4087,7 +4332,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         (string Family, int Size) font = TerminalFont();
-        ColorScheme scheme = AppSettings.Current.ColorScheme;
+        ColorScheme scheme = TerminalScheme;
         if (font != _appliedFont || scheme != _appliedScheme)
         {
             if (scheme == _appliedScheme)
@@ -4098,6 +4343,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             else
             {
                 _bridge.ChangeTheme(() => _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme)));
+                TerminalNative.SetKeywords(_terminal, KeywordHighlight.Spec(AppSettings.Current, scheme));
             }
 
             _cellPixelsKey = default; // a new font can leave the pixels, rows and columns as they were
@@ -4116,7 +4362,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>That many points bigger (above 0) or smaller (below), or back to the tab's size (0).</summary>
-    private void Zoom(int step)
+    internal void Zoom(int step)
     {
         int size = _fontSize > 0 ? _fontSize : AppSettings.Current.TerminalFontSize;
         _zoom = step == 0 ? 0 : Math.Clamp(_zoom + step, AppSettings.MinFontSize - size, AppSettings.MaxFontSize - size);
@@ -4230,7 +4476,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     AskUser = form.AskUser,
                     Auth = form.Auth,
                     KeyPath = form.KeyPath,
-                    Jump = form.Protocol == SessionProtocol.Rdp ? form.Jump : session.Jump, // part of its password's name
+                    Jump = form.Protocol == SessionProtocol.Rdp ? form.Jump : session.Jump, // part of its password's name, as the gateway is
+                    Rdp = session.Rdp with { Gateway = form.Rdp.Gateway, GatewayUser = form.Rdp.GatewayUser },
                 };
             }
         }
@@ -4359,6 +4606,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             message = $"saved {session.Name}, but {ex.Message}";
         }
 
+        if (session.Protocol == SessionProtocol.Ssh && _rdpView is null)
+        {
+            UseTerminalColours(session.TerminalColours); // as the session's other tabs do
+        }
+
         if (IsConnected)
         {
             if (session.Protocol == SessionProtocol.Rdp || _rdpView is not null)
@@ -4371,7 +4623,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _font = session.Font;
                 _fontSize = session.FontSize;
                 ApplyTerminalFont();
-                message += " · the font changes now, the rest at the next connect";
+                bool newCommand = _session is { } live && live.FilesCommand != session.FilesCommand;
+                if (newCommand)
+                {
+                    // Files (SFTP) opens a channel of its own: no reason to end the shell for it. An open file tab keeps the old one's.
+                    _session!.FilesCommand = session.FilesCommand;
+                }
+
+                message += $" · the font{(newCommand ? ", colours and the files command" : " and colours")} change now, the rest at the next connect";
             }
         }
 
@@ -4427,6 +4686,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         string typed = PasswordField.Password;
         string proxyTyped = ProxyPasswordField.Password;
+        string gatewayTyped = GatewayPasswordField.Password;
         (bool passphrase, string keyPath) = (_passphraseMode, _keyPath);
         ApplySavedSession(session);
         SyncFormForwards();
@@ -4471,6 +4731,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             ProxyPasswordField.Password = proxyTyped;
         }
+
+        if (string.Equals(_formFilled.GatewayCredentialTarget, form.GatewayCredentialTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            GatewayPasswordField.Password = gatewayTyped;
+        }
     }
 
     /// <summary>
@@ -4497,6 +4762,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (session.ParsedProxy is { User.Length: > 0 } proxy && ProxyPasswordField.Password.Length > 0)
         {
             SavedPasswords.Write(proxy.CredentialTarget, ProxyPasswordField.Password);
+        }
+
+        // A gateway's likewise.
+        if (session.GatewayCredentialTarget is { Length: > 0 } gateway && GatewayPasswordField.Password.Length > 0)
+        {
+            SavedPasswords.Write(gateway, GatewayPasswordField.Password);
         }
 
         if (original is not null)
@@ -4829,6 +5100,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CloseRdpLogin();
         HideForm();
         ForgetRdpPendingSave();
+        ForgetRdpGatewayLogin();
 
         // First, before anything is destroyed: the session's reader thread
         // stops delivering here. The network teardown below runs in the
@@ -4854,6 +5126,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();
         _connected = false;
+        _titleTimer.Stop();
         ResetActivity();
 
         // The log's own thread writes its tail and the stopped line; the end of
@@ -5212,8 +5485,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             WakeWait = FormWakeWait(),
             KeepAlive = FormKeepAlive(),
             Compression = FormCompression(),
+            OlderAlgorithms = OlderAlgorithmsCheck.IsChecked == true,
             Environment = EnvironmentField.Text,
             LoginCommands = LoginCommandsField.Text,
+            FilesCommand = FilesCommandField.Text.Trim(),
             Commands = SessionCommandsField.Text,
             Forwards = FormForwardsText,
             Proxy = ProxyField.Text,
@@ -5260,6 +5535,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ShowAdvanced(true);
             ShowMessage(loginCommandsError, "Bad");
             LoginCommandsField.Focus();
+            return false;
+        }
+
+        if (!FilesCommand.IsValid(advanced.FilesCommand))
+        {
+            ShowAdvanced(true);
+            ShowMessage(FilesCommand.Rule, "Bad");
+            FilesCommandField.Focus();
             return false;
         }
 
@@ -5385,6 +5668,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _font = FormFont();
         _fontSize = FormFontSize();
+        UseTerminalColours(FormTerminalColours());
         bool logWanted = retrying ? _logWanted : LogCheck.IsChecked == true;
 
         // A new shell replaces any AFTER LOGIN sequence still waiting on the old one.
@@ -5536,6 +5820,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowTerminalSurface();
         SetConnecting(true);
         _askedField = null;
+        _olderRefusal = string.Empty;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
         SetStatus($"connecting to {(target.StartsWith('@') ? target[1..] : target)}", DimBrush);
@@ -5628,6 +5913,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             SetConnecting(false);
             StopBusy();
             ForgetRdpPendingSave();
+            _olderRefusal = ex.OlderWouldHelp ? ex.Message : string.Empty;
 
             if (JudgeSavedPasswords(logins, ex) is { StepAsked: false } failed &&
                 ex.Message.Contains("authentication", StringComparison.OrdinalIgnoreCase))
@@ -5731,9 +6017,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         ? "authentication failed: the server refused the saved password"
                         : ex.Message,
                     "Bad");
-                // A refused password or a wrong passphrase is typed again right away.
-                if (_passphraseMode || auth.Kind == AuthKind.Password)
+                if (ex.OlderWouldHelp)
                 {
+                    // At the box, which stays the user's to tick.
+                    ShowAdvanced(true);
+                    ConnectScreen.UpdateLayout(); // the keyboard brings it into view, which needs its place
+                    AskIn(OlderAlgorithmsCheck);
+                }
+                else if (_passphraseMode || auth.Kind == AuthKind.Password)
+                {
+                    // A refused password or a wrong passphrase is typed again right away.
                     PasswordField.SelectAll();
                     AskIn(PasswordField);
                 }
@@ -6296,6 +6589,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetConnecting(false);
         StopBusy();
         DisposeRdpTunnel();
+        if (IsRdp)
+        {
+            // Save & Connect may have typed the computer's before the gateway's was asked.
+            PasswordField.Clear();
+            GatewayPasswordField.Clear();
+            ForgetRdpGatewayLogin();
+        }
+
         ShowEnded("login cancelled", "failed", BadBrush);
         return false;
     }
@@ -6486,7 +6787,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// Asks for an RDP user and password in the modal dialog, or waits for the
     /// tab to be shown when it is in the background (PLAN.md 3.13, goal 10).
     /// </summary>
-    private void AskRdpLogin(SavedSession session, string? message, bool save = false)
+    private void AskRdpLogin(SavedSession session, string? message, bool save = false, bool gateway = false)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (_disposed)
@@ -6497,12 +6798,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpSession = session;
         if (!MayAsk)
         {
-            _pendingRdpLogin = new RdpLoginRequest(session, message, save);
+            _pendingRdpLogin = new RdpLoginRequest(session, message, save, gateway);
             SetBadge("asks", WarnBrush);
             return;
         }
 
-        ShowRdpLogin(session, message, save);
+        ShowRdpLogin(new RdpLoginRequest(session, message, save, gateway));
     }
 
     /// <summary>This tab has the keyboard, or gets it from Windows: it is active, and no other window of the app is in front.</summary>
@@ -6525,11 +6826,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _pendingRdpLogin = null;
-        ShowRdpLogin(pending.Session, pending.Message, pending.Save);
+        ShowRdpLogin(pending);
     }
 
-    private void ShowRdpLogin(SavedSession session, string? message, bool save)
+    private void ShowRdpLogin(RdpLoginRequest request)
     {
+        (SavedSession session, string? message, bool save, bool gateway) = request;
         if (_disposed || _rdpLoginDialog is not null)
         {
             return;
@@ -6547,20 +6849,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // stacking a second ModalDialog and re-enabling the owner early.
         if (!owner.IsEnabled)
         {
-            _pendingRdpLogin = new RdpLoginRequest(session, message, save);
+            _pendingRdpLogin = request;
             SetBadge("asks", WarnBrush);
             WaitForRdpLoginOwner(owner);
             return;
         }
 
         StopWaitingForRdpLoginOwner();
-        _shownRdpLogin = new RdpLoginRequest(session, message, save);
-        var page = new RdpLoginPage(
-            SavedSession.TargetOf(session.User, session.Host, session.Port),
-            session.User,
-            SavedRdpPasswordUser(session with { Jump = _rdpSession?.Jump ?? session.Jump }),
-            message,
-            save);
+        _shownRdpLogin = request;
+        var page = gateway
+            ? new RdpLoginPage($"gateway {session.Rdp.Gateway} · for {session.Host}", session.Rdp.GatewayUser, SavedGatewayUser(session), message, save)
+            : new RdpLoginPage(
+                SavedSession.TargetOf(session.User, session.Host, session.Port),
+                session.User,
+                SavedRdpPasswordUser(session with { Jump = _rdpSession?.Jump ?? session.Jump }),
+                message,
+                save);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
         _rdpLoginPage = page;
         _rdpLoginDialog = dialog;
@@ -6589,12 +6893,88 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
-            _rdpLoginSave = save;
             ShowStatusLinks(false); // after a refused password they were there, and the card
+            if (gateway)
+            {
+                SavedSession through = session with { Rdp = session.Rdp with { GatewayUser = user } };
+                ForgetRdpGatewayLogin();
+                _rdpGatewayLogin = new RdpGatewayLogin(through.GatewayCredentialTarget, new ProtectedSecret(password), save);
+                _ = ConnectRdpAsync(through);
+                return;
+            }
+
+            _rdpLoginSave = save;
             // A login that waited through a rename still held the old jump host.
             _ = ConnectRdpAsync(session with { User = user, Jump = _rdpSession?.Jump ?? session.Jump }, password);
         };
         dialog.ShowOver();
+    }
+
+    /// <summary>The user whose password at <paramref name="session"/>'s gateway the linked session can keep; null when it can keep none.</summary>
+    private string? SavedGatewayUser(SavedSession session) =>
+        _linkedSession is { Name.Length: > 0, Rdp.GatewayUser.Length: > 0 } linked &&
+        string.Equals(linked.Rdp.GatewayAddress, session.Rdp.GatewayAddress, StringComparison.OrdinalIgnoreCase) ? linked.Rdp.GatewayUser : null;
+
+    /// <summary>The name of the password that <paramref name="session"/>'s gateway gets: its own user's, else the computer's.</summary>
+    private string GatewayLoginTarget(SavedSession session) =>
+        session.GatewayCredentialTarget is { Length: > 0 } own ? own : CredentialTargetOf(session);
+
+    private void ForgetRdpGatewayLogin()
+    {
+        _rdpGatewayLogin?.Password.Dispose();
+        _rdpGatewayLogin = null;
+    }
+
+    /// <summary>
+    /// The desktop is there, so the gateway took its login: a ticked password is saved, unless it was another login that
+    /// it took, from Windows' own window. What the connected line says when it was not saved; empty when it was or there
+    /// was nothing to save.
+    /// </summary>
+    private string SaveRdpGatewayPassword()
+    {
+        try
+        {
+            bool refused = _rdpView is { GatewayRefusedLogin: true };
+            if (_rdpSession is { } session)
+            {
+                // The computer's own login, when the gateway gets that one, may still be right for the computer.
+                if (refused && session.GatewayCredentialTarget.Length > 0)
+                {
+                    _refusedSaved[session.GatewayCredentialTarget] = SavedPasswords.Writes;
+                }
+                else
+                {
+                    _ = _refusedSaved.TryRemove(GatewayLoginTarget(session), out _);
+                }
+            }
+
+            if (_rdpGatewayLogin is not { Save: true } login)
+            {
+                return string.Empty;
+            }
+
+            if (refused)
+            {
+                return " · gateway password not saved: the gateway refused it";
+            }
+
+            SavedSessionLoadResult now = _savedStore.Read(); // one that cannot be read just now says nothing against it
+            if (now.Error is null && !now.Sessions.Any(item => string.Equals(item.GatewayCredentialTarget, login.Target, StringComparison.OrdinalIgnoreCase)))
+            {
+                return " · gateway password not saved: the saved session was changed meanwhile";
+            }
+
+            SavedPasswords.Write(login.Target, login.Password.Reveal());
+            return string.Empty;
+        }
+        catch (Win32Exception ex)
+        {
+            return $" · gateway password not saved: {ex.Message}";
+        }
+        finally
+        {
+            ForgetRdpGatewayLogin();
+        }
     }
 
     /// <summary>
@@ -6744,13 +7124,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             LoadSavedSessions();
         }
 
+        // A login that the gateway refused is asked for, not sent again: its own, or the computer's when it gets that one.
+        string gatewayTarget = session.GatewayCredentialTarget;
+        bool gatewayRefused = session.Rdp.Gateway.Length > 0 &&
+            _refusedSaved.TryGetValue(GatewayLoginTarget(session), out int writes) && writes == SavedPasswords.Writes;
+        bool sameRefused = gatewayRefused && gatewayTarget.Length == 0;
+
         // A typed password wins; otherwise only a linked saved session's
         // password is used, and only while the form has its target.
         string? credentialTarget = SavedRdpPasswordTarget(session);
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
             : typedPassword ?? string.Empty;
-        if (password.Length == 0 && credentialTarget is not null)
+        if (password.Length == 0 && credentialTarget is not null && !sameRefused)
         {
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
         }
@@ -6770,6 +7156,25 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             AskIn(PasswordField);
             DisposeRdpTunnel();
             return false;
+        }
+
+        // A gateway with a user of its own needs that one's password: typed, else the saved one, as a proxy does.
+        string gatewayPassword = string.Empty;
+        if (gatewayTarget.Length > 0)
+        {
+            gatewayPassword = GatewayPasswordField.Password.Length > 0 ? GatewayPasswordField.Password
+                : _rdpGatewayLogin is { } typed && string.Equals(typed.Target, gatewayTarget, StringComparison.OrdinalIgnoreCase) ? typed.Password.Reveal()
+                : gatewayRefused ? string.Empty
+                : SavedPasswords.Read(gatewayTarget) ?? string.Empty;
+            if (gatewayPassword.Length == 0 && _connectFromForm)
+            {
+                ShowAdvanced(true);
+                ShowMessage($"enter the password for gateway {session.Rdp.Gateway}", "Warn");
+                ShowConnectScreen();
+                AskIn(GatewayPasswordField);
+                DisposeRdpTunnel();
+                return false;
+            }
         }
 
         bool savePassword = _rdpLoginSave && session.Name.Length > 0 && user.Length > 0;
@@ -6844,7 +7249,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // A sleeping direct host is woken before its login is asked (PLAN.md 3.14).
-        if (jump is null && session.WakeMac.Length > 0)
+        if (session.IsDirect && session.WakeMac.Length > 0)
         {
             ShowConnecting(); // the look whether it is awake takes seconds
             string? awake;
@@ -6865,6 +7270,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
+        // The gateway comes first on the way, so its login is asked first.
+        if (gatewayTarget.Length > 0 && gatewayPassword.Length == 0)
+        {
+            SetConnecting(false);
+            ClearBadge();
+            DisposeRdpTunnel();
+            AskRdpLogin(session, gatewayRefused ? RdpLifecycle.GatewayRefused : null, gateway: true);
+            return false;
+        }
+
         // Without a jump host and without a password there is nothing to
         // contact: ask the target's login before the tab says it is connecting.
         if (jump is null && password.Length == 0)
@@ -6872,7 +7287,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             SetConnecting(false); // the wake step's
             ClearBadge();
             DisposeRdpTunnel();
-            AskRdpLogin(session, message: null);
+            AskRdpLogin(session, sameRefused ? RdpLifecycle.GatewayRefused : null);
             return false;
         }
 
@@ -6887,7 +7302,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             SetBadge("connecting", AccBrush);
             ShowMessage(string.Empty, "Dim");
             SetStatus(
-                jump is null ? $"connecting to {session.Host}" : $"connecting to {session.Host} via {session.Jump}",
+                jump is not null ? $"connecting to {session.Host} via {session.Jump}"
+                    : session.Rdp.Gateway.Length > 0 ? $"connecting to {session.Host} via gateway {session.Rdp.Gateway}"
+                    : $"connecting to {session.Host}",
                 DimBrush);
         }
 
@@ -7220,10 +7637,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
         }
 
+        (string gatewayUser, string gatewayDomain) = gatewayTarget.Length > 0 ? RdpDisplay.SplitUser(session.Rdp.GatewayUser) : (user, domain);
         var connection = new RdpConnection(connectHost, connectPort, user, domain, password, session.Rdp, default)
         {
             CertificateVerified = _rdpCertificatePinned,
             CredSspOnly = credSsp,
+            GatewayUser = gatewayUser,
+            GatewayDomain = gatewayDomain,
+            GatewayPassword = gatewayTarget.Length > 0 ? gatewayPassword : password,
         };
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
@@ -7255,6 +7676,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!FormStays)
         {
             PasswordField.Clear();
+            GatewayPasswordField.Clear();
         }
 
         SetTitleParts(user, session.Host, session.Port);
@@ -7287,7 +7709,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        if (_rdpJumpName.Length == 0 && session.Proxy.Length == 0)
+        if (session.IsDirect)
         {
             _ = CheckRdpRefusalAsync(view, connectHost, connectPort);
         }
@@ -7380,8 +7802,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 status += " · certificate not verified";
             }
 
-            _rdpConnectedStatus = _rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : status;
-            _rdpConnectedBrush = _rdpVia.Length > 0 && !_rdpCertificatePinned ? WarnBrush : DimBrush;
+            string older = _rdpTunnel?.OlderWarning ?? string.Empty; // the jump hosts', the desktop itself has none
+            status += older;
+            string gateway = _rdpSession?.Rdp.Gateway ?? string.Empty;
+            string notSaved = resumed ? string.Empty : SaveRdpGatewayPassword();
+            _rdpConnectedStatus = (_rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : gateway.Length > 0 ? $"{status} · via gateway {gateway}" : status) + notSaved;
+            _rdpConnectedBrush = older.Length > 0 || (_rdpVia.Length > 0 && !_rdpCertificatePinned) || notSaved.Length > 0 ? WarnBrush : DimBrush;
             ShowRdpConnected();
             if (_latencyTimer is not { IsEnabled: true })
             {
@@ -7510,13 +7936,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool waits = _rdpRecorded && _rdpPendingSave is not null;
         string line = waits ? $"{_rdpConnectedStatus} · password not saved yet: the server has not confirmed the logon" : _rdpConnectedStatus;
         Brush brush = waits ? WarnBrush : _rdpConnectedBrush;
+        string full = line + _rdpTunnel?.OlderDetails;
         if (_underPassingWord is not null)
         {
-            _underPassingWord = (line, brush, line); // the word has its few seconds, also when full screen ended with it and the size changes
+            _underPassingWord = (line, brush, full); // the word has its few seconds, also when full screen ended with it and the size changes
             return;
         }
 
-        SetStatus(line, brush);
+        SetStatus(line, brush, full);
     }
 
     private void OnRdpLogonAssumed()
@@ -7568,6 +7995,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // Any refused password asks again, a save ticked or not; the save
         // choice goes on with it (review F061).
         bool askAgain = refused && refusedSession is not null && !_connectFromForm;
+        if (!askAgain)
+        {
+            ForgetRdpGatewayLogin(); // else only the computer's is asked again
+        }
+
+        if (end.Failed && end.Message == RdpLifecycle.GatewayRefused && refusedSession is not null)
+        {
+            _refusedSaved[GatewayLoginTarget(refusedSession)] = SavedPasswords.Writes;
+        }
 
         // The tunnel is the tab's only way to the host. When the control ends
         // the tab because the local tunnel died, its generic network message
@@ -7614,7 +8050,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowStatusLinks(true);
         if (end.Failed && !wasConnected && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
         {
-            StartRdpCauseCheck(ended.Host, ended.Port);
+            // Behind a gateway that one is looked for: the computer need not be reached from here.
+            (string host, int port) = RdpSettings.TryParseGateway(ended.Rdp.Gateway, out string gateway, out int gatewayPort)
+                ? (gateway, gatewayPort) : (ended.Host, ended.Port);
+            StartRdpCauseCheck(host, port);
         }
 
         if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
@@ -8288,66 +8727,88 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UpdatePasswordState(_linkedSession ?? new SavedSession());
     }
 
-    /// <summary>What the last look for the typed proxy's password found.</summary>
-    private bool _proxyPasswordSaved;
-    private int _proxyPasswordLook;
-
     /// <summary>The Credential Manager name of the password of the proxy in the form; null when it has no user.</summary>
     private string? FormProxyTarget() =>
         ProxySetting.TryParse(ProxyField.Text, out ProxySetting? proxy, out _) && proxy is { User.Length: > 0 } ? proxy.CredentialTarget : null;
 
-    private void ProxyField_TextChanged(object sender, TextChangedEventArgs e) => UpdateProxyPasswordState();
+    /// <summary>The same for the gateway in the form (PLAN.md 3.13).</summary>
+    private string? FormGatewayTarget() =>
+        new SavedSession { Rdp = new RdpSettings { Gateway = FormGateway(), GatewayUser = GatewayUserField.Text.Trim() } }.GatewayCredentialTarget is { Length: > 0 } target ? target : null;
 
-    private void ProxyPasswordField_PasswordChanged(object sender, RoutedEventArgs e) => ShowProxyPasswordState();
+    private WayPassword ProxyPasswordRow =>
+        field ??= new WayPassword(ProxyPasswordField, ProxyPasswordHint, ForgetProxyPasswordButton, FormProxyTarget);
+
+    private WayPassword GatewayPasswordRow =>
+        field ??= new WayPassword(GatewayPasswordField, GatewayPasswordHint, ForgetGatewayPasswordButton, FormGatewayTarget);
+
+    private void ProxyField_TextChanged(object sender, TextChangedEventArgs e) => ProxyPasswordRow.Look();
+
+    private void ProxyPasswordField_PasswordChanged(object sender, RoutedEventArgs e) => ProxyPasswordRow.Show();
+
+    private void ForgetProxyPasswordButton_Click(object sender, RoutedEventArgs e) => ForgetWayPassword(ProxyPasswordRow);
+
+    private void GatewayPasswordField_PasswordChanged(object sender, RoutedEventArgs e) => GatewayPasswordRow.Show();
+
+    private void ForgetGatewayPasswordButton_Click(object sender, RoutedEventArgs e) => ForgetWayPassword(GatewayPasswordRow);
+
+    private void ForgetWayPassword(WayPassword row)
+    {
+        try
+        {
+            row.Forget();
+        }
+        catch (Win32Exception ex)
+        {
+            ShowMessage($"the saved password could not be forgotten: {ex.Message}", "Bad");
+        }
+    }
 
     /// <summary>
-    /// Whether a password is saved for the proxy as it stands in the form (PLAN.md 3.8). Asked
+    /// The password row of a proxy or a gateway: whether one is saved for what stands in the form (PLAN.md 3.8). Asked
     /// beside the window's thread, since it is asked at every key typed there; only the last answer counts.
     /// </summary>
-    private async void UpdateProxyPasswordState()
+    private sealed class WayPassword(PasswordBox box, TextBlock hint, Button forget, Func<string?> target)
     {
-        int look = ++_proxyPasswordLook;
-        _proxyPasswordSaved = false; // what was found was for another proxy, or from before
-        ShowProxyPasswordState();
-        if (FormProxyTarget() is not { } target)
-        {
-            return;
-        }
+        private bool _saved;
+        private int _look;
 
-        bool saved = await Task.Run(() => SavedPasswords.Exists(target));
-        if (look == _proxyPasswordLook)
+        public async void Look()
         {
-            _proxyPasswordSaved = saved;
-            ShowProxyPasswordState();
-        }
-    }
-
-    /// <summary>The words in the empty box, for a screen reader the box's help, and Forget.</summary>
-    private void ShowProxyPasswordState()
-    {
-        using SecureString typed = ProxyPasswordField.SecurePassword; // not Password: only its length is asked
-        bool hint = _proxyPasswordSaved && typed.Length == 0;
-        ProxyPasswordHint.Visibility = hint ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetHelpText(ProxyPasswordField, hint ? ProxyPasswordHint.Text : string.Empty); // empty: its tooltip
-        ForgetProxyPasswordButton.Visibility = _proxyPasswordSaved ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void ForgetProxyPasswordButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (FormProxyTarget() is { } target)
-        {
-            try
+            int look = ++_look;
+            _saved = false; // what was found was for another one, or from before
+            Show();
+            if (target() is not { } name)
             {
-                SavedPasswords.Delete(target);
-            }
-            catch (Win32Exception ex)
-            {
-                ShowMessage($"the saved password could not be forgotten: {ex.Message}", "Bad");
                 return;
             }
+
+            bool saved = await Task.Run(() => SavedPasswords.Exists(name));
+            if (look == _look)
+            {
+                _saved = saved;
+                Show();
+            }
         }
 
-        UpdateProxyPasswordState();
+        /// <summary>The words in the empty box, for a screen reader the box's help, and Forget.</summary>
+        public void Show()
+        {
+            using SecureString typed = box.SecurePassword; // not Password: only its length is asked
+            bool shown = _saved && typed.Length == 0;
+            hint.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetHelpText(box, shown ? hint.Text : string.Empty); // empty: its tooltip
+            forget.Visibility = _saved ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public void Forget()
+        {
+            if (target() is { } name)
+            {
+                SavedPasswords.Delete(name);
+            }
+
+            Look();
+        }
     }
 
     private void AskAgainButton_Click(object sender, RoutedEventArgs e)
@@ -8442,7 +8903,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // SCREENS.md 2, 3: Cascadia Mono at 13 px (10 pt) unless the session or
         // the settings say otherwise; colours are the scheme's real ANSI.
         _appliedFont = TerminalFont();
-        _appliedScheme = AppSettings.Current.ColorScheme;
+        _appliedScheme = TerminalScheme;
         terminal.SetTheme(MakeTheme(_appliedScheme), _appliedFont.Family, (short)_appliedFont.Size, ThemeBackground(_appliedScheme));
         TerminalSurface.Background = ThemeBackgroundBrush(_appliedScheme);
         terminal.Connection = _bridge;
@@ -8488,7 +8949,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TerminalNative.SetUrlDetection(terminal, true);
-        TerminalNative.SetKeywords(terminal, KeywordHighlight.Spec(AppSettings.Current));
+        TerminalNative.SetKeywords(terminal, KeywordHighlight.Spec(AppSettings.Current, _appliedScheme));
 
         _terminalHost = FindHwndHost(terminal);
         _terminalHwnd = _terminalHost?.Handle ?? IntPtr.Zero;
@@ -8519,18 +8980,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return _disposed;
     }
 
-    /// <summary>The theme the settings ask for (PLAN.md 6).</summary>
-    internal static TerminalTheme MakeTheme() => MakeTheme(AppSettings.Current.ColorScheme);
-
-    /// <summary>The scheme's background, foreground and ANSI colours 0–15, not design tokens (PLAN.md 6).</summary>
+    /// <summary>The scheme's background, foreground, selection and ANSI colours 0–15, not design tokens (PLAN.md 6).</summary>
     internal static TerminalTheme MakeTheme(ColorScheme scheme)
     {
-        (int background, int foreground, int[] colors) = ColorSchemes.Palette(scheme);
+        (int background, int foreground, int selection, int[] colors) = ColorSchemes.Palette(scheme);
         return new TerminalTheme
         {
             DefaultBackground = Rgb(background),
             DefaultForeground = Rgb(foreground),
-            DefaultSelectionBackground = Rgb(0x264F78),
+            DefaultSelectionBackground = Rgb(selection),
             // Reduced motion: no blinking cursor when Windows animations are off.
             CursorStyle = CursorStyles.ThemeStyle(
                 AppSettings.Current.CursorShape,
@@ -10423,6 +10881,68 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
+    /// The bridge says the title is another one, on the reader thread or at a reset. It says so
+    /// once until <see cref="NextTitle"/> listens again, so titles queue one UI
+    /// item at a time however many come (PLAN.md 6 "Output path").
+    /// </summary>
+    private void OnTitleArrived()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (!_titleTimer.IsEnabled)
+            {
+                TakeTitle();
+            }
+        });
+    }
+
+    /// <summary>Shows the title that is set now, and the next one no sooner than the timer. Not wanted, nothing listens until Settings ask for it.</summary>
+    private void TakeTitle()
+    {
+        if (_disposed || AppSettings.Current.TabTitle != TabTitleMode.NameShellTitle)
+        {
+            _titleTimer.Stop();
+            return;
+        }
+
+        _titleTaken = _bridge.Modes.Title;
+        ShowShellTitle();
+        _titleTimer.Start();
+    }
+
+    private void NextTitle()
+    {
+        if (_bridge.Modes.Title == _titleTaken)
+        {
+            _titleTimer.Stop();
+            _bridge.ListenForTitle();
+            if (_bridge.Modes.Title == _titleTaken) // one that came just before raised nothing
+            {
+                return;
+            }
+        }
+
+        TakeTitle();
+    }
+
+    /// <summary>The shell's title on the pill: only while an SSH shell is connected, never a local program's.</summary>
+    private void ShowShellTitle()
+    {
+        bool wanted = AppSettings.Current.TabTitle == TabTitleMode.NameShellTitle && ShowsActivityMark && !IsLocal;
+        string title = wanted ? TabTitles.Clean(_bridge.Modes.Title) : string.Empty;
+        if (title != _shellTitle)
+        {
+            _shellTitle = title;
+            PillTitleChanged();
+        }
+    }
+
+    /// <summary>
     /// The session's reader thread says a chunk carried an OSC 52 that was
     /// cancelled: the status line says so once per connection (PLAN.md 6).
     /// </summary>
@@ -10504,9 +11024,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>The mark follows connecting, disconnecting and the RDP surface.</summary>
+    /// <summary>The mark, and the shell's title, follow connecting, disconnecting and the RDP surface.</summary>
     private void RefreshActivityMark()
     {
+        ShowShellTitle();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMark)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
@@ -11169,6 +11690,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         string hostKey = string.IsNullOrEmpty(session.HostKeyAlgorithm) ? "host key" : session.HostKeyAlgorithm;
         bool agentForwarded = session.AgentForwarded && AppSettings.Current.AgentForwarding;
         string warnings =
+            session.OlderWarning +
             (session.RefusedEnvironment.Count > 0 ? $" · env not accepted: {string.Join(", ", session.RefusedEnvironment)}" : string.Empty) +
             (session.FailedForwards.Count > 0 ? $" · fwd failed: {string.Join(", ", session.FailedForwards)}" : string.Empty) +
             string.Concat(session.Forwards
@@ -11209,7 +11731,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             .Select(forward => $" · fwd {forward.Forward.Display}: target refused ({forward.Reason})"));
         string full =
             $"{visible} · {session.KeyExchangeAlgorithm} · {session.CipherAlgorithm} · " +
-            $"{hostKey} {session.HostKeyFingerprint}{terminal}{refusalReasons}" +
+            $"{hostKey} {session.HostKeyFingerprint}{session.OlderDetails}{terminal}{refusalReasons}" +
             (_log is not null ? $" · logging to {_log.Path}" : string.Empty);
         Brush brush = warnings.Length > 0 || (session.HasShell && (session.AgentForwardingAsked || _x11Asked is not null)) || _delegationAsked
             ? WarnBrush
@@ -11399,6 +11921,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         });
     }
 
+    private void OlderAlgorithms_Changed(object sender, RoutedEventArgs e)
+    {
+        OlderAlgorithmsNote.Visibility = OlderAlgorithmsCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (OlderAlgorithmsCheck.IsKeyboardFocused)
+        {
+            OlderAlgorithmsNote.BringIntoView(); // ticked by the user, perhaps at the form's lower edge
+        }
+    }
+
     private void ForwardAgent_Changed(object sender, RoutedEventArgs e) => UpdateAgentForwardingState();
 
     private void UpdateAgentForwardingState()
@@ -11485,7 +12016,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 session.MeasureRoundTrip();
             }
-            else if (_rdpView is { } view && _rdpSession is { Proxy.Length: 0 } direct)
+            else if (_rdpView is { } view && _rdpSession is { IsDirect: true } direct)
             {
                 _ = PingRdpAsync(view, direct.Host);
             }
@@ -12121,6 +12652,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         LogCheck.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         SshOnlyAdvancedPanel.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
         SshOnlyNetworkRows.Visibility = rdp ? Visibility.Collapsed : Visibility.Visible;
+        GatewayRows.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
         ApplyAuthVisibility();
         UpdateHostKeyState();
     }

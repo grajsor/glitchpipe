@@ -10,13 +10,13 @@ namespace Ssh.App;
 /// </summary>
 public sealed class LineEditor(Action<string> show)
 {
-    private const string Acc = "\u001b[38;2;110;168;254m";
     private const string Reset = "\u001b[0m";
 
     private readonly List<string> _history = [];
     private readonly StringBuilder _line = new();
     private readonly StringBuilder _pending = new();
     private string _prompt = "> ";
+    private int _promptColour = ColorSchemes.Prompt(ColorScheme.Xterm);
     private int _columns = 80;
     private int _cursor;
     private int _historyIndex;
@@ -32,6 +32,27 @@ public sealed class LineEditor(Action<string> show)
             Draw();
         }
     }
+
+    /// <summary>The prompt's colour, 0xRRGGBB. The lines already entered keep theirs.</summary>
+    public int PromptColour
+    {
+        get => _promptColour;
+        set
+        {
+            if (_promptColour == value)
+            {
+                return;
+            }
+
+            _promptColour = value;
+            if (!_busy)
+            {
+                Draw(); // a command that runs has no prompt, and perhaps half a line of its own there
+            }
+        }
+    }
+
+    private string Acc => $"\u001b[38;2;{_promptColour >> 16};{(_promptColour >> 8) & 0xFF};{_promptColour & 0xFF}m";
 
     public int Columns
     {

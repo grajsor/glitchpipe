@@ -207,6 +207,16 @@ public partial class FilePane : UserControl
     {
         string name = Side is LocalFiles ? "this PC" : Side is RemoteFiles remote ? remote.Name : RemoteName;
         SideText.Text = name;
+        string command = (Side as RemoteFiles)?.Command ?? string.Empty;
+        string mark = FilesCommand.MarkOf(command);
+        SideMark.Text = mark;
+        SideMark.ToolTip = command.Length > 0 ? FileWords.Visible(command) : null;
+        SideMark.Visibility = mark.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (mark.Length > 0)
+        {
+            name += " " + mark; // for the names a screen reader says
+        }
+
         AutomationProperties.SetName(SideLabel, $"side: {name}");
         AutomationProperties.SetName(List, $"files on {name}");
         AutomationProperties.SetName(PathField, $"path on {name}");
@@ -1544,17 +1554,17 @@ public partial class FilePane : UserControl
     private void RowMenu_Opened(object sender, RoutedEventArgs e)
     {
         Activated?.Invoke(this);
-        if (sender is not ContextMenu menu)
-        {
-            return;
-        }
+        FillRowMenu();
+        SayWhatFor(Side is LocalFiles && Folder.Length == 0 ? [] : Selected);
+    }
 
+    private void FillRowMenu()
+    {
         bool drives = Side is LocalFiles && Folder.Length == 0;
         bool selected = !drives && Selected.Count > 0;
         _menuRow = !drives && Selected is [var only] ? only : null;
-        SayWhatFor(drives ? [] : Selected);
         KeyMap keys = AppSettings.Current.KeyMap;
-        foreach (object entry in menu.Items)
+        foreach (object entry in RowMenu.Items)
         {
             if (entry is MenuItem item)
             {
@@ -1571,6 +1581,11 @@ public partial class FilePane : UserControl
                         KeyCommand.FileNewFolder or KeyCommand.FileNewFile => !drives,
                         _ => item.IsEnabled,
                     };
+                    item.ToolTip = item.IsEnabled ? null
+                        : drives ? "not among the drives"
+                        : !selected ? "nothing selected"
+                        : command == KeyCommand.FilePermissions ? "on the server's side"
+                        : "for one file";
                 }
             }
         }

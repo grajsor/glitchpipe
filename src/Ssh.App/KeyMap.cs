@@ -6,6 +6,7 @@ namespace Ssh.App;
 public enum KeyCommand
 {
     Sessions,
+    SearchCommands,
     NewTab,
     NewWindow,
     CloseTab,
@@ -101,6 +102,7 @@ public static class KeyCommands
     private static readonly KeyCommandInfo[] List =
     [
         new(KeyCommand.Sessions, KeyPlace.Everywhere, "sessions", "sessions", new(ModifierKeys.Shift, Key.Tab)),
+        new(KeyCommand.SearchCommands, KeyPlace.Everywhere, "searchCommands", "search commands", new(ModifierKeys.Control | ModifierKeys.Shift, Key.P)),
         new(KeyCommand.NewTab, KeyPlace.Everywhere, "newTab", "new tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.T)),
         new(KeyCommand.NewWindow, KeyPlace.Everywhere, "newWindow", "new window", new(ModifierKeys.Control | ModifierKeys.Shift, Key.N)),
         new(KeyCommand.CloseTab, KeyPlace.Everywhere, "closeTab", "close tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.W)),

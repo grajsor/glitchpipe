@@ -144,8 +144,8 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | High contrast maps every token to one of Windows' five system colours | `ThemeTests.High_contrast_maps_every_token_to_a_system_colour` |
 | A press anywhere on a closed list opens it, not only on the chevron; an editable list keeps its text for typing and opens from the chevron | `ThemeTests.A_press_anywhere_on_a_closed_list_opens_it` |
 | The window's one `≡` tab menu acts on the active tab: Duplicate duplicates it, Close closes it, and Enter/Escape work the keyboard | `The_tab_menu_acts_on_the_active_tab` |
-| The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All, Mark Text and Reset Screen and Scrollback on a terminal, the tab items and About on an RDP tab, no tab items with no tab (Layouts, Sessions, New Window, Settings…, About, Exit); 5 separators on a connected tab; About opens a box (maker, version, build's local date and time, exe, runtime, running time), Escape closes it | `The_tab_menu_shows_only_what_applies` |
-| A pill's menu key opens the tab menu's part for that tab (Copy to Layouts, 3 separators; Sessions, New Window, Settings…, About and Exit are in ≡ only); Duplicate Tab acts on the pill's tab without switching to it, Forwards… makes it active and shows its forwards | `The_pill_menu_is_the_tab_menu_and_selects_all` |
+| The tab menu shows only what applies: Paste and Forwards… on a connected SSH tab, Copy with a selection, Select All, Mark Text and Reset Screen and Scrollback on a terminal, the tab items and About on an RDP tab, no tab items with no tab (Layouts, Sessions, Search Commands…, New Window, Settings…, About, Exit); 5 separators on a connected tab; About opens a box (maker, version, build's local date and time, exe, runtime, running time), Escape closes it | `The_tab_menu_shows_only_what_applies` |
+| A pill's menu key opens the tab menu's part for that tab (Copy to Layouts, 3 separators; Sessions, Search Commands…, New Window, Settings…, About and Exit are in ≡ only); Duplicate Tab acts on the pill's tab without switching to it, Forwards… makes it active and shows its forwards | `The_pill_menu_is_the_tab_menu_and_selects_all` |
 | The Forwards card closes when the keyboard switches tabs (Ctrl+Tab), so it never acts on a tab the user is not looking at | `Forwards_warn_refuse_and_the_card_follows_the_tab` |
 | The Forwards card updates a row in place: with that row's Remove focused, the row turning `target refused` keeps the keyboard on the same Remove. Remove disables itself while its removal runs (code only: UI Automation cannot order two clicks against it) | `Forwards_warn_refuse_and_the_card_follows_the_tab` |
 | A saved session whose `forwards` holds a line twice shows two rows in the card (one `listening`, one `failed: …`), and the card still adds and closes after a refresh carrying the pair | `Saved_forwards_are_listed_and_saved_exactly` |
@@ -585,6 +585,7 @@ one waits until the release is signed.
       (Windows Firewall asks), `L 8080:…` does not.
 - [ ] **X11 for real:** with VcXsrv (access control off) or X410 running,
       `X11 display` `localhost:0` and `xeyes` on the server opens a window here.
+- [ ] **`ssh://` links with Windows itself** (PLAN.md 3.17; the tests do not touch the registry): tick `open ssh:// links with GlitchPipe`, Apply, `Choose in Windows…` opens Windows' page at GlitchPipe; choose it there, and back in Settings the line says `Windows opens them here`. A click on an `ssh://` link in a browser asks in the card, with the app running and with it closed; a link with a password is refused. Unticked and OK, a click no longer opens the app.
 - [ ] **Browse…** for a key opens Windows' file dialog in the key folder (that the chosen file lands in the key list is tested).
 - [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
       and import; the preview matches `ssh -G`.
@@ -609,7 +610,7 @@ one waits until the release is signed.
       pill back; after a drop `Alt+1` picks the new first tab. A 3 px move is
       a click (the tab is selected and the order unchanged), and a press on
       the pill's × that moves closes nothing.
-- [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, repeats while the pointer stays; leaving, pressing or dragging the pill stops it at once and restores the `…`; a title that fits never moves; it still scrolls after the tab is dragged to a new place and with animation effects off (as in a Remote Desktop session); the pill has no tooltip.
+- [ ] **A truncated tab title's hover scroll:** after 0.7 s it runs left at 60 px/s to the end, pauses 1 s, runs back, pauses, repeats while the pointer stays; leaving, pressing or dragging the pill stops it at once and restores the `…`; a title that fits never moves; it still scrolls after the tab is dragged to a new place and with animation effects off (as in a Remote Desktop session); the pill has no tooltip, except with `name, shell title` while it shows a shell's title.
 - [ ] **Window chrome:** snap (`Win+Left/Right`), the system menu
       (`Alt+Space`), `Alt+F4` with connected tabs asks.
 
@@ -682,7 +683,7 @@ one waits until the release is signed.
 - [ ] **Zoom keys while the terminal has focus:** `Ctrl` with numpad `+`/`-`
       and with the main-row plus/minus grow and shrink the font a point at a
       time (the shell sees nothing); `Ctrl+0` goes back to the tab's size.
-- [ ] **A colour scheme change:** Settings → `terminal colours` + OK repaints a connected terminal tab and a file tab's command line at once, without reconnecting; the 16-swatch strip shows the palette before Save.
+- [ ] **A colour scheme change:** Settings → `terminal colours` + OK repaints a connected terminal tab and a file tab's command line at once, without reconnecting; the 16-swatch strip shows the palette before Save. A session with `terminal colours` of its own keeps them, and Save in its form repaints all its open tabs.
 - [ ] **`beep` (or `flash and beep`) in Settings:** a bell sounds a short generated tone, not a Windows sound; `off` does neither flash nor tone; the tone follows `tone` and `length`, and `Play` sounds them before saving.
 
 #### Local tabs

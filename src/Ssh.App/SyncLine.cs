@@ -26,8 +26,8 @@ internal enum SyncChoice
     Leave,
 }
 
-/// <summary>One of the two folders, and what its side is called: <c>this PC</c>, the host, or <c>the left side</c>.</summary>
-internal sealed record SyncSide(bool Local, string Folder, string Name);
+/// <summary>One of the two folders, and what its side is called: <c>this PC</c>, the host, or <c>the left side</c>; <c>As</c> is what the question adds, <c> as root</c>.</summary>
+internal sealed record SyncSide(bool Local, string Folder, string Name, string As = "");
 
 /// <summary>A line's half: what is there, or where it would go.</summary>
 /// <param name="Folder">The folder it is in or is written to, as that side spells it.</param>

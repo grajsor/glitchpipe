@@ -25,7 +25,7 @@ commands after login, port forwarding, a proxy, a jump host, agent and X11
 forwarding, Kerberos delegation, terminal type and font, a session log and
 wake-on-LAN; RDP sessions, directly or through an SSH jump host; a file tab on
 an SSH tab's own connection; local programs in tabs (3.15); input sent to
-several tabs; the session drawer with its folders; the Settings dialog for the
+several tabs; the session drawer with its folders; `ssh://` links (3.17); the Settings dialog for the
 defaults and the look.
 
 **Not in the app:** host certificates
@@ -97,6 +97,24 @@ a change to this table first.
 | MAC | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com` (only for a non-AEAD cipher; none is allowed) |
 | Compression | `none`; a connection that asks for compression (3.4): `zlib@openssh.com`, then `none` |
 | User key | ed25519, ecdsa, rsa (signed with `rsa-sha2-*`), and their OpenSSH certificates (`ssh-ed25519-cert-v01@openssh.com`, `ecdsa-sha2-nistp256/384/521-cert-v01@openssh.com`, `rsa-sha2-512/256-cert-v01@openssh.com`) first. Never `ssh-rsa` or `ssh-rsa-cert-v01@openssh.com` (SHA-1), which SSH.NET would offer too |
+
+**Older algorithms, for a session that allows them** (`allow older algorithms`, 3.4; off by default).
+Old network devices often have nothing of the table. These are offered behind it, in this order:
+
+| Kind | Also offered |
+|---|---|
+| Key exchange | `diffie-hellman-group16-sha512`, `diffie-hellman-group18-sha512`, `diffie-hellman-group-exchange-sha256`, `diffie-hellman-group14-sha256` |
+| Cipher | `aes256-ctr`, `aes192-ctr`, `aes128-ctr` |
+| MAC | `hmac-sha2-512`, `hmac-sha2-256`, for one of these ciphers |
+
+- All of them are unbroken. Nothing with SHA-1, MD5 or CBC is ever offered, nor an `ssh-rsa` or DSA key: the
+  lists for host keys and user keys are the same for every session.
+- The client's order decides, for each kind by itself, so a server that has something of the first table gets that,
+  and allowing the older ones weakens nothing there.
+- In the group exchange the server chooses the group: one with fewer than 2048 or more than 8192 bits is refused
+  before the client sends its value (`the server's key exchange group has 1024 bits, not the 2048 to 8192 asked for`).
+- Somebody in between can strike names from the lists, which are sent in the clear, but the server signs both lists
+  with its host key: he can stop a connect; to weaken it he would need that key.
 
 ### 2.3 Authentication
 
@@ -314,9 +332,9 @@ commit, with `external/sshnet/fkshh.patch`: Kerberos (`IGssapiContext`,
 forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent-req@openssh.com` request, and server-opened
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
-channel, window, forward, bcrypt, password and keepalive changes the app relies
+channel, window, forward, bcrypt, password, keepalive and key exchange changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.38`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.39`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -326,7 +344,8 @@ patch is written to be offered upstream; what upstream takes leaves it.
   Manager, one generic credential per target named `ssh:user@host[:port]`,
   for this Windows user (DPAPI). A proxy's password likewise, as
   `ssh:proxy:user@host:port`, and an RDP session's as `ssh:rdp:user@host:port`,
-  with ` via jump:port` after it behind a jump host (3.13). Never in `sessions.json`, `recent.json`, a
+  with ` via jump:port` after it behind a jump host and ` via gateway gw:port` behind an RD Gateway, whose
+  own is `ssh:gateway:user@gw:port` (3.13). Never in `sessions.json`, `recent.json`, a
   log, a message, an accessible name or the clipboard.
 - Every export (4.4) is encrypted whole under a passphrase; a profile export
   never carries known_hosts, key files or the agent's keys (the user).
@@ -391,11 +410,12 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
 - **The form:** every option of the connection, in section cards (SCREENS.md
   7.3), one label column: `connection` (protocol, host with its port, user with `if empty` on the same row),
   `authentication` (method, password with `save password`, key with `Browse…`), `terminal` (type, font
-  and size; an SSH session), `rdp` (its seven settings, 3.13; an RDP session),
+  and size, terminal colours; an SSH session), `rdp` (its seven settings, 3.13; an RDP session),
   `saved session` (name, folder, colour, `connect at startup`, `open in its own window`, `log to file`); then
-  `Show Advanced` (3.4, 3.5: `network` with the jump host and the wake rows;
+  `Show Advanced` (3.4, 3.5: `network` with the jump host, for an RDP session the gateway (3.13), and the wake rows;
   `forwarding`, the session's forwards as a list under `ports` with `Edit
-  Forwards…`; `environment`; `after login`; `saved commands`), `Connect`,
+  Forwards…`; `environment`; `after login`; `files`, the command that serves
+  them; `saved commands`), `Connect`,
   `Save`, `Save & Connect`, and the message line. Rows that do not apply to
   the method are hidden.
 - **The key field:** `default`, the `~/.ssh/id_*` files, every key a saved
@@ -437,6 +457,7 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   with one `-` is no option, and after `--` no word is. A typed target
   connects as the form would (same host-key question and auth default) and has no
   saved-session name; a password saved for that target is used (2.4). `--size` and `--screenshot` work.
+  After `--link` the rest of the line is one `ssh://` link (3.17), whatever it looks like.
 - **Connect** uses the form as it stands; unsaved edits are a one-off. A tab
   connected to another host or port than its session's is titled as a typed
   target, without the session's colour, until it connects to the session's own
@@ -453,15 +474,15 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   the app itself put into the form (a user typed in the terminal, the method
   after a refused key, the tab's own forwards) is not a change, until the user
   sets that field by hand, to the same value too. What belongs
-  together goes together: host and port, method and key, user and `ask`, proxy
-  and jump host, agent forwarding and
+  together goes together: host and port, method and key, user and `ask`, proxy,
+  jump host and gateway, agent forwarding and
   its keys, the RDP settings; and when the protocol was changed, here or in the
   file, the whole form is written. A rename is followed everywhere the
   session is used: the sessions and open tabs that have it as their jump host
   (3.9), its own window's place (7.2), the saved layouts (4.5), and its own open
   tabs, whose pills, forms and records take the new name. `save password`
   ticked with a typed password saves it, together with the host, port, user and
-  method (for a remote desktop the jump host too) the form shows, whoever put them there; taking the tick away forgets it (for
+  method (for a remote desktop the jump host and the gateway too) the form shows, whoever put them there; taking the tick away forgets it (for
   every session with that target, as `Forget Saved Password` does); ticked and
   empty keeps it. A box that was not ticked when the form opened, and was left
   so, forgets nothing. The box and the state under it are looked up each time
@@ -489,8 +510,9 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
 - **On a connected tab:** the tab menu's `Edit Session…` opens the form again
   for the tab's own session (on an SSH or RDP tab; not on a tab that is still
   making its first connection; a local tab's opens the `local program` box,
-  3.15). `Save` there saves and says ` · the font changes now, the rest at the
-  next connect` (a remote desktop has no font: ` · in use at the next connect`). With the protocol
+  3.15). `Save` there saves and says ` · the font and colours change now, the rest at the
+  next connect` (with another files command ` · the font, colours and the files command change now, the rest at the
+  next connect`; a remote desktop has neither: ` · in use at the next connect`). With the protocol
   changed the tab stays what it is connected as until then, its menu and its end too; `Connect` or `Save & Connect` asks
   `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
   default) instead of dropping the live connection. Cancel keeps the form and
@@ -502,7 +524,8 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   was typed, and keeps the keyboard. A changed host key at that reconnect closes
   it, and what was only typed there is dropped: **Replace** connects with what the
   tab had.
-- **After a failure:** Connect's failures keep the dialog; a field that is
+- **After a failure:** Connect's failures keep the dialog, and Cancel then puts back the form and the
+  terminal's font and colours as they were before; a field that is
   waiting for an answer keeps the keyboard, otherwise `Connect` has it, so
   Enter tries again. A refused password is selected, so typing replaces it; a key
   picked after `key is encrypted` is the one used. Save & Connect's failure is the tab's: `failed`, the
@@ -557,7 +580,7 @@ The user is saved as typed, so an empty one stays empty. A saved password
 needs a user: saving one for an asking session without a user says
 `a saved password needs a user`.
 
-### 3.3 Terminal type and font
+### 3.3 Terminal type, font and colours
 
 The terminal is always the Windows Terminal control; the type is what the
 server is told (`TERM`):
@@ -578,6 +601,14 @@ and a size of 6–36 pt or empty (the default). A new default reaches every
 connected tab without a font of its own at once. A connected tab can be
 zoomed on top of that (6).
 
+**Terminal colours:** `default (xterm)`, which follows Settings' scheme (5) and names
+it, or a scheme of the session's own (6), which a change in Settings leaves alone. Each
+entry of the list shows its scheme's background and six colours beside the name. The
+words highlighted (6) and the command line of the session's file tab (7.1) have the
+same scheme; a Duplicate takes the original's. Saved here or in the drawer, other colours
+reach every open tab of the session at once; a tab whose form has others, not saved,
+keeps those in the form. A local tab always has Settings'.
+
 ### 3.4 Advanced options
 
 `Show Advanced` in the form opens these; a session that uses one opens with
@@ -587,8 +618,10 @@ them shown. Empty or `default` means Settings' value (5).
 |---|---|
 | keepalive | seconds between keepalives, 0 off, up to 3600; default 30; three unanswered are a loss (3.7) |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
+| allow older algorithms | a box, the last row of `network`, off by default: the older algorithms of 2.2 for this session's own connection; under it, while it is ticked, `used only when the server has nothing newer` |
 | environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides. Once the server has given the terminal, they, agent and X11 forwarding and the shell are asked for together and the answers read afterwards, so on a slow line they cost one round trip in all |
 | commands after login | up to 10 lines of 200 characters, typed into the shell in order, each with Enter, the first 200 ms after its first output (or after 2 s), the others 200 ms apart; again for every new shell of the session |
+| files command | the command that serves the session's files (7.1) in place of the server's own SFTP, such as `sudo /usr/lib/openssh/sftp-server`; one line of up to 200 characters without control characters, run on the server by the account's shell and never typed into the terminal; it must not ask for a password, as nobody can answer it there. Empty is the server's own. The field's list has the usual places on Debian and Ubuntu, Red Hat and Fedora, and Arch. SSH sessions only |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
 | jump host | section 3.9 |
@@ -598,7 +631,9 @@ them shown. Empty or `default` means Settings' value (5).
 | delegate kerberos ticket | section 3.12 |
 
 The status line shows `zlib` when it was negotiated and names refused
-variables (`env not accepted: …`, in `Warn`).
+variables (`env not accepted: …`, in `Warn`). While the connection uses one of the older
+algorithms of 2.2 the line warns with ` · older algorithms`, in `Warn`, and its tooltip names
+them (`older: aes256-ctr, hmac-sha2-256`); with the box ticked and a server that knows better it says nothing.
 
 ### 3.5 Port forwarding
 
@@ -785,7 +820,7 @@ host asks in the tab's RDP dialog, which opens when that tab is shown. With
 no startup session, the launcher drawer opens when saved
 sessions exist or cannot be read (else the connection dialog over the empty state). **With
 positional targets on the command line, the startup sessions are skipped**
-(3.1), as with `--new` and `--drawer` (7).
+(3.1), as with `--new` and `--drawer` (7) and a link (3.17).
 
 **At most eight logins at a time at one server** (host and port; the user, 2026-12-26). OpenSSH drops connections at random
 once ten have not logged in yet (`MaxStartups 10:30:100`), so with more tabs some ended as failed. It holds for every
@@ -869,9 +904,9 @@ the tabs it recorded last are what the next start opens, instead of its own. Whe
 At a start, an own record goes to the Recycle Bin when its exe is gone from a fixed drive of the PC that wrote it and it was not written
 for 30 days; one of an exe on a stick or a share stays, since that may only be away.
 
-**Nothing in the record is lost before it is opened.** A start with a target, `--new` or `--drawer` skips the startup
+**Nothing in the record is lost before it is opened.** A start with a target, `--new`, `--drawer` or a link skips the startup
 sessions, not the last tabs: they come back too, to the right of the target's tab, which keeps the keyboard, or under
-the form or the drawer; a tab that the target opened already is left out, a target with a window of its own opens beside
+the form, the drawer or the link's card; a tab that the target opened already is left out, a target with a window of its own opens beside
 theirs, and all tabs are there before the first one connects. Until the recorded tabs are
 open (a notice is still up, the crash notice is not answered, or the saved sessions cannot be read) they stay in
 `tabs.json` behind the windows that are open. When the saved sessions cannot be read at the start (4.1), no recorded
@@ -1034,7 +1069,9 @@ target, never the tunnel's `127.0.0.1` port.
   through that to `far`. Each hop is its own saved session: its target, user
   and auth, its own host-key check under its own name and port, and its own
   questions, asked nearest first. A hop's proxy and advanced options are not
-  used; the proxy setting applies to the first connection only. At most four
+  used, but for `allow older algorithms`: it counts for the session it is set in, so an
+  old jump host needs it in its own session, and neither that nor the target's changes
+  what the other connections of the chain offer. The proxy setting applies to the first connection only. At most four
   jump hosts in a chain: a fifth is refused at open with `jump hosts: at
   most 4 in a chain (far → d → c → b → a → …)`. A loop is refused at open
   with `jump hosts loop: far → mid → near → far`. The status line names the
@@ -1066,7 +1103,9 @@ target, never the tunnel's `127.0.0.1` port.
 - **Messages name the hop:** `jump host hop: authentication failed: …` (not
   retried; the form keeps the target's method), `jump host hop could not reach db:22: …` with the jump host's own
   reason, `connect failed: Connection refused` (retried, like an
-  unreachable server; not when it is `administratively prohibited`). In a chain the one
+  unreachable server; not when it is `administratively prohibited`). One that needs older algorithms (3.16)
+  says `jump host hop: the server needs older algorithms · allow them in its session · …`; the target's form then
+  opens as usual, not at its own box, which would not help. In a chain the one
   that could not go on is named with the ones before it: `jump host near could not reach
   mid:22: …`. A target that was reached and hung up keeps its own message (3.16).
 - **Cancel while it connects:** Cancel (and Escape in the tab) ends the
@@ -1075,7 +1114,8 @@ target, never the tunnel's `127.0.0.1` port.
   says `jump host hop is not a saved session`. Renaming a jump host's session
   renames it in the sessions that use it; deleting it asks
   `delete hop? inner uses it as jump host` (or `N sessions use it`).
-- The status line shows `via jump hop`. A lost jump connection loses the
+- The status line shows `via jump hop`, and ` · older algorithms to hop` in `Warn` while the jump host's own
+  connection uses them (` · older algorithms, also to hop` when the target's does too), for a remote desktop as well. A lost jump connection loses the
   target too, and reconnect dials both again.
 
 ### 3.10 Agent forwarding
@@ -1318,7 +1358,7 @@ without reconnecting the jump); cancelling the target's login closes it.
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
   `{clipboard, drives, printers, smartCards, audio: here|remote|off, keys:
-  here|remote|fullScreen, leaveKeys}`. The defaults follow `mstsc` (clipboard and
+  here|remote|fullScreen, leaveKeys, gateway, gatewayUser}`. The defaults follow `mstsc` (clipboard and
   printers on, drives and smart cards off, audio here, keys **remote**).
   `leaveKeys` (off; the form's `leave with Ctrl+Alt+arrows`) gives a key that leaves
   the remote desktop (Keyboard, below); it is in the file only when it is on.
@@ -1356,7 +1396,7 @@ without reconnecting the jump); cancelling the target's login closes it.
   that can read the sessions (`JumpHostsNamed` in `window.json`), when every saved
   session with that user, host and port goes the same way; when they go several
   ways nobody can tell whose it is, and it is removed, unless one of them has no
-  jump host and keeps it. It is saved from the form's `save password` and carried by the
+  jump host and keeps it. Behind an RD Gateway it ends in ` via gateway gw:port` for the same reason. It is saved from the form's `save password` and carried by the
   export file's `secrets`. It is handed to the control in memory and cleared
   from the form after the connect. Only a linked saved session's password is
   used: an unsaved form asks for the password even when a credential exists
@@ -1434,7 +1474,7 @@ without reconnecting the jump); cancelling the target's login closes it.
   516), because the control went on trying a refused port by itself for about
   17 s; a server that answers is never checked, and a check that times out
   leaves the end to the control. A direct RDP tab that fails to connect checks
-  the port (5 s, as for SSH): the card's first line is that check's result
+  the port (5 s, as for SSH; with a gateway the gateway's, never the computer's): the card's first line is that check's result
   (`connection refused by …`, `timed out connecting to …`, `network unreachable
   for …`). Below it is Windows' text, cut after its numbered list, each item on
   a line of its own, with each number in white and its `)` in light blue. The app's own
@@ -1660,6 +1700,39 @@ combinations to the remote desktop itself while its tab is full screen (above).
   login (CredSSP) this time · not connecting`. The control's own reconnects (an auto-reconnect, a
   resize by reconnecting) go through the same tunnel with no new probe: the
   probe before the connect is the check.
+- **Through an RD Gateway:** `gateway` in the form, `host` or `host:port` (443 when it has none), with
+  `gateway user` and `gateway password` under it once it is typed. A jump host and a gateway exclude each
+  other (`a remote desktop goes through a jump host or a gateway, not both`): with a jump host chosen the row says
+  `not with a jump host`, and what was typed there is not used.
+  - **Always through it,** never "only when the computer is not reached without it": nothing here dials, pings or
+    wakes the computer itself while a gateway is set. What a failed connect checks is the gateway's port.
+  - **Its login:** `gateway user` is `user`, `DOMAIN\user` or `user@domain`. Empty: the gateway gets the
+    computer's own login. With one it needs that user's password: typed in the form, else the saved one, else
+    asked. In the form the box takes the keyboard (`enter the password for gateway gw.example.com`); in a tab the
+    `rdp login` dialog asks for it first, `gateway gw.example.com · for pc-07.example.com`, then for the computer's.
+  - **Its password** is saved as a proxy's is (3.8): by the form's `Save` when typed, as
+    `ssh:gateway:user@gw:port`, shared by every session with that gateway and user, forgotten when no saved session
+    uses it, with the same `saved · leave empty to use it` and `Forget`. One typed in the dialog with
+    `save password` is saved once the gateway let the connection through with it; when it is not, the connected line ends
+    with ` · gateway password not saved: …`, for one that the gateway refused `the gateway refused it`.
+  - **Certificates:** Windows checks the gateway's, before any login goes to it. The control has no
+    setting to accept one that this PC does not trust: the tab ends `failed` in Windows' words. The computer's own
+    certificate is checked as without a gateway, under its real name, with `AuthenticationLevel` 2.
+  - **A gateway that refuses the login:** the control then opens Windows' own login window, whatever
+    `AllowPromptingForCredentials` says: that is about the computer only, and no other setting of the control
+    or answer to its events stops it (measured). What is typed there is Windows', and not saved by the app. Its Cancel ends the
+    tab `failed` with `the gateway refused the login`. The tab's next connect asks for the gateway's password
+    anew instead of sending the saved one again, also when a login typed in that window let the connection through. With
+    `gateway user` empty the refused login is the computer's: after the Cancel the next connect asks for that one, with
+    `the gateway refused the login` in the dialog.
+  - The status line says `connecting to pc-07.example.com via gateway gw.example.com` and, connected,
+    ` · via gateway gw.example.com`.
+  - **Measured** against listeners on 127.0.0.1 (mstscax 10.0.26100.8875, 2026-12-27): a closed port ends with reason 50331656
+    after 2.6 s, an unknown name after 0.5 s, a gateway that never answers after 32 s; an untrusted certificate with
+    50331653 after 0.6 s, with nothing sent; a refused login (401 after the NTLM login, or 403) opens the login window, and its
+    Cancel is 50331677, for which Windows has no words (the refusals and the silence were seen in a trial program that took the
+    listener's own certificate for a good one). In none of them was the computer dialled. Not yet
+    tried with a real gateway: a login that succeeds, a second factor, reconnects and resizes through it.
 - **A server that sends its users on** to another computer (a farm with a
   connection broker) gives the control that computer's address, and the control
   dials it from this PC: a jump host's tunnel leads to one computer only.
@@ -1669,7 +1742,7 @@ combinations to the remote desktop itself while its tab is full screen (above).
 A saved session may carry a wake MAC — typed as `aa:bb:cc:dd:ee:ff` (`:` or
 `-` separators, or twelve hex digits; saved lower-case with colons), or filled
 by **Look Up** from Windows' ARP table while the host is awake — and a wake
-wait (5–600 s, 60 when empty). Connecting a direct session (no jump host, no
+wait (5–600 s, 60 when empty). Connecting a direct session (no jump host, gateway or
 proxy) whose port does not answer wakes the host: the tab shows
 `waking <host>…`, sends the magic packet, then counts down
 `waking <host> · <n> s left`, once a second, while it waits for the port
@@ -1780,6 +1853,12 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   A server that says goodbye with a reason: `the server closed the connection: <its
   words>`, at most 120 characters. When the server's list of algorithms has old ones
   (SHA-1, MD5, CBC, `ssh-rsa` and the like), the message ends in ` · too old for this app`.
+- **A server that needs older algorithms** (2.2), when allowing them in the session would connect:
+  `the server needs older algorithms · allow them in the session · it offers only
+  diffie-hellman-group14-sha256`. `Edit Session…` then opens the form at `allow older algorithms`, which has the
+  keyboard and is not ticked, with the message under the buttons; a Connect in an open form ends there too. When it
+  would not help, the message names the kind that would still have nothing in common (`no common host key: server
+  offers only ssh-rsa · too old for this app`) and leads nowhere.
 - **An account without a shell** (one that may only transfer files): when the login
   went through and the server refuses the terminal or the shell, or closes their channel
   in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
@@ -1806,6 +1885,42 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   ending like `exit` (3.7): status 0, a later end, one after something was sent, a
   connection that ends with it. A line that is lost before the server has closed the
   shell is a loss, whatever status came before it.
+
+### 3.17 `ssh://` links
+
+A click on `ssh://alice@web-01.example.com:2222` in a browser or a wiki opens the app (the user, 2026-12-27). Off by
+default: `open ssh:// links with GlitchPipe` in Settings, Connections. Any web page can offer such a link, so nothing in one is trusted.
+
+- **What a link may hold:** a user, a host and a port, the user and the port may be missing. The user is at most 64 and the
+  host at most 253 letters, digits, `.`, `_` and `-` (in the user `+` too), plain ASCII, neither beginning with `-`; or the
+  host is an IPv6 address in brackets. Nothing is decoded, so a `%` is refused like any other character. A single `/`
+  behind the host is allowed, as some programs put it there. Everything else opens nothing and says why in a card with `OK`:
+  `the link holds a password · not opened`, or `the link holds more than user, host and port · not opened`. So a link
+  never brings a password, a command, a key file or a setting.
+- **The question:** `a link wants to connect to alice@web-01.example.com, port 2222` (22 is not named) in the question card, with `Connect` and
+  `Cancel`, the default. Before `Connect` nothing of the link is looked up or connected. It is a question the app asks by itself,
+  which typing does not answer (7), but it shows also over a drawer or card that has the keyboard; behind a modal dialog it
+  waits. There is one at a time in the whole app: while a card about a link stands or waits, links that come are dropped, and the window with that card comes forward.
+- **A saved session's link:** when exactly one saved SSH session has this user (its case too), host and port, `Connect` opens that session as its name
+  on the command line does (3.1), with its key, colour and commands after login, and the card names it: `a link wants to open web-01 (alice@web-01.example.com)`.
+  Two such sessions are none. A session's name is no link. If the session was changed while the card stood and
+  is no longer that user, host and port, the link connects without it.
+- **Without a user** the terminal asks for it (`Username:`), as for a session set to ask. Then all is as for a typed target (3.1): the host key's question, the login, a
+  password saved for the target.
+- **The command line** Windows starts is `"<exe>" --link "<link>"`. Everything after `--link` is the link's: a quote or a
+  space that makes several words of it makes it a refused link, never a switch or a target, neither in this copy nor in the running one it is handed to (7).
+  When a link starts the app, startup sessions, the drawer and the connection dialog stay away. The last tabs come back and connect as with `--new` (3.6),
+  before the card is answered. `Cancel` leaves the window as it is then, empty without such tabs.
+- **The registry:** this is all that the app itself writes there, for this user only, when the box was ticked and OK or Apply is pressed:
+  the key `HKCU\Software\Classes\GlitchPipe.ssh` (name, `URL Protocol`, icon and the command), the key `HKCU\Software\GlitchPipe\Capabilities`
+  (name, description, `UrlAssociations`: `ssh`) and the value `GlitchPipe` in `HKCU\Software\RegisteredApplications`; Windows is then told that associations changed.
+  Unticked and OK, exactly these go, and `HKCU\Software\GlitchPipe` with them when nothing else is in it. `Classes\ssh` and Windows' record of the user's choice are never written.
+  The registry is also the only place that knows: `settings.json` has no line for it and an export does not carry it. `Defaults` unticks the box.
+  An exe in a folder with a `%` in its name is refused: `a folder with a % in its name cannot be used for links · move the app`.
+- **Windows decides:** an app can only offer itself, and the user chooses it on Windows' page. The card says how it stands: `Windows does not open them here yet` with
+  `Choose in Windows…`, which opens that page (`ms-settings:defaultapps?registeredAppUser=GlitchPipe`), `Windows opens them here`, or, when another copy of the app
+  has them, `they open <its exe>` beside an empty box; ticking it moves them here. It is read again when the dialog comes back to the front.
+  An update keeps the exe's path and changes nothing. An exe that was moved shows its old path there until the box is ticked again: nothing is written at a start.
 
 ## 4. Saved sessions
 
@@ -1869,6 +1984,7 @@ read: <error>`); Use Backup still works.
 | `keyPath` | for `key`: empty is `default`, else a path of at most 1024 characters as typed (`~` expanded at connect time). Empty for the others |
 | `terminal` | a value of 3.3; missing is `xterm-256color` |
 | `font`, `fontSize` | empty / 0 is Settings'; else a family name and 6–36 |
+| `terminalColours` | a scheme's word as in `colorScheme` (5), for an SSH session; missing is Settings', written only when set. A word this version does not know (at most 40 characters) is shown as the default and stays in the file |
 | `startup` | connect at startup (3.6); false when missing |
 | `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
@@ -1876,8 +1992,10 @@ read: <error>`); Use Backup still works.
 | `favorite` | in the taskbar menu's `Favourites` (7); false when missing, written only when true |
 | `ownWindow` | opens in a window of its own (7.2); false when missing, written only when true |
 | `keepAlive`, `compression` | null is Settings'; else 0–3600 / true or false |
+| `olderAlgorithms` | allow the older algorithms (2.2, 3.4); false when missing, written only when true |
 | `environment`, `forwards` | lines as in 3.4 and 3.5 |
 | `loginCommands` | the `after login` lines as in 3.4, joined with `\n`; empty is none |
+| `filesCommand` | the command that serves the files, as in 3.4; missing is the server's own SFTP, written only when there is one |
 | `proxy` | as in 3.8; empty is none |
 | `jump` | another saved session's name, as in 3.9; empty is none |
 | `wakeMac` | the host's MAC for wake-on-LAN (3.14), canonical lower-case; empty is no wake |
@@ -1887,7 +2005,7 @@ read: <error>`); Use Backup still works.
 | `x11` | an X11 display as in 3.11; empty is off |
 | `delegateKerberos` | as in 3.12; false when missing |
 | `protocol` | `ssh` (default when missing) or `rdp` (3.13); any other value, an out-of-range number included, is refused |
-| `rdp` | for `rdp` only: the seven settings of 3.13 (`audio`: `here`, `remote` or `off`; `keys`: `here`, `remote` or `fullScreen`; any other value is refused; `leaveKeys`: true, or absent when off); absent for `ssh` |
+| `rdp` | for `rdp` only: the seven settings of 3.13 (`audio`: `here`, `remote` or `off`; `keys`: `here`, `remote` or `fullScreen`; any other value is refused; `leaveKeys`: true, or absent when off), and `gateway` and `gatewayUser`, absent when empty; absent for `ssh` |
 
 **Session logs:** a session with `log`, or `Log to File` ticked in a connected
 SSH tab's menu, writes one file per connection: `<folder>\<name>-<yyyyMMdd-HHmmss>.log`,
@@ -1934,8 +2052,8 @@ restart) waits until every log has its last text and last line, 2 s at most for 
   `folders` are the drawer's order.
 - New sessions, folders, duplicates and imports go to the bottom of their
   folder (or of the folder list); an import keeps its source's order.
-- An RDP session's SSH-only fields (terminal, key path, fonts, keepalive,
-  compression, environment, login commands, forwards, proxy, X11, agent and
+- An RDP session's SSH-only fields (terminal, key path, fonts, terminal colours, keepalive,
+  compression, older algorithms, environment, login commands, forwards, proxy, X11, agent and
   Kerberos delegation) must be empty or default; the file is refused, not silently changed. A jump host must be an `ssh` session, for either protocol.
 - A session's `folder` must be empty or listed in `folders`, and no folder may
   be listed twice; a file where either breaks is refused like a malformed one.
@@ -2306,7 +2424,7 @@ unreadable one, means no offer.
   on the way is already saved, not ticked, and goes another way than the file's,
   the row says `jump host inner is the saved one here · it goes another way than
   the file's`. A way is the address and port of each jump host (2.4), then the
-  session's own proxy without its user (a jump host's own is not used, 3.9): another name for the same
+  session's own proxy without its user (a jump host's own is not used, 3.9), or its RD Gateway: another name for the same
   computer, or another user on it, is no other way. A source's own note names
   the jump host that is really used (`goes through jump host bastion (2)`). Layouts follow the same names. One that cannot work is noted in the words the
   connection would say (3.9): no user, a loop, more than 4 in a chain. A jump
@@ -2317,7 +2435,7 @@ unreadable one, means no offer.
 - **Startup:** imported startup sessions open after the ones here, and the
   active tab after startup stays the one marked here.
 - **Characters that do not show**, or that turn the direction of the text, in
-  a name, folder, host, user, jump host or proxy make a refused row, which
+  a name, folder, host, user, jump host, proxy or gateway make a refused row, which
   shows them: `host has characters that do not show or turn the text around:
   h\u202E.moc`. A joiner or one variation selector after a character beyond ASCII,
   or a joiner after that selector, is none of them, nor the selector of a keycap: emoji and some scripts are
@@ -2335,11 +2453,12 @@ unreadable one, means no offer.
   What a session does by itself or hands over once saved is named too, before
   the other notes, since a file from someone else can set any of it: `connects
   at every start`, `forwards the agent` (`forwards every agent key`),
-  `delegates the Kerberos ticket`, `runs commands after login`, `opens port
-  forwards` (ones that listen on this PC, for this PC), `opens ports here for
+  `delegates the Kerberos ticket`, `runs commands after login`, `runs a
+  command for its files`, `opens port forwards` (ones that listen on this PC, for this PC), `opens ports here for
   your network`, `opens ports on the server that lead back here`, `goes
-  through proxy …`, `forwards X11`, `sets environment variables`, `logs to a
-  file`, `wakes a host` and, for RDP, `shares this PC's drives` and `shares
+  through proxy …`, `forwards X11`, `sets environment variables`, `allows older algorithms`, `logs to a
+  file`, `wakes a host` and, for RDP, `goes through the gateway gw.example.com, which gets your login`
+  (`… with a login of its own` when it has a user), `shares this PC's drives` and `shares
   smart cards` (the clipboard and printers are on by default and not named).
   Saved commands, which only the tab menu sends, are `brings 3 saved
   commands`. A session that wakes
@@ -2433,7 +2552,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   ordinally, exact. There is one member per held part: `sessions` (the
   `sessions.json` objects, with `folderColours` for the folders those sessions
   are in, case ignored, optional inside sessions), `passwords` (credential
-  target to password, only for ticked password sessions and their proxies;
+  target to password, only for ticked password sessions and their proxies and gateways;
   `passwords` without `sessions` is refused), `settings` (only the names of the
   ticked `settings`, `keys` and `commands` parts: `AppSettings.ProfileSettingNames`,
   `keys` and `commands`), and `layouts` (the `layouts` array of
@@ -2471,7 +2590,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   saved passwords` (ticked) and a passphrase box. The passphrase is checked before
   anything is written: a wrong one (or a damaged file) imports nothing and
   asks again. Passwords go to Credential Manager only for imported password
-  sessions, those of the file that are already saved, and their proxies, and
+  sessions, those of the file that are already saved, and their proxies and gateways, and
   never replace one already saved here (`kept your saved password for …`). When
   the file has one that fits none of its sessions, ticked or not, the result says so:
   `1 password in the file belongs to none of its sessions here` (one saved for the Windows user of another PC, for example).
@@ -2500,7 +2619,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   change nothing when an older file has them. The layouts are named as added,
   replaced or skipped at 50, more than three by the first two (`layouts: adds work,
   home and 48 more`), and with them the addresses typed into their tabs, which no row of the table
-  has, and what those share (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
+  has, what those share and the gateways they go through (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
   applies only the ticked parts, at once as a Settings save does, in this
   order: sessions (`SavedSessionStore.Save`, merging exactly as a session
   import does, with the file's colour for each imported folder that has none
@@ -2654,11 +2773,13 @@ anyone: nothing in one is opened or started, and its signature is neither checke
   `redirectsmartcards`; `drivestoredirect` when it is `*`, every drive, as the app's switch is (in an
   old file without it `redirectdrives`); `audiomode` (0 here, 1 remote, 2 off) and `keyboardhook`
   (0 here, 1 remote, 2 full screen). What a file does not say has the app's default (3.13). Size and full
-  screen are not taken: a remote desktop fits its tab.
+  screen are not taken: a remote desktop fits its tab. `gatewayhostname` when the file uses it
+  (`gatewayusagemethod` 1 or 2). With 2, only when the computer is not reached without it, the row says
+  `the file uses the gateway only when it is needed · here it is always used` (3.13).
 - **The password** in a file (`password 51`) is never taken, shown or logged.
-- **Noted,** in one note as PuTTY's, `not imported: stored password, gateway, …`: a stored
+- **Noted,** in one note as PuTTY's, `not imported: stored password, load balance info, …`: a stored
   password, a domain without a user, an alternate address that is another one, a gateway that the file
-  uses (`gatewayusagemethod` 1 or 2), load balance info, the administrative console, a RemoteApp
+  uses and that is no `host[:port]`, its login by smart card or web page (`gatewaycredentialssource` 1 or 5), load balance info, the administrative console, a RemoteApp
   (the session shows the whole desktop), a program to start, several monitors and the sharing of single drives, which
   stays off: the app's switch would share them all.
 - **Refused:** no address (`no host name`), and load balance info that names a broker's
@@ -2677,8 +2798,8 @@ import sheet. It lists every saved session with a checkbox, all ticked.
 The box in the table's header ticks all, or unticks all when all are ticked, and
 Space on a row does the selected rows, all as the one with the keyboard becomes.
 A session's second line says, when it is ticked and its jump host is not,
-`jump host bastion not exported`, and then `has saved password` and `has saved
-proxy password`. A remote desktop's saved password is kept under a name with the
+`jump host bastion not exported`, and then `has saved password`, `has saved
+proxy password` and `has saved gateway password`. A remote desktop's saved password is kept under a name with the
 jump host's address in it (2.4); when it goes along, the line says so: `jump host
 bastion not exported, but its address is`. `Export N Sessions…` opens a Save
 dialog; the file is written through a temporary file, and the passphrase boxes
@@ -2724,14 +2845,14 @@ ticks as they are, before the action is pressed: `4 sessions · 2 saved password
 · environment and after-login lines of 1 session, as they are · 3 saved commands
 · your settings and keys · 2 layouts (home, work)`. What can hold a secret or
 other people's names is in the warning colour: passwords, those lines, commands
-and layouts. Saved passwords are the sessions' and their proxies', each once.
+and layouts. Saved passwords are the sessions' and their proxies' and gateways', each once.
 Saved commands are the app's, with that part ticked, and the ticked sessions' own.
 What the file has none of is not named: keys nobody changed, for example. With
 nothing at all in it the row says `nothing`. At most three layouts are named, then
 `and 4 more`, and fewer when the row would need a third line in the smallest
 window; the tooltip then has all names. While some session is not in the file, the row also
 counts the hosts its layouts still name and no session in it has: sessions left out,
-addresses typed into a tab and their proxies: `2 layouts (home, work), naming 3 other hosts`. With every session in it
+addresses typed into a tab and their proxies and gateways: `2 layouts (home, work), naming 3 other hosts`. With every session in it
 the file is for the user's own next PC, and that would say nothing new.
 The sheet asks Credential Manager once, when it opens, which passwords there are,
 and reads `layouts.json` then; a tick reads nothing. The action takes those and no
@@ -2742,7 +2863,7 @@ others: a password saved while the sheet is open does not go along.
 | Part | Holds | Why |
 |---|---|---|
 | sessions | the ticked sessions (`sessions.json` objects) and `folderColours` for the folders those sessions are in | empty folders do not travel; a folder travels with its sessions |
-| passwords | Credential Manager passwords of the ticked password sessions and of their proxies (`SavedPasswords.CredentialTargetOf`, `ParsedProxy.CredentialTarget`) | needs `sessions`; a saved password stays in Credential Manager |
+| passwords | Credential Manager passwords of the ticked password sessions and of their proxies and gateways (`SavedPasswords.CredentialTargetOf`, `WayTargetOf`) | needs `sessions`; a saved password stays in Credential Manager |
 | settings | `AppSettings.ProfileSettingNames` (41 settings.json names) | behaviour and look choices |
 | keys | the settings.json name `keys` | key bindings |
 | commands | the settings.json name `commands` | saved commands; none are written when there are none, as with `keys` and `renames` |
@@ -2752,6 +2873,7 @@ others: a password saved while the sheet is open does not go along.
 | never | `localProgram`, `editor`, `viewer`, `wakeProgram` | programs the app runs: paths on this PC, and a file from elsewhere must never choose what the app runs |
 | never | `logFolder` | a folder on this PC |
 | never | `neverOfferSave` | about this PC's Credential Manager |
+| never | whether `ssh://` links open here | in this PC's registry (3.17) |
 | never | `tabs.json`, `tabs-exe-….json`, `window.json`, `session-windows.json` | what was open, and where on this PC's screens; a layout is the portable form |
 | never | `recent.json`, `recent-sessions.json` | history, not choices |
 | never | `favourites.json` | folders of this PC and of servers, one place each |
@@ -2844,7 +2966,7 @@ swatches, tab font and width, cursor shape and blink), **Terminal** (`copy and p
 which sounds the typed values without saving them — `highlight` and `logs`),
 **Connections**
 (`defaults`, `reconnect` — `reconnect automatically` and, under it, the retry
-delays and the give-up time — `wake`, `agent forwarding` — the master switch
+delays and the give-up time — `wake`, `ssh:// links` (3.17), `agent forwarding` — the master switch
 and the option to ask before each forwarded signature — and `agent keys`
 (3.10)), **Files** (the editor and the viewer), **Startup** (the sessions that
 connect at startup, in their order; reopening the tabs; the update checks), **Keyboard** (every command's key) and
@@ -2869,7 +2991,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key), open terminal here (`fileOpenTerminal`, Alt+T) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -2954,14 +3076,14 @@ writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
 |---|---|---|
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
-| `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT) or `host`; a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
+| `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT), `host` or `nameShellTitle` (combo `name, shell title`: the name, then the title the shell sets, `web-01 · ~/app`; 7, Tab pills); a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
 | `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer, with no mark (the user): `group` (combo `in the tab group`) at the group's content rectangle — under its strip, to its bottom edge, at its left edge, 300 wide, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`: its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user), no slide, a 1 px `Line` border all round; `window` (combo `full height, marked`) at the content area's left edge, full height, and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must); with one group `group` and `window` fill the content area (and `window` draws no mark) and `plus` still hangs under the `+`; measured from the keyboard group at the moment the launcher opens; an unknown value reads as `group` and the rest of the file is kept |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user). A font is a family name of at most 100 characters: `\`, `/`, `:` (so URI schemes too) and `,` are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) or full reset (ESC c, as `reset` sends) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
 | `theme` | `dark` | the app's own colours: `dark`, `light` or `windows` (as Windows' app mode, `AppsUseLightTheme`, following it live), edited as the `theme` row on the Appearance page, shown as `dark`, `light`, `as Windows`; a change repaints every open window on Save, with no restart; while Windows' high contrast is on the app takes Windows' colours whatever this says (8), and the row and `dark shade` are greyed, keeping their values, with the note `high contrast is on in Windows: the app uses its colours`, all following a change while Settings is open; the terminal keeps its own colours (`colorScheme`) in every theme; an unknown value reads as `dark` and the rest of the file is kept |
 | `windowColours` | `blueGrey` | the dark theme's background (`Bg`, `Panel`, `Line`, and the drawer's folder bars), edited as the `dark shade` row on the Appearance page: `grey`, `blueGrey` or `darkBlue`, shown as `grey`, `blue-grey` and `dark blue`; a change repaints every open window on Save, with no restart; greyed, keeping its value, while `theme` is `light`; the terminal keeps its own colours (`colorScheme`); an unknown value reads as `blueGrey` and the rest of the file is kept |
-| `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark` or `tango`, shown as display names with a 16-colour strip under the `terminal colours` row; a change repaints every open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
+| `colorScheme` | xterm | the terminal's palette: `xterm`, `campbell`, `oneHalfDark`, `solarizedDark`, `tango` or `light` (black on white), shown as display names, each with its background and colours beside it (3.3), and a 16-colour strip under the `terminal colours` row; a session can have its own (3.3); a change repaints every other open terminal; an unknown value reads as `xterm` and the rest of the file is kept |
 | `bell` | flash | what a bell from the remote does: `off`, `flash`, `beep` or `flashAndBeep`, shown as `off`, `flash`, `beep`, `flash and beep`; a BEL that ends a title, link or DCS string never rings; an unknown value reads as `flash` and the rest of the file is kept |
 | `bellToneHertz` | 800 | the pitch of the bell's tone, 200–4000 Hz |
 | `bellToneMilliseconds` | 120 | its length, 20–1000 ms; a bell rings at most once per 500 ms or once per tone, whichever is longer |
@@ -3065,11 +3187,12 @@ the defaults; a bad one, as above.
 
 ## 6. Terminal
 
-- **Colours:** the `colorScheme` setting picks the palette (`ColorSchemes`,
-  never design tokens), **xterm by default**; a change repaints every open
-  terminal, the file tab's command line included. The padding around a
+- **Colours:** the session's `terminal colours` (3.3), else the `colorScheme` setting,
+  pick the palette (`ColorSchemes`, never design tokens), **xterm by default**; a change
+  repaints every open terminal it is for, the file tab's command line included. The padding around a
   terminal has the scheme's background, so no frame of another colour shows
-  around it. xterm: background `#000000`, foreground `#E5E5E5`.
+  around it. The selection is `#264F78` in the dark schemes. xterm: background
+  `#000000`, foreground `#E5E5E5`.
 
   | ANSI | normal | bright |
   |---|---|---|
@@ -3082,13 +3205,27 @@ the defaults; a bad one, as above.
   | cyan | `#00CDCD` | `#00FFFF` |
   | white | `#E5E5E5` | `#FFFFFF` |
 
+  Light, the one light scheme: background `#FFFFFF`, foreground `#14171C`, selection
+  `#CFE0FC`; each of its colours is at least 4.6 : 1 against the background as text.
+
+  | ANSI | normal | bright |
+  |---|---|---|
+  | black | `#000000` | `#55606C` |
+  | red | `#DC2D39` | `#AE0E1E` |
+  | green | `#138635` | `#086426` |
+  | yellow | `#8F7000` | `#A86400` |
+  | blue | `#0C6BE8` | `#054EC4` |
+  | magenta | `#B53FC7` | `#8D22A2` |
+  | cyan | `#078093` | `#025F72` |
+  | white | `#6C757F` | `#0B0D11` |
+
   Colours 16–255 are the xterm cube and grey ramp; 24-bit colour passes
   through exactly. A program may change the colours (OSC 4, 10, 11, 12): they are
   the scheme's again when it resets them, when its connection ends, and after a
   change of scheme.
 - **Keyword highlighting:** when `highlightKeywords` is on, the four lines
   (`highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan`)
-  colour their words, in the scheme's bright red, yellow, green and cyan (in Solarized
+  colour their words, in the terminal's scheme's bright red, yellow, green and cyan (in Solarized
   Dark, whose bright ones are mostly greys, the normal ones), in every SSH and local tab as output is drawn
   (`FkshhSetKeywords`): whole words, case ignored, or `/…/` ICU regexes,
   coloured within 100 ms while output streams. A regex that needs more than 64 ms
@@ -3329,7 +3466,7 @@ the defaults; a bad one, as above.
   it reaches column and row 223; in a local tab 95, as ConPTY takes UTF-8 (as
   in Windows Terminal). A click past that is not reported.
 - **Status line:** `connected · <host>`, or `<host>:<port>` when the port is
-  not 22, then any warnings (`env not accepted`, `fwd failed`, agent/X11
+  not 22, then any warnings (`older algorithms`, `env not accepted`, `fwd failed`, agent/X11
   refused, an exposed forward, `clipboard write blocked`), then details (`zlib`, active forwards, the
   `via jump`/`via proxy` wording, `logging`). The `ToolTip` and UI Automation
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
@@ -3375,7 +3512,8 @@ the defaults; a bad one, as above.
   one, and Ctrl+Alt+Space an Escape and one.
 - **Output path:** the session's reader thread feeds the control directly,
   which parses synchronously: that is the backpressure. No timer, queue or UI
-  hop. A shell's channel window is 1 MiB and is reopened only as the terminal
+  hop; what the tab shows of the output (new output, a bell, the shell's title)
+  is raised once, until the window has taken it. A shell's channel window is 1 MiB and is reopened only as the terminal
   reads, so a slow terminal slows the server's output to that shell, holds at
   most 1 MiB unread, and leaves the connection's other channels (the file tab,
   forwards, other shells) running. A server that sends more than twice that all the
@@ -3514,7 +3652,25 @@ the defaults; a bad one, as above.
   and a state word (`connecting`, `retrying`, `closed`, `failed`; a tab that
   asks shows the `Warn` `!` mark instead of a word); a
   tab linked to a saved session shows its name before it connects, and `new`
-  is only for a truly empty tab. `+` opens the launcher or the dialog; a tab is made only by Connect; the active tab's × (only the active pill
+  is only for a truly empty tab. With `name, shell title` (5) a connected SSH
+  tab shows its name, ` · ` and the window title the program on the server set
+  last (OSC 0 or 2), as most shells do with every prompt: `web-01 · ~/app`.
+  - A title that begins with the session's own `user@host` (the server by the
+    session's name, its address or that address's first label) goes without it;
+    every other one stands whole (`web-01 · root@db-01: /`). No title, or an
+    empty one, leaves the name. A title set on the alternate screen goes with it:
+    leaving vim or tmux brings back the one from before.
+  - The title is the server's text: control, direction-changing and invisible
+    characters go, blanks become one space, a letter keeps at most two accents,
+    and only the first 200 characters are kept. The session's name always comes
+    first, and only the pill, its tooltip and its accessible name carry the
+    title: questions, status lines, the file tab, tabs.json and logs keep the name.
+  - A new title shows at once and the next one 200 ms later at the earliest,
+    whatever a server sends (6, Output path).
+  - When the connection ends the tab reads as without it, and a new connection
+    starts with no title. An RDP or a local tab never shows one.
+
+  `+` opens the launcher or the dialog; a tab is made only by Connect; the active tab's × (only the active pill
   shows one, which keeps the others narrow), middle-click or the pill menu's
   `Close Tab` closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
@@ -3562,7 +3718,7 @@ the defaults; a bad one, as above.
   All Tabs ▸ (Send Input to All Tabs, Leave This Tab Out, a line, Reconnect All
   (3.7), Join All Tabs, Arrange Tabs…), Layouts ▸ (Save Layout…, a line, then
   each saved layout, which opens it, or a greyed `no saved layouts`) and
-  Sessions ▸ (Import…, Export…, as the drawer's); then New Window, Settings…,
+  Sessions ▸ (Import…, Export…, as the drawer's); then Search Commands…, New Window, Settings…,
   About; a line; Exit. Each is greyed when
   it can't be used now: Reconnect while the tab connects, asks for its RDP login or
   shows its form; Reconnect All when no tab in the window shows
@@ -3572,15 +3728,16 @@ the defaults; a bad one, as above.
   when the tab isn't connected, all of these but Forwards… and Files also when its
   account has no shell (3.16); Scroll Page Up and Down on the alternate screen (6);
   Leave This Tab Out while sending is off; Edit
-  Session… during the first connect. An RDP tab lists only the tab items
+  Session… during the first connect; Search Commands… while a question is on the card. A greyed item's
+  tooltip holds the reason, for a screen reader and for the list of commands (below). An RDP tab lists only the tab items
   (Full Screen after Edit Session…) and All Tabs ▸. A
   local program's tab lists neither Files (SFTP), Forwards…, Reconnect, Install Public
   Key…, Send Input to All
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
-  and its Edit Session… opens the `local program` box (3.15). Sessions ▸, New
+  and its Edit Session… opens the `local program` box (3.15). Sessions ▸, Search Commands…, New
   Window, Settings…, About and Exit are on `≡` (and the title bar) only, also on
-  a file tab (there with All Tabs ▸ too, 7.1) and with no tab (then the menu reads Layouts ▸, Sessions ▸, New
-  Window, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
+  a file tab (there with All Tabs ▸ too, 7.1) and with no tab (then the menu reads Layouts ▸, Sessions ▸, Search
+  Commands…, New Window, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
   opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
   nothing: the window keeps taking input while it shows, and the box stays over
@@ -3615,6 +3772,22 @@ the defaults; a bad one, as above.
   typing never answers it. Nor does any button in the window itself, the drawer, the find bar, the paste box and the update card:
   Alt and a letter there, in a terminal, on the command line and in a remote desktop go where they went. A menu opened with the
   mouse has the keys also when a terminal or the command line had the keyboard.
+  **Search Commands…** (`≡`, or `Ctrl+Shift+P`) opens a list of every command over the active tab: a field at the
+  top, the commands under it, each with its name, the submenu it stands in, its key and, when it cannot run now,
+  greyed with the reason. Up, Down and the Page keys move the mark, Enter or a click runs the row; on a greyed row
+  they do nothing. Escape, its key again or a click elsewhere closes it, and so does any other key of the window's
+  that does something. Every typed word must occur in the name, the submenu, the key or, for the file tab's
+  commands, the Keyboard page's label, in any order. What can run stands first, and among that the names in which
+  the words start a word; else it is the menu's order. With nothing typed it lists what applies to the tab; with
+  text also the commands of other kinds of tab, greyed with where they work (`in a terminal tab`, `in a file tab`).
+  While a file tab shows the viewer, Copy and Find… are the viewer's, as their keys are.
+  It is read from the menu, the menus of the file tab's pane in use and the keys table (5) each time it opens, and
+  has no list of its own. The window's commands without a menu item are in it (New Tab, the next and previous tab,
+  moving the tab, zoom, the drawer); a key that says itself which tab, group or row it means only shows that key.
+  The saved commands (Send Command ▸) are always below the app's own, because Enter sends their text to the server
+  at once; saved sessions are not in it, the drawer finds those. The keyboard is back in the tab before the command
+  runs, and text selected in the terminal stays selected. It opens over no dialog, sheet or question, closes the drawer
+  and leaves full screen; a remote desktop that has the keyboard gets the key itself, so there `≡` is the way in.
   Escape closes either menu and gives the active terminal the keyboard; it
   closes the question card, the dialog, a card or the find bar, in that order
   of what is open. The tab keys are the Keyboard page's defaults (5):
@@ -3636,7 +3809,7 @@ the defaults; a bad one, as above.
   drag does not select the tab; a press that moves less than Windows' drag
   distance is a click; losing the mouse mid-drag, or a tab opening or closing
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
-  Pills shrink before the strip clips: a title is at most 120 px and shrinks
+  Pills shrink before the strip clips: a title is at most 120 px (200 with `name, shell title`) and shrinks
   evenly with the space available, down to 40 px. Below that the strip scrolls
   sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
   brought into view, no scroll bar drawn. The arrows show only while the tabs
@@ -3651,7 +3824,9 @@ the defaults; a bad one, as above.
   motion, running only while the pointer rests on a tab, and Remote Desktop
   sessions often turn animations off); the setting still stops everything that
   moves by itself (the drawer's slide, the pills sliding aside, the busy line,
-  the cursor's blink). The pill has no tooltip (the scroll shows the name).
+  the cursor's blink). The pill has no tooltip (the scroll shows the name), but
+  while it shows a shell's title: then one line has the name and the address,
+  `web-01 · alice@web-01.example.com`, and the next the whole title.
 - **Activity mark:** a connected SSH tab has a 10 px mark 4 px from the pill's
   left edge and 4 px before its title. Quiet is an `Ok` checkmark; a tab that is not active and has
   received remote output on its **normal screen** shows an `Acc` exclamation
@@ -3732,7 +3907,7 @@ the defaults; a bad one, as above.
   border in `Warn`. Behind a modal dialog (the connection form, Settings, an
   RDP tab's login or host-key page) the card hides and questions wait, and an app's
   question also waits while one of the app's own overlays (the drawer, the
-  Forwards card, the update card, an import/export sheet) has the keyboard; the card sits above
+  Forwards card, the update card, an import/export sheet) has the keyboard, but for one about a link (3.17); the card sits above
   those overlays. Not over the terminal: WPF cannot
   draw on the native window, but the card is a `Popup` window of its own; the
   terminal never resizes for a question.
@@ -3752,7 +3927,7 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   only) and exits 0. A start whose handoff finds no listener, or an app whose last window has closed, opens its own
   window and takes over the lock and the pipe once the copy holding them ends.
   The running window opens them (a saved name or a target,
-  `--new` for the connection dialog, `--drawer` for the drawer), selects the
+  `--new` for the connection dialog, `--drawer` for the drawer, `--link` for the question about a link, 3.17), selects the
   first tab it opened and comes to the front, except as 7.2 says; with no arguments it only comes
   to the front. The
   taskbar jump list (AppUserModelID `shh.ssh.<hash of the exe's path>`, so each
@@ -3786,7 +3961,8 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
 
 A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA);
-choosing it again goes to the tab it already has. The file tab's own menu has only
+choosing it again goes to the tab it already has (not to one that was left behind: its terminal is on another server by now, or
+its session has another files command). The file tab's own menu has only
 `Close Tab` (on `≡` the app's own entries stay, and All Tabs ▸ with Reconnect All, Join All Tabs and Arrange Tabs…, which
 act on the window). The window is two panes, left and right, in the app's cards: each
 begins as this PC (left) or the server (right) and the server's pane has the
@@ -3853,7 +4029,8 @@ space, and `F3` and `F4` on such a file: Windows drops that end, and would open 
 overtaken by a newer one is given up. A folder that is not there after half a second, a typed path from its Enter on, says `opening <folder> …` until it is, and
 opening it again meanwhile does nothing; Escape gives it up, before it stops a copy (an open filter closes first), and the pane stays where it was; so does anything else asked of the pane. `changed` shows the time for today, day and month within about six months, also over a new year, and else
 the year; at midnight the rows shown are drawn anew.
-The status is `connected · <host>`; one selected file adds ` · <name>, <size>`, a folder its name alone until Space has counted it, a link
+The status is `connected · <host>`, with ` · older algorithms` after it in `Warn` while the connection uses them (3.4): this
+tab can outlive its terminal. The line of an open file and that of an edit end with the same words. One selected file adds ` · <name>, <size>`, a folder its name alone until Space has counted it, a link
 ` · <name> → <where it points>` (a server is asked for that once the row has been selected for a moment; a local listing asks only on a reparse point);
 more add ` · N selected, <size>`, with
 `and 3 folders` after the size for folders nobody has counted (`4 selected, 12 KB and 3 folders`; only folders: `3 folders selected`). What does not fit is whole in the line's tooltip, and a
@@ -4656,7 +4833,7 @@ A refused name says `<name>: <reason>` in `Bad`, and a rename that failed for an
 with what was typed, unless the keyboard, the folder or the row to rename is another one by then. An empty name says `the name is empty` and the field stays. The other pane goes along when it shows the renamed folder or one inside it, or is on its way there. With more than one marked, F2 opens the window of Rename many (above).
 F6 moves (a copy, then the original goes, file by file) and F8, or Delete in a
 list, asks first:
-on the server `delete <name> from <host>? it cannot be undone` (a folder:
+on the server `delete <name> from <host>? it cannot be undone` (with a files command `… from <host> as root?`; a folder:
 `delete <name> and everything in it from <host>? it cannot be undone`), here
 `move <name> to the Recycle Bin?`; the answer deletes only what was asked
 about, and a changed selection says `the selection changed · nothing deleted`. F8 again asks anew, about what is selected now.
@@ -4700,6 +4877,23 @@ program cannot give, or whose program ends fails by name in the copy's row, `it 
 says so in `Bad`, when the list cannot be read (`what was dropped cannot be read: <reason> · nothing was copied`) or is empty (`there was no
 file in what was dropped`), over 100,000 files (`too many to drop`), and when the disk would have less than 1 GB left,
 or less than half of what was free: `not enough room on C: for what was dropped`.
+
+**Files as root:** a session with a files command (3.4) has its files served by that command, for an account whose sudo asks for no
+password. Everything that opens a channel for the files runs it: the panes, copies, searches, sizes, permissions, drags to Explorer, saves
+from an editor, a Duplicate and the tab after a reconnect. The app reads from the command whose rights those are and does not ask the
+server: sudo or doas is `root`, with `-u www-data` it is `www-data`, and anything else (a group without a user too) is a command of its own.
+The server's pane says it in `Warn` beside the server's name, `as root`, `as www-data` or `own command`, with the command as the tooltip; the
+tab is named `root files · <tab's title>`, the command line's prompt is `root@<host>:<folder>> ` (both nothing more than usual for a command of its own), and
+the delete question says `… from <host> as root?`, Synchronise's `delete 3 on <host> as root?` in a window whose title has `root@<host>:<folder>`. A replaced file keeps its owner, as ever; a new one belongs to root.
+- **The files are never opened as oneself instead.** When the command gives none, no tab opens and a card under the terminal's pill says
+  why, with `Edit Session…` (the form, at the command's field) and `Cancel`, the default: `<title>: the files command ended · <the last line of its
+  error output>` (without one ` ended with <exit status>`), `… printed text first · “<its first line>” · it must print nothing`, `… did not
+  answer · does it ask for a password?`, and seldom `… was refused by the server`, `… answered with something else than SFTP`, `… speaks a version of SFTP this app does not`
+  or `… did not give its folder · <reason>`. An open file tab that cannot open its files again after a reconnect says the same in its status and tries again.
+- **Rights never change under way.** A file tab keeps the command it was opened with, for all it does, a copy that waits or was cut and a save
+  from an editor included. A command saved in the tab's own form (`Edit Session…`) counts from the next Files (SFTP), which then opens a tab of its own; one saved
+  with the drawer's `Edit` counts, like the rest, when the session is opened anew. The open file tab goes on as it is until its connection ends, and then says `connection lost · the session's files command has changed ·
+  open Files (SFTP) again`.
 
 **Dragging out:** rows from either pane can be dragged to an Explorer window
 or the desktop; it always copies, and nothing outside shh can move or delete
@@ -4761,7 +4955,7 @@ least 108 px. That border drags (2026-12-23): the panes and the line share the
 height as it is put, neither under its smallest (150 and 108 px), and a window
 that grows or shrinks keeps the shares. A double-click puts it back to `3*` and
 `1*`. The share is kept in `window.json` (`FilesLineShare`) when it is let go,
-for the file tabs opened after that; the ones already open keep their own. The prompt is `<host>:<folder>> ` and follows the server's folder:
+for the file tabs opened after that; the ones already open keep their own. The prompt is `<host>:<folder>> `, pale blue (in Light the scheme's blue), and follows the server's folder:
 the pane in use's when it shows the server, else the server folder of the pane
 that last showed it, else its remembered folder. `cd` and `lcd` move that side's
 pane when one shows the side; when none does they check the folder can be
@@ -5219,6 +5413,7 @@ same-user code can already read or replace those files. There is no code gate.
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
 | A jump host's tunnel gets trusted in place of the target | the target's host key is checked under the target's own name |
+| A web page opens a link nobody meant, or smuggles more than an address into one | links are off by default and hold only user, host and port; a card that typing cannot answer asks before anything is looked up; what follows `--link` is never a switch (3.17) |
 | Another program on this PC uses a jump host's tunnel | the tunnel answers only this app's own process |
 | An RDP tab keeps the app alive after close | the tunnel and control are disposed before the tab is removed, on tab and window close; only a disposal from inside an RDP event is deferred |
 | A per-user registry entry substitutes a different RDP control | its InprocServer32 must be the system mstscax.dll; otherwise the tab refuses before the password |

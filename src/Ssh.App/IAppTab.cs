@@ -11,6 +11,12 @@ public interface IAppTab : INotifyPropertyChanged
 
     string TabTitle { get; }
 
+    /// <summary>What the pill shows: <see cref="TabTitle"/>, and after it the shell's title where Settings ask for it. Questions and status lines never use it: a server wrote part of it.</summary>
+    string PillTitle { get; }
+
+    /// <summary>The pill's tooltip, while it shows a shell's title: the name, the address and the whole title; else null.</summary>
+    string? PillTip { get; }
+
     string TabAutomationName { get; }
 
     /// <summary>Has the keyboard: the keyboard group's front tab (PLAN.md 7, tab groups).</summary>

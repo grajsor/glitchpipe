@@ -10,19 +10,22 @@ public static class TabStripLayout
 {
     public const double MaxTitle = 120;
 
+    /// <summary>The widest title while tabs show the shell's title too, so that a folder has room.</summary>
+    public const double MaxShellTitle = 200;
+
     public const double MinTitle = 40;
 
     /// <summary>
     /// The width of one pill's title when <paramref name="available"/> is the
     /// strip's width and <paramref name="chrome"/> each pill's width without
-    /// its title (padding, border, margin, badge, ×).
+    /// its title (padding, border, margin, badge, ×), at most <paramref name="widest"/>.
     /// </summary>
-    public static double TitleWidth(double available, IReadOnlyList<double> chrome)
+    public static double TitleWidth(double available, IReadOnlyList<double> chrome, double widest = MaxTitle)
     {
         ArgumentNullException.ThrowIfNull(chrome);
         if (chrome.Count == 0)
         {
-            return MaxTitle;
+            return widest;
         }
 
         double chromeSum = 0;
@@ -31,7 +34,7 @@ public static class TabStripLayout
             chromeSum += width;
         }
 
-        return Math.Clamp((available - chromeSum) / chrome.Count, MinTitle, MaxTitle);
+        return Math.Clamp((available - chromeSum) / chrome.Count, MinTitle, widest);
     }
 
     /// <summary>

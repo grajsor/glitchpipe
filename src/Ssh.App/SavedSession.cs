@@ -53,6 +53,46 @@ public sealed record RdpSettings
     /// <summary>Ctrl+Alt with an arrow leaves the remote desktop instead of reaching it.</summary>
     public bool LeaveKeys { get; init; }
 
+    /// <summary>The RD Gateway it always goes through, <c>host[:port]</c>; empty connects without one.</summary>
+    public string Gateway { get; init; } = string.Empty;
+
+    /// <summary>The user at <see cref="Gateway"/>; empty means the computer's own login.</summary>
+    public string GatewayUser { get; init; } = string.Empty;
+
+    private const int DefaultGatewayPort = 443;
+
+    /// <summary><see cref="Gateway"/> with its port, as names of saved passwords have it; one that is no address stays as it is.</summary>
+    [JsonIgnore]
+    public string GatewayAddress => !TryParseGateway(Gateway, out string host, out int port) ? Gateway
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host)}:{port}");
+
+    public static bool TryParseGateway(string text, out string host, out int port)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        (host, port) = (string.Empty, DefaultGatewayPort);
+        if (text.Length is 0 or > 260 || text.Any(char.IsWhiteSpace) || text.IndexOfAny(['@', ',', '#', '/', '\\', '?', '*', ';']) >= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            (_, host, int typed) = Session.ParseTarget("user@" + text);
+
+            // ParseTarget's own port for a host without one is ssh's.
+            if (text.Contains("]:", StringComparison.Ordinal) || text.Count(c => c == ':') == 1)
+            {
+                port = typed;
+            }
+
+            return true;
+        }
+        catch (SshConnectException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The fields of <c>rdp</c> this build does not know, written back as they were (PLAN.md 4.1).</summary>
     public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 }
@@ -136,17 +176,29 @@ public sealed record SavedSession
     /// <summary>Terminal font size in points; 0 means the settings' default.</summary>
     public int FontSize { get; init; }
 
+    /// <summary>
+    /// The terminal's colour scheme (<see cref="ColorSchemes.Word"/>); empty means the
+    /// settings', and so does a word this build does not know, which stays in the file.
+    /// </summary>
+    public string TerminalColours { get; init; } = string.Empty;
+
     /// <summary>Seconds between keepalives, 0 off; null means the settings'.</summary>
     public int? KeepAlive { get; init; }
 
     /// <summary>zlib on or off; null means the settings'.</summary>
     public bool? Compression { get; init; }
 
+    /// <summary>Offer the server the older algorithms too (PLAN.md 2.2, 3.4); as a jump host, for this one's own connection.</summary>
+    public bool OlderAlgorithms { get; init; }
+
     /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>
     public string Environment { get; init; } = string.Empty;
 
     /// <summary>The <c>AFTER LOGIN</c> lines, typed into the shell in order (PLAN.md 3.4).</summary>
     public string LoginCommands { get; init; } = string.Empty;
+
+    /// <summary>The command that serves this session's files, as typed (PLAN.md 3.4); empty is the server's own SFTP.</summary>
+    public string FilesCommand { get; init; } = string.Empty;
 
     /// <summary><see cref="PortForward"/> lines: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
     public string Forwards { get; init; } = string.Empty;
@@ -192,6 +244,18 @@ public sealed record SavedSession
     [JsonIgnore]
     public ProxySetting? ParsedProxy => ProxySetting.TryParse(Proxy, out ProxySetting? proxy, out _) ? proxy : null;
 
+    /// <summary>Nothing between this PC and the host: only then is the host itself looked for, pinged or woken.</summary>
+    [JsonIgnore]
+    public bool IsDirect => Jump.Length == 0 && Proxy.Length == 0 && Rdp.Gateway.Length == 0;
+
+    /// <summary>
+    /// The Credential Manager target of the RD Gateway's own password, <c>gateway:user@host:port</c>; empty without a
+    /// gateway, or when that gets the computer's login.
+    /// </summary>
+    [JsonIgnore]
+    public string GatewayCredentialTarget =>
+        Rdp.Gateway.Length > 0 && Rdp.GatewayUser.Length > 0 ? $"gateway:{Rdp.GatewayUser}@{Rdp.GatewayAddress}" : string.Empty;
+
     /// <summary>The options this session connects with, defaults filled in from <paramref name="settings"/>.</summary>
     public ConnectOptions OptionsWith(AppSettings settings)
     {
@@ -200,9 +264,11 @@ public sealed record SavedSession
         {
             KeepAlive = TimeSpan.FromSeconds(KeepAlive ?? settings.KeepAliveSeconds),
             Compression = Compression ?? settings.Compression,
+            OlderAlgorithms = OlderAlgorithms,
             Environment = TryParseEnvironment(Environment, out IReadOnlyList<KeyValuePair<string, string>> pairs, out _) ? pairs : [],
             Forwards = PortForward.TryParseAll(Forwards, out IReadOnlyList<PortForward> forwards, out _) ? forwards : [],
             Proxy = ParsedProxy,
+            FilesCommand = FilesCommand.Trim(),
             ForwardAgent = ForwardAgent,
             ForwardAllAgentKeys = ForwardAllAgentKeys && ForwardAgent,
             X11 = X11Display.TryParse(X11, out X11Display? display, out _) ? display : null,
@@ -225,7 +291,7 @@ public sealed record SavedSession
 
         // This session alone, as one hop: its own jump hosts need the saved
         // sessions, which the other overload takes.
-        jump = new JumpHost(Name, Target, AuthAsJump());
+        jump = new JumpHost(Name, Target, AuthAsJump()) { OlderAlgorithms = OlderAlgorithms };
         error = string.Empty;
         return true;
     }
@@ -297,7 +363,7 @@ public sealed record SavedSession
         for (int i = hops.Count - 1; i >= 0; i--)
         {
             SavedSession hop = hops[i];
-            via = new JumpHost(hop.Name, hop.Target, hop.AuthAsJump(), via);
+            via = new JumpHost(hop.Name, hop.Target, hop.AuthAsJump(), via) { OlderAlgorithms = hop.OlderAlgorithms };
         }
 
         jump = via;
@@ -618,6 +684,26 @@ public sealed record SavedSession
                 return false;
             }
 
+            string gateway = session.Rdp.Gateway.Trim();
+            if (gateway.Length > 0 && !RdpSettings.TryParseGateway(gateway, out _, out _))
+            {
+                error = "gateway must be a host name or address, with :port when it is not 443";
+                return false;
+            }
+
+            if (gateway.Length > 0 && session.Jump.Trim().Length > 0)
+            {
+                error = "a remote desktop goes through a jump host or a gateway, not both";
+                return false;
+            }
+
+            string gatewayUser = session.Rdp.GatewayUser.Trim();
+            if (gatewayUser.Length > 256 || gatewayUser.Contains(':') || gatewayUser.Any(c => char.IsControl(c) || (char.IsWhiteSpace(c) && c != ' ')))
+            {
+                error = "gateway user must be 0–256 characters without : or whitespace other than a space";
+                return false;
+            }
+
             if (session.X11.Trim().Length > 0)
             {
                 error = "x11 does not apply to an rdp session";
@@ -639,6 +725,12 @@ public sealed record SavedSession
             if (session.LoginCommands.Trim().Length > 0)
             {
                 error = "after login does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.FilesCommand.Trim().Length > 0)
+            {
+                error = "files command does not apply to an rdp session";
                 return false;
             }
 
@@ -666,6 +758,12 @@ public sealed record SavedSession
                 return false;
             }
 
+            if (session.OlderAlgorithms)
+            {
+                error = "older algorithms do not apply to an rdp session";
+                return false;
+            }
+
             if (session.Font.Trim().Length > 0)
             {
                 error = "font does not apply to an rdp session";
@@ -675,6 +773,12 @@ public sealed record SavedSession
             if (session.FontSize != 0)
             {
                 error = "font size does not apply to an rdp session";
+                return false;
+            }
+
+            if (session.TerminalColours.Trim().Length > 0)
+            {
+                error = "terminal colours do not apply to an rdp session";
                 return false;
             }
         }
@@ -726,6 +830,12 @@ public sealed record SavedSession
             return false;
         }
 
+        if (!Ssh.App.FilesCommand.IsValid(session.FilesCommand))
+        {
+            error = Ssh.App.FilesCommand.Rule;
+            return false;
+        }
+
         if (session.Jump.Length > 60 || session.Jump.Any(char.IsControl) ||
             (session.Jump.Length > 0 && string.Equals(session.Jump.Trim(), session.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
@@ -765,6 +875,12 @@ public sealed record SavedSession
             return false;
         }
 
+        if (session.TerminalColours.Length > 40 || session.TerminalColours.Any(char.IsControl))
+        {
+            error = "terminal colours must be the name of a colour scheme";
+            return false;
+        }
+
         error = string.Empty;
         return true;
     }
@@ -790,12 +906,15 @@ public sealed record SavedSession
         Log = Protocol == SessionProtocol.Ssh && Log,
         Colour = Colour.Trim(),
         Font = Font.Trim(),
+        TerminalColours = TerminalColours.Trim(),
         Environment = Environment.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         LoginCommands = LoginCommands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
         Commands = Protocol == SessionProtocol.Ssh ? Commands.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n') : string.Empty,
         Forwards = Forwards.Replace("\r\n", "\n", StringComparison.Ordinal).Trim('\n'),
+        FilesCommand = FilesCommand.Trim(),
         Proxy = Proxy.Trim(),
         Jump = Jump.Trim(),
+        Rdp = Rdp with { Gateway = Rdp.Gateway.Trim(), GatewayUser = Rdp.Gateway.Trim().Length > 0 ? Rdp.GatewayUser.Trim() : string.Empty },
         WakeMac = Wake.TryParseMac(WakeMac, out string wakeMac) ? wakeMac : WakeMac.Trim(),
         X11 = X11.Trim(),
     };
@@ -2131,10 +2250,13 @@ public sealed class SavedSessionStore
             AskUser = json.AskUser ?? false,
             Font = json.Font ?? string.Empty,
             FontSize = json.FontSize ?? 0,
+            TerminalColours = json.TerminalColours ?? string.Empty,
             KeepAlive = json.KeepAlive,
             Compression = json.Compression,
+            OlderAlgorithms = json.OlderAlgorithms ?? false,
             Environment = json.Environment ?? string.Empty,
             LoginCommands = json.LoginCommands ?? string.Empty,
+            FilesCommand = json.FilesCommand ?? string.Empty,
             Commands = json.Commands ?? string.Empty,
             Forwards = json.Forwards ?? string.Empty,
             Proxy = json.Proxy ?? string.Empty,
@@ -2291,10 +2413,13 @@ public sealed class SavedSessionStore
         AskUser = session.AskUser,
         Font = session.Font,
         FontSize = session.FontSize,
+        TerminalColours = session.TerminalColours.Length > 0 ? session.TerminalColours : null,
         KeepAlive = session.KeepAlive,
         Compression = session.Compression,
+        OlderAlgorithms = session.OlderAlgorithms ? true : null,
         Environment = session.Environment,
         LoginCommands = session.LoginCommands,
+        FilesCommand = session.FilesCommand.Length > 0 ? session.FilesCommand : null,
         Commands = session.Commands.Length > 0 ? session.Commands : null,
         Forwards = session.Forwards,
         Proxy = session.Proxy,
@@ -2365,13 +2490,22 @@ public sealed class SavedSessionStore
 
         public int? FontSize { get; init; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TerminalColours { get; init; }
+
         public int? KeepAlive { get; init; }
 
         public bool? Compression { get; init; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? OlderAlgorithms { get; init; }
+
         public string? Environment { get; init; }
 
         public string? LoginCommands { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? FilesCommand { get; init; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Commands { get; init; }
@@ -2429,6 +2563,8 @@ public sealed class SavedSessionStore
         Audio = json?.Audio ?? RdpAudio.Here,
         Keys = json?.Keys ?? RdpKeys.Remote,
         LeaveKeys = json?.LeaveKeys ?? false,
+        Gateway = json?.Gateway ?? string.Empty,
+        GatewayUser = json?.GatewayUser ?? string.Empty,
         Unknown = json?.Unknown,
     };
 
@@ -2441,6 +2577,8 @@ public sealed class SavedSessionStore
         Audio = settings.Audio,
         Keys = settings.Keys,
         LeaveKeys = settings.LeaveKeys ? true : null,
+        Gateway = settings.Gateway.Length > 0 ? settings.Gateway : null,
+        GatewayUser = settings.GatewayUser.Length > 0 ? settings.GatewayUser : null,
         Unknown = AsJson(settings.Unknown),
     };
 
@@ -2460,6 +2598,12 @@ public sealed class SavedSessionStore
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? LeaveKeys { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Gateway { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? GatewayUser { get; init; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Unknown { get; init; }

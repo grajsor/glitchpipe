@@ -115,7 +115,7 @@ internal sealed class SyncList(
 
         if (counts.Deletes > 0)
         {
-            parts.Add(side.Local ? $"move {Number(counts.Deletes)} to the Recycle Bin" : $"delete {Number(counts.Deletes)} on {side.Name}");
+            parts.Add(side.Local ? $"move {Number(counts.Deletes)} to the Recycle Bin" : $"delete {Number(counts.Deletes)} on {side.Name}{side.As}");
         }
 
         string all = parts.Count > 1 ? $"{string.Join(", ", parts[..^1])} and {parts[^1]}" : string.Concat(parts);

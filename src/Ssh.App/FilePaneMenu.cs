@@ -30,7 +30,20 @@ public partial class FilePane
         new(new Point(button.Width - menu.Width, -menu.Height), PopupPrimaryAxis.Horizontal),
     ];
 
-    private void PaneMenu_Opened(object sender, RoutedEventArgs e)
+    private void PaneMenu_Opened(object sender, RoutedEventArgs e) => FillPaneMenu();
+
+    /// <summary>
+    /// The commands of both menus, the rows' first, each with its key and, greyed, why in its tooltip:
+    /// for the list of all commands (PLAN.md 7), which runs one by its own click.
+    /// </summary>
+    internal IEnumerable<MenuItem> CommandItems()
+    {
+        FillRowMenu();
+        FillPaneMenu();
+        return RowMenu.Items.OfType<MenuItem>().Concat(PaneMenu.Items.OfType<MenuItem>()).Where(item => item.Tag is string);
+    }
+
+    private void FillPaneMenu()
     {
         bool drives = ShowsDrives;
         KeyMap keys = AppSettings.Current.KeyMap;
@@ -46,6 +59,12 @@ public partial class FilePane
                 KeyCommand.FileBack => History.Beside(History.Current, back: true) is not null,
                 KeyCommand.FileForward => History.Beside(History.Current, back: false) is not null,
                 _ => true,
+            };
+            item.ToolTip = item.IsEnabled ? null : command switch
+            {
+                KeyCommand.FileOpenTerminal => "on the server's side",
+                KeyCommand.FileBack or KeyCommand.FileForward => "no folder to go to",
+                _ => "not among the drives",
             };
         }
     }

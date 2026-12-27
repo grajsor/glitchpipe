@@ -26,6 +26,9 @@ public sealed class Question
     /// <summary>Extra buttons under the text, before Cancel; empty for most questions.</summary>
     public IReadOnlyList<QuestionChoice> More { get; init; } = [];
 
+    /// <summary>The buttons stand under the text also without extra ones.</summary>
+    public bool ButtonsBelow { get; init; }
+
     /// <summary>False for a notice: one action and no Cancel.</summary>
     public bool ShowCancel { get; init; } = true;
 
@@ -61,6 +64,9 @@ public sealed class Question
     /// user's action inside that dialog caused (the reconnect question).
     /// </summary>
     public bool AllowOverModal { get; init; }
+
+    /// <summary>The app's own question, but shown also while a drawer, card or sheet has the keyboard: the window came forward for it.</summary>
+    public bool AllowOverOverlay { get; init; }
 }
 
 /// <summary>
