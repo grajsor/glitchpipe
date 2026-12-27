@@ -11,8 +11,8 @@
 # free, but every change must stand in the square brackets that end a "- " line,
 # alone or with others; the page shows the line without them:
 #
-#   - Files: a copy has a row of its own with a progress line. [83050925]
-#   - Not visible in the app: build scripts and plans. [29c96e9d, ed4236a8]
+#   - Files: a copy has a row of its own with a progress line. [706d8c5a]
+#   - Not visible in the app: build scripts and plans. [61f01a67, 50b84b02]
 #
 # Runs in the current git repository, which has the tags. LAST_RELEASE=<tag>
 # is used instead of asking the server.

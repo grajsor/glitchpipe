@@ -9,9 +9,9 @@ behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
 and [README.md](README.md) is for people using the app.
 
 **Finished documents are removed** once their work is on `master`: plans,
-designs and review notes. `git show 72e91495:<path>` still reads the ones
-removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
-`docs/vetting/G.md` there.
+designs and review notes. They are not in this repository's history either; the
+owner keeps a copy. A comment that says `vetting G-7` means finding G-7 in the
+review notes there (`docs/vetting/G.md`).
 
 ## Machines
 
@@ -1465,7 +1465,7 @@ the app. In Git Bash, on `master`:
 2. Rewrite each `- ? ` line as what a user notices, by the rules and in the
    steps of [ci/runner/release-text.md](ci/runner/release-text.md): Sonnet writes, a stronger model checks
    that it is true, a fresh reader asks why anybody should care. One line may take several
-   changes (`[1e1e63ee, 5d94a697]`), and a merge that did several things gets
+   changes (`[92a5c471, e4fa181e]`), and a merge that did several things gets
    several lines. What needs an action or can surprise (changed default keys, a
    crash that is fixed) comes first. Changes nobody sees in the app (tests,
    plans, build scripts) share one last line. The brackets stay: the check goes
