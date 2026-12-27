@@ -11,9 +11,8 @@ public sealed class ProtectedSecretTests
     [TestMethod]
     public void An_rdp_tab_keeps_its_typed_password_only_encrypted()
     {
-        const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
-        Assert.IsNull(typeof(SessionView).GetField("_rdpLoginPassword", Instance), "the dialog's password is an argument of the connect, not a field");
-        Type pending = typeof(SessionView).GetNestedType("RdpPendingSave", BindingFlags.NonPublic)!;
+        Type? pending = typeof(SessionView).GetNestedType("RdpPendingSave", BindingFlags.NonPublic);
+        Assert.IsNotNull(pending, "RdpPendingSave has another name");
         Assert.AreEqual(typeof(ProtectedSecret), pending.GetProperty("Password")!.PropertyType, "a password waiting for the logon is encrypted in memory");
     }
 

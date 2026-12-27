@@ -257,7 +257,9 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         }
 
         _reader = Task.Factory.StartNew(ReadLoop, this, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        _ = Task.Run(WaitForExit);
+
+        // A thread of its own too: it waits as long as the program runs.
+        _ = Task.Factory.StartNew(WaitForExit, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     /// <summary>
@@ -342,6 +344,29 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         _input.Dispose();
         _output.Dispose();
         _process.Dispose();
+    }
+
+    /// <summary>
+    /// The settings' program with <c>%VAR%</c> expanded. A program whose path
+    /// gets a blank that way is put in quotes: without them its name would end
+    /// at the blank, and Windows would try what stands before it first. Told from
+    /// the text alone: the window's thread asks, and the path may be on a share
+    /// that does not answer. A variable that holds a whole command line stays.
+    /// </summary>
+    public static string Expand(string program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        string typed = program.Trim();
+        int end = typed.IndexOfAny([' ', '\t']);
+        string word = end < 0 ? typed : typed[..end];
+        string path = Environment.ExpandEnvironmentVariables(word);
+
+        // A path when the variable is one of its folders, or when its only .exe ends it.
+        bool isPath = word.Contains(@"%\", StringComparison.Ordinal)
+            || path.IndexOf(".exe", StringComparison.OrdinalIgnoreCase) == path.Length - 4;
+        return isPath && path.Contains(' ', StringComparison.Ordinal) && !path.Contains('"', StringComparison.Ordinal) && Path.IsPathFullyQualified(path)
+            ? $"\"{path}\"{(end < 0 ? string.Empty : Environment.ExpandEnvironmentVariables(typed[end..]))}"
+            : Environment.ExpandEnvironmentVariables(typed).Trim();
     }
 
     /// <summary>The first token of a command line, its file name without extension.</summary>

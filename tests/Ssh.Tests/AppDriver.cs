@@ -17,8 +17,9 @@ namespace Ssh.Tests;
 /// Drives the real Ssh.App.exe for the acceptance tests. WPF controls go
 /// through UI Automation patterns. The native terminal is read through its
 /// UI Automation TextPattern and driven with window messages posted to its
-/// own window: no SendInput, so the user's keyboard and mouse are never
-/// touched. The app gets a temporary known_hosts (recent.json is restored by
+/// own window: no SendInput, which only <see cref="RealInput"/> uses, on the
+/// build machines. <see cref="BringToFront"/> does take the keyboard from the
+/// window in front. The app gets a temporary known_hosts (recent.json is restored by
 /// the tests).
 /// </summary>
 internal sealed class AppDriver : IAsyncDisposable
@@ -80,7 +81,6 @@ internal sealed class AppDriver : IAsyncDisposable
     }
 
     private readonly Process _process;
-    private string _instanceName = string.Empty;
     private string _exe = string.Empty;
     private string _test = "this test";
     private string[] _reportsBefore = [];
@@ -443,6 +443,46 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     private AutomationElement LiveWindow() => AutomationElement.FromHandle(MainWindowHandle);
 
+    /// <summary>
+    /// The job every app under test is in. Windows closes this process's handle to it however the process ends, and then ends
+    /// what is in the job: a test run that is killed or cancelled leaves no app and no window behind.
+    /// </summary>
+    private static readonly IntPtr s_job = CreateJob();
+
+    private static IntPtr CreateJob()
+    {
+        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes on x64, all zero but LimitFlags (at 16): JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.
+        byte[] limits = new byte[144];
+        BitConverter.TryWriteBytes(limits.AsSpan(16), 0x2000);
+        IntPtr job = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
+        if (job == IntPtr.Zero || !SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, limits.Length))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        return job;
+    }
+
+    private static void EndWithTheTests(Process process)
+    {
+        // An app that has already ended needs no job; the caller sees its end.
+        if (!AssignProcessToJobObject(s_job, process.Handle) && !process.HasExited)
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateJobObjectW", SetLastError = true)]
+    private static extern IntPtr CreateJobObject(IntPtr security, IntPtr name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetInformationJobObject(IntPtr job, int infoClass, byte[] info, int length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
     /// <summary>Starts the exe again with the same instance name and app data; returns its exit code.</summary>
     public async Task<int> StartSecondCopyAsync(params string[] args)
     {
@@ -452,38 +492,19 @@ internal sealed class AppDriver : IAsyncDisposable
             info.ArgumentList.Add(argument);
         }
 
-        info.Environment[Ssh.App.SingleInstance.NameVariable] = _instanceName;
-        info.Environment["SSH_KNOWN_HOSTS"] = Path.Combine(Directory_, "known_hosts");
-        info.Environment["SSH_RDP_KNOWN_HOSTS"] = Path.Combine(Directory_, "rdp_known_hosts");
-        info.Environment["SSH_SESSIONS"] = Path.Combine(Directory_, "sessions.json");
-        info.Environment["SSH_SETTINGS"] = Path.Combine(Directory_, "settings.json");
-        info.Environment["SSH_WINDOW"] = Path.Combine(Directory_, "window.json");
-        // Every app under test sees Windows dark and not in high contrast, whatever
-        // this desktop is set to; a test writes another word to the file, before
-        // the start or while the app runs.
-        string windowsTheme = Path.Combine(Directory_, "windows-theme.txt");
-        if (!File.Exists(windowsTheme))
+        // The first copy's switches, the test's own among them. Its traces stay its own: two writers would lose each other's lines.
+        foreach (KeyValuePair<string, string?> pair in _process.StartInfo.Environment)
         {
-            File.WriteAllText(windowsTheme, "dark");
+            info.Environment[pair.Key] = pair.Value;
         }
 
-        info.Environment["SSH_WINDOWS_THEME"] = windowsTheme;
-        info.Environment["SSH_AUTH_SOCK"] = $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}";
-        info.Environment["SSH_CONFIG"] = Path.Combine(Directory_, "config");
-        info.Environment["SSH_PUTTY_SESSIONS"] = $@"Software\GlitchPipeTests\NoPutty-{new DirectoryInfo(Directory_).Name}";
-        info.Environment["SSH_SECURECRT_CONFIG"] = Path.Combine(Directory_, "securecrt-none");
-        info.Environment["SSH_KEY_DIR"] = Path.Combine(Directory_, "keys");
-        info.Environment["SSH_RECENT"] = Path.Combine(Directory_, "recent.json");
-        info.Environment["SSH_RECENT_SESSIONS"] = Path.Combine(Directory_, "recent-sessions.json");
-        info.Environment["SSH_FAVOURITES"] = Path.Combine(Directory_, "favourites.json");
-        info.Environment["SSH_CREDENTIAL_PREFIX"] = PrefixFor(Directory_);
-        info.Environment["SSH_CRASH_DIR"] = Path.Combine(Directory_, "crash");
-        string filesHome = Path.Combine(Directory_, "files");
-        System.IO.Directory.CreateDirectory(filesHome);
-        info.Environment["SSH_FILES_HOME"] = filesHome;
-        info.Environment["SSH_EDIT_DIR"] = Path.Combine(Directory_, "edit");
-        info.Environment["SSH_VIEW_DIR"] = Path.Combine(Directory_, "view");
+        foreach (string trace in new[] { "SSH_KEY_TRACE", "SSH_CLIPBOARD_TRACE", "SSH_PRESS_TRACE", "SSH_CREDENTIAL_TRACE" })
+        {
+            info.Environment.Remove(trace);
+        }
+
         using Process second = Process.Start(info) ?? throw new InvalidOperationException("the second copy did not start");
+        EndWithTheTests(second);
         try
         {
             await second.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -505,6 +526,7 @@ internal sealed class AppDriver : IAsyncDisposable
         string? testName = null,
         IReadOnlyList<string>? args = null)
     {
+        testName ??= CurrentTest;
         WaitTrace.Test = testName ?? "?";
         long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
         void Elapsed()
@@ -549,8 +571,7 @@ internal sealed class AppDriver : IAsyncDisposable
         info.Environment["SSH_FILES_HOME"] = filesHome;
         info.Environment["SSH_EDIT_DIR"] = Path.Combine(directory, "edit");
         info.Environment["SSH_VIEW_DIR"] = Path.Combine(directory, "view");
-        string instanceName = "test-" + Guid.NewGuid().ToString("N");
-        info.Environment[Ssh.App.SingleInstance.NameVariable] = instanceName;
+        info.Environment[Ssh.App.SingleInstance.NameVariable] = "test-" + Guid.NewGuid().ToString("N");
         // A chord proves its key reached the app UI thread through this trace;
         // it is a test seam the app already has (MainWindow.TraceKeys). With
         // SSH_KEY_TRACE_DIR the trace outlives the test directory, so a failed
@@ -589,6 +610,7 @@ internal sealed class AppDriver : IAsyncDisposable
         // A test writes reports itself, and an app before this one may have left one.
         string[] reportsBefore = Reports(info);
         Process process = Process.Start(info) ?? throw new InvalidOperationException("app did not start");
+        EndWithTheTests(process);
         // The app answers its message queue before the first window is up; that
         // is sooner than a 250 ms poll would notice, and the short first poll
         // then catches the window without adding a quarter second to every test.
@@ -674,7 +696,6 @@ internal sealed class AppDriver : IAsyncDisposable
         }
 
         var driver = new AppDriver(process, directory, window!, keyTracePath);
-        driver._instanceName = instanceName;
         driver._exe = exe;
         driver._test = testName ?? "this test";
         driver._reportsBefore = reportsBefore;
@@ -780,11 +801,6 @@ internal sealed class AppDriver : IAsyncDisposable
 
     // ------------------------------------------------------------------ WPF
 
-    /// <summary>
-    /// An element of the app's main window or of one of its popups. A popup is
-    /// a top-level window of its own, so UI Automation finds it under the
-    /// desktop root, not under the main window.
-    /// </summary>
     /// <summary>The top-level window the element is in: the main window or the dialog.</summary>
     private IntPtr WindowOf(AutomationElement element)
     {
@@ -957,6 +973,7 @@ internal sealed class AppDriver : IAsyncDisposable
         ["RightClickPastesCheck"] = "SettingsPageTerminal",
         ["EditMultiLinePasteCheck"] = "SettingsPageTerminal",
         ["ServerSetsClipboardCheck"] = "SettingsPageTerminal",
+        ["LogTimestampsCheck"] = "SettingsPageTerminal",
         ["ScrollbackLinesField"] = "SettingsPageTerminal",
         ["ScrollToBottomOnInputCheck"] = "SettingsPageTerminal",
         ["BellCombo"] = "SettingsPageTerminal",
@@ -976,7 +993,9 @@ internal sealed class AppDriver : IAsyncDisposable
         ["CompressionDefaultCombo"] = "SettingsPageConnections",
         ["WakeProgramField"] = "SettingsPageConnections",
         ["BrowseWakeProgramButton"] = "SettingsPageConnections",
+        ["ReconnectCheck"] = "SettingsPageConnections",
         ["AgentForwardingCheck"] = "SettingsPageConnections",
+        ["AskBeforeAgentSignsCheck"] = "SettingsPageConnections",
         ["AgentKeysMessage"] = "SettingsPageConnections",
         ["AgentKeyType"] = "SettingsPageConnections",
         ["AgentKeyComment"] = "SettingsPageConnections",
@@ -1173,20 +1192,9 @@ internal sealed class AppDriver : IAsyncDisposable
         .Select(element => element.Current.Name));
 
 
-    public AutomationElement? FindListItem(string name) => FindAnywhere(new AndCondition(
-        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
-        new PropertyCondition(AutomationElement.NameProperty, name)));
-
     public AutomationElement? FindButton(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
         new PropertyCondition(AutomationElement.NameProperty, name)));
-
-    public void InvokeButton(string name)
-    {
-        AutomationElement button = FindButton(name)
-            ?? throw new InvalidOperationException($"button {name} not found");
-        ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-    }
 
     public void SelectAuth(string name)
     {
@@ -1222,7 +1230,6 @@ internal sealed class AppDriver : IAsyncDisposable
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem),
         new PropertyCondition(AutomationElement.NameProperty, name)));
 
-
     public AutomationElement? FindCheckBox(string name) => FindAnywhere(new AndCondition(
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
         new PropertyCondition(AutomationElement.NameProperty, name)));
@@ -1234,24 +1241,8 @@ internal sealed class AppDriver : IAsyncDisposable
         return ((TogglePattern)check.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState;
     }
 
-    public void Toggle(string name)
-    {
-        AutomationElement button = FindButton(name)
-            ?? throw new InvalidOperationException($"toggle {name} not found");
-        ((TogglePattern)button.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-    }
-
-
-    public void SelectDataItem(string name)
-    {
-        AutomationElement item = FindDataItem(name)
-            ?? throw new InvalidOperationException($"data item {name} not found");
-        ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-    }
-
-    /// <summary>The × buttons on screen: only the active tab's pill shows one (PLAN.md 7).</summary>
     /// <summary>
-    /// The pills' × buttons on screen, searched in the strips, where the pills
+    /// The pills' × buttons on screen (only the active tab's pill shows one, PLAN.md 7), searched in the strips, where the pills
     /// are, not in the whole window with its terminals (seconds a search; the
     /// 2026-12-14 slow-test findings, B).
     /// </summary>
@@ -1307,10 +1298,6 @@ internal sealed class AppDriver : IAsyncDisposable
         Click(await WaitMenuItemAsync("Close Tab", TimeSpan.FromSeconds(5)));
     }
 
-    /// <summary>
-    /// Opens an element's context menu with the Menu key, posted to the app's
-    /// own window after UI Automation focuses the element (no OS input).
-    /// </summary>
     /// <summary>A real press-and-release posted to the main window, for a click on a screen that has no invokable control.</summary>
     public async Task ClickMainAsync(double x, double y)
     {
@@ -1428,7 +1415,6 @@ internal sealed class AppDriver : IAsyncDisposable
         return item;
     }
 
-    /// <summary>A menu item of this process's open context menu (a popup window of its own).</summary>
     /// <summary>The tab menu's items that live one submenu deep, and that submenu's name.</summary>
     private static readonly Dictionary<string, string> TabSubmenuOf = new(StringComparer.Ordinal)
     {
@@ -2841,7 +2827,7 @@ internal sealed class AppDriver : IAsyncDisposable
     /// </summary>
     public void PostClose() => _ = PostMessage(_hwnd, 0x0010, 0, 0);
 
-    /// <summary>Bring the app window forward without any OS input (attaching to the foreground thread when the lock refuses).</summary>
+    /// <summary>Brings the app window to the front, on any machine: whoever types there types into it from now on (attaching to the foreground thread when the lock refuses).</summary>
     public void BringToFront()
     {
         for (int attempt = 0; attempt < 20; attempt++)
@@ -3803,7 +3789,6 @@ internal sealed class AppDriver : IAsyncDisposable
     private static readonly PropertyCondition TerminalCondition = new(AutomationElement.ClassNameProperty, "WPFTermControl");
     private static readonly PropertyCondition TerminalCardCondition = new(AutomationElement.AutomationIdProperty, "TerminalCard");
 
-    /// <summary>The terminal of the visible tab.</summary>
     /// <summary>The terminal inside the file tab's command line.</summary>
     public async Task<Term> FilesTerminalAsync()
     {
@@ -4019,6 +4004,9 @@ internal sealed class AppDriver : IAsyncDisposable
             WaitTrace.Test = "?";
         }
     }
+
+    /// <summary>The running test (<see cref="TestSetup"/>), for the traces and crash reports of an app started without a name.</summary>
+    internal static string? CurrentTest { get; set; }
 
     /// <summary>What the apps of this test left at their end: a crash, or the report of a fault that ended nothing.</summary>
     private static readonly ConcurrentQueue<(bool Crash, string Text)> s_left = new();
@@ -4994,18 +4982,6 @@ internal sealed class TerminalPixels
 
     public double CellWidth => _cellWidth;
 
-    /// <summary>The capture as an image, alpha kept (a popup's transparent parts stay transparent).</summary>
-    public System.Windows.Media.Imaging.BitmapSource Image =>
-        System.Windows.Media.Imaging.BitmapSource.Create(
-            Width,
-            Height,
-            96,
-            96,
-            System.Windows.Media.PixelFormats.Bgra32,
-            null,
-            _bgra,
-            _stride);
-
     /// <summary>Saves the capture as PNG (for looking at a failure).</summary>
     public void Save(string path)
     {
@@ -5024,7 +5000,6 @@ internal sealed class TerminalPixels
     /// <summary>The colour at the centre of a cell, as #RRGGBB.</summary>
     public string Cell(int column, int row) => At((int)(_left + ((column + 0.5) * _cellWidth)), (int)(_top + ((row + 0.5) * _cellHeight)));
 
-    /// <summary>Every colour inside a cell (for glyph checks).</summary>
     /// <summary>The capture as a PNG in <c>SSH_KEY_TRACE_DIR</c>, for a failure message; the path or a note.</summary>
     public string SaveForFailure(string what)
     {
@@ -5042,6 +5017,7 @@ internal sealed class TerminalPixels
     /// <summary>Where the cells were measured, for a failure message.</summary>
     public string Geometry => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"cells from ({_left:F1}, {_top:F1}), {_cellWidth:F2} x {_cellHeight:F2} px, client {Width} x {Height}");
 
+    /// <summary>Every colour inside a cell (for glyph checks).</summary>
     public IEnumerable<string> CellPixels(int column, int row)
     {
         for (int y = (int)(_top + (row * _cellHeight)); y < (int)(_top + ((row + 1) * _cellHeight)); y++)
@@ -5065,10 +5041,20 @@ internal sealed class TerminalPixels
         }
     }
 
+    private int _lastColour = -1;
+    private string _lastText = string.Empty;
+
+    /// <summary>Neighbours mostly have one colour: they share its text, or a full screen makes a string for every pixel.</summary>
     private string At(int x, int y)
     {
         int i = (y * _stride) + (x * 4);
-        return $"#{_bgra[i + 2]:X2}{_bgra[i + 1]:X2}{_bgra[i]:X2}";
+        int colour = (_bgra[i + 2] << 16) | (_bgra[i + 1] << 8) | _bgra[i];
+        if (colour != _lastColour)
+        {
+            (_lastColour, _lastText) = (colour, $"#{colour:X6}");
+        }
+
+        return _lastText;
     }
 
     public static TerminalPixels Capture(IntPtr hwnd, double left, double top, double cellWidth, double cellHeight)
@@ -5082,7 +5068,12 @@ internal sealed class TerminalPixels
         IntPtr old = SelectObject(memory, bitmap);
         try
         {
-            _ = PrintWindow(hwnd, memory, 2 /* PW_RENDERFULLCONTENT */);
+            // A picture that was not taken is all black, which a check for a dark background would pass on. A wait asks again (WaitAsync).
+            if (!PrintWindow(hwnd, memory, 2 /* PW_RENDERFULLCONTENT */))
+            {
+                throw new ElementNotAvailableException($"the window 0x{hwnd:X} gave no picture");
+            }
+
             var header = new BitmapInfoHeader
             {
                 Size = Marshal.SizeOf<BitmapInfoHeader>(),
@@ -5093,7 +5084,11 @@ internal sealed class TerminalPixels
             };
             byte[] pixels = new byte[width * height * 4];
             _ = SelectObject(memory, old);
-            _ = GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref header, 0);
+            if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref header, 0) == 0)
+            {
+                throw new ElementNotAvailableException($"the picture of the window 0x{hwnd:X} ({width} x {height}) could not be read");
+            }
+
             return new TerminalPixels(pixels, width, height, left, top, cellWidth, cellHeight);
         }
         finally

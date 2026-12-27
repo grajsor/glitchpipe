@@ -21,6 +21,9 @@ public static class CommandLine
     /// <summary>The command line's words for a typed password; the drawer words its own.</summary>
     public const string PasswordRefusal = "a password cannot go on the command line · type it in the tab";
 
+    /// <summary>The words that can be switches: after <c>--</c> every word is a target, whatever a session is called.</summary>
+    public static string[] Switches(IReadOnlyList<string> args) => [.. args.TakeWhile(argument => argument != "--")];
+
     /// <summary>
     /// The start line's targets and switches. With an unknown option nothing on
     /// it is opened: a word that belongs to the option would be taken for a

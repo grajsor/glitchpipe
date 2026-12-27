@@ -1225,7 +1225,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>The edit's two questions, in the tab's card: the action or Cancel.</summary>
-    private async Task<bool> AskEditAsync(string question)
+    private async Task<bool> AskEditAsync(string question, string action)
     {
         if (!IsActive)
         {
@@ -1244,7 +1244,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         var asked = new Question
         {
             Text = question,
-            Action = question.Contains(" is no longer on ", StringComparison.Ordinal) ? "Put" : "Replace",
+            Action = action,
             Tab = this,
             Source = QuestionSource.App,
             OnYes = () => answer.TrySetResult(true),
@@ -3656,9 +3656,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             if (keys.Matches(command, e))
             {
-                if (inFilter && ActsOnRows(command))
+                if ((inFilter || (e.Key == Key.Delete && e.OriginalSource is TextBox)) && ActsOnRows(command))
                 {
-                    // The field's own, a Delete say: the files are the list's.
+                    // The field's own, a Delete say, in a path field too: the files are the list's.
                     return;
                 }
 

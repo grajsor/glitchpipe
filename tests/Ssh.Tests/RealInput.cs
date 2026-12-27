@@ -28,7 +28,6 @@ internal static class RealInput
     private const uint RightDown = 0x0008;
     private const uint RightUp = 0x0010;
     private const uint KeyUp = 0x0002;
-    private const uint Unicode = 0x0004;
 
     public static string MarkerPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "real-input.enabled");
@@ -142,9 +141,14 @@ internal static class RealInput
         }
         finally
         {
-            Press(right ? RightUp : LeftUp);
-            if (shift) PressKey(0x10, down: false);
-            if (ctrl) PressKey(0x11, down: false);
+            // One batch: a release that throws keeps no other from being sent.
+            INPUT[] releases =
+            [
+                Mouse(right ? RightUp : LeftUp),
+                .. shift ? [Key(0x10, 0, KeyUp)] : Array.Empty<INPUT>(),
+                .. ctrl ? [Key(0x11, 0, KeyUp)] : Array.Empty<INPUT>(),
+            ];
+            Send(releases);
         }
 
         return Task.CompletedTask;
@@ -242,47 +246,34 @@ internal static class RealInput
         }
         finally
         {
-            if (shift)
+            // One batch: a release that throws keeps no other from being sent.
+            INPUT[] releases =
+            [
+                .. shift ? [Key(0x10, 0, KeyUp)] : Array.Empty<INPUT>(),
+                .. released ? Array.Empty<INPUT>() : [Mouse(LeftUp)],
+            ];
+            if (releases.Length > 0)
             {
-                PressKey(0x10, down: false);
-            }
-
-            if (!released)
-            {
-                Press(LeftUp);
+                Send(releases);
             }
         }
     }
 
-    public static Task KeyAsync(int virtualKey, bool ctrl = false, bool shift = false, bool alt = false)
+    /// <summary>
+    /// One key, down and up in one batch, only while a window of <paramref name="expectedProcess"/> is in front: the drawer and a
+    /// menu are windows of their own. Null for an open jump list, which is the shell's.
+    /// </summary>
+    public static Task KeyAsync(int virtualKey, int? expectedProcess)
     {
         Check();
-        try
+        IntPtr front = GetForegroundWindow();
+        _ = GetWindowThreadProcessId(front, out uint process);
+        if (expectedProcess is { } expected && process != expected)
         {
-            if (ctrl) PressKey(0x11, down: true);
-            if (shift) PressKey(0x10, down: true);
-            if (alt) PressKey(0x12, down: true);
-            PressKey(virtualKey, down: true);
-            PressKey(virtualKey, down: false);
-        }
-        finally
-        {
-            if (alt) PressKey(0x12, down: false);
-            if (shift) PressKey(0x10, down: false);
-            if (ctrl) PressKey(0x11, down: false);
+            throw new RealInputException($"the foreground window {front} is of process {process}, expected {expected}");
         }
 
-        return Task.CompletedTask;
-    }
-
-    public static Task TypeAsync(string text)
-    {
-        Check();
-        foreach (char c in text)
-        {
-            Send([Key(0, (ushort)c, Unicode), Key(0, (ushort)c, Unicode | KeyUp)]);
-        }
-
+        Send([Key(virtualKey, 0, 0), Key(virtualKey, 0, KeyUp)]);
         return Task.CompletedTask;
     }
 

@@ -83,8 +83,7 @@ public partial class FileView
     {
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ?? WindowPlacement.Centered(SystemParameters.WorkArea);
-            WindowPlacement.Save(placement with { FilesLineShare = share });
+            WindowPlacement.Change(current => (current ?? WindowPlacement.Centered(SystemParameters.WorkArea)) with { FilesLineShare = share });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

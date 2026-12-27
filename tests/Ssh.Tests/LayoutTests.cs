@@ -11,18 +11,14 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Ssh.Tests;
 
 /// <summary>
-/// The form grid (UI redo design 1-3), checked through UI Automation bounding
-/// rectangles: every value starts at one edge, a width class is one width, no
-/// label is clipped, nothing scrolls sideways. These need no ssh fixture, only
-/// the published exe, so they run wherever a desktop does.
+/// Where things stand (the form grid of UI redo design 1-3, the tab strip, the
+/// sheets and cards), checked through UI Automation bounding rectangles. Most
+/// need no ssh fixture, only the published exe.
 /// </summary>
 [TestClass]
 [TestCategory("Acceptance")]
 public sealed class LayoutTests
 {
-    private const double Number = 72;
-    private const double Name = 336;
-    private const double Line = 592;
     // The form's value column (UI redo design 2, revised 2026-12-01): the user
     // row is choice 200, 12, the inline "if empty" label (72 px at 13 px), the
     // gap and the if-empty choice 200; 500 leaves the gap room for a wider
@@ -181,7 +177,7 @@ public sealed class LayoutTests
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
@@ -381,9 +377,6 @@ public sealed class LayoutTests
             2 * scale,
             $"the {sheet} passwords label is centred on its checkbox");
     }
-
-    private static void Toggle(AppDriver app, string automationId) =>
-        ((TogglePattern)app.Get(automationId).GetCurrentPattern(TogglePattern.Pattern)).Toggle();
 
     /// <summary>The window's tab menu, opened from its header button.</summary>
     private static async Task<(IntPtr Handle, AutomationElement Root, string[] Items)> TabMenuAsync(AppDriver app)
@@ -926,24 +919,6 @@ public sealed class LayoutTests
         await AppDriver.WaitAsync(() => app.IsShown("RdpEndedCard"), TimeSpan.FromSeconds(30), "the card after reopening");
     }
 
-    private static async Task ChooseAsync(AppDriver app, string comboId, string item)
-    {
-        AutomationElement combo = app.Get(comboId);
-        var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-        expand.Expand();
-        AutomationElement? choice = null;
-        await AppDriver.WaitAsync(
-            () => (choice = combo.FindFirst(
-                TreeScope.Descendants,
-                new AndCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
-                    new PropertyCondition(AutomationElement.NameProperty, item)))) is not null,
-            Short,
-            $"{item} in {comboId}");
-        ((SelectionItemPattern)choice!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        expand.Collapse();
-    }
-
     internal static Rect Bounds(AppDriver app, string automationId)
     {
         Rect pixels = app.Get(automationId).Current.BoundingRectangle;
@@ -972,58 +947,6 @@ public sealed class LayoutTests
             .Where(item => Math.Abs(item.left - edge) > tolerance)
             .Select(item => $"{item.id} at {(item.left - edge) / Scale(app):0.#}")];
         Assert.AreEqual(0, off.Length, $"every value starts at the value edge; off by layout units: {string.Join(", ", off)}");
-    }
-
-    internal static void AssertSameWidth(AppDriver app, double width, params string[] ids)
-    {
-        double scale = Scale(app);
-        string[] off = [.. ids
-            .Select(id => (id, width: Bounds(app, id).Width / scale))
-            .Where(item => Math.Abs(item.width - width) > 1)
-            .Select(item => $"{item.id} {item.width:0.#}")];
-        Assert.AreEqual(0, off.Length, $"the {width} class is {width} wide; not: {string.Join(", ", off)}");
-    }
-
-    /// <summary>
-    /// Every label (a lowercase text starting in the label column) fits its
-    /// column: set in <paramref name="font"/> at 13 px, its text and a 4-unit
-    /// gap fit between the label's left and the value edge, and it does not
-    /// run past the value edge. A TextBlock that overflows its width reports
-    /// its text's full extent, so the second check sees an overflow directly.
-    /// </summary>
-    internal static void AssertLabelsNotClipped(AppDriver app, string font, string dialogId = "ConnectDialog", string firstField = "FormName", int minLabels = 10)
-    {
-        double edge = DialogValueEdgeX(app, dialogId);
-        double scale = Scale(app);
-        AutomationElement scroller = FormScroller(app, firstField);
-        var typeface = new Typeface(new FontFamily(font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        var clipped = new List<string>();
-        var measured = new List<string>();
-        foreach (AutomationElement text in scroller.FindAll(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)))
-        {
-            Rect bounds = text.Current.BoundingRectangle;
-            string words = text.Current.Name;
-            if (bounds.IsEmpty || words.Length == 0 || bounds.Left >= edge - scale || !words.Any(char.IsLower) ||
-                text.Current.AutomationId.Length > 0 ||
-                TreeWalker.ControlViewWalker.GetParent(text)?.Current.ControlType == ControlType.Button)
-            {
-                // Not a label: a heading, the form's title (FormTitle), or a button's text.
-                continue;
-            }
-
-            double column = (edge - bounds.Left) / scale;
-            double natural = new FormattedText(words, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 13, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
-            measured.Add($"{words}={natural:0.#}/{column:0.#}");
-            if (natural + 4 > column || bounds.Right > edge + scale)
-            {
-                clipped.Add($"{words} ({natural:0.#} + 4 > {column:0.#}, or ends at {(bounds.Right - edge) / scale:0.#} past the edge)");
-            }
-        }
-
-        Assert.IsTrue(measured.Count >= minLabels, $"the form's labels were measured: {string.Join(", ", measured)}");
-        Assert.AreEqual(0, clipped.Count, $"no label is clipped: {string.Join(", ", clipped)}");
     }
 
     /// <summary>A dialog form's scroll area: the first ancestor of its first field that scrolls vertically.</summary>

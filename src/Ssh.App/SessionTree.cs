@@ -174,17 +174,10 @@ public static class SessionTree
         return marked;
     }
 
-    /// <summary>The folder a drop on row <paramref name="index"/> means; past the end or no row is no folder.</summary>
-    public static string DropFolder(IReadOnlyList<SessionTreeRow> rows, int index)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        return index >= 0 && index < rows.Count ? rows[index].Folder : string.Empty;
-    }
-
     /// <summary>
     /// Where a dragged session from <paramref name="from"/> goes when let go:
     /// on the "no folder" bar, out of its folder; on a row of the tree, that
-    /// row's folder (<see cref="DropFolder"/>); anywhere else, including the
+    /// row's folder; anywhere else, including the
     /// empty space below the rows, it stays where it was, so a slip never
     /// moves a session.
     /// </summary>

@@ -95,6 +95,7 @@
                              Grid.Column="1"
                              Style="{StaticResource BarField}"
                              Margin="8,0,0,0"
+                             automation:AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"
                              automation:AutomationProperties.AutomationId="FilesName" />
                 </Grid>
             </Grid>

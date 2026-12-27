@@ -123,8 +123,8 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
 - **Items that open something:** `Find…`, `Forwards…`, `Import…`, `Export…`,
   `Edit Session…`, `Edit Forwards…`, `Settings…`, `New Connection…`, `Copy…`, `Rename…`.
 - **An error:** `connection refused by 127.0.0.1:1`.
-- **State words:** a pill says `connecting`, `reconnecting` (RDP), `asks`,
-  `retrying`, `closed` or `failed`; a forward says `listening`, `not connected` or `failed: …`; the
+- **State words:** a pill says `connecting`, `reconnecting` (RDP),
+  `retrying`, `closed` or `failed`, and shows the `Warn` `!` while its tab asks; a forward says `listening`, `not connected` or `failed: …`; the
   status line says the reason.
 
 ---
@@ -287,7 +287,7 @@ and `Back` (`NoticesBack`) under it. On the version row, 8 px after
 | a newer signed release is ready | `click to update` (the link) | `Ok` | none |
 | the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
 | the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
-| the `.sig` does not verify | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify` |
+| the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify`, or `… the signed file is another version` |
 | dev build, no key built in, no `YYMMDD.N` release | nothing | | |
 
 The note's tooltip is also its automation `HelpText`; a long note wraps before
@@ -716,8 +716,8 @@ foreground, no wrap, `TextTrimming="CharacterEllipsis"` show
 `HighlightCheck` changes, and when the Appearance page's colour scheme combo
 changes, and the swatches and preview use the scheme chosen in the form, not
 the saved one; off shows no colours. A regex that is too slow is not tried,
-and the message line says `highlight <colour>: /…/ is too slow and is left out`
-in `Warn` until it is gone. A refused Save shows its
+and a `FieldWarning` (`HighlightWarning`) between the note and the preview says
+`highlight <colour>: /…/ is too slow and is left out` until it is gone. A refused Save shows its
 `highlight <colour>:` message and focuses that field.
 
 Only the shown page is laid out; the form area is as tall as the tallest
@@ -914,7 +914,8 @@ message                                   [Import 3 Sessions] [Cancel]
   passwords; version 3 and 4 files use `ImportDecryptRow` and `ImportPartsRow`.
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
   It is disabled while the sessions part is unticked.
-- Under the card, 8 px down: the message, then the action (Enter) and `Cancel`:
+- Under the card, 8 px down: the message (`Bad` for an error, `Warn` for something to do first,
+  `Dim` otherwise), then the action (Enter) and `Cancel`:
   `Import N Sessions` (`Import N Sessions · 1 replaced`, `Import 2 Passwords`, `Import
   passwords`, or `Import Profile` and `Import Profile · 1 replaced` while a profile part is ticked) at
   the right.
@@ -971,8 +972,8 @@ message                                 [Export Profile…] [Cancel]
   could not be read.
 - `ExportLeftOutNote` is a `FieldNote` at the value edge, shown while a profile
   part (`settings`, `keys`, `commands` or `layouts`) is ticked: `never in a
-  profile: known_hosts, rdp_known_hosts, key files, agent keys, localProgram,
-  editor, viewer, wakeProgram, logFolder, the save offer's never list, window,
+  profile: known_hosts, rdp_known_hosts, key files, agent keys, the local program,
+  editor, viewer, wake program and log folder, the save offer's never list, window,
   tabs, recent lists and update downloads`.
 - The action reads `Export Profile…` while a profile part is ticked, else
   `Export N Sessions…` / `Export 1 Session…`; the Save dialog names a profile
@@ -1300,7 +1301,7 @@ below, right-aligned.
 tab's width less 12 px: a `Grid` on `Bg`, a `*` row for the `FileViewer` and a
 24 px row of `Button.FileKey`s (`Esc Close`, `F Find…`, `W Wrap`, `E Encoding`, 8 px
 apart, at the tab's left), which the find bar replaces while it is open: the terminal's
-(PLAN.md 5: a 220 px field, `Aa`, `↑`, `↓`, the result, `×`), its field shrinking to 80 px in a
+(PLAN.md 6: a 220 px field, `Aa`, `↑`, `↓`, the result, `×`), its field shrinking to 80 px in a
 narrow tab. The buttons and their names for a screen reader say what they would do or have: `W Wrap` or `W Unwrap`, `E utf8`.
 The right-click menu has `Copy` and `Select All` with their keys. The current find is on `Acc` with its letters in `Bg`, the others on `TextSel`; a
 find's tick is 9 × 2 px in `Warn` under the scroll bar. The command line is hidden

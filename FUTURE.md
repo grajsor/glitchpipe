@@ -7,8 +7,8 @@ file. Git has the history.
 ## Ideas
 
 - **A faster first start for a new build: measured, left as it is**
-  (2026-12-09). Each new build unpacks about 176 MB into `%TEMP%` on its first
-  start (`IncludeAllContentForSelfExtract`, needed for dotnet/wpf#11842;
+  (2026-12-09). Each new build unpacked about 176 MB (now 162) into `%TEMP%`
+  on its first start (`IncludeAllContentForSelfExtract`, needed for dotnet/wpf#11842;
   TOOLING.md). A prototype unpacked only the native DLLs and loaded WPF's
   `DirectWriteForwarder` from a resource. On the build VM, 20 launches each,
   window shown at first start / later starts (median), and the exe:

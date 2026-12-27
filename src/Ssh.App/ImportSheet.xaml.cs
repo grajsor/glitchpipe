@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -453,8 +454,7 @@ public partial class ImportSheet : UserControl
 
         if (ImportPassphraseField.Password.Length == 0)
         {
-            ImportMessage.Text = "enter the passphrase the file was exported with, or untick the passwords";
-            Live.Announce(ImportMessage);
+            Say("enter the passphrase the file was exported with, or untick the passwords", "Warn");
             AskForImportPassphrase();
             return (false, null);
         }
@@ -492,8 +492,7 @@ public partial class ImportSheet : UserControl
         // own message line.
         if (wrong)
         {
-            ImportMessage.Text = "wrong passphrase (or the file is damaged) · nothing was imported";
-            Live.Announce(ImportMessage);
+            Say("wrong passphrase (or the file is damaged) · nothing was imported", "Bad");
             AskForImportPassphrase();
         }
 
@@ -701,10 +700,9 @@ public partial class ImportSheet : UserControl
 
         if (wrong)
         {
-            ImportMessage.Text = refusal is null
+            Say(refusal is null
                 ? "wrong passphrase (or the file is damaged) · nothing was imported"
-                : $"{refusal} · nothing was imported";
-            Live.Announce(ImportMessage);
+                : $"{refusal} · nothing was imported", "Bad");
             if (refusal is null)
             {
                 AskForImportFilePassphrase();
@@ -949,6 +947,7 @@ public partial class ImportSheet : UserControl
         ImportPassphraseField.IsEnabled = !_decrypting && ImportPasswordsCheck.IsChecked == true;
         ImportFilePassphraseField.IsEnabled = !_decrypting;
         ImportDecryptButton.IsEnabled = !_decrypting;
+        ImportMessage.Foreground = (Brush)FindResource(_scanning || _decrypting ? "Dim" : "Bad");
         ImportMessage.Text = _scanning
             ? _scanMessage
             : _decrypting
@@ -960,6 +959,14 @@ public partial class ImportSheet : UserControl
                         : folderValid
                             ? string.Empty
                             : "folder must be 0–40 characters and contain no control characters";
+    }
+
+    /// <summary>What a click met: <c>Bad</c> for what stopped it, <c>Warn</c> for what the user has to do first.</summary>
+    private void Say(string text, string tone)
+    {
+        ImportMessage.Text = text;
+        ImportMessage.Foreground = (Brush)FindResource(tone);
+        Live.Announce(ImportMessage);
     }
 
     private static string ReplacedNote(int replaced) => replaced > 0 ? $" · {replaced} replaced" : string.Empty;
@@ -982,8 +989,7 @@ public partial class ImportSheet : UserControl
         SavedSessionLoadResult now = _store.LoadIfChanged();
         if (now.Error is not null)
         {
-            ImportMessage.Text = "saved sessions could not be read · fix sessions.json first";
-            Live.Announce(ImportMessage);
+            Say("saved sessions could not be read · fix sessions.json first", "Bad");
             return false;
         }
 
@@ -1025,8 +1031,7 @@ public partial class ImportSheet : UserControl
 
         _readOnly = false;
         ShowRows(now.Sessions, candidates, preview, again: true);
-        ImportMessage.Text = "the saved sessions changed · look at the preview again";
-        Live.Announce(ImportMessage);
+        Say("the saved sessions changed · look at the preview again", "Warn");
 
         // The button was off meanwhile, and gave the keyboard to the table.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -1056,8 +1061,7 @@ public partial class ImportSheet : UserControl
         bool onlyPasswords = !anyTicked && tickedProfile.Count == 0 && BringsPasswords(sessionsTicked);
         if (!anyTicked && !onlyPasswords && tickedProfile.Count == 0)
         {
-            ImportMessage.Text = "nothing ticked to import";
-            Live.Announce(ImportMessage);
+            Say("nothing ticked to import", "Warn");
             return;
         }
 
@@ -1087,8 +1091,7 @@ public partial class ImportSheet : UserControl
         {
             if (!SavedSession.TryValidate(session, sessions, out string error))
             {
-                ImportMessage.Text = $"{session.Name}: {error}";
-                Live.Announce(ImportMessage);
+                Say($"{session.Name}: {error}", "Bad");
                 return;
             }
         }
@@ -1115,8 +1118,7 @@ public partial class ImportSheet : UserControl
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                ImportMessage.Text = ex.Message;
-                Live.Announce(ImportMessage);
+                Say(ex.Message, "Bad");
                 return;
             }
 

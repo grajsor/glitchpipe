@@ -34,10 +34,10 @@
     <Window.Resources>
         <local:BoolToVisibilityConverter x:Key="BoolToVis" />
 
-        <!-- The window's one tab menu (spec 5): ▾ opens it for the active tab and a
-             pill's right-click or menu key for that pill's tab. Each item keeps its
-             AutomationId so the opened handler can find it without x:Name (a shared
-             resource has no name fields). -->
+        <!-- The tab menu (spec 5): ≡ opens it for the active tab and a pill's right-click
+             or menu key for that pill's tab, each time a copy of its own (x:Shared).
+             Each item keeps its AutomationId so the opened handler can find it without
+             x:Name (a resource has no name fields). -->
         <!-- Scope order (the user, 2026-12-18, option A): this terminal, this
              connection, this tab, then the rare groups one submenu deep, then
              the app. Separators are tidied when the menu opens. -->

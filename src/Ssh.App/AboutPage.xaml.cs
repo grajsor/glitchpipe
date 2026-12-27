@@ -70,7 +70,6 @@ public partial class AboutPage : UserControl
         string colour = kind switch
         {
             VersionNoteKind.UpToDate => "Acc",
-            VersionNoteKind.Link => "Ok",
             VersionNoteKind.Warning => "Warn",
             _ => "Dim",
         };

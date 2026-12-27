@@ -83,12 +83,14 @@ fi
 printf 'sshtest2fa:%s\n' "$PASS" | sudo chpasswd
 TOTP_SECRET_FILE="$PWD/totp_secret"
 [[ -s $TOTP_SECRET_FILE ]] || die "totp_secret is missing"
+# 17: a code from four minutes before or after counts, so a clock that is off
+# by a little (WSL after a sleep) fails no test.
 TOTP_SECRET="$(tr -d '[:space:]' <"$TOTP_SECRET_FILE")"
 GA_FILE=/home/sshtest2fa/.google_authenticator
 {
   printf '%s\n' "$TOTP_SECRET"
   printf '%s\n' '" TOTP_AUTH'
-  printf '%s\n' '" WINDOW_SIZE 3'
+  printf '%s\n' '" WINDOW_SIZE 17'
 } >"$OUT/google_authenticator"
 sudo install -o sshtest2fa -g sshtest2fa -m 400 "$OUT/google_authenticator" "$GA_FILE"
 rm -f "$OUT/google_authenticator"

@@ -41,11 +41,23 @@ public sealed record WindowPlacement(
         string file = path ?? FilePath;
         try
         {
-            if (!File.Exists(file))
-            {
-                return null;
-            }
+            return Read(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
+    private static WindowPlacement? Read(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return null;
+        }
+
+        try
+        {
             WindowPlacement? placement = JsonSerializer.Deserialize<WindowPlacement>(SafeFile.ReadAllText(file));
             return placement is { Width: > 0, Height: > 0 } &&
                 double.IsFinite(placement.Left) && double.IsFinite(placement.Top) &&
@@ -53,10 +65,20 @@ public sealed record WindowPlacement(
                 ? placement
                 : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Writes the file with what <paramref name="change"/> makes of what is in it (null: there is none, or a damaged one),
+    /// as one step, whichever copy of the app does the same. One that cannot be read throws, and stays as it is: it holds more than this one change.
+    /// </summary>
+    internal static void Change(Func<WindowPlacement?, WindowPlacement> change)
+    {
+        using IDisposable alone = SafeFile.Lock(FilePath);
+        Save(change(Read(FilePath)));
     }
 
     public static void Save(WindowPlacement placement, string? path = null)
@@ -108,6 +130,12 @@ public sealed record WindowPlacement(
 
     /// <summary>The default size, <paramref name="steps"/> times 32 DIP down and right.</summary>
     internal WindowPlacement Beside(int steps) => new(Left + (32 * steps), Top + (32 * steps), DefaultWidth, DefaultHeight, false);
+
+    /// <summary>The same place, less than one unit apart: minimised and shown, a window's numbers are rounded in other ways.</summary>
+    internal bool IsAt(WindowPlacement other) =>
+        Maximized == other.Maximized &&
+        Math.Abs(Left - other.Left) < 1 && Math.Abs(Top - other.Top) < 1 &&
+        Math.Abs(Width - other.Width) < 1 && Math.Abs(Height - other.Height) < 1;
 
     private static double SystemScale => GetDpiForSystem() is var dpi and > 0 ? dpi / 96.0 : 1;
 

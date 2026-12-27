@@ -682,7 +682,6 @@
 
                 <Border x:Name="TerminalSurface"
                         Grid.Row="1"
-                        Background="#000000"
                         Padding="4"
                         automation:AutomationProperties.Name="Terminal"
                         automation:AutomationProperties.AutomationId="TerminalCard">

@@ -120,6 +120,10 @@ EOF
     [ -s "$FOLLOW_STATE/new" ]
 }
 
+# The log as plain text: the runner takes a line that begins with :: or ##[ for
+# a command to itself (an error, a word to hide, commands off).
+plain() { LC_ALL=C sed -e 's/^::/ ::/' -e 's/^##\[/ ##[/'; }
+
 # Print what the last look brought. The log's last line may be half written, so
 # it waits for the next look, unless $1 is "all" (the run has ended).
 print_log() {
@@ -130,10 +134,10 @@ print_log() {
     fi
     [ "$total" -gt "$shown" ] || return 0
     if [ "${1:-}" = all ]; then
-        tail -n +2 "$FOLLOW_STATE/new"
+        tail -n +2 "$FOLLOW_STATE/new" | plain
         echo "$total" > "$FOLLOW_STATE/shown"
     else
-        tail -n +2 "$FOLLOW_STATE/new" | sed '$d'
+        tail -n +2 "$FOLLOW_STATE/new" | sed '$d' | plain
         echo $((total - 1)) > "$FOLLOW_STATE/shown"
     fi
 }

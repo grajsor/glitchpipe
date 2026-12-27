@@ -166,7 +166,7 @@ public static class CrashReport
             $"version: {AppVersion.Current()}\n" +
             $"os: {RuntimeInformation.OSDescription}\n" +
             $"utc: {DateTime.UtcNow:O}\n" +
-            $"exception: {Describe(exception)}\n";
+            $"exception: {exception}\n";
         SafeFile.WriteAllText(path, text);
         return path;
     }
@@ -231,21 +231,5 @@ public static class CrashReport
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
         }
-    }
-
-    private static string Describe(Exception exception)
-    {
-        var text = new System.Text.StringBuilder();
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-        {
-            _ = text.Append(current.GetType().FullName).Append(": ").AppendLine(current.Message);
-            _ = text.AppendLine(current.StackTrace);
-            if (current.InnerException is not null)
-            {
-                _ = text.AppendLine("--- inner ---");
-            }
-        }
-
-        return text.ToString();
     }
 }

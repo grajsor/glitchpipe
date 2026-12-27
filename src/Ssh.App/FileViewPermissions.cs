@@ -214,14 +214,7 @@ public partial class FileView
         }
         finally
         {
-            try
-            {
-                channel.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
-            {
-                // The connection is already gone.
-            }
+            RemoteFiles.LetGo(channel);
         }
     }
 

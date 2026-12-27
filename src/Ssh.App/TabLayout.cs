@@ -869,8 +869,9 @@ public sealed class TabLayout<TTab> where TTab : class
 
     /// <summary>
     /// Every split's sizes sum to one: a removed child's share goes to its
-    /// siblings in proportion, and a size that is not a positive number (a
-    /// hand-edited record) makes the split's children equal.
+    /// siblings in proportion, and a size that is not a positive number, or
+    /// leaves a child next to nothing (a hand-edited record), makes the
+    /// split's children equal.
     /// </summary>
     private static void Normalize(Node node)
     {
@@ -889,17 +890,12 @@ public sealed class TabLayout<TTab> where TTab : class
             split.Sizes.RemoveRange(split.Children.Count, split.Sizes.Count - split.Children.Count);
         }
 
-        double sum = 0;
-        bool usable = true;
-        foreach (double size in split.Sizes)
-        {
-            usable &= double.IsFinite(size) && size > 0;
-            sum += size;
-        }
+        double sum = split.Sizes.Sum();
+        bool usable = split.Sizes.TrueForAll(size => size / sum >= 0.01 && size > 0);
 
         for (int i = 0; i < split.Sizes.Count; i++)
         {
-            split.Sizes[i] = usable && sum > 0 ? split.Sizes[i] / sum : 1.0 / split.Sizes.Count;
+            split.Sizes[i] = usable ? split.Sizes[i] / sum : 1.0 / split.Sizes.Count;
         }
 
         foreach (Node child in split.Children)

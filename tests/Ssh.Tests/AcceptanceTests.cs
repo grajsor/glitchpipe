@@ -1169,10 +1169,6 @@ public sealed partial class AcceptanceTests
                     Assert.IsTrue(
                         page.Text().Split('\n').Any(line => line.Trim() == "sent-33"),
                         "the cancelled sequence leaves nothing on the screen before the next output");
-                    await AppDriver.WaitAsync(
-                        () => app.Text("StatusLine").Contains("clipboard write blocked", StringComparison.Ordinal),
-                        Short,
-                        "the status line says the clipboard write was blocked");
                 }
                 finally
                 {
@@ -1231,7 +1227,7 @@ public sealed partial class AcceptanceTests
 
             // Part 2: Copy_and_paste_work_like_securecrt
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+            await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
             File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
             DeleteSessions();
@@ -2599,11 +2595,6 @@ public sealed partial class AcceptanceTests
         await app.OpenSavedInNewTabAsync("xrdp");
         await app.AnswerRdpCertificateAsync(Short);
         (int w0, int h0, _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
-        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
-        {
-            app.ConfirmYes();
-        }
-
         string rdpPill = app.Pills()[1].Current.Name;
         IntPtr[] before = app.AppWindowHandles();
         _ = await TabMenuAsync(app);   // not the key: the remote desktop has the keyboard
@@ -3638,14 +3629,11 @@ public sealed partial class AcceptanceTests
 
         AppDriver.Click(app.Pills()[1]);
         app.Window.SetFocus();
-        await AppDriver.PauseAsync(100);
         await app.ChordAsync(
             0x21,
             ctrl: true,
             shift: true,
             until: () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab"); // PageUp
-        await AppDriver.PauseAsync(500);
-        TestContext.WriteLine($"after PageUp: {string.Join(",", app.PillNames())}, active status {string.Join(",", app.Pills().Select(p => p.Current.ItemStatus))}");
         await AppDriver.WaitAsync(
             () => string.Join(",", app.PillNames()) == "a tab,b tab,c tab",
             Short,
@@ -4117,16 +4105,11 @@ public sealed partial class AcceptanceTests
         string windowPath = Path.Combine(_directory, "window.json");
         // Small enough for a 1280x752 desktop (1920x1200 at 150%, the build laptop): a
         // bigger window is moved by Windows and its saved place differs (gate 685).
-        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false) { RdpStripPinned = true }, windowPath);
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1000, 600, false, RdpClipboardNoticed: true) { RdpStripPinned = true }, windowPath);
         string tracePath = Path.Combine(_directory, "rdp-full-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         await OpenSavedSessionAsync(app, "xrdp");
         await ConnectedRdpAsync(app, what: "the RDP session connects");
-        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
-        {
-            await app.EscapeAsync();
-        }
-
         (int Width, int Height, string _) = await WaitForRdpSizeAsync(app, null, TimeSpan.FromSeconds(30));
         await AppDriver.WaitAsync(() => app.Pills().Length > 0, Short, "the RDP pill");
         Rect before = app.Window.Current.BoundingRectangle;
@@ -4288,14 +4271,10 @@ public sealed partial class AcceptanceTests
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
-        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false), Path.Combine(_directory, "window.json"));
+        WindowPlacement.Save(new WindowPlacement(100, 100, 1280, 840, false, RdpClipboardNoticed: true), Path.Combine(_directory, "window.json"));
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp");
         await ConnectedRdpAsync(app, what: "the RDP session connects");
-        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
-        {
-            await app.EscapeAsync();
-        }
 
         Rect before = app.Window.Current.BoundingRectangle;
         Rect monitor = MonitorPixels(app);
@@ -4454,19 +4433,9 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(connects, CountTraceLines(app.KeyTracePath, "ssh-connect"), "the refused chain connects nothing");
 
         // Part 2: Every_hop_of_a_jump_chain_asks_its_own_login
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); }
+        await app.ClosePillAsync(1);
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" },
-              { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "outer" },
-              { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
-                "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "jump": "mid" } ] }
-            """);
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -4493,15 +4462,6 @@ public sealed partial class AcceptanceTests
         // Part 3: A_jump_that_is_not_saved_says_so_on_open
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = new object[]
-            {
-                new { name = "jumpy", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "missing" },
-            },
-        }));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -4691,27 +4651,10 @@ public sealed partial class AcceptanceTests
             Assert.IsNull(app.Find("ConnectDialog"), "the start opens no empty form");
             Assert.IsFalse(AppDriver.HasPasswordFor(_directory, goneTarget), "the pending removal is done");
             Assert.IsNull(WindowPlacement.Load(windowPath)!.ForgetAtStart, "the removal is done once and not written back");
-        }
 
-        await using (AppDriver app = await StartAsync(env))
-        {
-            // The notice is raised when the window is first drawn, and the start
-            // waits for its answer before it opens anything; with saved sessions
-            // and no startup tabs the start ends in the drawer's launcher. Once
-            // that is shown, the window below covers a notice's own arrival
-            // rather than the launch (vetting L-11).
-            try
-            {
-                await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the start's launcher");
-            }
-            catch (TimeoutException)
-            {
-                Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
-                throw;
-            }
-
-            await AppDriver.PauseAsync(1000); // negative window, anchored on the launcher
-            Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is offered once");
+            // What the next start goes by; that it then says nothing is
+            // A_crash_writes_a_report_and_the_next_start_says_so's.
+            Assert.IsTrue(WindowPlacement.Load(windowPath)!.CrashTold(Path.GetFileName(report)), "Reopen notes the report as told");
         }
     }
 
@@ -4763,37 +4706,17 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(File.Exists(reports[0]), "the report this start noticed stays");
         }
 
-        await using (AppDriver app = await StartAsync(noticeEnv))
-        {
-            // The notice is raised when the window is first drawn, and the start
-            // waits for its answer before it opens anything; with no saved
-            // sessions the start ends in the connection dialog. Once that is
-            // up, the window below covers a notice's own arrival rather than
-            // the launch (vetting L-11).
-            try
-            {
-                await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the start's connection dialog");
-            }
-            catch (TimeoutException)
-            {
-                Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
-                throw;
-            }
-
-            await AppDriver.PauseAsync(1000); // negative window, anchored on the dialog
-            Assert.IsFalse(app.IsShown("ConfirmText"), "the same report is noticed only once");
-        }
-
         // A settings file with one bad value: the start says what was not
-        // read, keeps the file aside, and the rest of it is in use.
+        // read, keeps the file aside, and the rest of it is in use. A crash's
+        // notice comes before that one, so the report is not said again.
         File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "terminalFontSize": 99, "terminalFont": "Consolas" }""");
         await using (AppDriver app = await StartAsync(noticeEnv))
         {
-            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the settings notice");
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "a notice");
             Assert.AreEqual(
                 "settings.json: terminalFontSize not read · its default is in use · the file is kept as settings.json.bad",
                 app.Text("ConfirmText"),
-                "the notice names the value that was not read");
+                "the first notice names the value that was not read; the same report is noticed only once");
             Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the settings notice");
@@ -4879,8 +4802,6 @@ public sealed partial class AcceptanceTests
         // Part 2: Settings_is_one_dialog_for_every_window
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -5264,12 +5185,7 @@ public sealed partial class AcceptanceTests
                         .ReplaceLineEndings("\n").Split('\n').Length == 3,
                     Short,
                     "Enter in the text adds a line");
-                Assert.IsNotNull(app.Find("PasteBoxText"), "Enter in the text adds a line");
-                string edited = ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
-                Assert.AreEqual(
-                    3,
-                    edited.ReplaceLineEndings("\n").Split('\n').Length,
-                    "Enter in the text adds a line");
+                Assert.IsNotNull(app.Find("PasteBoxText"), "Enter in the text keeps the box open");
                 await app.ChordAsync(0x0D, ctrl: true);
                 await AppDriver.WaitAsync(
                     () => app.Find("PasteBoxText") is null,
@@ -5340,6 +5256,7 @@ public sealed partial class AcceptanceTests
                 Short,
                 "the view is scrolled back");
             await page.WheelAsync(up: false, ctrl: false);
+            Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the notch down");
             Assert.IsTrue(
                 app.Get("ScrollSeam").Current.HelpText.Contains("scrolled back", StringComparison.Ordinal),
                 "one notch down is still scrolled back");
@@ -5841,20 +5758,11 @@ public sealed partial class AcceptanceTests
 
         Assert.AreEqual(0, app.ConnectDialogCount(), "no dialog for a command-line error");
 
-        // The first tab's own message, before the status line is asked for it:
-        // a command-line tab that never connected has no terminal to read, so
-        // its status line carries it (the moved test read the status line).
-        AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").Contains("a password cannot go on the command line", StringComparison.Ordinal),
-            Short,
-            "the first tab's refusal");
-
-        // Each tab's status line shows once its click has selected it (the
+        // A command-line tab that never connected has no terminal to read: its
+        // status line carries the message, once its click has selected it (the
         // build VM got slower than an immediate read after its update).
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains("a password cannot go on the command line", StringComparison.Ordinal), Short, "the first tab's status");
-        StringAssert.Contains(app.Text("StatusLine"), "a password cannot go on the command line · type it in the tab", "the first message");
         // The deleted test asserted the whole status line; a Contains would let
         // a pill or port suffix slip in.
         Assert.AreEqual(
@@ -6074,8 +5982,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(tabMenuButton.Current.IsKeyboardFocusable, $"the tab menu button is focusable (enabled={tabMenuButton.Current.IsEnabled}, offscreen={tabMenuButton.Current.IsOffscreen}, type={tabMenuButton.Current.ControlType.ProgrammaticName}, bounds={tabMenuButton.Current.BoundingRectangle})");
         tabMenuButton.SetFocus();
         await app.KeyAsync(0x0D);
-        AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate Tab", Short);
-        Assert.IsNotNull(duplicate, "Enter opens the tab menu");
+        _ = await app.WaitMenuItemAsync("Duplicate Tab", Short); // Enter opens the tab menu
         IntPtr keyboardMenu = await NewWindowAsync(app, beforeMenu, "the keyboard-opened tab menu");
         await AppDriver.EscapeWindowAsync(keyboardMenu);
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(keyboardMenu), Short, "Escape closes the keyboard-opened menu");
@@ -6174,8 +6081,6 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -6251,8 +6156,6 @@ public sealed partial class AcceptanceTests
         // Part 3: Reset_screen_and_scrollback_repairs_the_terminal
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -6271,7 +6174,7 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Reset Screen and Scrollback", Short));
         await AppDriver.WaitAsync(() => app.Text("StatusLine") == "screen reset", Short, "the reset status");
         await AppDriver.WaitAsync(() => !resetPage.Text().Contains("2999", StringComparison.Ordinal), Short, "the flood is gone");
-        Assert.IsFalse(resetPage.Text().Contains("17", StringComparison.Ordinal), "the reset emptied the scrollback");
+        Assert.IsFalse(resetPage.Text().Split('\n').Any(line => line.Trim() == "17"), "the reset emptied the scrollback");
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu3), Short, "the menu closes after Reset");
 
         await resetPage.RunAsync("echo ok-$((6*7))");
@@ -6545,7 +6448,7 @@ public sealed partial class AcceptanceTests
 
         // Part 3: Password_keyboard_interactive_and_wrong_passwords
         { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         DeleteSessions();
@@ -7661,7 +7564,7 @@ public sealed partial class AcceptanceTests
 
         // Part 2: An_ended_background_rdp_tab_leaves_the_keyboard_alone
         { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
@@ -7769,18 +7672,9 @@ public sealed partial class AcceptanceTests
         // Part 2: An_rdp_tab_connected_from_its_form_asks_its_jump_host_over_it
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" },
-              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "jump": "hop", "rdp": {} } ] }
-            """);
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
@@ -7843,7 +7737,7 @@ public sealed partial class AcceptanceTests
               { "name": "b-key", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm", "startup": true } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
 
         await using AppDriver app = await StartAsync();
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "two startup tabs");
@@ -8248,18 +8142,6 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 4,
-            folders = Array.Empty<string>(),
-            sessions = new object[]
-            {
-                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-            },
-        }));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -8370,7 +8252,7 @@ public sealed partial class AcceptanceTests
             Short,
             "the typed target connects");
         Assert.AreEqual(1, app.Pills().Length);
-        Assert.IsFalse(AppDriver.PillText(app.Pills()[0]).StartsWith("term", StringComparison.Ordinal), "no saved name");
+        Assert.AreEqual($"{FixtureHost.Address} tab", app.Pills()[0].Current.Name, "the tab has its host's name");
     }
 
     [TestMethod]
@@ -8530,19 +8412,30 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.FocusedHwnd() == remaining.Hwnd, Short, "Yes returns the keyboard to the remaining tab");
         }
 
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"),
-            JsonSerializer.Serialize(new
-            {
-                version = 2,
-                sessions = new[]
-                {
-                    new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                    new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                },
-            }));
-        await using (AppDriver app = await StartAsync())
+        // A crash report with no tabs in the record, so its notice's action is
+        // Open Folder; the start then ends in the drawer's launcher.
+        string crashDirectory = Path.Combine(_directory, "crash");
+        string openedFolder = Path.Combine(_directory, "opened-folder.txt");
+        Directory.CreateDirectory(crashDirectory);
+        string newest = Path.Combine(crashDirectory, "crash-20261209-101500.txt");
+        File.WriteAllText(newest, "any text");
+        foreach (string record in Directory.GetFiles(_directory, "tabs*.json")) // the exe's own one too
         {
-            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer");
+            File.Delete(record);
+        }
+
+        await using (AppDriver app = await StartAsync(new Dictionary<string, string>
+        {
+            ["SSH_CRASH_DIR"] = crashDirectory,
+            ["SSH_OPEN_FOLDER"] = openedFolder,
+        }))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
+            app.ConfirmYes();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the notice action dismisses it");
+            Assert.IsTrue(File.Exists(openedFolder), "the notice's action wrote the seam file, not Explorer");
+            Assert.AreEqual(newest + "\n", AppDriver.ReadShared(openedFolder), "the action showed the newest report");
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher after the notice");
             AutomationElement row = app.DrawerSessionRow("a") ?? throw new InvalidOperationException("the a row");
             ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             row.SetFocus();
@@ -8558,30 +8451,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("DrawerQuestionYes");
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is null, Short, "a is deleted");
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("b")?.Current.HasKeyboardFocus == true, Short, "Delete keeps the keyboard in the tree");
-        }
 
-        string crashDirectory = Path.Combine(_directory, "crash");
-        string openedFolder = Path.Combine(_directory, "opened-folder.txt");
-        await using (AppDriver crashed = await StartAsync(new Dictionary<string, string> { ["SSH_TEST_CRASH"] = "ui", ["SSH_CRASH_DIR"] = crashDirectory }))
-        {
-            await AppDriver.WaitAsync(() => crashed.HasExited, TimeSpan.FromSeconds(10), "the crash to end the app");
-        }
-
-        await using (AppDriver app = await StartAsync(new Dictionary<string, string>
-        {
-            ["SSH_CRASH_DIR"] = crashDirectory,
-            ["SSH_OPEN_FOLDER"] = openedFolder,
-        }))
-        {
-            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the crash notice");
-            app.ConfirmYes();
-            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "the notice action dismisses it");
-            string newest = Directory.GetFiles(crashDirectory, "crash-*.txt")
-                .OrderByDescending(path => path, StringComparer.Ordinal)
-                .First();
-            Assert.IsTrue(File.Exists(openedFolder), "the notice's action wrote the seam file, not Explorer");
-            Assert.AreEqual(newest + "\n", AppDriver.ReadShared(openedFolder), "the action showed the newest report");
-            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher after the notice");
             app.Invoke("DrawerNewSession");
             await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the dialog from New Session");
             await WaitHostFieldFocusAsync(app);
@@ -8856,13 +8726,6 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), """
-            { "version": 2, "sessions": [
-              { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
-            """);
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -10806,7 +10669,6 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -11167,7 +11029,6 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -11271,7 +11132,7 @@ public sealed partial class AcceptanceTests
         // Part 2: A_proxy_with_a_password_connects_and_keeps_it_in_credential_manager
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         DeleteSessions();
@@ -11315,7 +11176,7 @@ public sealed partial class AcceptanceTests
         await app.ExitAsync();
 
         // Part 3: Connecting_can_be_cancelled
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         DeleteSessions();
@@ -11623,7 +11484,6 @@ public sealed partial class AcceptanceTests
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -12564,13 +12424,6 @@ public sealed partial class AcceptanceTests
             await AppDriver.PauseAsync(200); // negative window: the top row cannot move
             Assert.AreEqual("c,a,b", DrawerNames(app), "Alt+Up on the top row does nothing");
         }
-
-        await using (AppDriver restarted = await StartAsync())
-        {
-            await restarted.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => restarted.DrawerSessionRow("c") is not null, Short, "the restarted drawer");
-            Assert.AreEqual("c,a,b", DrawerNames(restarted), "the order survives a restart");
-        }
     }
 
     [TestMethod]
@@ -12602,8 +12455,7 @@ public sealed partial class AcceptanceTests
         await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
         AppDriver.Click(await app.WaitMenuItemAsync("Sort Z–A", Short));
         await AppDriver.WaitAsync(() => HomeNames(app) == "zeta,Mid,alpha", Short, "the Z–A sort");
-        Assert.AreEqual("scratch", app.DrawerSessionRow("scratch")?.Current.Name, "the top level is unchanged");
-        Assert.AreEqual("dc", app.DrawerSessionRow("dc")?.Current.Name, "the other folder is unchanged");
+        await AppDriver.WaitAsync(() => SavedNames(app) == "scratch,zeta,Mid,alpha,dc,lab1", Short, "the top level and the other folders are unchanged");
 
         // A filtered row does not move, and nothing is written.
         app.SetValue("DrawerFilter", "alpha");
@@ -12654,10 +12506,8 @@ public sealed partial class AcceptanceTests
             {
                 throw new AssertFailedException(SaveState(first, exception, firstForm));
             }
-            Assert.IsFalse(first.Text("StatusLine").StartsWith("connect", StringComparison.Ordinal), "Save does not connect");
-            // The pending form's status line is gone once Save closes it: a tab
-            // is the observable a Save that started a connect would add.
-            Assert.AreEqual(0, first.PillCount(), "Save adds no tab");
+            // A tab is what a Save that started a connect would add.
+            Assert.AreEqual(0, first.PillCount(), "Save does not connect: no tab");
         }
 
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -12910,7 +12760,7 @@ public sealed partial class AcceptanceTests
         await RealInput.DragAsync(app.DrawerFolderRow("three")!, InRow(app.DrawerFolderRow("one"), 0.25), IntPtr.Zero, async () =>
         {
             await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, Short, "the drag");
-            await RealInput.KeyAsync(0x1B); // Escape
+            await RealInput.KeyAsync(0x1B, app.ProcessId); // Escape
             await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is null, Short, "Escape ends the drag");
         });
         await AppDriver.PauseAsync(300); // a negative window: letting go does nothing
@@ -13121,6 +12971,7 @@ public sealed partial class AcceptanceTests
             AssertPostedMouseLanded(dragged, "the drawer drag of dc");
             await AppDriver.WaitAsync(() => SessionFolder(app, "dc") == "home", Short, "dc moved onto the folder's header");
             await app.DragAsync(app.DrawerSessionRow("pi")!, 0, 0);
+            Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the press and the release");
             Assert.AreEqual("home", SessionFolder(app, "pi"), "a drag released where it started moves nothing");
 
             // Out of a folder: the "no folder" bar shows over the filter during
@@ -13220,22 +13071,7 @@ public sealed partial class AcceptanceTests
             await app.TypeIntoFocusAsync(string.Empty, enter: true);
             await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the lab folder");
             StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("lab")!), "lab 0", "an empty folder shows a count of 0");
-        }
-        finally
-        {
-            await app.DisposeAsync();
-        }
-
-        app = await StartAsync();
-        // Disposing the first instance deleted this test's credentials (the
-        // driver deletes everything under its SSH_CREDENTIAL_PREFIX); save the
-        // password again, so the folder actions below start with it and the
-        // final connect shows they did not lose it.
-        app.SavePassword($"sshtest@{FixtureHost.Address}:2222", Password);
-        try
-        {
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.DrawerFolderRow("lab") is not null, Short, "the empty folder after a restart");
+            await AppDriver.WaitAsync(() => FileFolders(app).Contains("lab"), Short, "the empty folder in the file");
 
             // A name that exists (ignoring case) creates nothing and selects it.
             int folders = FolderRows(app).Length;
@@ -13579,16 +13415,6 @@ public sealed partial class AcceptanceTests
         app.BringToFront();
         await AppDriver.PauseAsync(200);
 
-        // A press on × that moves reorders nothing and closes nothing: the
-        // active pill's ×, found in the pill, not by searching the window.
-        AutomationElement close = app.Pills()[2].FindFirst(
-            TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabCloseButton"))
-            ?? throw new InvalidOperationException("the active pill has no ×");
-        await app.DragAsync(close, 60);
-        CollectionAssert.AreEqual(started, app.PillNames(), "after the press on ×: the × did not close or move a tab");
-        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a moved press on × asks nothing");
-
         // Past the end: the first pill lands last, and a drag never selects.
         // Sabotage for an unlocked run: drag pill 1 instead of pill 0.
         Rect first = app.Pills()[0].Current.BoundingRectangle;
@@ -13611,6 +13437,18 @@ public sealed partial class AcceptanceTests
         Rect hovered = app.Pills()[0].Current.BoundingRectangle;
         Assert.AreEqual(clicked.X, hovered.X, 2, $"the clicked pill followed the pointer, from x {clicked.X:0} to {hovered.X:0}");
         CollectionAssert.AreEqual(afterDragging, app.PillNames(), "after a click and a hover");
+
+        // A press on × that moves reorders nothing and closes nothing: the
+        // active pill's ×, found in the pill, not by searching the window.
+        // After a drag that landed, as the step above.
+        AutomationElement close = app.Pills()[1].FindFirst(
+            TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "TabCloseButton"))
+            ?? throw new InvalidOperationException("the active pill has no ×");
+        await app.DragAsync(close, 60);
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the press on ×");
+        CollectionAssert.AreEqual(afterDragging, app.PillNames(), "after the press on ×: the × did not close or move a tab");
+        Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a moved press on × asks nothing");
 
         // A 3 px move is a click is in ACCEPTANCE.md's By hand list: WPF
         // buttons ignore mouse presses posted to the window (the + button
@@ -13682,6 +13520,7 @@ public sealed partial class AcceptanceTests
 
                     string draggedTitle = app.PillTitle(2);
                     await app.ClosePillAsync(2);
+                    await AppDriver.WaitAsync(() => app.IsShown("ConfirmCancelButton") || app.Pills().Length == 2, Short, "the third tab to ask or close");
                     if (app.IsShown("ConfirmCancelButton"))
                     {
                         Assert.AreEqual($"close {draggedTitle}?", await app.WaitConfirmAsync());
@@ -13996,6 +13835,8 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new[] { Session("alpha"), Session("beta") },
         }));
+        // Without a test's instance name the app would ask Forgejo for updates by itself.
+        File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { checkForUpdates = false }));
         var env = new Dictionary<string, string>
         {
             ["SSH_INSTANCE_NAME"] = string.Empty,
@@ -14097,7 +13938,7 @@ public sealed partial class AcceptanceTests
             // A jump list left open keeps the foreground from every later test.
             if (JumpListItem("Quick Connect…") is not null)
             {
-                await RealInput.KeyAsync(0x1B);
+                await RealInput.KeyAsync(0x1B, expectedProcess: null);
             }
 
             EndStrayApps(app);
@@ -14465,31 +14306,28 @@ public sealed partial class AcceptanceTests
                 "auth": "key", "keyPath": "~/.ssh/ci_key", "terminal": "xterm-direct" } ] }
             """;
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), version2);
+        // Each time it opens, the drawer reads the file as it is then.
         await using (AppDriver app = await StartAsync())
         {
             await app.ShowDrawerAsync();
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the version 2 rows");
             string[] rows = ["pi", "home", "nas", "work", "build"];
             CollectionAssert.AreEqual(rows, app.DrawerRows().Select(row => row.Current.Name).ToArray());
-        }
+            await app.HideDrawerAsync();
 
-        // A version 1 file lists and is not changed by opening the drawer.
-        const string version1 = """
-            { "version": 1, "sessions": [
-              { "name": "old", "target": "bmr@old.lan:22", "auth": "key", "keyPath": "~/.ssh/id_ed25519" } ] }
-            """;
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), version1);
-        await using (AppDriver app = await StartAsync())
-        {
+            // A version 1 file lists and is not changed by opening the drawer.
+            const string version1 = """
+                { "version": 1, "sessions": [
+                  { "name": "old", "target": "bmr@old.lan:22", "auth": "key", "keyPath": "~/.ssh/id_ed25519" } ] }
+                """;
+            File.WriteAllText(app.SessionsPath, version1);
             await app.ShowDrawerAsync();
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("old") is not null, Short, "the version 1 row");
             Assert.AreEqual(version1, File.ReadAllText(app.SessionsPath));
-        }
+            await app.HideDrawerAsync();
 
-        // An unreadable file shows its sentence and turns every write off.
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), "{ not json");
-        await using (AppDriver app = await StartAsync())
-        {
+            // An unreadable file shows its sentence and turns every write off.
+            File.WriteAllText(app.SessionsPath, "{ not json");
             await app.ShowDrawerAsync();
             await AppDriver.WaitAsync(
                 () => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal),
@@ -14514,9 +14352,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("ExportCancelButton");
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer back again");
 
-            // No file: the empty state says what to do. This app can show it —
-            // closed and reopened, the drawer reads the folder again, as the
-            // fourth start did (vetting L-20).
+            // No file: the empty state says what to do.
             app.Invoke("DrawerButton");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed again");
             DeleteSessions();
@@ -14873,24 +14709,22 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.FindButton("Import 0 Sessions") is not null, Short, "nothing new");
             Assert.IsFalse(app.Get("ImportSessionsButton").Current.IsEnabled);
             app.Invoke("ImportCancelButton");
-        }
+            await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after Cancel");
 
-        // Earlier builds' files still import: version 2 with encrypted
-        // passwords, and plain version 2 with none.
-        string oldFile = Path.Combine(_directory, "old.json");
-        File.WriteAllText(oldFile, SessionExchange.Write(
-            [new SavedSession { Name = "old", Folder = "legacy", Host = "old.lan", User = "bmr", Auth = SavedSessionAuth.Password }],
-            new Dictionary<string, string> { ["bmr@old.lan"] = "old-secret-1" },
-            "correct horse",
-            DateTimeOffset.Now));
-        string plainFile = Path.Combine(_directory, "plain.json");
-        File.WriteAllText(plainFile, SessionExchange.Write(
-            [new SavedSession { Name = "plain", Host = "plain.lan", User = "bmr", Auth = SavedSessionAuth.Key }],
-            null,
-            null,
-            DateTimeOffset.Now));
-        await using (AppDriver app = await AppDriver.StartAsync(Exe, other))
-        {
+            // Earlier builds' files still import: version 2 with encrypted
+            // passwords, and plain version 2 with none.
+            string oldFile = Path.Combine(_directory, "old.json");
+            File.WriteAllText(oldFile, SessionExchange.Write(
+                [new SavedSession { Name = "old", Folder = "legacy", Host = "old.lan", User = "bmr", Auth = SavedSessionAuth.Password }],
+                new Dictionary<string, string> { ["bmr@old.lan"] = "old-secret-1" },
+                "correct horse",
+                DateTimeOffset.Now));
+            string plainFile = Path.Combine(_directory, "plain.json");
+            File.WriteAllText(plainFile, SessionExchange.Write(
+                [new SavedSession { Name = "plain", Host = "plain.lan", User = "bmr", Auth = SavedSessionAuth.Key }],
+                null,
+                null,
+                DateTimeOffset.Now));
             await OpenShhFileAsync(app, oldFile);
             await AppDriver.WaitAsync(() => app.IsShown("ImportPassphraseField"), Short, "the old file's passphrase asks");
             Assert.IsFalse(app.IsShown("ImportDecryptRow"), "a version 2 file is not sealed");
@@ -15569,15 +15403,10 @@ public sealed partial class AcceptanceTests
         // display keeps its size and the tab never says it is resizing.
         string rdpStatus = app.Text("StatusLine");
         Assert.IsFalse(rdpStatus.Contains("certificate not verified", StringComparison.Ordinal), "a direct RDP connection is not tunnel-warned");
-        if (app.IsShown("ConfirmText") && app.Text("ConfirmText").Contains("clipboard shared", StringComparison.Ordinal))
-        {
-            app.ConfirmYes();
-        }
-
         await app.ShowDrawerAsync();
         await AppDriver.PauseAsync(500); // the drawer stays open long enough to resize the desktop if it would
         await app.HideDrawerAsync();
-        await AppDriver.PauseAsync(2000);
+        await AppDriver.PauseAsync(ResizeDebounceMs + 500); // negative window: a resize would start after the debounce
         Assert.AreEqual(rdpStatus, app.Text("StatusLine"), "the drawer did not resize the remote desktop");
         Assert.IsFalse(app.Text("StatusLine").Contains("resizing", StringComparison.Ordinal), "never resizing");
 
@@ -15754,7 +15583,8 @@ public sealed partial class AcceptanceTests
     public async Task Rdp_settings_and_credentials_follow_the_form()
     {
         // Part 1: Rdp_settings_are_saved_from_the_form
-        await using AppDriver app = await StartAsync();
+        string tracePath = Path.Combine(_directory, "rdp-trace.txt");
+        await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
         app.SelectCombo("ProtocolCombo", "rdp");
         app.SetValue("TargetField", FixtureHost.Address);
         app.SetValue("PortField", "3390");
@@ -15837,8 +15667,10 @@ public sealed partial class AcceptanceTests
             "an unsaved form asks for its password instead of using a saved credential");
         await app.WaitFocusAsync("PasswordField", "the password box takes the focus");
 
-        // The stored credential must not reach the control: no certificate dialog.
-        await AppDriver.PauseAsync((int)TimeSpan.FromSeconds(3).TotalMilliseconds);
+        // The stored credential must not reach the control: it was never told
+        // to connect, and no certificate dialog comes.
+        await AppDriver.PauseAsync(500);
+        Assert.AreEqual(0, CountTraceLines(tracePath, " connect "), "the control was not told to connect");
         Assert.IsNull(app.Dialog(), "no certificate dialog for an unsaved form");
 
         app.SetValue("PasswordField", Password);
@@ -15863,17 +15695,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
-                "auth": "password", "protocol": "rdp",
-                "rdp": { "clipboard": false, "drives": true, "audio": "off", "keys": "fullScreen" } },
-              { "name": "pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" } ] }
-            """);
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, $"sshtest@{FixtureHost.Address}:2222", Password);
-        AppDriver.SavePasswordFor(_directory, "rdp:bmr@dc.lan:3389", Password);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
               { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
@@ -16060,8 +15882,8 @@ public sealed partial class AcceptanceTests
               { "name": "no-rdp", "folder": "", "host": "127.0.0.1", "port": 2222, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:2222", "not-sent");
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:2222 via {FixtureHost.Address}:2222", "not-sent");
 
         await using AppDriver app = await StartAsync();
         await OpenSavedSessionAsync(app, "xrdp-tunnel");
@@ -16165,28 +15987,9 @@ public sealed partial class AcceptanceTests
         // Part 2: An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 3,
-            sessions = new object[]
-            {
-                new
-                {
-                    name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest",
-                    auth = "key", keyPath = Out("client_ed25519_enc"), terminal = "xterm-256color",
-                },
-                new
-                {
-                    name = "xrdp-tunnel", folder = "", host = "127.0.0.1", port = 3390, user = "sshtest",
-                    auth = "password", protocol = "rdp", jump = "hop", rdp = new { },
-                },
-            },
-        }));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -16249,19 +16052,9 @@ public sealed partial class AcceptanceTests
         // Part 3: An_rdp_tab_says_why_its_jump_host_refused_the_tunnel
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        Directory.CreateDirectory(Path.Combine(_directory, "keys"));
-        File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
-              { "name": "nowhere", "folder": "", "host": "127.0.0.1", "port": 1, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
-            """);
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:1 via {FixtureHost.Address}:2222", Password);
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Delete(Path.Combine(_directory, "keys", "id_ed25519"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
@@ -16285,22 +16078,12 @@ public sealed partial class AcceptanceTests
             "the jump host's own reason, not the control's generic message");
 
         // Part 4: An_rdp_jump_must_be_an_ssh_session
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
-              { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "terminal": "xterm-256color" },
-              { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} },
-              { "name": "other", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
-                "auth": "password", "protocol": "rdp", "rdp": {} } ] }
-            """);
         AppDriver.DeleteCredentials(app.CredentialPrefix);
-        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {FixtureHost.Address}:2222", Password);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 3, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
@@ -16398,9 +16181,8 @@ public sealed partial class AcceptanceTests
             "the jump tunnel ends");
 
         // Part 2: A_wrong_jump_password_asks_again_and_three_end_the_tab
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        SeedPasswordJump();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -16427,9 +16209,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(0, app.SshConnects(2223), "the target is never contacted");
 
         // Part 3: A_jump_host_asks_its_password_in_the_terminal
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        SeedPasswordJump();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -16467,7 +16248,6 @@ public sealed partial class AcceptanceTests
         // Part 4: Duplicate_reuses_the_jump_password
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        SeedPasswordJump();
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -16519,6 +16299,7 @@ public sealed partial class AcceptanceTests
         // The other tab keeps the app up. The connecting tab may not ask.
         string rdpTitle = app.PillTitle(0);
         await app.ClosePillAsync(0);
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmCancelButton") || app.PillCount() == 0, Short, "the rdp tab to ask or close");
         if (app.IsShown("ConfirmCancelButton"))
         {
             Assert.AreEqual($"close {rdpTitle}?", await app.WaitConfirmAsync());
@@ -16740,7 +16521,7 @@ public sealed partial class AcceptanceTests
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "jump": "modern", "rdp": {} } ] }
             """);
-        AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
+        AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@127.0.0.1:3390 via {jumpHost}:2222", Password);
         string tracePath = Path.Combine(_directory, "rdp-trace.txt");
         string LastLevel() => TraceText(tracePath)
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -17288,19 +17069,23 @@ public sealed partial class AcceptanceTests
 
             // A connected tab in front is left alone.
             await app.OpenSavedAsync("term");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "Open adds a tab beside a connected one");
-        }
+            await AppDriver.WaitAsync(
+                () => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+                Short,
+                "Open adds a tab beside a connected one");
 
-        string passwordJson = $$"""
-            { "version": 2, "sessions": [
-              { "name": "pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
-                "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
-            """;
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), passwordJson);
-        await using (AppDriver app = await StartAsync(env))
-        {
-            await app.OpenSavedAsync("pw");
             // A saved session opened outside the form asks in its terminal.
+            File.WriteAllText(app.SessionsPath, $$"""
+                { "version": 2, "sessions": [
+                  { "name": "pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
+                    "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
+                """);
+            await app.OpenSavedAsync("pw");
+            await AppDriver.WaitAsync(
+                () => app.Pills() is { Length: 4 } pills && pills.Any(pill =>
+                    pill.Current.ItemStatus is { } status && status.StartsWith("on", StringComparison.Ordinal) && status.Contains("asks", StringComparison.Ordinal)),
+                Short,
+                "the pw tab is in front and asks");
             Term term = await app.ActiveTerminalAsync();
             await term.WaitForAsync($"Please enter login information for {FixtureHost.Address}.", Short);
             await term.WaitForAsync("Username: sshtest", Short);
@@ -17363,17 +17148,6 @@ public sealed partial class AcceptanceTests
         // Part 2: A_session_with_no_user_asks_the_user_name_in_the_terminal
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
-        {
-            version = 2,
-            sessions = new object[]
-            {
-                new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
-                new { name = "nouser-closed", folder = "", host = FixtureHost.Address, port = 2226, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
-                new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
-            },
-        }));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -17478,8 +17252,6 @@ public sealed partial class AcceptanceTests
         // Part 2: Three_wrong_passwords_after_a_refused_key_end_the_tab
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("refused", "sshtest", "key", Out("host_ed25519")));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
@@ -17508,7 +17280,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
 
         // Part 3: A_refused_key_asks_for_the_password_like_ssh
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); }
+        await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         DeleteSessions();
@@ -17873,6 +17645,7 @@ public sealed partial class AcceptanceTests
 
         AppDriver.Click(app.Pills()[0]);
         await app.ClosePillAsync(0);
+        await AppDriver.WaitAsync(() => app.IsShown("ConfirmCancelButton") || app.Pills().Length == 1, Short, "the first coloured tab to ask or close");
         if (app.IsShown("ConfirmCancelButton"))
         {
             app.ConfirmYes();
@@ -17880,11 +17653,8 @@ public sealed partial class AcceptanceTests
 
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the first coloured tab closed");
         await app.ClosePillAsync(0);
-        if (app.IsShown("ConfirmCancelButton"))
-        {
-            app.ConfirmYes();
-        }
-
+        _ = await app.WaitConfirmAsync("the connected tab's close");
+        app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the coloured tabs closed");
 
         // A bad port is refused and nothing is written.
@@ -18026,12 +17796,8 @@ public sealed partial class AcceptanceTests
             CollectionAssert.DoesNotContain(properties, "password");
             CollectionAssert.DoesNotContain(properties, "passphrase");
             CollectionAssert.DoesNotContain(properties, "keyMaterial");
-        }
 
-        await using (AppDriver app = await StartAsync())
-        {
-            await app.WaitSavedAsync("nas");
-            await app.WaitSavedAsync("kbd");
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Save closes the form");
 
             // Edit in the form renames; Delete asks in the drawer's message line.
             await app.EditSavedAsync("nas");

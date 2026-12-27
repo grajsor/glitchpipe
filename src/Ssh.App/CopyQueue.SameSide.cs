@@ -151,7 +151,7 @@ public sealed partial class CopyQueue
                 Directory.CreateDirectory(target);
             }
 
-            IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, target, null, item.Overwrite, item.Work, item.Ask)),
                 batch,
@@ -1389,7 +1389,23 @@ public sealed partial class CopyQueue
             bool timeKept = await FinishPartAsync(target, filled, (short)(ModeOf(source) % PermissionMask), source.LastWriteTimeUtc).ConfigureAwait(false);
             await target.CloseAsync().ConfigureAwait(false);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
-            await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (SshException ex) when (ex is not SftpPermissionDeniedException && !IsSilence(ex))
+            {
+                // As for an upload: one lstat says whether the name was taken meanwhile.
+                if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is null)
+                {
+                    throw;
+                }
+
+                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return false;
+            }
+
             batch.NoteTime(timeKept);
             await MarkLikeAsync(sourcePath, destination, batch).ConfigureAwait(false);
             return true;

@@ -424,6 +424,19 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return channel;
     }
 
+    /// <summary>Closes a channel somebody is done with. What it was used for is over, and its result stands whatever the close says.</summary>
+    internal static void LetGo(SftpClient? channel)
+    {
+        try
+        {
+            channel?.Dispose();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // The connection is already gone.
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)

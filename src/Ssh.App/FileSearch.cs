@@ -355,14 +355,7 @@ internal sealed class FileSearch(
             _ended.Cancel();
             _ended.Dispose();
             Files.Dispose();
-            try
-            {
-                Channel.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
-            {
-                // The connection is already gone.
-            }
+            RemoteFiles.LetGo(Channel);
         }
     }
 }

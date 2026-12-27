@@ -42,9 +42,6 @@ public partial class SettingsPage : UserControl
     /// <summary>The message line shows a key's problem, to clear once it is fixed.</summary>
     private bool _keyMessage;
 
-    /// <summary>The message line names a highlight regex that is too slow, to clear once it is gone.</summary>
-    private bool _slowMessage;
-
     /// <summary>The Keyboard page's index in the category list.</summary>
     private const int ConnectionsPage = 2;
     private const int KeyboardPage = 5;
@@ -812,7 +809,7 @@ public partial class SettingsPage : UserControl
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,
             DrawerPlacement = DrawerPlacementCombo.SelectedIndex >= 0 ? (DrawerPlacement)DrawerPlacementCombo.SelectedIndex : DrawerPlacement.Group,
             TabFont = TabFontCombo.SelectedItem as string ?? AppSettings.DefaultTabFont,
-            TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Condensed,
+            TabFontWidth = TabFontWidthCombo.SelectedIndex >= 0 ? (TabFontWidth)TabFontWidthCombo.SelectedIndex : TabFontWidth.Normal,
             CursorShape = CursorShapeCombo.SelectedIndex >= 0 ? (CursorShape)CursorShapeCombo.SelectedIndex : CursorShape.Block,
             ColorScheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm,
             Theme = ThemeCombo.SelectedIndex >= 0 ? (AppTheme)ThemeCombo.SelectedIndex : AppTheme.Dark,
@@ -1478,20 +1475,12 @@ public partial class SettingsPage : UserControl
             HighlightCyan = HighlightCyanField.Text,
         };
         IReadOnlyList<(string Colour, string Pattern)> slow = KeywordHighlight.TooSlow(preview);
-        if (slow.Count > 0)
-        {
-            string text = $"highlight {slow[0].Colour}: /{slow[0].Pattern}/ is too slow and is left out";
-            if (!string.Equals(text, SettingsMessage.Text, StringComparison.Ordinal))
-            {
-                ShowMessage(text, "Warn");
-            }
-
-            _slowMessage = true;
-        }
-        else if (_slowMessage)
-        {
-            ShowMessage(string.Empty, "Dim");
-        }
+        // Not on the message line: that one may say why Apply refused a value.
+        HighlightWarning.Text = slow.Count > 0
+            ? $"highlight {slow[0].Colour}: /{slow[0].Pattern}/ is too slow and is left out"
+            : string.Empty;
+        HighlightWarning.Visibility = slow.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Live.Announce(HighlightWarning);
 
         string[] leftOut = [.. slow.Select(regex => regex.Pattern)];
         string family = TerminalFontCombo.SelectedItem as string ?? AppSettings.Current.TerminalFont;
@@ -1569,7 +1558,6 @@ public partial class SettingsPage : UserControl
     private void ShowMessage(string text, string brush)
     {
         _keyMessage = false;
-        _slowMessage = false;
         SettingsMessage.Text = text;
         SettingsMessage.Foreground = (System.Windows.Media.Brush)FindResource(brush);
         if (!string.Equals(brush, "Dim", StringComparison.Ordinal))

@@ -29,7 +29,7 @@ def panel(x0, title, idx):
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Throughput in MB/s, higher is better">
   {panel(0, 'plain text, 96 MB · MB/s', 1)}
   {panel(panel_w+gap, 'colour output, 21 MB · MB/s', 2)}
-  <text x="0" y="{H-6}" {font} font-size="11" fill="{ink}">higher is better · timed on the server (time cat), median of three</text>
+  <text x="0" y="{H-6}" {font} font-size="11" fill="{ink}">higher is better · timed on the server (time cat), median of three or four</text>
 </svg>
 '''
 open(out, 'w', encoding='utf-8', newline='\n').write(svg)

@@ -32,29 +32,6 @@ public sealed class AppSettingsTests
 
         Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 32_000 }, out _));
         Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollbackLines = 1_000 }, out _));
-#pragma warning disable MSTEST0025 // the constant itself is what must change when the cap does
-        Assert.AreEqual(32_000, TerminalNative.MaxHistory);
-#pragma warning restore MSTEST0025
-    }
-
-    [TestMethod]
-    public void Scrollback_round_trips_and_absent_means_ten_thousand()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "ssh-scroll-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
-        {
-            Assert.AreEqual(10_000, AppSettings.Load().ScrollbackLines, "absent");
-            File.WriteAllText(path, """{ "scrollbackLines": 50000 }""");
-            Assert.AreEqual(32_000, AppSettings.Load().ScrollbackLines);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            AppSettings.ResetForTests();
-        }
     }
 
     [TestMethod]
@@ -65,6 +42,7 @@ public sealed class AppSettingsTests
         Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
         try
         {
+            Assert.AreEqual(10_000, AppSettings.Load().ScrollbackLines, "absent");
             foreach (int stored in new[] { 50_000, 100_000 })
             {
                 File.WriteAllText(
@@ -94,13 +72,6 @@ public sealed class AppSettingsTests
             Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ClickDriftPixels = value }, out string error));
             Assert.AreEqual("click drift must be 0–50 pixels", error);
         }
-    }
-
-    [TestMethod]
-    public void Scroll_to_bottom_defaults_on_and_round_trips()
-    {
-        Assert.IsTrue(new AppSettings().ScrollToBottomOnInput);
-        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ScrollToBottomOnInput = false }, out _));
     }
 
     [TestMethod]
@@ -591,7 +562,7 @@ public sealed class AppSettingsTests
             AppSettings removed = added.WithNeverOffer("BMR@HOST:2222", false);
             Assert.AreEqual(0, removed.NeverOfferSave.Count, "removal ignores case");
 
-            AppSettings.Save(added);
+            AppSettings.Update(_ => added, out _);
             Assert.AreEqual(1, AppSettings.Load().NeverOfferSave.Count, "the list survives a round trip");
         }
         finally

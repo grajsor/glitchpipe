@@ -26,7 +26,7 @@
                    MaxWidth="{StaticResource FormGridWidth}"
                    Margin="0,0,0,8"
                    Visibility="Collapsed"
-                   automation:AutomationProperties.AutomationId="LocalProgramMessage" />
+                   automation:AutomationProperties.AutomationId="LocalProgramMessage" automation:AutomationProperties.LiveSetting="Polite" />
 
         <DockPanel Grid.Row="1" Style="{StaticResource FormRow}">
             <TextBlock Text="program" Style="{StaticResource FormLabel}" />

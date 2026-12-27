@@ -770,33 +770,12 @@ public sealed record AppSettings
     /// <summary>One settings write at a time, its read of <see cref="Current"/> included (vetting R126-4).</summary>
     private static readonly object WriteGate = new();
 
-    /// <summary>Writes the settings; false when this run's file could not be read, so nothing was written.</summary>
-    public static bool Save(AppSettings settings)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        lock (WriteGate)
-        {
-            if (_readFailed && File.Exists(FilePath))
-            {
-                // Writing the defaults over the file that could not be read would
-                // lose it, with no copy if the copy failed too (vetting J-8). The
-                // new settings still apply in memory until the app closes (T67-2).
-                Current = settings;
-                return false;
-            }
-
-            SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
-            Current = settings;
-            return true;
-        }
-    }
-
     /// <summary>
     /// Changes <see cref="Current"/> and writes it as one locked step, so two
     /// writers from any thread never drop each other's change (vetting R126-4).
     /// Only the settings this save changed go into the file as it is on disk
-    /// (<see cref="TextOver"/>), so another build's values survive. The result
-    /// is <see cref="Save"/>'s.
+    /// (<see cref="TextOver"/>), so another build's values survive. False
+    /// when this run's file could not be read, so nothing was written.
     /// </summary>
     public static bool Update(Func<AppSettings, AppSettings> change, out AppSettings saved)
     {
@@ -807,8 +786,9 @@ public sealed record AppSettings
             saved = change(before);
             if (_readFailed && File.Exists(FilePath))
             {
-                // The file could not be opened at start: it is kept and the new
-                // values apply in memory, as Save does (vetting J-8).
+                // Writing the defaults over the file that could not be read would
+                // lose it, with no copy if the copy failed too (vetting J-8). The
+                // new settings still apply in memory until the app closes (T67-2).
                 Current = saved;
                 return false;
             }

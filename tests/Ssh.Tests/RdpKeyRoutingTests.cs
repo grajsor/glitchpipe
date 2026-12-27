@@ -26,7 +26,6 @@ public sealed class RdpKeyRoutingTests
         Assert.IsTrue(RdpKeyRouting.IsSent(VkLWin, altDown: false, ctrlDown: false, winDown: false), "Win alone");
         Assert.IsTrue(RdpKeyRouting.IsSent(VkR, altDown: false, ctrlDown: false, winDown: true), "Win+R");
         Assert.IsTrue(RdpKeyRouting.IsSent(VkTab, altDown: true, ctrlDown: false, winDown: false), "Alt+Tab");
-        Assert.IsTrue(RdpKeyRouting.IsSent(VkTab, altDown: true, ctrlDown: false, winDown: false), "Alt+Shift+Tab");
         Assert.IsTrue(RdpKeyRouting.IsSent(VkEscape, altDown: true, ctrlDown: false, winDown: false), "Alt+Esc");
         Assert.IsTrue(RdpKeyRouting.IsSent(VkEscape, altDown: false, ctrlDown: true, winDown: false), "Ctrl+Esc");
         Assert.IsTrue(RdpKeyRouting.IsSent(VkSpace, altDown: true, ctrlDown: false, winDown: false), "Alt+Space");

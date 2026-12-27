@@ -869,7 +869,7 @@ public static class SshConfig
         string regex = "^" + Regex.Escape(pattern)
             .Replace("\\*", ".*", StringComparison.Ordinal)
             .Replace("\\?", ".", StringComparison.Ordinal) + "$";
-        return Regex.IsMatch(value, regex, RegexOptions.CultureInvariant);
+        return Regex.IsMatch(value, regex, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     }
 
     private static void AddNote(List<string> notes, string note)

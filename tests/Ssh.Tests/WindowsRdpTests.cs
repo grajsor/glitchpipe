@@ -573,7 +573,7 @@ public sealed class WindowsRdpTests
         AppDriver.SavePasswordFor(_directory, SavedSession.RdpCredentialTargetOf(user, host, port), password);
         var all = new Dictionary<string, string>(env ?? new Dictionary<string, string>()) { ["SSH_RDP_TRACE"] = _trace };
         AppDriver app = await AppDriver.StartAsync(Exe, _directory, all);
-        Log($"started: {host}:{port} as {user}");
+        Log($"started: {openSession}"); // no address or user: anyone can download a run's log
         await app.OpenSavedAsync(openSession);
         return app;
     }
@@ -843,7 +843,7 @@ public sealed class WindowsRdpTests
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint code, uint mapType);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 

@@ -304,7 +304,7 @@ public sealed class TerminalNativeTests
         using var host = Host.Start(9_001);
         host.Output("alpha beta-gamma delta\r\n");
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
-        (int x, int y) = CellCenter(host, "beta-gamma", 1);
+        (int x, int y) = CellCenter(host, "beta-gamma");
 
         host.DoubleClick(x, y);
         string? first = host.Invoke(() => TerminalNative.GetSelection(host.Control));
@@ -327,7 +327,7 @@ public sealed class TerminalNativeTests
         using var host = Host.Start(9_001);
         host.Output("alpha beta-gamma delta\r\n");
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
-        (int x, int y) = CellCenter(host, "beta-gamma", 1);
+        (int x, int y) = CellCenter(host, "beta-gamma");
         host.DoubleClick(x, y);
 
         Assert.AreEqual("beta-gamma", host.Invoke(() => TerminalNative.TakeSelection(host.Control)));
@@ -655,29 +655,18 @@ public sealed class TerminalNativeTests
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-    private static (int X, int Y) CellCenter(Host host, string word, int occurrence)
+    private static (int X, int Y) CellCenter(Host host, string word)
     {
         return host.Invoke(() =>
         {
             TerminalControl control = host.Control;
             double scale = VisualTreeHelper.GetDpi(control).DpiScaleX;
-            int start = Math.Max(0, IndexOfWord(word, occurrence));
+            int start = "alpha beta-gamma delta".IndexOf(word, StringComparison.Ordinal);
             int column = start + word.Length / 2;
             int x = (int)((column + 0.5) * control.ActualWidth / Math.Max(1, control.Columns) * scale);
             int y = (int)(0.5 * control.ActualHeight / Math.Max(1, control.Rows) * scale);
             return (x, y);
         });
-    }
-
-    private static int IndexOfWord(string word, int occurrence)
-    {
-        int index = -1;
-        for (int i = 0; i <= occurrence; i++)
-        {
-            index = word.Length == 0 ? 0 : index + 1 + "alpha beta-gamma delta".IndexOf(word, index + 1, StringComparison.Ordinal);
-        }
-
-        return Math.Max(0, index);
     }
 
     private static void WaitUntil(Func<bool> condition)
@@ -821,7 +810,7 @@ public sealed class TerminalNativeTests
             }
         }
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")]
         private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
     }
 }

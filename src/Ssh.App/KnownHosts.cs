@@ -26,7 +26,7 @@ public sealed record KnownHostsResult(KnownHostsState State, string KeyType, str
 /// Reads, matches and appends OpenSSH <c>known_hosts</c> entries: plain and
 /// hashed (<c>|1|salt|hash</c>) host names, comma-separated host lists,
 /// <c>[host]:port</c> forms, and the <c>@revoked</c> / <c>@cert-authority</c>
-/// markers (the latter is ignored: certificates are not supported).
+/// markers (the latter is ignored: host certificates are not supported).
 /// </summary>
 public sealed class KnownHosts
 {

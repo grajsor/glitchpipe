@@ -183,13 +183,13 @@ public static class UpdateCheck
         };
     }
 
-    /// <summary>
-    /// Checks the latest release, downloads a newer signed one into the
-    /// settings folder's <c>updates\</c> and verifies it (PLAN.md Updates).
-    /// </summary>
     /// <summary>A check and its download end by then: a body read that stalls has no other limit (review F037).</summary>
     private static readonly TimeSpan OverallLimit = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// Checks the latest release, downloads a newer signed one into
+    /// <see cref="UpdatesFolder"/> and verifies it (PLAN.md Updates).
+    /// </summary>
     public static async Task<UpdateResult> RunAsync(CancellationToken cancellationToken = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

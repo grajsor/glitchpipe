@@ -47,8 +47,8 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>The tab's files and queue as they are now: a reconnect replaces both.</summary>
     private Task<(RemoteFiles Files, CopyQueue Queue)> CurrentAsync() => current();
 
-    /// <summary>The question card, as FileView shows it: true is the action, false is Cancel.</summary>
-    public Func<string, Task<bool>>? Ask { get; set; }
+    /// <summary>The question card, as FileView shows it, with the action's word: true is the action, false is Cancel.</summary>
+    public Func<string, string, Task<bool>>? Ask { get; set; }
 
     /// <summary>Whether any edit is open; the tab's status line then belongs to it (PLAN.md 7.1).</summary>
     public bool AnyOpen
@@ -760,7 +760,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         if (question is not null)
         {
             (long Length, DateTime LastWriteUtc) asked = Stamp(edit.Copy);
-            if (!await AskAsync(question).ConfigureAwait(true))
+            if (!await AskAsync(question, there is null ? "Put" : "Replace").ConfigureAwait(true))
             {
                 edit.Declined = asked;
                 Cancelled(edit);
@@ -903,12 +903,12 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
         }
     }
 
-    private async Task<bool> AskAsync(string question)
+    private async Task<bool> AskAsync(string question, string action)
     {
         await _asking.WaitAsync().ConfigureAwait(true);
         try
         {
-            return !Volatile.Read(ref _disposed) && Ask is { } ask && await ask(question).ConfigureAwait(true);
+            return !Volatile.Read(ref _disposed) && Ask is { } ask && await ask(question, action).ConfigureAwait(true);
         }
         finally
         {

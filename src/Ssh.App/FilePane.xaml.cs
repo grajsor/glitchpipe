@@ -465,14 +465,14 @@ public partial class FilePane : UserControl
             return;
         }
 
-        Reloading = true;
+        _reloads++;
         try
         {
             await GoAsync(Folder).ConfigureAwait(true);
         }
         finally
         {
-            Reloading = false;
+            _reloads--;
         }
     }
 
@@ -956,7 +956,10 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>True while it reads its own folder again: the selection change is the reload's, not the user's.</summary>
-    public bool Reloading { get; private set; }
+    public bool Reloading => _reloads > 0;
+
+    /// <summary>One can overtake another, whose end is not the newer one's.</summary>
+    private int _reloads;
 
     /// <summary>Moves the keyboard to the cursor's row without changing the selection.</summary>
     private void FocusCursor()
@@ -1959,7 +1962,28 @@ public partial class FilePane : UserControl
         FileSort sort = SortOf(column);
         _descending = sort == _sort ? !_descending : false;
         _sort = sort;
-        await ReloadAsync().ConfigureAwait(true);
+        bool lost = Side is RemoteFiles { IsConnected: false };
+        if (_builtSide is null || (!lost && (IsReading || HasOldRows || KeepsRows || _selectAfter is not null)))
+        {
+            // The list that comes is sorted so.
+            await ReloadAsync().ConfigureAwait(true);
+            return;
+        }
+
+        // The rows are here: the server, slow or gone, is not asked for them again.
+        // A name still to be selected is for the next list, not for these rows.
+        string? name = _selectAfter;
+        _selectAfter = null;
+        _reloads++;
+        try
+        {
+            Build(Entries, sameFolder: true);
+        }
+        finally
+        {
+            _selectAfter = name;
+            _reloads--;
+        }
     }
 
     private async void PathField_KeyDown(object sender, KeyEventArgs e)

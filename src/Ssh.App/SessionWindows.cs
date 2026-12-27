@@ -46,8 +46,9 @@ internal static class SessionWindows
         ArgumentNullException.ThrowIfNull(placement);
         try
         {
-            List<SessionWindowEntry> entries = ReadEntries();
             SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
+            using IDisposable alone = SafeFile.Lock(FilePath);
+            List<SessionWindowEntry> entries = ReadEntries(forWrite: true);
             if (loaded.Error is null)
             {
                 entries.RemoveAll(item => !loaded.Sessions.Any(saved =>
@@ -82,7 +83,9 @@ internal static class SessionWindows
 
         try
         {
-            List<SessionWindowEntry> entries = ReadEntries();
+            SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
+            using IDisposable alone = SafeFile.Lock(FilePath);
+            List<SessionWindowEntry> entries = ReadEntries(forWrite: true);
             bool changed = false;
             for (int index = 0; index < entries.Count; index++)
             {
@@ -104,7 +107,6 @@ internal static class SessionWindows
 
             if (changed)
             {
-                SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
                 if (loaded.Error is null)
                 {
                     entries.RemoveAll(item => !loaded.Sessions.Any(saved =>
@@ -119,7 +121,8 @@ internal static class SessionWindows
         }
     }
 
-    private static List<SessionWindowEntry> ReadEntries()
+    /// <param name="forWrite">Written again with what it held: one that another program has open is waited for, and then throws.</param>
+    private static List<SessionWindowEntry> ReadEntries(bool forWrite = false)
     {
         try
         {
@@ -129,10 +132,10 @@ internal static class SessionWindows
                 return [];
             }
 
-            SessionWindowFile? document = JsonSerializer.Deserialize<SessionWindowFile>(File.ReadAllText(file.FullName), Options);
+            SessionWindowFile? document = JsonSerializer.Deserialize<SessionWindowFile>(forWrite ? SafeFile.ReadAllText(file.FullName) : File.ReadAllText(file.FullName), Options);
             return document?.Windows?.Where(IsValid).ToList() ?? [];
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is JsonException || (!forWrite && ex is IOException or UnauthorizedAccessException))
         {
             return [];
         }

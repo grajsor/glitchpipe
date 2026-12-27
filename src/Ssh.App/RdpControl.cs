@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -28,6 +29,13 @@ public sealed record RdpConnection(
     /// jump host: the control then takes nothing less from who answers it.
     /// </summary>
     public bool CredSspOnly { get; init; }
+
+    /// <summary>What <c>ToString</c> says: never the password, which a trace line or a message would then carry.</summary>
+    private bool PrintMembers(StringBuilder builder)
+    {
+        _ = builder.Append(CultureInfo.InvariantCulture, $"{Server}:{Port}, {Size}");
+        return true;
+    }
 }
 
 /*
@@ -154,9 +162,6 @@ public sealed class RdpControl : AxHost
         using RegistryKey? key = Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid}\InprocServer32");
         return key?.GetValue(null) as string;
     }
-
-    /// <summary>The HRESULT of the last failed in-place resize, for the status line and tests.</summary>
-    public int LastDisplayError { get; private set; }
 
     /// <summary>
     /// How many times the control retries a lost connection. A short drop came
@@ -321,7 +326,6 @@ public sealed class RdpControl : AxHost
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException or ArgumentException)
         {
-            LastDisplayError = ex is COMException com ? com.HResult : 0;
             return false;
         }
     }
@@ -423,55 +427,18 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    /// <summary>The applied settings as the control has them; for tests and diagnostics.</summary>
-    public IReadOnlyDictionary<string, object?> ReadBack()
-    {
-        dynamic ocx = Ocx();
-        dynamic advanced = ocx.AdvancedSettings9;
-        dynamic secured = ocx.SecuredSettings3;
-        var extended = (IMsRdpExtendedSettings)ocx;
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Server"] = (string)ocx.Server,
-            ["RDPPort"] = ToInt(advanced.RDPPort),
-            ["UserName"] = (string)ocx.UserName,
-            ["Domain"] = (string)ocx.Domain,
-            ["DesktopWidth"] = ToInt(ocx.DesktopWidth),
-            ["DesktopHeight"] = ToInt(ocx.DesktopHeight),
-            ["RedirectDrives"] = (bool)advanced.RedirectDrives,
-            ["RedirectClipboard"] = (bool)advanced.RedirectClipboard,
-            ["RedirectPrinters"] = (bool)advanced.RedirectPrinters,
-            ["RedirectSmartCards"] = (bool)advanced.RedirectSmartCards,
-            ["AudioRedirectionMode"] = ToInt(advanced.AudioRedirectionMode),
-            ["KeyboardHookMode"] = ToInt(secured.KeyboardHookMode),
-            ["ContainerHandledFullScreen"] = ToInt(advanced.ContainerHandledFullScreen),
-            ["DisplayConnectionBar"] = (bool)advanced.DisplayConnectionBar,
-            ["EnableCredSspSupport"] = (bool)advanced.EnableCredSspSupport,
-            ["AuthenticationLevel"] = ToInt(advanced.AuthenticationLevel),
-            ["EnableAutoReconnect"] = (bool)advanced.EnableAutoReconnect,
-            ["MaxReconnectAttempts"] = ToInt(advanced.MaxReconnectAttempts),
-            ["AllowPromptingForCredentials"] = AllowPromptingForCredentials(ocx),
-            ["DesktopScaleFactor"] = ToInt(extended.GetProperty("DesktopScaleFactor")),
-            ["DeviceScaleFactor"] = ToInt(extended.GetProperty("DeviceScaleFactor")),
-        };
-    }
-
-    // IMsRdpClientNonScriptable5 is an IUnknown interface whose two
-    // AllowPromptingForCredentials accessors sit at vtable slots 63 and 64,
-    // after 60 inherited ones; they are called through the vtable rather than
-    // declaring every slot before them. IMsRdpClientNonScriptable's SendKeys
+    // IMsRdpClientNonScriptable5 is an IUnknown interface whose
+    // put_AllowPromptingForCredentials sits at vtable slot 63, after 60
+    // inherited ones; it is called through the vtable rather than declaring
+    // every slot before it. IMsRdpClientNonScriptable's SendKeys
     // is slot 14.
     private static readonly Guid NonScriptable5Iid = new("4F6996D5-D7B1-412C-B0FF-063718566907");
     private static readonly Guid NonScriptableIid = new("2F079C4C-87B2-4AFD-97AB-20CDB43038AE");
     private const int PutAllowPromptingForCredentialsSlot = 63;
-    private const int GetAllowPromptingForCredentialsSlot = 64;
     private const int SendKeysSlot = 14;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int PutVariantBool(IntPtr self, short value);
-
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate int GetVariantBool(IntPtr self, out short value);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int SendKeysFunc(
@@ -485,19 +452,6 @@ public sealed class RdpControl : AxHost
         var put = Marshal.GetDelegateForFunctionPointer<PutVariantBool>(Marshal.ReadIntPtr(vtable.Table, PutAllowPromptingForCredentialsSlot * IntPtr.Size));
         Marshal.ThrowExceptionForHR(put(vtable.Self, 0)); // VARIANT_FALSE
     });
-
-    /// <summary>Whether the control may open Windows' credential prompt; null when it has no such setting.</summary>
-    private static bool? AllowPromptingForCredentials(object ocx)
-    {
-        bool? allowed = null;
-        WithNonScriptable5(ocx, vtable =>
-        {
-            var get = Marshal.GetDelegateForFunctionPointer<GetVariantBool>(Marshal.ReadIntPtr(vtable.Table, GetAllowPromptingForCredentialsSlot * IntPtr.Size));
-            Marshal.ThrowExceptionForHR(get(vtable.Self, out short value));
-            allowed = value != 0;
-        });
-        return allowed;
-    }
 
     private static void WithNonScriptable5(object ocx, Action<(IntPtr Self, IntPtr Table)> call) =>
         WithNonScriptable(ocx, NonScriptable5Iid, call);
@@ -633,8 +587,5 @@ public sealed class RdpControl : AxHost
     {
         [PreserveSig]
         int PutProperty([MarshalAs(UnmanagedType.BStr)] string name, [MarshalAs(UnmanagedType.Struct)] object value);
-
-        [return: MarshalAs(UnmanagedType.Struct)]
-        object GetProperty([MarshalAs(UnmanagedType.BStr)] string name);
     }
 }

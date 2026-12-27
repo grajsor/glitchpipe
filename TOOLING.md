@@ -83,7 +83,7 @@ removed on 2026-12-18. A comment that says `vetting G-7` means finding G-7 in
   machine the gate runs from the Interactive scheduled task `shh-gate`
   (`C:\Users\test\gate.ps1`, a copy of `ci\vm-bootstrap.ps1`), never from an
   SSH login. `shh-probe` (`C:\Users\test\probe.ps1`) is the same kind of task,
-  for ad-hoc diagnostics in the session. The VM is about twice as slow as the
+  for focused tests started by hand ([CI](#ci)). The VM is about twice as slow as the
   WSL box (see [Gate timings](#gate-timings)).
 
   **Virtualization-based security stays off on both Windows VMs** (this one
@@ -148,7 +148,9 @@ the line, so spaces and backslashes stay. Its keys are `FIXTURE_HOST`,
 `BUILD_VM_USER`, `BUILD_VM_HOME` (the build machine: the laptop),
 `BUILD_VM_HOSTKEY` (its `ssh-ed25519` host key), the same four as
 `OLD_BUILD_VM_*` (the old build VM), `RDP_VM_HOST`, `RDP_VM_USER`,
-`RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER` (the Windows host tests' VM),
+`RDP_VM_PASSWORD`, `RDP_VM_DOMAIN_USER` (the Windows host tests' VM; a person
+puts them into the `SSH_WINRDP_*` variables, the scripts only take the host's
+address out of logs),
 `SIGNER_HOST`, `SIGNER_TRIGGER_USER`, `SIGNER_HOSTKEY` (the signing Pi), and
 `TOKEN_FILE` (the release token file). Never put a value in a tracked file, a
 report or a log. A CI run's log and zip are public: `Hide-Private` in `ci/infra.ps1`
@@ -239,7 +241,8 @@ ssh.slnx -c Release` works too.
 - **Settings that apply everywhere** are in `Directory.Build.props`: the target
   framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
   with `AnalysisMode` Recommended (so an analyzer finding fails the build; a
-  suppression needs a one-line reason beside it), no Release symbols, and the
+  suppression needs a one-line reason beside it), no Release symbols
+  but the app's own (in `Ssh.App.dll`, so that a crash report names the line), and the
   version (`Version`, shown in About; a tagged build takes the tag).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
@@ -317,7 +320,7 @@ dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained
   -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true `
   "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
-  -p:DebugType=None -p:DebugSymbols=false -o artifacts\publish
+  -o artifacts\publish
 
 icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
@@ -338,21 +341,24 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's
   native `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 176 MB
+  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 162 MB
   each, and .NET never deletes old ones. Each start of the app deletes the
   copies no one has started for a day (`UnpackedCopies`), on the build machine
   too. The SDK warns (`NETSDK1244`); that is expected. If the
   bug is fixed in a runtime pack update, drop the property and republish,
   keeping in mind that the cheap manifest fix would leave two or three DLLs
   beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe`: about 83.8 MB
-  (79.9 MiB), measured 2026-12-26 with the bundled conpty.dll and
-  OpenConsole.exe, compressed (83,785,929 bytes in the build that was
-  measured; a republish differs by a few hundred bytes, because the
-  `BuildTime` stamp is inside the assembly); 178.4 MiB without compression.
+- The folder then holds exactly one file, `Ssh.App.exe`: about 78 MB
+  compressed, about 162 MiB without compression. Both are worked out, not
+  measured: the build of 2026-12-26 (83,785,929 bytes; 178.4 MiB without
+  compression) less .NET's texts in 13 other languages, which are no longer in
+  it, plus the app's symbols, which now are. A republish differs by a few hundred
+  bytes, because the `BuildTime` stamp is inside the assembly.
 - **Single-file compression:** kept; it makes the exe 56.1 % smaller (measured
-  2026-11-29: 187,035,010 bytes plain). The bundle extracts 470 files
-  (175,511,563 bytes). Start to window visible: first start median 1,040.7 ms
+  2026-11-29: 187,035,010 bytes plain). The bundle then extracted 470
+  files (175,511,563 bytes); without the 221 files of the other languages it is
+  251 files, about 162 MB (worked out 2026-12-27 from an unpacked copy).
+  Start to window visible: first start median 1,040.7 ms
   compressed against 720.7 ms plain (+320.0 ms, inside the 1.5 s allowance);
   warm start median 471.8 ms against 457.2 ms (+14.6 ms, 3.2 %, inside the
   50 ms allowance). A focused run (`build.ps1 -Acceptance -Only`) publishes
@@ -508,6 +514,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.32 | a file channel that is closed here tells whoever still waits for an answer on it at once (`ObjectDisposedException`), not after the time limit; a read ahead that fails after its stream was closed leaves no fault that nobody looks at; a folder list whose client is closed meanwhile ends as any other request | `SubsystemSession` (`Disconnect`), `Sftp/SftpFileReader` (`Dispose`), `SftpClient` (`ListDirectoryAsync`) | tried by hand on 2026-12-25 against a server on this PC that hangs and cuts | upstream signals its waits when a session is disposed, and watches the reads it leaves behind |
 | fkshh.34 | a remote forward's target may be a name: it is looked up at each connection and its addresses are tried until one answers (`HostSocket`), so a name that is not found fails that connection and not the forward, and connections that arrive during a lookup share it; the server is asked for `localhost` by that name; a reply to a global request goes to the request it answers, in the order they were sent, so that two remote forwards which start or stop together do not take each other's; `ForwardedPortRemote.IsRefused` tells the server's refusal from a time-out or a lost connection, and a start whose answer comes after the time limit gives the port back; a forward that did not start no longer reports the connection's end | `ForwardedPortRemote`, `ForwardedPort`, `HostSocket`, `Channels/ChannelForwardedTcpip`, `Channels/IChannelForwardedTcpip`, `Session`, `Messages/Connection/GlobalRequestMessage` | tried by hand on 2026-12-26 against a server on this PC and a real sshd | upstream looks the target up at each connection, and matches its replies to their requests |
 | fkshh.36 | a dynamic forward answers a program whose target is refused with the SOCKS failure, knows SOCKS4a, refuses other commands than CONNECT, and gives on what a target said before the server closed the connection at once; a forwarded connection waits for its target as long as the server tries (a jump tunnel keeps the time limit), and one that is given up before the server has answered is closed when the answer comes; a shell whose server sends more than twice its window ends the connection; a refused session channel says the server's reason; a remote forward that was given up gives its port back after a long key exchange too | `ForwardedPortDynamic`, `ForwardedPortRemote` (`GiveBack`), `Channels/ChannelDirectTcpip`, `Channels/ClientChannel`, `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` | tried by hand on 2026-12-26 against a server on this PC | upstream answers and waits so, and holds a shell to its window |
+| fkshh.37 | a copy on the server that fails says so at once and with its own reason: the files are closed without waiting for the answer, except the target's after a copy that went through; an agent or X11 channel whose local end fails in any way is refused; a program that connects as its forward stops is told that, not of a disposed object; a forwarded connection is closed whatever a callback throws; a Kerberos login ends after 20 answers of the server; the files keep upstream's byte-order marks, so the patch no longer touches their first lines | `SftpClient` (`CopyDataAsync`), `Sftp/SftpUploadFile` (`CopyFromAsync`), `Channels/ChannelStreamForwarding`, `Channels/ChannelDirectTcpip`, `Channels/ForwardedOutput`, `GssapiWithMicAuthenticationMethod` | tried by hand on 2026-12-27 against a server on this PC | upstream has none of these parts without the patch, except the stopped forward |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -835,9 +842,9 @@ xrdp server (3390) and a Kerberos realm.
 | Instance | Port | Auth |
 |---|---|---|
 | modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on; SFTP on (`Subsystem sftp internal-sftp`, for the file browser) |
-| kbd | 2223 | key or keyboard-interactive password; `sshtest2fa` asks `Password:` and then `Verification code:` (two requests); no SFTP, on purpose (the refusal test) |
+| kbd | 2223 | key or keyboard-interactive password; `sshtest2fa` asks `Password:` and then `Verification code:` (two requests); no SFTP, on purpose (the refusal test); only `curve25519-sha256` and ChaCha20 |
 | legacy | 2224 | legacy algorithms only, so the client must refuse at key exchange |
-| kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys |
+| kerberos | 2225 | Kerberos (`gssapi-with-mic`) or password; no keys; only `sntrup761x25519-sha512` and AES-128-GCM |
 | xrdp | 3390 | RDP, user `sshtest`; reachable directly and through `modern` |
 
 The Kerberos realm is `SSHTEST.TEST`, with its KDC on `127.0.0.1:8888`. Its
@@ -1047,7 +1054,7 @@ code can already read or replace those files.
 | `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
 | `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`; it holds the last 20 connected saved sessions, and the names removed in Windows' menu (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
 | `SSH_FAVOURITES` | the path of `favourites.json`, the file tab's favourite folders (`%APPDATA%\ssh\favourites.json` otherwise) |
-| `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>` |
+| `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>`. Such a copy checks for updates by itself only with `SSH_UPDATE_URL` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
 | `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
@@ -1516,7 +1523,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 
    It fails the run unless the verdict is `green`. The zip (log, summary,
    `test-timings.csv` with every test's time, TRX files, the unit/live
-   console log, key traces, screenshots) is the run's artifact.
+   console log, key traces, screenshots) is the run's artifact; when Forgejo
+   cannot store it, a gate goes on without it.
 6. `publish` (only when asked) copies the exe back, checks it against its SHA-256 on the VM and that the tag has not moved, creates the release with
    the exe and its `.sha256` using the repository secret `RELEASE_TOKEN`, and
    tells the signer the tag and that SHA-256. The token stays on the
@@ -1541,8 +1549,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 - **A forgotten install shows in the nightly:** a warning names each installed script,
   on the CI box or the build machine, that is not `master`'s. Not looked at: `probe.ps1`
   and the old VM's copies, which are copied by hand.
-- The workflow file a run uses is its ref's (a dispatch) or `master`'s (the
-  nightly). Its steps must exist in the installed `gate.sh`, so keep old
+- The workflow file a run uses is `master`'s for the nightly, the tag's own for a
+  pushed tag, and for a run by hand that of the branch chosen in Run workflow
+  (`master` unless changed), whatever its `ref` input says. Its steps must exist in the installed `gate.sh`, so keep old
   subcommands (`wait`) working when adding new ones.
 
 **Identities.**
@@ -1745,7 +1754,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.36` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.37` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

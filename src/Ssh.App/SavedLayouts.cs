@@ -338,9 +338,8 @@ public sealed class SavedLayouts
         return new LayoutImportPlan(added, replaced, skipped, tooLarge);
     }
 
-    /// <summary>The layouts, in name order; null when the file is too big or does not parse.</summary>
     /// <summary>
-    /// The saved layouts, or null when the file is too big or not layouts.
+    /// The saved layouts in name order, or null when the file is too big or not layouts.
     /// <paramref name="forWrite"/>: a read the next write builds on retries a
     /// locked file for about a second and then throws, so a backup tool's moment
     /// never counts as "unreadable" and replaces every layout (review F027).

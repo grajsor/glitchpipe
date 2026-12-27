@@ -292,6 +292,12 @@ public partial class ExportSheet : UserControl
         ExportPassphraseAgainField.Clear();
     }
 
+    private void Show(string text, string tone)
+    {
+        ExportMessage.Text = text;
+        ExportMessage.Foreground = (Brush)FindResource(tone);
+    }
+
     private void UpdateExportState()
     {
         if (ExportSessionsButton is null)
@@ -313,7 +319,7 @@ public partial class ExportSheet : UserControl
             ExportSessionsButton.Content = "_Export 0 Sessions…";
             AutomationProperties.SetName(ExportSessionsButton, "Export 0 Sessions…");
             ExportSessionsButton.IsEnabled = false;
-            ExportMessage.Text = "saved sessions could not be read · fix sessions.json first";
+            Show("saved sessions could not be read · fix sessions.json first", "Bad");
             ExportList.IsEnabled = false;
             ExportPartsRow.IsEnabled = false;
             ExportLeftOutNote.Visibility = Visibility.Collapsed;
@@ -392,7 +398,7 @@ public partial class ExportSheet : UserControl
             problem = "the two passphrases differ";
         }
 
-        ExportMessage.Text = problem;
+        Show(problem, "Dim"); // what is still to do, no fault
         ExportSessionsButton.IsEnabled = holdsSomething && problem.Length == 0;
 
         string note = "the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself";
@@ -570,7 +576,7 @@ public partial class ExportSheet : UserControl
             }
             catch (System.ComponentModel.Win32Exception ex)
             {
-                ExportMessage.Text = ex.Message;
+                Show(ex.Message, "Bad");
                 Live.Announce(ExportMessage);
                 return;
             }
@@ -609,7 +615,7 @@ public partial class ExportSheet : UserControl
         ExportSessionsButton.IsEnabled = false;
         ExportCancelButton.IsEnabled = false;
         ExportPartsRow.IsEnabled = false;
-        ExportMessage.Text = "encrypting…";
+        Show("encrypting…", "Dim");
         Live.Announce(ExportMessage);
         try
         {
@@ -637,7 +643,7 @@ public partial class ExportSheet : UserControl
                 ExportCancelButton.IsEnabled = true;
                 ExportPartsRow.IsEnabled = true;
                 UpdateExportState();
-                ExportMessage.Text = ex.Message;
+                Show(ex.Message, "Bad");
                 Live.Announce(ExportMessage);
             }
 
