@@ -24,11 +24,10 @@ file. Git has the history.
   be fetched or read in parts; copying out only, or also into it; what F3 does
   on a file inside; what Enter on a zip does then, and how it is still opened in
   its own program.
-- **Splitting up `Session.cs`** (2026-12-27): 4,450 lines, and one method,
-  `ConnectClientAsync`, of about 500 with the login, the host keys and the proxy
-  in it. Keys, forwards and the texts of connection errors can move to files of
-  their own first, then that method into its steps. Only moves, no change in what
-  the app does. `SessionView` and `MainWindow` are larger still and come after it.
+- **Splitting up `ConnectClientAsync`** (2026-12-27): one method of about 500
+  lines in `Session.Login.cs`, with the login, the host keys and the proxy in it,
+  can be cut into its steps. Only moves, no change in what the app does.
+  `SessionView` is larger than `Session.cs` was and is still to be split.
 
 ## Questions
 
