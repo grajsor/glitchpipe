@@ -501,6 +501,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 
 - The dialog's caption is the form's title (`new connection`, or the saved
   session's `folder / name`); the form shows no title of its own inside it.
+- The drawing has a default key file in `~/.ssh`. Without one a new form opens on `password`, with the
+  password row and its save box in place of the `key` row.
 - The form is a **modal dialog** over the main window, 34 + 644 + the scroll
   bar's gutter wide (about 695), centred, as tall as the form up to the
   window's height less 48; the fields scroll inside, and the actions are pinned at the

@@ -3545,9 +3545,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RecordChanged?.Invoke(); // last: whether the tab is its session's is read from the fields
     }
 
+    /// <summary>An empty form, on <c>key</c> when there is a default key file, else on <c>password</c> (PLAN.md 2.3).</summary>
     private void ClearForm()
     {
-        ApplySavedSession(new SavedSession());
+        ApplySavedSession(new SavedSession { Auth = Session.DefaultKeyFiles().Count > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password });
         SetLinkedSession(null);
         RecordChanged?.Invoke();
         _tabForwards = null;
