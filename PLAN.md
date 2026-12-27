@@ -3329,14 +3329,21 @@ the defaults; a bad one, as above.
   reaches the remote as `CSI Z`. A default moved away from reaches the remote
   again.
 - **Find:** `Ctrl+Shift+F` or the tab menu's `Find…` opens a bar in the
-  active tab's status row: a field, `Aa`, `↑`/`↓`, a count (`1 of 3` /
-  `no match`) and `×`. Typing searches after 150 ms of quiet, highlighting
+  active tab's status row: a field, `Aa`, `^$`, `↑`/`↓`, a count (`1 of 3` /
+  `no match`) and `×`. Text that is marked in the terminal, on one line, is put in the
+  field, without the blanks at its end; several lines leave the field as it was.
+  Typing searches after 150 ms of quiet, highlighting
   every match and scrolling the current one into view. `Aa` matches case:
   off finds any case, on only the exact case; Alt+C toggles it while the bar
   has the keyboard, it searches again at once, and the choice stays for that
-  tab. Enter and `↑`
-  go to the next older match (`forward=false`), Shift+Enter and `↓` to the newer
-  one; a step past an end wraps, and the count is always from the newest. A step
+  tab. `^$` (Alt+R) does the same for searching with a pattern: the text is a regular expression
+  (ICU's), `^` and `$` are a line's ends, blanks at a line's end do not count, and a match
+  without a letter is none.
+  A pattern that is not one (`50[24`) says `invalid`; one that is not through after half a second
+  is given up, as output waits for it, and says `too slow`; both leave no highlight. `↑`
+  goes to the next older match (`forward=false`), `↓` to the newer one, and Enter then goes on
+  that way, Shift+Enter the other; the arrow of that direction looks switched on, and a tab
+  begins with `↑`. A step past an end wraps, and the count is always from the newest. A step
   before the typed text was searched (within the 150 ms) searches it and stays on
   the match it finds. While the bar is open the matches follow the text: once
   nothing was printed for 100 ms, and about once a second while output does not
@@ -3348,7 +3355,9 @@ the defaults; a bad one, as above.
   characters and 25 to 90 ms with 32,000, and output waits for it, so the next one
   comes at the soonest after twenty times as long. A tab that is not on screen searches when it is
   shown again. Escape or `×` calls `ClearFind` (no highlight, no
-  selection) and gives the terminal the keyboard. Alt+C and Escape work from any
+  selection) and gives the terminal the keyboard. Each row with a match has a mark on the
+  terminal's scroll bar while the bar is open; the marks follow every search and a resize, and
+  take no click. Alt+C, Alt+R and Escape work from any
   control in the bar; Enter and Space press a focused button, and Enter,
   Shift+Enter step the find from the field. The copy and paste keys act on the
   field while the bar has the keyboard, never on the terminal; in the paste box on

@@ -188,22 +188,22 @@ public partial class ViewerFindBar : UserControl
 }
 
 /// <summary>
-/// The bar's row, the terminal's find bar's too: the field first and the result fifth, the rest at their own
-/// width. In a narrow tab the field shrinks to 80 px, then the result is cut,
-/// so × is always there; a StackPanel would push it out.
+/// The bar's row, the terminal's find bar's too: the field first, the result its only text, the rest at their own
+/// width. In a narrow tab the field shrinks to 80 px, then the result is cut, and
+/// in the narrowest the field gives way again, so × is always there; a StackPanel would push it out.
 /// </summary>
 internal sealed class ViewerFindRow : Panel
 {
     private const double FieldMost = 220;
     private const double FieldLeast = 80;
 
-    /// <summary>What the row needs, its field at its narrowest and no result; 0 before it was first shown.</summary>
+    /// <summary>What the row needs, its field at 80 px and no result; 0 before it was first shown.</summary>
     internal double LeastWidth { get; private set; }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         UIElement field = InternalChildren[0];
-        UIElement result = InternalChildren[4];
+        UIElement result = InternalChildren.OfType<TextBlock>().Single();
         double width = 0;
         double height = 0;
         void Measure(UIElement child, double most)
@@ -223,7 +223,7 @@ internal sealed class ViewerFindRow : Panel
 
         LeastWidth = width + FieldLeast;
         Measure(result, availableSize.Width - width - FieldLeast);
-        _field = Math.Clamp(availableSize.Width - width, FieldLeast, FieldMost);
+        _field = Math.Clamp(availableSize.Width - width, 0, FieldMost);
         field.Measure(new Size(_field, availableSize.Height));
         return new Size(width + _field, Math.Max(height, field.DesiredSize.Height));
     }

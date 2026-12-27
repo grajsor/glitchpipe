@@ -482,7 +482,7 @@ public sealed class TerminalBridgeTests
 
         // The patch's exports are in the native DLL that loads.
         IntPtr native = System.Runtime.InteropServices.NativeLibrary.Load(Path.Combine(folder, "Microsoft.Terminal.Control.dll"));
-        foreach (string export in new[] { "FkshhSetHistorySize", "FkshhSetWordDelimiters", "FkshhSetSnapOnInput", "FkshhGetSelection", "FkshhSearch", "FkshhClearSearch", "FkshhSelectAll", "FkshhSetUrlDetection", "FkshhGetHyperlinkAt", "FkshhSetKeywords", "FkshhGetKeywordSpans", "FkshhGetKeywordScans" })
+        foreach (string export in new[] { "FkshhSetHistorySize", "FkshhSetWordDelimiters", "FkshhSetSnapOnInput", "FkshhGetSelection", "FkshhSearch", "FkshhGetSearchRows", "FkshhClearSearch", "FkshhSelectAll", "FkshhSetUrlDetection", "FkshhGetHyperlinkAt", "FkshhSetKeywords", "FkshhGetKeywordSpans", "FkshhGetKeywordScans" })
         {
             Assert.IsTrue(System.Runtime.InteropServices.NativeLibrary.TryGetExport(native, export, out _), export);
         }

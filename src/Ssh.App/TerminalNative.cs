@@ -25,6 +25,8 @@ public static class TerminalNative
     /// </summary>
     public const int MaxHistory = 32_000;
 
+    private const int TimedOut = unchecked((int)0x800705B4); // HRESULT_FROM_WIN32(ERROR_TIMEOUT)
+
     private const string Dll = "Microsoft.Terminal.Control.dll";
     private const DllImportSearchPath OurFolder = DllImportSearchPath.AssemblyDirectory;
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -79,16 +81,34 @@ public static class TerminalNative
     /// case starts over; <paramref name="step"/> moves to the next match in
     /// <paramref name="forward"/>'s direction. Without <paramref name="scroll"/>
     /// the matches are only brought up to date: the view stays where it is and
-    /// the current match stays the current one. Returns the matches and the
-    /// current one, zero-based from the oldest; (0, 0) when nothing matches.
+    /// the current match stays the current one. With <paramref name="pattern"/>
+    /// the text is a regular expression (ICU's; ^ and $ at line ends). Returns the
+    /// matches and the current one, zero-based from the oldest; (0, 0) when
+    /// nothing matches or the pattern gave no answer.
     /// </summary>
-    public static (int Total, int Current) Find(TerminalControl control, string text, bool forward, bool caseSensitive, bool step, bool scroll = true)
+    public static (int Total, int Current, FindAnswer Answer) Find(TerminalControl control, string text, bool forward, bool caseSensitive, bool pattern, bool step, bool scroll = true)
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(text);
-        int hr = FkshhSearch(Handle(control), text, forward, caseSensitive, step, out int total, out int current, scroll);
+        int hr = FkshhSearch(Handle(control), text, forward, caseSensitive, pattern, step, out int total, out int current, scroll);
+        if (hr == TimedOut)
+        {
+            return (0, 0, FindAnswer.TooSlow);
+        }
+
         Marshal.ThrowExceptionForHR(hr);
-        return (total, current);
+        return (total, current, hr == 0 ? FindAnswer.Found : FindAnswer.Invalid); // S_FALSE: no pattern
+    }
+
+    /// <summary>The rows the matches begin in, each once, the oldest first: 0 is the scroll bar's 0.</summary>
+    public static int[] FindRows(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        IntPtr terminal = Handle(control);
+        Marshal.ThrowExceptionForHR(FkshhGetSearchRows(terminal, null, 0, out int count));
+        int[] rows = new int[count];
+        Marshal.ThrowExceptionForHR(FkshhGetSearchRows(terminal, rows, rows.Length, out count));
+        return rows[..Math.Min(count, rows.Length)]; // output in between can have taken some away
     }
 
     /// <summary>Ends a find: no highlight is left and nothing is selected.</summary>
@@ -287,6 +307,14 @@ public static class TerminalNative
         return Math.Max(0, (int)(bar.Maximum - bar.Value));
     }
 
+    /// <summary>The rows the whole scroll bar stands for: history and screen. It is told none before the first line has scrolled away.</summary>
+    public static int ScrollRows(TerminalControl control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ScrollBar bar = Scrollbar(control);
+        return Math.Max((int)(bar.Maximum + bar.ViewportSize), control.Rows);
+    }
+
     public static void ScrollToBottom(TerminalControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -433,10 +461,15 @@ public static class TerminalNative
         [MarshalAs(UnmanagedType.LPWStr)] string text,
         [MarshalAs(UnmanagedType.U1)] bool forward,
         [MarshalAs(UnmanagedType.U1)] bool caseSensitive,
+        [MarshalAs(UnmanagedType.U1)] bool regex,
         [MarshalAs(UnmanagedType.U1)] bool execute,
         out int total,
         out int current,
         [MarshalAs(UnmanagedType.U1)] bool scroll);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(OurFolder)]
+    private static extern int FkshhGetSearchRows(IntPtr terminal, [Out] int[]? rows, int capacity, out int count);
 
     [DllImport(Dll, CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     [DefaultDllImportSearchPaths(OurFolder)]
@@ -498,6 +531,14 @@ public static class TerminalNative
     [DefaultDllImportSearchPaths(OurFolder)]
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool TerminalIsSelectionActive(IntPtr terminal);
+}
+
+/// <summary>What a find says of its text: looked for, no pattern, or a pattern given up after half a second.</summary>
+public enum FindAnswer
+{
+    Found,
+    Invalid,
+    TooSlow,
 }
 
 /// <summary>What the hovered cell holds (<see cref="TerminalNative.SetHoveredCell"/>).</summary>

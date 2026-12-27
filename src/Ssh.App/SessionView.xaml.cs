@@ -288,6 +288,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _passingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(5) };
     private bool _findOpen;
+    private bool _findForward; // the way Enter goes on: the last arrow's
 
     // Marking with the keyboard (MarkText). What a program does can end it in the control, which does not say so.
     private readonly DispatcherTimer _markingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
@@ -1415,11 +1416,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
+        // Marked text on one line is what to find, as in Windows Terminal. Read before the marking ends, which takes it away.
+        string marked = (TerminalNative.GetSelection(_terminal) ?? string.Empty).TrimEnd();
         EndMarking();
+        if (marked.Length > 0 && !marked.Contains('\n'))
+        {
+            FindField.Text = marked;
+        }
+
         _findOpen = true;
-        KeyMap keys = AppSettings.Current.KeyMap;
-        FindPrev.ToolTip = MainWindow.WithKey("older match", keys.Text(KeyCommand.FindNext)); // up the scrollback
-        FindNext.ToolTip = MainWindow.WithKey("newer match", keys.Text(KeyCommand.FindPrevious));
+        ShowFindDirection();
         StatusText.Visibility = Visibility.Collapsed;
         FindBar.Visibility = Visibility.Visible;
         FitStatusLinks();
@@ -1433,6 +1439,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             ClearFind();
         }
+    }
+
+    /// <summary>The arrow of the direction looks switched on, and has the key that goes on that way.</summary>
+    private void ShowFindDirection()
+    {
+        KeyMap keys = AppSettings.Current.KeyMap;
+        (string onward, string back) = (keys.Text(KeyCommand.FindNext), keys.Text(KeyCommand.FindPrevious));
+        FindPrev.ToolTip = MainWindow.WithKey("older match", _findForward ? back : onward); // up the scrollback
+        FindNext.ToolTip = MainWindow.WithKey("newer match", _findForward ? onward : back);
+        FindPrev.Style = (Style)FindResource(_findForward ? "Button.Bar" : "Button.BarOn");
+        FindNext.Style = (Style)FindResource(_findForward ? "Button.BarOn" : "Button.Bar");
     }
 
     private void CloseFind()
@@ -1450,7 +1467,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FocusTerminal();
     }
 
-    /// <summary>No word to find: no highlight, no count, and nothing follows the output.</summary>
+    /// <summary>No word to find: no highlight, no count, no marks, and nothing follows the output.</summary>
     private void ClearFind()
     {
         _findTimer.Stop();
@@ -1462,6 +1479,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         FindResult.Text = string.Empty;
+        FindMarks.Clear();
     }
 
     /// <summary>
@@ -1504,23 +1522,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _bridge.WatchShown = true; // before the search: what is printed after it is told
-        (int total, int current) = (0, 0);
-        if (!TerminalCall(() => (total, current) = TerminalNative.Find(_terminal, text, forward, caseSensitive: FindCaseToggle.IsChecked == true, step, scroll)))
+        (int total, int current, FindAnswer answer) = (0, 0, FindAnswer.Found);
+        int[] rows = [];
+        bool searched = TerminalCall(() =>
         {
-            FindResult.Text = "find failed";
-            FindResult.Foreground = (Brush)FindResource("Bad");
-            return;
-        }
-
-        if (total == 0)
-        {
-            FindResult.Text = "no match";
-            FindResult.Foreground = (Brush)FindResource("Bad");
-            return;
-        }
-
-        FindResult.Foreground = (Brush)FindResource("Dim");
-        FindResult.Text = $"{total - current} of {total}"; // from the newest, whichever way the step went
+            (total, current, answer) = TerminalNative.Find(
+                _terminal, text, forward, caseSensitive: FindCaseToggle.IsChecked == true, pattern: FindPatternToggle.IsChecked == true, step, scroll);
+            rows = total > 0 ? TerminalNative.FindRows(_terminal) : [];
+        });
+        string? problem = !searched ? "find failed"
+            : answer == FindAnswer.Invalid ? "invalid"
+            : answer == FindAnswer.TooSlow ? "too slow"
+            : total == 0 ? "no match"
+            : null;
+        FindResult.Foreground = (Brush)FindResource(problem is null ? "Dim" : "Bad");
+        FindResult.Text = problem ?? $"{total - current} of {total}"; // from the newest, whichever way the step went
+        FindMarks.Show(rows, TerminalNative.ScrollRows(_terminal), TerminalScheme);
     }
 
     /// <summary>
@@ -1593,17 +1610,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        // Alt+C toggles the case option while the bar has the keyboard
-        // (PLAN.md 5); WPF reports an Alt chord's key as Key.System.
+        // Alt+C toggles the case option and Alt+R the pattern while the bar has the
+        // keyboard (PLAN.md 5); WPF reports an Alt chord's key as Key.System.
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.C && Keyboard.Modifiers == ModifierKeys.Alt)
+        if (key is Key.C or Key.R && Keyboard.Modifiers == ModifierKeys.Alt)
         {
             e.Handled = true;
-            FindCaseToggle.IsChecked = FindCaseToggle.IsChecked != true;
+            ToggleButton toggle = key == Key.C ? FindCaseToggle : FindPatternToggle;
+            toggle.IsChecked = toggle.IsChecked != true;
             return;
         }
 
-        // Find next searches back up the scrollback; find previous comes down.
+        // Find next goes on the last arrow's way, up the scrollback at first; find previous the other.
         // Only from the field: Enter on a focused bar button still presses it (D31).
         if (!FindField.IsKeyboardFocusWithin)
         {
@@ -1614,12 +1632,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (keys.Matches(KeyCommand.FindNext, e) || keys.Matches(KeyCommand.FindPrevious, e))
         {
             e.Handled = true;
-            RunFind(step: true, forward: keys.Matches(KeyCommand.FindPrevious, e));
+            RunFind(step: true, forward: keys.Matches(KeyCommand.FindNext, e) == _findForward);
         }
     }
 
-    /// <summary>The case toggle re-runs the current search, as typing does (PLAN.md 5).</summary>
-    private void FindCaseToggle_Changed(object sender, RoutedEventArgs e)
+    /// <summary>The case and pattern toggles re-run the current search, as typing does (PLAN.md 5).</summary>
+    private void FindToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (!_findOpen || FindField.Text.Length == 0)
         {
@@ -1630,10 +1648,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RunFind(step: false, forward: false);
     }
 
-    // The arrows go the way they point: ↑ to the older match, as Enter does.
-    private void FindPrev_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: false);
+    // The arrows go the way they point, and Enter goes on that way.
+    private void FindPrev_Click(object sender, RoutedEventArgs e) => FindArrow(forward: false);
 
-    private void FindNext_Click(object sender, RoutedEventArgs e) => RunFind(step: true, forward: true);
+    private void FindNext_Click(object sender, RoutedEventArgs e) => FindArrow(forward: true);
+
+    private void FindArrow(bool forward)
+    {
+        _findForward = forward;
+        ShowFindDirection();
+        RunFind(step: true, forward);
+    }
 
     private void FindClose_Click(object sender, RoutedEventArgs e) => CloseFind();
 
@@ -4343,6 +4368,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 _bridge.ChangeTheme(() => _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme)));
                 TerminalNative.SetKeywords(_terminal, KeywordHighlight.Spec(AppSettings.Current, scheme));
+                FollowFind(); // its marks on the scroll bar have the scheme's yellow
             }
 
             _cellPixelsKey = default; // a new font can leave the pixels, rows and columns as they were

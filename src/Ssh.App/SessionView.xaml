@@ -800,6 +800,11 @@
                         <ContentPresenter x:Name="TerminalHost"
                               automation:AutomationProperties.Name="Terminal"
                               automation:AutomationProperties.AutomationId="TerminalHost" />
+                        <!-- Over the terminal's scroll bar, which is WPF's and as far right as this. -->
+                        <local:ScrollMarks x:Name="FindMarks"
+                                           Width="6"
+                                           HorizontalAlignment="Right"
+                                           IsHitTestVisible="False" />
                         <TextBlock x:Name="ScrollSeam"
                                    Width="1"
                                    Height="1"
@@ -983,11 +988,20 @@
                               ToolTip="match case · Alt+C"
                               automation:AutomationProperties.Name="Match case"
                               automation:AutomationProperties.AutomationId="FindCaseToggle"
-                              Checked="FindCaseToggle_Changed"
-                              Unchecked="FindCaseToggle_Changed" />
+                              Checked="FindToggle_Changed"
+                              Unchecked="FindToggle_Changed" />
+                <ToggleButton x:Name="FindPatternToggle"
+                              Content="^$"
+                              Style="{StaticResource Toggle.Bar}"
+                              Margin="4,0,0,0"
+                              ToolTip="search with a pattern · Alt+R"
+                              automation:AutomationProperties.Name="Search with a pattern"
+                              automation:AutomationProperties.AutomationId="FindPatternToggle"
+                              Checked="FindToggle_Changed"
+                              Unchecked="FindToggle_Changed" />
                 <Button x:Name="FindPrev"
                         Content="↑"
-                        Style="{StaticResource Button.Bar}"
+                        Style="{StaticResource Button.BarOn}"
                         Margin="4,0,0,0"
                         automation:AutomationProperties.Name="Older match"
                         automation:AutomationProperties.AutomationId="FindPrev"

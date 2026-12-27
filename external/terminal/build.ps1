@@ -29,13 +29,14 @@
 # - The terminal core keeps the whole history when the terminal gets narrower,
 #   and moves the find highlights with the text. Listed in the same table.
 #
-# What the patch adds to the native DLL (seventeen exports), and the FkshhPgd
+# What the patch adds to the native DLL (eighteen exports), and the FkshhPgd
 # link option below:
 #   FkshhSetHistorySize(lines)            history for terminals created after the call (was a literal 9001)
 #   FkshhSetWordDelimiters(term, chars)   the core's word delimiters (the WPF control never set them)
 #   FkshhSetSnapOnInput(term, bool)       the core's scroll-to-bottom on typing
 #   FkshhGetSelection(term)               the selection, read without clearing it
-#   FkshhSearch(term, text, …, scroll)    find: ControlCore::Search's highlights and current match, scrolled to if asked
+#   FkshhSearch(term, text, …, scroll)    find, a text or a pattern: ControlCore::Search's highlights and current match, scrolled to if asked
+#   FkshhGetSearchRows(term, rows, …)     the rows the matches begin in, for the marks on the scroll bar
 #   FkshhClearSearch(term)                end a find, selecting nothing
 #   FkshhSelectAll(term)                  select the whole buffer
 #   FkshhMarkText(term, bool)             the core's mark mode: text is marked with the keyboard, and no key is sent
@@ -166,7 +167,8 @@ try {
     # the screen on a resize and moves some sequences ahead of their text; this
     # release's passes the program's output through. Of fkshh.patch
     # OpenConsole.exe has the limits of one write (above); it also compiles the
-    # keyword hook in the shared renderer, which only the terminal core implements.
+    # keyword hook in the shared renderer, which only the terminal core implements,
+    # and find's patterns in the text buffer, which only the control asks for.
     & $msbuild src\winconpty\dll\winconptydll.vcxproj @props
     if ($LASTEXITCODE -ne 0) { Fail "conpty.dll failed to build ($LASTEXITCODE)" }
     & $msbuild src\host\exe\Host.EXE.vcxproj @props

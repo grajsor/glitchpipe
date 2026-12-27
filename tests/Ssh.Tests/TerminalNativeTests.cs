@@ -72,22 +72,22 @@ public sealed class TerminalNativeTests
         WaitStableScrollbar(host);
         Assert.AreEqual(0, host.Invoke(() => TerminalNative.ScrolledBack(host.Control)), "the view starts at the bottom");
 
-        (int total, int first) = host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true));
+        (int total, int first, _) = host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, pattern: false, step: true));
         Assert.AreEqual(3, total, "three matches");
 
         var seen = new HashSet<int> { first };
         for (int i = 0; i < 2; i++)
         {
-            seen.Add(host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true)).Current);
+            seen.Add(host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, pattern: false, step: true)).Current);
         }
 
         Assert.IsTrue(seen.SetEquals([0, 1, 2]), $"stepping visits every match: {string.Join(", ", seen)}");
-        Assert.AreEqual(first, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true)).Current, "a fourth step wraps to the first");
+        Assert.AreEqual(first, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, pattern: false, step: true)).Current, "a fourth step wraps to the first");
 
         // The match on line 100 is far up the history: finding it scrolls there.
-        while (host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: false)).Current != 0)
+        while (host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, pattern: false, step: false)).Current != 0)
         {
-            host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, step: true));
+            host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: false, caseSensitive: false, pattern: false, step: true));
         }
 
         // The bar follows every step above through the window's queue, and a plain Invoke reads ahead of that queue: it
@@ -95,9 +95,9 @@ public sealed class TerminalNativeTests
         int back = host.Control.Dispatcher.Invoke(() => TerminalNative.ScrolledBack(host.Control), DispatcherPriority.Background);
         Assert.IsTrue(back > 2_000, $"the first match was scrolled into view: {back} lines back");
 
-        Assert.AreEqual((0, 0), host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: true, step: true)), "case-sensitive: no match");
-        Assert.AreEqual(3, host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: false, step: true)).Total, "case-insensitive: three");
-        Assert.AreEqual((0, 0), host.Invoke(() => TerminalNative.Find(host.Control, "absent-text", forward: true, caseSensitive: false, step: true)), "no match");
+        Assert.AreEqual((0, 0, FindAnswer.Found), host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: true, pattern: false, step: true)), "case-sensitive: no match");
+        Assert.AreEqual(3, host.Invoke(() => TerminalNative.Find(host.Control, "NEEDLE", forward: false, caseSensitive: false, pattern: false, step: true)).Total, "case-insensitive: three");
+        Assert.AreEqual((0, 0, FindAnswer.Found), host.Invoke(() => TerminalNative.Find(host.Control, "absent-text", forward: true, caseSensitive: false, pattern: false, step: true)), "no match");
     }
 
     [TestMethod]
@@ -121,7 +121,7 @@ public sealed class TerminalNativeTests
             (int total, int current, double ms) = host.Invoke(() =>
             {
                 var watch = Stopwatch.StartNew();
-                (int total, int current) = TerminalNative.Find(host.Control, text, forward: false, caseSensitive: false, step: false);
+                (int total, int current, _) = TerminalNative.Find(host.Control, text, forward: false, caseSensitive: false, pattern: false, step: false);
                 watch.Stop();
                 return (total, current, watch.Elapsed.TotalMilliseconds);
             });
@@ -142,12 +142,12 @@ public sealed class TerminalNativeTests
         using var host = Host.Start(9_001);
         host.Output("alpha needle omega\r\nneedle again\r\n");
         WaitUntil(() => host.Invoke(() => host.Control.Columns) > 0);
-        Assert.AreEqual(2, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: true, caseSensitive: false, step: true)).Total);
+        Assert.AreEqual(2, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: true, caseSensitive: false, pattern: false, step: true)).Total);
 
         host.Invoke(() => TerminalNative.ClearFind(host.Control));
         Assert.IsFalse(host.Invoke(() => TerminalNative.IsSelectionActive(host.Control)), "closing a find selects nothing");
         Assert.IsNull(host.Invoke(() => TerminalNative.GetSelection(host.Control)));
-        Assert.AreEqual(2, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: true, caseSensitive: false, step: true)).Total, "a new find starts over");
+        Assert.AreEqual(2, host.Invoke(() => TerminalNative.Find(host.Control, "needle", forward: true, caseSensitive: false, pattern: false, step: true)).Total, "a new find starts over");
     }
 
     [TestMethod]

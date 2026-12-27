@@ -273,7 +273,7 @@ ssh.slnx -c Release` works too.
   `conpty.dll` and `OpenConsole.exe` (the local tab's pseudo console; of the
   patch OpenConsole has the limits of one write, see
   [The terminal patch's limits](#the-terminal-patchs-limits), and compiles the
-  keyword hook in the shared renderer, unused there), committed and shipped the same way: they
+  keyword hook in the shared renderer and find's patterns in the text buffer, unused there), committed and shipped the same way: they
   unpack with the control, and `UnpackedCopies` cleans them with it. A normal
   build never builds them. To move to a new release (`check-updates.ps1`
   reports one), set `$Tag` and `$Commit` in `external/terminal/build.ps1`, run
@@ -594,7 +594,7 @@ rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 ### What the terminal patch changes in the WPF host
 
 Windows Terminal's own control does most of the first ones; its WPF host at this
-release does not. Most of the last nine are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
+release does not. Most of the last ten are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
 when it reaches a release, look at each of these first.
 
 | Change | Where | On main |
@@ -612,6 +612,7 @@ when it reaches a release, look at each of these first.
 | A narrower terminal loses no history: the main buffer is made as high as can be (memory is only reserved), and after the text is in lowered to what the text and the screen below it need, at least screen and setting, at most 32,767 rows. There the oldest rows go and the screen keeps its place, as ConPTY goes on at its own row | `Terminal::UserResize`, `TextBuffer::LowerHeight`, the end of `TextBuffer::Reflow` | cut at screen and setting; no buffer stops at 32,767 rows any more, so "as high as can be" needs another number |
 | The find highlights move with the text once the history is full, and go with a resize and an erased history; the move is made once a frame, not for every line. The main screen's wait while the other screen is up | `Terminal::NotifyBufferRotation`, `_fkshhMoveSearchHighlights`, `UseAlternateScreenBuffer`, `UseMainScreenBuffer` | not moved; Windows Terminal searches again when output pauses |
 | A repeated search goes on from this screen's current match, also with marked text (`Search::Reset` starts at the mark), and can leave the view where it is (`FkshhSearch`'s `scroll`) | `FkshhSearch` | starts at the mark |
+| Find with a pattern has a search of its own. The text is copied and a line ends where its text does (upstream's ends at the edge of the screen, so `$` finds nothing there), a match without a letter is none, a pattern that begins with `.*` is tried only where a line begins and where the last match ends, which finds the same, and after 500 ms, or when ICU's 4 MB for one match are full, it is given up (`ERROR_TIMEOUT`): the terminal is locked meanwhile. `FkshhSearch` answers `S_FALSE` for a pattern that is none. A search for plain text is upstream's to the letter. `FkshhGetSearchRows` names the rows the matches begin in, 0 the scroll bar's 0 | `TextBuffer::FkshhSearchPattern`, `Search::Reset`, `FkshhSearch`, `FkshhGetSearchRows` | `$` at the edge, matches without a letter, a limit for each match and not for the search |
 | The font can change alone, without the scheme's colours and cursor, which take away what a program has set: for a zoom | `TerminalControl.SetFont`, `FkshhSetFont` (`TerminalSetTheme` uses it) | only with the theme |
 | A new theme takes away the colours a program has set before it saves its own as the defaults, or a reset would bring the program's back | `TerminalSetTheme` | |
 | Mark mode: the core has it, the host gives it no key. While it is on no key and no text of an input method is sent; its place is drawn as one marked cell; output that takes its selection away ends the mode too | `FkshhMarkText`, `FkshhMarkKey`, `Terminal::FkshhMarkKey`, `GetSelectionSpans`, `NotifyBufferRotation` | |
