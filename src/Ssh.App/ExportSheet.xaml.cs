@@ -586,8 +586,8 @@ public partial class ExportSheet : UserControl
         var dialog = new SaveFileDialog
         {
             FileName = isProfile
-                ? $"shh-profile-{DateTime.Now:yyyy-MM-dd}.json"
-                : $"shh-sessions-{DateTime.Now:yyyy-MM-dd}.json",
+                ? $"glitchpipe-profile-{DateTime.Now:yyyy-MM-dd}.json"
+                : $"glitchpipe-sessions-{DateTime.Now:yyyy-MM-dd}.json",
             DefaultExt = ".json",
             AddExtension = true,
             Filter = SessionImport.BrowseFilter(ImportSource.ShhFile),

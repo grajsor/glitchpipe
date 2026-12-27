@@ -43,6 +43,7 @@ public static class ConsoleKeys
         KeyCommand.FilePermissions,
         KeyCommand.FileSearch,
         KeyCommand.FileSynchronise,
+        KeyCommand.FileOpenTerminal,
     ];
 
     /// <summary>

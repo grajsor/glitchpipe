@@ -48,19 +48,32 @@ if ($LASTEXITCODE -ne 0) { throw "release $Tag has no complete text (TOOLING.md 
 $body = @{ tag_name = $Tag; name = $Tag; body = ($text -join "`n"); draft = $false; prerelease = $false } | ConvertTo-Json
 $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
 
-$name = "Ssh.App-$Tag.exe"
-$asset = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name" -Headers $headers `
-    -Form @{ attachment = Get-Item $Exe }
-# The exe's SHA-256 beside it, in sha256sum's own format (hash, two spaces,
-# name, LF), so a download can be checked.
-$sumFile = Join-Path ([IO.Path]::GetTempPath()) "$name.sha256"
 $hash = (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText($sumFile, "$hash  $name`n", [Text.UTF8Encoding]::new($false))
+# The same exe under both names (PLAN.md Updates), the old one last: with it the release is whole.
+foreach ($name in "GlitchPipe-$Tag.exe", "Ssh.App-$Tag.exe") {
+    $asset = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name" -Headers $headers `
+        -Form @{ attachment = Get-Item $Exe }
+    # The exe's SHA-256 beside it, in sha256sum's own format (hash, two spaces,
+    # name, LF), so a download can be checked.
+    $sumFile = Join-Path ([IO.Path]::GetTempPath()) "$name.sha256"
+    [IO.File]::WriteAllText($sumFile, "$hash  $name`n", [Text.UTF8Encoding]::new($false))
+    try {
+        $sum = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name.sha256" -Headers $headers `
+            -Form @{ attachment = Get-Item -LiteralPath $sumFile }
+    } finally {
+        Remove-Item -LiteralPath $sumFile -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host "attached $($asset.name) ($($asset.size) bytes) and $($sum.name)"
+}
+# What it was built from (ci\build-record.ps1), when that is this exe's. The release goes on without it.
+$record = Join-Path (Split-Path $PSScriptRoot) 'artifacts\publish\build.txt'
 try {
-    $sum = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name.sha256" -Headers $headers `
-        -Form @{ attachment = Get-Item -LiteralPath $sumFile }
-} finally {
-    Remove-Item -LiteralPath $sumFile -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path $record) -or -not (Get-Content $record -Raw).Contains($hash)) { throw 'the build left none for this exe' }
+    $null = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=GlitchPipe-$Tag.build.txt" -Headers $headers `
+        -Form @{ attachment = Get-Item -LiteralPath $record } -TimeoutSec 60
+    Write-Host "attached GlitchPipe-$Tag.build.txt"
+} catch {
+    Write-Warning "$Tag is out without its build record: $($_.Exception.Message)"
 }
 Write-Host "sign it: tools\release-signing\sign-release.ps1 -Tag $Tag -Sha256 $hash"
-Write-Host "released $Tag with $($asset.name) ($($asset.size) bytes) and $($sum.name): $($release.html_url)"
+Write-Host "released ${Tag}: $($release.html_url)"

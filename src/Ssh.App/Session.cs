@@ -2417,6 +2417,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    /// <summary>The shortest RSA host key that is taken, ssh's own limit (PLAN.md 2.1).</summary>
+    private const int MinRsaHostKeyBits = 1024;
+
     private void VerifyHostKey(
         HostKeyEventArgs e,
         string host,
@@ -2429,6 +2432,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string fingerprint = "SHA256:" + e.FingerPrintSHA256;
         HostKeyAlgorithm = keyType;
         HostKeyFingerprint = fingerprint;
+
+        string friendly = FriendlyKeyType(keyType);
+        if (friendly == "RSA" && e.KeyLength < MinRsaHostKeyBits)
+        {
+            // Before known_hosts: whoever can work out so short a key passes for the server, also with a key accepted once.
+            e.CanTrust = false;
+            _hostKeyReject = string.Create(
+                CultureInfo.InvariantCulture,
+                $"host key for {display} is RSA {e.KeyLength} bits, too short to be safe (at least {MinRsaHostKeyBits}) · the server needs a new host key");
+            return;
+        }
 
         KnownHosts hosts = KnownHosts.For(knownHostsPath);
         KnownHostsResult result;
@@ -2445,7 +2459,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return;
         }
 
-        string friendly = FriendlyKeyType(keyType);
         switch (result.State)
         {
             case KnownHostsState.Known:
@@ -3661,11 +3674,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>
     /// What ssh(1) does: when known_hosts already holds keys for this host,
     /// ask for those types first, so a server that still has them presents one
-    /// we can verify instead of a new type that could only be trusted blindly.
+    /// we can verify instead of a new type that could only be trusted blindly. An RSA
+    /// key too short to be taken is no reason to ask for RSA: the server may have another.
     /// </summary>
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
-        IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port);
+        IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port, MinRsaHostKeyBits);
         if (known.Count == 0)
         {
             return;
@@ -3681,11 +3695,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    private static IReadOnlySet<string> KnownTypesOrEmpty(KnownHosts hosts, string host, int port)
+    private static IReadOnlySet<string> KnownTypesOrEmpty(KnownHosts hosts, string host, int port, int minRsaBits = 0)
     {
         try
         {
-            return hosts.KnownTypes(host, port);
+            return hosts.KnownTypes(host, port, minRsaBits: minRsaBits);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

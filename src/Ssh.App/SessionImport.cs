@@ -11,7 +11,9 @@ public enum ImportSource
     ShhFile,
     SshConfig,
     PuTTY,
+    KiTTY,
     SecureCrt,
+    WinScp,
     RdpFiles,
 }
 
@@ -252,13 +254,19 @@ public static class SessionImport
     private static string ReplacedBy(int mine, int theirs) => $"your {mine} {(mine == 1 ? "is" : "are")} replaced by {theirs}";
 
     /// <summary>In the order the source picker lists them; <see cref="ImportSource.SshConfig"/> is the default.</summary>
-    public static IReadOnlyList<ImportSource> Sources { get; } = [ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.SecureCrt, ImportSource.RdpFiles];
+    public static IReadOnlyList<ImportSource> Sources { get; } =
+    [
+        ImportSource.SshConfig, ImportSource.ShhFile, ImportSource.PuTTY, ImportSource.KiTTY,
+        ImportSource.SecureCrt, ImportSource.WinScp, ImportSource.RdpFiles,
+    ];
 
     public static string SourceName(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "shh export file",
         ImportSource.PuTTY => "PuTTY",
+        ImportSource.KiTTY => "KiTTY",
         ImportSource.SecureCrt => "SecureCRT",
+        ImportSource.WinScp => "WinSCP",
         ImportSource.RdpFiles => ".rdp files",
         _ => "~/.ssh/config",
     };
@@ -268,7 +276,9 @@ public static class SessionImport
     {
         ImportSource.ShhFile => string.Empty,
         ImportSource.PuTTY => "putty",
+        ImportSource.KiTTY => "kitty",
         ImportSource.SecureCrt => "securecrt",
+        ImportSource.WinScp => "winscp",
         ImportSource.RdpFiles => "rdp",
         _ => "ssh config",
     };
@@ -276,11 +286,14 @@ public static class SessionImport
     /// <summary>Whether there is nothing to read before the user picks a file with Browse….</summary>
     public static bool NeedsPath(ImportSource source) => source is ImportSource.ShhFile or ImportSource.RdpFiles;
 
-    /// <summary>Whether Browse… is offered: a file source needs it, SecureCRT may read another Config folder.</summary>
-    public static bool CanBrowse(ImportSource source) => NeedsPath(source) || BrowsesFolder(source);
+    /// <summary>Whether Browse… is offered: a file source needs it, SecureCRT, KiTTY and WinSCP may read another place.</summary>
+    public static bool CanBrowse(ImportSource source) => NeedsPath(source) || BrowsesFolder(source) || source is ImportSource.WinScp;
 
     /// <summary>Whether Browse… picks a folder rather than a file.</summary>
-    public static bool BrowsesFolder(ImportSource source) => source is ImportSource.SecureCrt;
+    public static bool BrowsesFolder(ImportSource source) => source is ImportSource.SecureCrt or ImportSource.KiTTY;
+
+    /// <summary>The title of the dialog that picks a folder.</summary>
+    public static string BrowseTitle(ImportSource source) => $"{SourceName(source)}{(source is ImportSource.SecureCrt ? " Config" : string.Empty)} folder";
 
     /// <summary>Whether Browse… takes several files at once.</summary>
     public static bool BrowsesFiles(ImportSource source) => source is ImportSource.RdpFiles;
@@ -289,6 +302,7 @@ public static class SessionImport
     public static string BrowseFilter(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "shh export (*.json)|*.json|All files|*.*",
+        ImportSource.WinScp => "WinSCP.ini (*.ini)|*.ini|All files|*.*",
         ImportSource.RdpFiles => "Remote Desktop files (*.rdp)|*.rdp|All files|*.*",
         _ => "All files|*.*",
     };
@@ -348,8 +362,12 @@ public static class SessionImport
                 return new ImportResult(file.Candidates, [.. new[] { exported, secrets }.Where(note => note.Length > 0)], file.Secrets, file);
             case ImportSource.PuTTY:
                 return PuttyImport.Load();
+            case ImportSource.KiTTY:
+                return KittyImport.Load(path);
             case ImportSource.SecureCrt:
                 return SecureCrtImport.Load(path);
+            case ImportSource.WinScp:
+                return WinScpImport.Load(path);
             case ImportSource.RdpFiles:
                 return RdpFileImport.Load(paths);
             default:

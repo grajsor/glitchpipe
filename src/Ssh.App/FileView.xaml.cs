@@ -3294,6 +3294,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             case KeyCommand.FileSynchronise:
                 OpenSynchronise();
                 return;
+            case KeyCommand.FileOpenTerminal:
+                OpenTerminalHere(_activePane);
+                return;
             case KeyCommand.FileReload:
                 _ = Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync());
                 return;
@@ -3332,6 +3335,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         KeyCommand.FilePermissions,
         KeyCommand.FileSearch,
         KeyCommand.FileSynchronise,
+        KeyCommand.FileOpenTerminal,
     ];
 
     /// <summary>

@@ -57,48 +57,14 @@ public static class SecureCrtImport
             Session.DefaultKeyFiles().Count > 0);
         var candidates = new List<ImportCandidate>();
         var paths = new List<(string Own, string Jump)>();
-        var options = new EnumerationOptions
+        bool skipped = ReadFiles(sessions, "*.ini", IsNotASession, file => File.ReadAllText(file, Encoding.UTF8), (relative, text, error) =>
         {
-            RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
-            MaxRecursionDepth = 16,
-            AttributesToSkip = FileAttributes.ReparsePoint,
-        };
-
-        // The enumeration passes over a folder it cannot list without a word.
-        bool skipped = Directory.EnumerateDirectories(sessions, "*", options).Prepend(sessions).Any(CannotList);
-        foreach (string file in Directory.EnumerateFiles(sessions, "*.ini", options)
-                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
-        {
-            string relative = Path.GetRelativePath(sessions, file);
-            if (IsNotASession(relative))
-            {
-                continue;
-            }
-
-            string own = Path.ChangeExtension(relative, null);
-            string text;
-            try
-            {
-                if (new FileInfo(file).Length > 1024 * 1024)
-                {
-                    skipped = true;
-                    continue;
-                }
-
-                text = File.ReadAllText(file, Encoding.UTF8);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                skipped = true;
-                candidates.Add(new ImportCandidate(new SavedSession { Name = Path.GetFileNameWithoutExtension(file) }, [], $"could not read: {ex.Message}"));
-                paths.Add((own, string.Empty));
-                continue;
-            }
-
-            candidates.Add(Parse(relative, text, context, out string jump));
-            paths.Add((own, jump));
-        }
+            string jump = string.Empty;
+            candidates.Add(text is null
+                ? new ImportCandidate(new SavedSession { Name = Path.GetFileNameWithoutExtension(relative) }, [], $"could not read: {error}")
+                : Parse(relative, text, context, out jump));
+            paths.Add((Path.ChangeExtension(relative, null), jump));
+        });
 
         if (candidates.Count == 0)
         {
@@ -112,6 +78,60 @@ public static class SecureCrtImport
 
         SettleNames(candidates, paths);
         return new ImportResult(candidates, notes);
+    }
+
+    /// <summary>
+    /// Every file under a folder of sessions, in the order of the paths, to <paramref name="take"/>: its path in the
+    /// folder and its text, or why it could not be read. True when a file or a folder was passed over or not read.
+    /// </summary>
+    internal static bool ReadFiles(
+        string sessions,
+        string pattern,
+        Func<string, bool> isNotASession,
+        Func<string, string> read,
+        Action<string, string?, string?> take)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            MaxRecursionDepth = 16,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+
+        // The enumeration passes over a folder it cannot list without a word.
+        bool skipped = Directory.EnumerateDirectories(sessions, "*", options).Prepend(sessions).Any(CannotList);
+        foreach (string file in Directory.EnumerateFiles(sessions, pattern, options)
+                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            string relative = Path.GetRelativePath(sessions, file);
+            if (isNotASession(relative))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                if (new FileInfo(file).Length > 1024 * 1024)
+                {
+                    skipped = true;
+                    continue;
+                }
+
+                text = read(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                skipped = true;
+                take(relative, null, ex.Message);
+                continue;
+            }
+
+            take(relative, text, null);
+        }
+
+        return skipped;
     }
 
     /// <summary>
@@ -465,14 +485,12 @@ public static class SecureCrtImport
         return result.ToString();
     }
 
-    private static string Folder(string relativePath, List<string> notes)
-    {
-        string? directory = Path.GetDirectoryName(relativePath);
-        if (string.IsNullOrEmpty(directory))
-        {
-            return string.Empty;
-        }
+    private static string Folder(string relativePath, List<string> notes) =>
+        FolderOf(Path.GetDirectoryName(relativePath) ?? string.Empty, notes);
 
+    /// <summary>A source's folder as the app has it: with <c>/</c>, and of one that is too long the last part, with a note.</summary>
+    internal static string FolderOf(string directory, List<string> notes)
+    {
         string folder = directory.Replace('\\', '/');
         if (folder.Length <= 40)
         {
@@ -505,7 +523,7 @@ public static class SecureCrtImport
         return string.Empty;
     }
 
-    private static string JumpNote(string jump) => $"goes through jump host {jump}";
+    internal static string JumpNote(string jump) => $"goes through jump host {jump}";
 
     private static string GlobalIdentity(string config, List<string> notes)
     {

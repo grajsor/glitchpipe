@@ -276,7 +276,8 @@ One window for the connection form, Settings and About. The connection dialog's
 content is the form's `ConnectScreen`; Settings' content is `SettingsPage`; About
 is `AboutPage`, 440 wide, with `AppMark` (the glitched prompt), the name, the build and facts about
 the exe; it has no `updates` row. Under `running` stands `contains` (`AboutParts`) with the link `licences` (`AboutLicences`, as the update link but in `Acc`), and, only while one is set, `switches`
-(`AboutSwitches`, `Warn`; PLAN.md, Updates). The link shows `NoticesPage` in the same window, 680 wide meanwhile, title `licences`: a read-only text (`NoticesText`), 12 px, at most 420 high, that scrolls,
+(`AboutSwitches`, `Warn`; PLAN.md, Updates). Last, and only while there are fault reports, `reports` (`AboutFaults`): `2 fault reports ·` and the link `Open Folder` (`AboutFaultsFolder`, in `Acc`); the
+row comes once the folder has been read. The link `licences` shows `NoticesPage` in the same window, 680 wide meanwhile, title `licences`: a read-only text (`NoticesText`), 12 px, at most 420 high, that scrolls,
 and `Back` (`NoticesBack`) under it. On the version row, 8 px after
 `AboutVersion`, same font and size, `AboutVersionNote` says:
 
@@ -285,6 +286,9 @@ and `Back` (`NoticesBack`) under it. On the version row, 8 px after
 | checking | `(checking…)` | `Dim` | none |
 | up to date | `(up to date)` | `Acc` | none |
 | a newer signed release is ready | `click to update` (the link) | `Ok` | none |
+| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | `Ok` | none |
+| that click's download | `(downloading <tag>…)` | `Dim` | none |
+| that download failed | `(download failed)` | `Dim` | the failure's message |
 | the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
 | the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
 | the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify`, or `… the signed file is another version` |
@@ -293,7 +297,7 @@ and `Back` (`NoticesBack`) under it. On the version row, 8 px after
 The note's tooltip is also its automation `HelpText`; a long note wraps before
 the dialog's edge. The link is a `Hyperlink` (`AboutUpdateLink`), underlined on
 hover only, Enter and Space work, and clicking closes About and opens the
-update card. The dialogs' automation ids are `ConnectDialog`, `SettingsDialog`
+update card; `click to download` leaves About open. The dialogs' automation ids are `ConnectDialog`, `SettingsDialog`
 and `AboutDialog`; their title and close ids are the caller's.
 
 ### Menus
@@ -315,7 +319,8 @@ separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
 `Settings…`, `About`; a separator; `Exit`. With no tab the menu reads
 `Layouts ▸`, `Sessions ▸`, `New Window`, `Settings…`, `About`, `Exit`.
 `Sessions ▸`, `New Window`, `Settings…`, `About` and `Exit` are on `≡` only,
-never a pill's menu. A separator shows only between two shown items. Greyed and
+never a pill's menu. With a file tab in front `≡` has them after `Close Tab`,
+`All Tabs ▸` (`Reconnect All`, `Join All Tabs`, `Arrange Tabs…`) and `Layouts ▸`. A separator shows only between two shown items. Greyed and
 hidden items follow DESIGNGUIDE 6, Menus.
 
 The drawer's row menus are the same kind; their items are PLAN.md 4.2's (a
@@ -334,7 +339,7 @@ The rule is DESIGNGUIDE 8, what has none PLAN.md 7. The letters:
 | a folder's, a layout's | **R** Rename…, **C** Colour, **A** Sort A–Z, **Z** Sort Z–A, **F** Sort Folders A–Z, **D** Delete Folder; **O** Open, **R** Rename…, **D** Delete |
 | Colour | **N** none, **R** red, **A** amber, **G** green, **B** blue, **V** violet |
 | the drawer's `⋯` and `▾` | **F** New Folder…, **I** Import…, **E** Export…, **G** Settings…; **P** PowerShell, **W** Windows PowerShell, **C** Command Prompt, **E** Edit… |
-| a pane's `≡` | **F** Filter…, **S** Search…, **C** Compare With the Other Side, **Y** Synchronise…, **M** Mark by Pattern…, **U** Unmark by Pattern…, **T** Turn the Marks Around, **B** Back, **W** Forward, **A** Same Folder on Both Sides, **P** Swap the Sides, **R** Read Again |
+| a pane's `≡` | **F** Filter…, **S** Search…, **C** Compare With the Other Side, **Y** Synchronise…, **M** Mark by Pattern…, **U** Unmark by Pattern…, **T** Turn the Marks Around, **B** Back, **W** Forward, **A** Same Folder on Both Sides, **P** Swap the Sides, **R** Read Again, **O** Open Terminal Here |
 | a row's menu | **V** View, **E** Edit, **C** Copy…, **M** Move…, **R** Rename…, **D** Delete, **N** Copy Name, **A** Copy Path, **L** Name to Command Line, **P** Permissions…, **F** New Folder…, **I** New File… |
 | the star's, the drives', the viewer's | **A** Add, **R** Remove; each drive's letter; **C** Copy, **A** Select All |
 | the connection form | **C** Connect, **S** Save, **V** Save & Connect, **A** Show and Hide Advanced, **B** Browse…, **G** Forget Host Keys and Forget Certificate, **P** Forget Saved Password, **K** Ask Again, **L** Look Up, **F** Forget (the proxy's password), **W** Edit Forwards… |
@@ -874,9 +879,9 @@ message                                   [Import 3 Sessions] [Cancel]
 - A sheet (section 4) over the whole content area, not light-dismissed. Its
   rows are in one section card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
   Cards); the message and the two buttons are under the card.
-- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `shh export file`, `PuTTY`,
-  `SecureCRT`, `.rdp files`), `Browse…` 8 after it (for a file
-  source), the path 8 after that, or `3 files in C:\rdp` for several `.rdp` files
+- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `shh export file`, `PuTTY`, `KiTTY`,
+  `SecureCRT`, `WinSCP`, `.rdp files`), `Browse…` 8 after it (for a file
+  source, and for `KiTTY`, `SecureCRT` and `WinSCP` to read another place), the path 8 after that, or `3 files in C:\rdp` for several `.rdp` files
   (`3 files` when their folders differ).
 - The table is section 6's, in a 1 px `Line` frame with radius 4 (not a
   card: a card is not nested in the section card): the checkbox column, then name, folder, host, port,
@@ -910,7 +915,7 @@ message                                   [Import 3 Sessions] [Cancel]
   name, one a line, in columns at most 400 high: `settings:`, `layouts added:`, `layouts replaced:`.
 - The `passwords` row is a `FormRow` with the `passwords` label, the
   `FormCheck` at the value edge, then the inline `passphrase` label and the
-  choice password box. It shows only for a version 1 or 2 export file that has
+  choice password box. It shows only for a version 2 export file that has
   passwords; version 3 and 4 files use `ImportDecryptRow` and `ImportPartsRow`.
 - `folder` is the card's last `FormRow`: the choice field at the value edge.
   It is disabled while the sessions part is unticked.
@@ -977,7 +982,7 @@ message                                 [Export Profile…] [Cancel]
   tabs, recent lists and update downloads`.
 - The action reads `Export Profile…` while a profile part is ticked, else
   `Export N Sessions…` / `Export 1 Session…`; the Save dialog names a profile
-  `shh-profile-YYYY-MM-DD.json`, else `shh-sessions-YYYY-MM-DD.json`. The
+  `glitchpipe-profile-YYYY-MM-DD.json`, else `glitchpipe-sessions-YYYY-MM-DD.json`. The
   message and the two buttons are under the card.
 
 ### 7.9 The status line
@@ -1031,7 +1036,7 @@ Its other states share the row:
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
   `BtnDown` fill), `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and
   `×`; the status text is hidden while it is open, and what a copy or a paste could not
-  do stands at the right of the row for its five seconds, in `Warn` on `Bg`, over the bar in a narrow tab.
+  do, or `clipboard set by the server`, stands at the right of the row for its five seconds, in `Warn` on `Bg`, over the bar in a narrow tab.
 - **Ended RDP tab:** also a card in the middle of the tab, at most 480 wide,
   padded 16: a 15 px title, the cause, a `Dim` detail, then `Reconnect` and
   `Edit Session…` (`Button.Small`, 8 px apart).
@@ -1167,7 +1172,7 @@ middle with `…`, the whole one in its tooltip. At the heading's right end a `�
 tab stop, tooltip `filter, compare, marks and more` (`LocalMenu`, `RemoteMenu`), opens a `ContextMenu` under it, their
 right edges in line: `Filter…`, `Search…`, `Compare With the Other Side`, `Synchronise…`, a separator, `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`, a separator, `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`,
-`Read Again`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
+`Read Again`, `Open Terminal Here`, each with its key. Between the star and it a `FilePath` path fills the rest — text on
 the card's top
 line, a `Line` border on hover, `Input` behind it while it has the keyboard —
 above a 1 px `Line`; then a `ListView` on the `FileRow` style (24 high, no

@@ -299,6 +299,9 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
     /// <summary>The server refused to set the changed time of something that was copied: it has the time of the copy.</summary>
     public bool TimeNotKept { get; init; }
 
+    /// <summary>A download was stopped and its part stays for the next copy to go on with.</summary>
+    public bool PartKept { get; init; }
+
     /// <summary>What Try Again copies or moves: each item of <see cref="Failed"/> that did not come, and what was left with it.</summary>
     internal IReadOnlyList<CopyAgain> NotCome { get; init; } = [];
 
@@ -378,6 +381,11 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
             if (Stopped)
             {
                 parts.Add("stopped");
+            }
+
+            if (PartKept)
+            {
+                parts.Add("the part is kept");
             }
 
             if (parts.Count == 0)
@@ -486,6 +494,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     internal const string ChangedMeanwhile = "changed meanwhile";
 
     private const string SourceChanged = "changed during the copy";
+
+    /// <summary>The server file that a download's part here is of, by the part's path: another one never goes on with it. Known until the app ends.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> s_partOf = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Why nothing was written: the file that was opened, or the name, is not what was seen there.</summary>
     internal const string ChangedOnServer = "it changed on the server";
@@ -2893,10 +2904,32 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         bool madeUp = IsMadeUp(remotePath, entry.Size);
         bool toItsEnd = madeUp && work == FileWork.Copy && !batch.ForEdit;
         string part = destination + ".shh-part";
+        string partOf = $"{_server.Holder} {remotePath}";
         bool rulesKept = true;
         LocalCopy.OldRules? rules = overwriteThis ? LocalCopy.RulesOf(destination, write: false, out rulesKept) : null;
         (long Size, DateTime Changed)? before;
         bool grew = false;
+
+        // A small one is soon fetched again; a move, an edit and a made-up file begin anew anyway.
+        bool MayStay() => work == FileWork.Copy && !batch.ForEdit && !madeUp && before?.Size > SmallFile;
+
+        // Once the part is closed: what the connection or the server cut stays, and so does what a Stop ended when it is of
+        // use to the next copy, which knows it by the source's time.
+        void LeavePart()
+        {
+            if (!_stopped)
+            {
+                KeepPartIfAny(part, before?.Changed);
+            }
+            else if (MayStay() && before?.Changed != DateTime.MinValue && KeepPartIfAny(part, before?.Changed))
+            {
+                batch.PartKept = true;
+            }
+            else
+            {
+                DeleteLocal(part);
+            }
+        }
 
         // The listing is older than the open, so the check after the copy covers
         // at least today's window; a mismatch is an old listing or a change, and
@@ -2907,7 +2940,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             before = listed ? (entry.Size, entry.Changed) : await RemoteSourceAsync(remotePath).ConfigureAwait(false);
             grew = false;
 
-            // A part left by a connection or server failure continues when the
+            // A part left by a connection or server failure or a Stop continues when the
             // server's file is the one it was cut from: the same size and time, a
             // plain file, no longer than the source (PLAN.md 7.1, 2026-12-10). A whole
             // one, whose last step failed, is only put in place. Two reads of a made-up
@@ -2915,9 +2948,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             long startAt = work != FileWork.Move && !madeUp && before is { } cutFrom && PartCanContinue(part, cutFrom)
                 ? new FileInfo(part).Length
                 : 0;
-            // A whole one can have waited for a file here that was open. When that is gone by now, its access rules, which
-            // the part has, are not for the new file.
-            if (startAt > 0 && ((startAt == before?.Size && rules is null && LocalCopy.HasOwnRules(part)) ||
+            // It can have been for a file here that is gone by now: that one's access rules, which the part has, are not for
+            // the new file.
+            if (startAt > 0 && ((s_partOf.TryGetValue(part, out string? cut) && cut != partOf) ||
+                (rules is null && LocalCopy.HasOwnRules(part)) ||
                 !await IsPartOfAsync(part, startAt, remotePath).ConfigureAwait(false)))
             {
                 startAt = 0;
@@ -2943,6 +2977,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 throw;
             }
 
+            s_partOf[part] = partOf;
             using (partStream)
             {
                 // Before the next byte, a continued part's too; nobody else can
@@ -2966,7 +3001,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     // The server side failed: the part is what a later attempt continues.
                     // Closed before it is stamped, so the close cannot move its time.
                     partStream.Dispose();
-                    KeepPartIfAny(part, before?.Changed);
+                    LeavePart();
                     throw;
                 }
 
@@ -2992,7 +3027,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                         {
                             LeaveIfSilent(ex);
                             partStream.Dispose();
-                            KeepPartIfAny(part, before?.Changed);
+                            LeavePart();
                             throw;
                         }
 
@@ -3055,7 +3090,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (_stopped)
             {
-                DeleteLocal(part);
+                LeavePart();
                 return;
             }
 
@@ -3121,14 +3156,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return;
             }
 
-            // A small one is soon fetched again; a move and an edit begin anew anyway.
-            bool mayStay = work == FileWork.Copy && !batch.ForEdit && before?.Size > SmallFile;
-            if (!await PutInPlaceAsync(part, destination, overwriteThis, there, mayStay, flush: false, seen, old, batch, askToken).ConfigureAwait(false))
+            if (!await PutInPlaceAsync(part, destination, overwriteThis, there, MayStay(), flush: false, seen, old, batch, askToken).ConfigureAwait(false))
             {
-                DeleteLocal(part);
+                LeavePart();
                 return;
             }
 
+            s_partOf.TryRemove(part, out _);
             batch.Written.Add(destination);
             if (batch.ForEdit)
             {
@@ -5294,7 +5328,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>A part a connection or server failure left, cut from this source, or a whole one that could not be put in place.</summary>
+    /// <summary>A part that a connection or server failure or a Stop left, cut from this source, or a whole one that could not be put in place.</summary>
     private static bool PartCanContinue(string part, (long Size, DateTime Changed) source)
     {
         var info = new FileInfo(part);
@@ -5306,8 +5340,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>
-    /// Whether the part is of this very file, by its first and its last 64 KiB. Its size and time do not say it: whatever
-    /// came out of one archive has one time, and a newer version of the file can have the old one's.
+    /// Whether the part is of this very file, by 16 pieces of 64 KiB from its start to its end. Its size and time do not say
+    /// it: whatever came out of one archive has one time, and a newer version of the file can have the old one's. Two
+    /// images can also have the same start and the same padding, so its two ends alone do not say it either.
     /// </summary>
     private async Task<bool> IsPartOfAsync(string part, long length, string remotePath)
     {
@@ -5325,15 +5360,18 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         await using (here)
         {
             await using SftpFileStream there = await OpenSourceAsync(remotePath).ConfigureAwait(false);
-            return await StartsWithAsync(there, here, length).ConfigureAwait(false);
+            there.MaxReadAhead = 1; // pieces of it are read, not all of it
+            return await StartsWithAsync(there, here, length, pieces: 16).ConfigureAwait(false);
         }
     }
 
-    private static async Task<bool> StartsWithAsync(Stream whole, Stream part, long length)
+    /// <param name="pieces">How many pieces are compared, spread evenly: two are the start and the end.</param>
+    private static async Task<bool> StartsWithAsync(Stream whole, Stream part, long length, int pieces = 2)
     {
         byte[] first = new byte[ReadBlock];
         byte[] second = new byte[ReadBlock];
-        foreach (long at in new[] { 0, Math.Max(0, length - ReadBlock) }.Distinct())
+        long last = Math.Max(0, length - ReadBlock);
+        foreach (long at in Enumerable.Range(0, pieces).Select(piece => last * piece / (pieces - 1)).Distinct())
         {
             int wanted = (int)Math.Min(ReadBlock, length - at);
             whole.Seek(at, SeekOrigin.Begin);
@@ -5354,27 +5392,29 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// one is deleted, so a refused download leaves nothing behind (vetting
     /// F-1).
     /// </summary>
-    private static void KeepPartIfAny(string part, DateTime? changed)
+    /// <returns>Whether there is one now that has the source's time.</returns>
+    private static bool KeepPartIfAny(string part, DateTime? changed)
     {
         try
         {
             if (new FileInfo(part) is { Exists: true } info && info.Length > 0)
             {
                 KeepPart(part, changed);
+                return changed is { } time && File.GetLastWriteTimeUtc(part) == time;
             }
-            else
-            {
-                DeleteLocal(part);
-            }
+
+            DeleteLocal(part);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The next attempt to this name deletes it.
         }
+
+        return false;
     }
 
     /// <summary>
-    /// Keeps the part of a copy the connection or the server cut, marked with the
+    /// Keeps the part of a copy that was cut or stopped, marked with the
     /// source's time so the next attempt recognises it (PLAN.md 7.1).
     /// </summary>
     private static void KeepPart(string part, DateTime? changed)
@@ -5820,6 +5860,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
         }
 
+        /// <inheritdoc cref="CopyReport.PartKept"/>
+        public volatile bool PartKept;
+
         /// <inheritdoc cref="CopyReport.PermissionsRefused"/>
         public bool PermissionsRefused { get; set; }
 
@@ -5975,7 +6018,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         /// <summary>It has been taken from the queue; one that never was did not even begin.</summary>
         public volatile bool Began;
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, FoldersCopied = _foldersCopied, FoldersMoved = _foldersMoved, FoldersRenamed = _foldersRenamed, Fetched = Fetched, FetchedPermissions = FetchedPermissions, NothingDeleted = DeletesWait && _mayDelete != true, TimeNotKept = _timeNotKept, PermissionsRefused = PermissionsRefused, NotCome = _notCome.Count > 0 ? [new CopyAgain(_notCome, _options)] : [] };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, FoldersCopied = _foldersCopied, FoldersMoved = _foldersMoved, FoldersRenamed = _foldersRenamed, Fetched = Fetched, FetchedPermissions = FetchedPermissions, NothingDeleted = DeletesWait && _mayDelete != true, TimeNotKept = _timeNotKept, PartKept = PartKept, PermissionsRefused = PermissionsRefused, NotCome = _notCome.Count > 0 ? [new CopyAgain(_notCome, _options)] : [] };
     }
 
     /// <summary>A batch's skipped, failed or grown names, added to from several tasks at once.</summary>
@@ -6076,6 +6119,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         public bool TimeNotKept { get; set; }
 
+        public bool PartKept { get; set; }
+
         public List<CopyProblem> Skipped { get; } = [];
 
         public List<CopyProblem> Failed { get; } = [];
@@ -6097,12 +6142,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             Stopped |= report.Stopped;
             NothingDeleted |= report.NothingDeleted;
             TimeNotKept |= report.TimeNotKept;
+            PartKept |= report.PartKept;
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
             Grew.AddRange(report.Grew);
             NotCome.AddRange(report.NotCome);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, FoldersCopied = FoldersCopied, FoldersMoved = FoldersMoved, FoldersRenamed = FoldersRenamed, NothingDeleted = NothingDeleted, TimeNotKept = TimeNotKept, NotCome = NotCome, Nothing = _nothing };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, FoldersCopied = FoldersCopied, FoldersMoved = FoldersMoved, FoldersRenamed = FoldersRenamed, NothingDeleted = NothingDeleted, TimeNotKept = TimeNotKept, PartKept = PartKept, NotCome = NotCome, Nothing = _nothing };
     }
 }

@@ -93,6 +93,9 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// </summary>
     internal string Account => $"{_session.User}@" + $"{_session.Host}:{_session.Port} ".ToUpperInvariant() + _session.HostKeyFingerprint;
 
+    /// <summary>Whose files these are by whatever address: the account and the server's key.</summary>
+    internal string Holder => $"{_session.User} {_session.HostKeyFingerprint}";
+
     /// <summary>Whether a session, connected anew, is on the server these files are of.</summary>
     internal bool IsServerOf(Session? session) => session is not null && _session.IsOnServerOf(session);
 

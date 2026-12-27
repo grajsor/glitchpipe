@@ -112,9 +112,10 @@ release_text() {
     return $rc
 }
 
-# Release $1 is out: whether it is whole. Its exe and .sha256 are attached
-# after it is made, so an upload that failed leaves one without them, and the
-# server has taken it for the latest release. Only a person deletes a release.
+# Release $1 is out: whether it is whole. Its files are attached after it is
+# made, the old name's exe and .sha256 last (publish), so an upload that failed
+# leaves one without them, and the server has taken it for the latest release.
+# Only a person deletes a release.
 check_whole() {
     page=$(curl -fsS -m 30 "$SERVER/api/v1/repos/$REPO/releases/tags/$1") || die "release $1 could not be read"
     printf '%s' "$page" | jq -e --arg e "Ssh.App-$1.exe" \
@@ -247,8 +248,8 @@ publish() {
         check_whole "$VERSION"
         echo "release $VERSION already exists: not overwriting it ($SERVER/$REPO/releases/tag/$VERSION)"
         out_there=$(forgejo -fsS "$api/releases/tags/$VERSION") || return 0
-        printf '%s' "$out_there" | jq -e --arg s "Ssh.App-$VERSION.exe.sig" 'any(.assets[]; .name == $s)' >/dev/null \
-            || echo "::warning::$VERSION is out but not signed: the log of the run that made it has its exe's sha256 (TOOLING.md \"Signing a release\")"
+        printf '%s' "$out_there" | jq -e '[.assets[].name] as $names | all($names[] | select(endswith(".exe")); . + ".sig" as $s | any($names[]; . == $s))' >/dev/null \
+            || echo "::warning::$VERSION is out but an exe of it is not signed: the log of the run that made it has its exe's sha256 (TOOLING.md \"Signing a release\")"
         return 0
     fi
     [ "$code" = 404 ] || die "cannot tell whether release $VERSION exists (HTTP $code)"
@@ -268,17 +269,29 @@ publish() {
         "$api/releases") || die "the release could not be created"
     id=$(printf '%s' "$answer" | jq -r .id) || die "the release answer did not parse: $answer"
     [ -n "$id" ] && [ "$id" != null ] || die "the release answer has no id: $answer"
-    attached=$(forgejo -fsS -F "attachment=@$exe" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe") \
-        || die "the exe upload failed"
-    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
-        || die "the exe upload answer did not parse: $attached"
-    # The exe's SHA-256 beside it, in sha256sum's own format, so a download
-    # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
-    printf '%s  %s\n' "$hash" "Ssh.App-$VERSION.exe" > "$exe.sha256" || die "no checksum"
-    attached=$(forgejo -fsS -F "attachment=@$exe.sha256" "$api/releases/$id/assets?name=Ssh.App-$VERSION.exe.sha256") \
-        || die "the checksum upload failed"
-    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
-        || die "the checksum upload answer did not parse: $attached"
+    # The same exe under both names (PLAN.md Updates), the old one last: with it
+    # the release is whole, for check_whole and for the signer.
+    for name in "GlitchPipe-$VERSION.exe" "Ssh.App-$VERSION.exe"; do
+        attached=$(forgejo -fsS -F "attachment=@$exe" "$api/releases/$id/assets?name=$name") \
+            || die "the upload of $name failed"
+        printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+            || die "the exe upload answer did not parse: $attached"
+        # The exe's SHA-256 beside it, in sha256sum's own format, so a download
+        # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
+        printf '%s  %s\n' "$hash" "$name" > "out/$name.sha256" || die "no checksum"
+        attached=$(forgejo -fsS -F "attachment=@out/$name.sha256" "$api/releases/$id/assets?name=$name.sha256") \
+            || die "the upload of $name.sha256 failed"
+        printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+            || die "the checksum upload answer did not parse: $attached"
+    done
+    # What it was built from (ci/build-record.ps1), when that is this exe's. The release goes on without it.
+    record="GlitchPipe-$VERSION.build.txt"
+    if scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/build.txt" "out/$record" && grep -qF "$hash" "out/$record" \
+        && forgejo -fsS -m 60 -o /dev/null -F "attachment=@out/$record" "$api/releases/$id/assets?name=$record"; then
+        echo "attached $record"
+    else
+        echo "::warning::$VERSION is out without its build record ($record)"
+    fi
     echo "released $VERSION: $SERVER/$REPO/releases/tag/$VERSION"
     # Now it can sign: only the exe whose SHA-256 it was told, never just what
     # stands on the release's page.

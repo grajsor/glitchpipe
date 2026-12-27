@@ -42,6 +42,7 @@ public partial class FilePane
             {
                 KeyCommand.FileCompare or KeyCommand.FileSearch or KeyCommand.FileSynchronise or
                     KeyCommand.FileMarkPattern or KeyCommand.FileUnmarkPattern or KeyCommand.FileInvertMarks => !drives,
+                KeyCommand.FileOpenTerminal => Side is RemoteFiles,
                 KeyCommand.FileBack => History.Beside(History.Current, back: true) is not null,
                 KeyCommand.FileForward => History.Beside(History.Current, back: false) is not null,
                 _ => true,

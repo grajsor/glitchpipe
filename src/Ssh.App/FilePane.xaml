@@ -58,6 +58,7 @@
                                 <MenuItem Header="S_ame Folder on Both Sides" Tag="FileSameFolder" Click="PaneMenu_Click" />
                                 <MenuItem Header="Swa_p the Sides" Tag="FileSwapSides" Click="PaneMenu_Click" />
                                 <MenuItem Header="_Read Again" Tag="FileReload" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Open Terminal Here" Tag="FileOpenTerminal" Click="PaneMenu_Click" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>

@@ -189,6 +189,21 @@ public static class CrashReport
         }
     }
 
+    /// <summary>The fault reports, oldest first: their names begin with the time.</summary>
+    public static string[] Faults()
+    {
+        try
+        {
+            string[] reports = Directory.Exists(DirectoryPath) ? Directory.GetFiles(DirectoryPath, "fault-*.txt") : [];
+            Array.Sort(reports, StringComparer.Ordinal);
+            return reports;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>
     /// Moves every report older than <paramref name="age"/> to the Recycle Bin
     /// (PLAN.md 7), but not <paramref name="told"/>, which the start's notice

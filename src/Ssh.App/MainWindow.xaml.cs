@@ -33,6 +33,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static UpdateResult.Ready? _updateReady;
     private static bool _updateDismissed;
     private static bool _updateChecking;
+    private static string? _updateDownloading; // the release the user clicked for in About, while it comes
     private static DispatcherTimer? _updateTimer;
     private static long _updateCountedFrom; // the start's check, or its time with none; then each one the timer made
     private static UpdateResult? _updateResult;
@@ -5998,6 +5999,12 @@ public partial class MainWindow : Window, ITabDragSink
         content.CloseRequested += dialog.RequestCancel;
         content.UpdateRequested += () =>
         {
+            if (_updateReady is null && _updateResult is UpdateResult.NotOffered { Kind: NotOfferedKind.Available, Tag: { } tag })
+            {
+                _ = RunUpdateCheckAsync(tag);
+                return;
+            }
+
             CloseAbout(dialog);
             OpenUpdateCard();
         };
@@ -6116,7 +6123,8 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private static async Task RunUpdateCheckAsync()
+    /// <summary>A check, with its download when a setting allows one or the user clicked for <paramref name="clicked"/>.</summary>
+    private static async Task RunUpdateCheckAsync(string? clicked = null)
     {
         if (_updateChecking)
         {
@@ -6124,18 +6132,23 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _updateChecking = true;
+        _updateDownloading = clicked;
         SetAboutVersionNote(_updateResult, checking: true);
         try
         {
-            ApplyUpdateResult(await UpdateCheck.RunAsync());
+            AppSettings settings = AppSettings.Current;
+            bool download = clicked is not null || settings.CheckForUpdates || settings.UpdatesEvery() != CheckEvery.Never;
+            UpdateResult result = await UpdateCheck.RunAsync(download);
+            ApplyUpdateResult(result is UpdateResult.Failed failed ? failed with { Download = clicked is not null } : result);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            ApplyUpdateResult(new UpdateResult.Failed(ex.Message));
+            ApplyUpdateResult(new UpdateResult.Failed(ex.Message, clicked is not null));
         }
         finally
         {
             _updateChecking = false;
+            _updateDownloading = null;
         }
     }
 
@@ -6286,7 +6299,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private static void SetAboutVersionNote(UpdateResult? result, bool checking)
     {
-        (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking);
+        (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking, _updateDownloading);
         foreach (MainWindow window in AppWindows.All)
         {
             window._aboutContent?.SetVersionNote(text, kind, detail);
@@ -6708,9 +6721,12 @@ public partial class MainWindow : Window, ITabDragSink
         bool fileTab = info?.View is FileView;
         BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
+        // Join All Tabs joins groups: with one group it is greyed (rule 11).
+        SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, null);
+        SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), null);
         if (fileTab)
         {
-            // A file tab's own menu has only what applies to it (PLAN.md 7.1).
+            // A file tab's own menu has only what applies to it; ≡ also has what acts on the window (PLAN.md 7.1).
             ShowTabItem(menu, "TabMenuCopy", false);
             ShowTabItem(menu, "TabMenuPaste", false);
             ShowTabItem(menu, "TabMenuSelectAll", false);
@@ -6730,14 +6746,14 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuFullScreen", false);
             ShowTabItem(menu, "TabMenuSendCommand", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
-            ShowTabItem(menu, "TabMenuJoin", false);
-            ShowTabItem(menu, "TabMenuReconnectAll", false);
-            ShowTabItem(menu, "TabMenuArrange", false);
+            ShowTabItem(menu, "TabMenuJoin", menuButton);
+            ShowTabItem(menu, "TabMenuReconnectAll", menuButton);
+            ShowTabItem(menu, "TabMenuArrange", menuButton);
             ShowTabItem(menu, "TabMenuSaveLayout", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuTerminal", false);
-            ShowTabItem(menu, "TabMenuAllTabs", false);
+            ShowTabItem(menu, "TabMenuAllTabs", menuButton);
             ShowTabItem(menu, "TabMenuLayouts", menuButton);
             ShowTabItem(menu, "TabMenuSessions", menuButton);
             ShowTabItem(menu, "TabMenuNewWindow", menuButton);
@@ -6781,12 +6797,8 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
         ShowTabItem(menu, "TabMenuSendInput", sshNoLocal);
         SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
-        // Join All Tabs joins groups, so it is there only while there is a tab
-        // and more than one group (rule 11); with one group it is greyed.
         ShowTabItem(menu, "TabMenuJoin", tab);
-        SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, null);
         ShowTabItem(menu, "TabMenuReconnectAll", tab);
-        SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), null);
         ShowTabItem(menu, "TabMenuArrange", tab);
         SetTabItem(menu, "TabMenuArrange", tab, null);
         // Save Layout… needs a tab whose place and session can be recorded; a
@@ -7119,6 +7131,16 @@ public partial class MainWindow : Window, ITabDragSink
         finally
         {
             _ = s_filesOpening.Remove(terminal);
+        }
+    }
+
+    /// <summary>Shows a tab in whichever window has it, and gives it the keyboard.</summary>
+    internal static void GoTo(IAppTab tab)
+    {
+        if (AppWindows.Holding(tab) is { } window)
+        {
+            window.BringForward();
+            window.SelectTab(tab);
         }
     }
 

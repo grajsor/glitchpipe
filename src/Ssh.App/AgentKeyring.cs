@@ -201,10 +201,7 @@ public static class AgentKeyring
                 case "ssh-ed25519":
                     return "ed25519";
                 case "ssh-rsa":
-                    _ = ReadBytes(blob, ref position); // e
-                    byte[] modulus = ReadBytes(blob, ref position);
-                    int bits = (int)new BigInteger(modulus, isUnsigned: true, isBigEndian: true).GetBitLength();
-                    return $"rsa {(bits + 7) / 8 * 8}";
+                    return $"rsa {(RsaBits(blob) + 7) / 8 * 8}";
                 default:
                     return name.StartsWith("ecdsa-sha2-nistp", StringComparison.Ordinal) ? "ecdsa " + name["ecdsa-sha2-nistp".Length..] : name;
             }
@@ -213,6 +210,15 @@ public static class AgentKeyring
         {
             return "unknown";
         }
+    }
+
+    /// <summary>The length of an RSA public key; an <see cref="SshConnectException"/> when it cannot be read.</summary>
+    internal static int RsaBits(byte[] blob)
+    {
+        int position = 0;
+        _ = ReadBytes(blob, ref position); // the type
+        _ = ReadBytes(blob, ref position); // e
+        return (int)new BigInteger(ReadBytes(blob, ref position), isUnsigned: true, isBigEndian: true).GetBitLength();
     }
 
     /// <summary>One request on a fresh connection; no pipe is <see cref="NoAgentText"/>, somebody else's says whose.</summary>

@@ -90,21 +90,6 @@ public sealed class SessionExchangeTests
     }
 
     [TestMethod]
-    public void A_version_1_file_is_still_read()
-    {
-        const string version1 = """
-            {"format":"shh-sessions","version":1,"sessions":[
-              {"name":"web","folder":"work","host":"web.lan","port":22,"user":"deploy",
-               "auth":"key","keyPath":"","terminal":"xterm-256color"}]}
-            """;
-        SessionExchangeFile file = SessionExchange.Read(version1);
-        SavedSession session = file.Candidates.Single().Session!;
-        Assert.AreEqual("web", session.Name);
-        Assert.AreEqual(SessionProtocol.Ssh, session.Protocol);
-        Assert.IsNull(file.Candidates.Single().Refusal);
-    }
-
-    [TestMethod]
     public void Without_passwords_the_file_has_no_secrets_block()
     {
         string text = SessionExchange.Write([Full()], null, null, When);
@@ -255,7 +240,7 @@ public sealed class SessionExchangeTests
     [DataRow("""{"format":"something-else","version":1,"sessions":[]}""")]
     [DataRow("""{"format":"shh-sessions","version":3,"sessions":[]}""")]
     [DataRow("""{"format":"shh-sessions","version":4,"sessions":[]}""")]
-    [DataRow("""{"format":"shh-sessions","version":1}""")]
+    [DataRow("""{"format":"shh-sessions","version":2}""")]
     [DataRow("""{"version":2,"sessions":[]}""")]
     public void Other_files_are_refused(string text)
     {
@@ -414,7 +399,7 @@ public sealed class SessionExchangeTests
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         root["version"] = 5;
         InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()));
-        Assert.AreEqual("the export file is version 5; this app reads versions 1 to 4", error.Message);
+        Assert.AreEqual("the export file is version 5; this app reads versions 2 to 4", error.Message);
     }
 
     [TestMethod]

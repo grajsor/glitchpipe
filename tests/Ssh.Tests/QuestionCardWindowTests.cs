@@ -23,7 +23,7 @@ public sealed partial class AcceptanceTests
     {
         RealInput.SkipUnlessAvailable();
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);

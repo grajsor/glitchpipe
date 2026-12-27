@@ -850,10 +850,10 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
 
 /// <summary>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Since
-/// version 4 it keeps a <c>folders</c> list of its own, so empty folders persist. Older
-/// versions are read and upgraded on the first save, keeping one
-/// <c>sessions.v&lt;n&gt;.json</c> backup.
+/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. It keeps a
+/// <c>folders</c> list of its own, so empty folders persist. Version 4, the first
+/// release's, is read and upgraded on the first save, keeping one
+/// <c>sessions.v4.json</c> backup.
 /// </summary>
 public sealed class SavedSessionStore
 {
@@ -1089,8 +1089,6 @@ public sealed class SavedSessionStore
         }
     }
 
-    public string BackupPath => BackupPathFor(1);
-
     /// <summary>Where the one backup of a file loaded at <paramref name="version"/> goes.</summary>
     public string BackupPathFor(int version) => Path.Combine(Path.GetDirectoryName(FilePath)!, $"sessions.v{version}.json");
 
@@ -1103,12 +1101,21 @@ public sealed class SavedSessionStore
     /// <summary>Why a file a newer version has written does not load. Nothing is wrong with it, so its backup is not offered.</summary>
     private string NewerVersion => $"{FileName} was written by a newer GlitchPipe · update this one";
 
+    /// <summary>Why a file from before the first release does not load: versions 1 to 3, which no release has written.</summary>
+    private string OlderVersion => $"{FileName} is from a version before the first release · it is left as it is";
+
+    /// <summary>What to say of a file whose version is not one this build reads, though nothing is wrong with it.</summary>
+    private string? OtherVersion(int version) => version > CurrentVersion ? NewerVersion : version is >= 1 and < 4 ? OlderVersion : null;
+
+    /// <summary>The file is another version's: it is never written over, renamed or replaced by the backup.</summary>
+    private bool IsOtherVersions => _loadError is { } error && (error == NewerVersion || error == OlderVersion);
+
     /// <summary>True when the backup loads with no error and the file needs it.</summary>
-    public bool HasUsableBackup() => _loadError != NewerVersion && File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
+    public bool HasUsableBackup() => !IsOtherVersions && File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
 
     /// <summary>
     /// The file is not there, and the sessions that were in it are in the backup: something took it away. Taken for an
-    /// empty list, its next two saves would replace the backup too (PLAN.md 4.1).
+    /// empty list, its next two saves would replace the backup too (PLAN.md 4.1), also one of a version that is not read.
     /// </summary>
     private bool IsGone()
     {
@@ -1121,7 +1128,8 @@ public sealed class SavedSessionStore
         {
             // Open to nobody's writes while it is read below.
             using var backup = new FileStream(BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return new SavedSessionStore(BackupFilePath).Load() is { Error: null, Sessions.Count: > 0 };
+            var kept = new SavedSessionStore(BackupFilePath);
+            return kept.Load() is { Error: null, Sessions.Count: > 0 } || kept.IsOtherVersions;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1139,9 +1147,14 @@ public sealed class SavedSessionStore
         using (SafeFile.Lock(FilePath))
         {
             bool there = File.Exists(FilePath);
-            if (there && new SavedSessionStore(FilePath).Load().Error is null)
+            var now = new SavedSessionStore(FilePath);
+            if (there && now.Load().Error is null)
             {
                 done = "sessions.json can be read again";
+            }
+            else if (now.IsOtherVersions)
+            {
+                done = now._loadError!;
             }
             else
             {
@@ -1188,7 +1201,7 @@ public sealed class SavedSessionStore
         try
         {
             SessionJson? parsed = JsonSerializer.Deserialize<SessionJson>(json, JsonOptions);
-            return parsed is not null && TryFromJson(parsed, CurrentVersion, out SavedSession? session, out _) ? session : null;
+            return parsed is null ? null : SessionOf(parsed);
         }
         catch (JsonException)
         {
@@ -1316,9 +1329,9 @@ public sealed class SavedSessionStore
         }
         catch (JsonException ex)
         {
-            bool newer = VersionOf(text) > CurrentVersion; // what it holds need not have the form known here
-            string message = newer ? NewerVersion : $"{FileName} is not valid saved-session JSON";
-            if (!newer && ex.LineNumber is { } line)
+            string? other = OtherVersion(VersionOf(text)); // what it holds need not have the form known here
+            string message = other ?? $"{FileName} is not valid saved-session JSON";
+            if (other is null && ex.LineNumber is { } line)
             {
                 message += $" · line {line + 1}";
             }
@@ -1327,30 +1340,24 @@ public sealed class SavedSessionStore
             return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
 
-        if (file is null || file.Version is not (1 or 2 or 3 or 4 or 5) || file.Sessions is null)
+        if (file is null || file.Version is not (4 or 5) || file.Sessions is null)
         {
-            string message = file?.Version > CurrentVersion ? NewerVersion : $"{FileName} has an unsupported version";
+            string message = OtherVersion(file?.Version ?? 0) ?? $"{FileName} has an unsupported version";
             ResetState(_loaded, message);
             return new SavedSessionLoadResult([], message, FileExists: true, _loadedVersion);
         }
 
         _loadedVersion = file.Version;
 
-        IReadOnlyList<string>? declared = null;
-        if (file.Version is 4 or 5)
+        if (!TryReadFolders(file.Folders, out IReadOnlyList<string> declared, out string? folderError))
         {
-            if (!TryReadFolders(file.Folders, out IReadOnlyList<string> folders, out string? folderError))
-            {
-                string message = $"{FileName}: {folderError}";
-                ResetState(_loaded, message);
-                return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
-            }
-
-            declared = folders;
+            string message = $"{FileName}: {folderError}";
+            ResetState(_loaded, message);
+            return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
         }
 
-        // Each session with its place in the file, counted from 1: an older
-        // version is sorted below, but a message still names the file's place.
+        // Each session with its place in the file, counted from 1: version 4
+        // is sorted below, but a message still names the file's place.
         var read = new List<(SavedSession Session, int Place)>(file.Sessions.Count);
         for (int index = 0; index < file.Sessions.Count; index++)
         {
@@ -1362,32 +1369,19 @@ public sealed class SavedSessionStore
                 return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
             }
 
-            if (!TryFromJson(session, file.Version, out SavedSession? converted, out string? reason))
-            {
-                string message = $"{FileName}: {SessionPlace(index + 1, (session.Name ?? string.Empty).Trim())}{reason}";
-                ResetState(_loaded, message);
-                return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
-            }
-
-            read.Add((converted!, index + 1));
+            read.Add((SessionOf(session), index + 1));
         }
 
         if (file.Version < 5)
         {
-            // An older file showed its rows sorted; keep that order as its v5
-            // order. Without a folders list, its folders are the sessions' names.
+            // Version 4 showed its rows sorted; keep that order as its v5 order.
             read = [.. read.OrderBy(item => item.Session.Name, StringComparer.OrdinalIgnoreCase)];
-            declared = declared is null
-                ? [.. read.Select(item => item.Session).Where(session => session.Folder.Length > 0)
-                    .Select(session => session.Folder)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)]
-                : [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
+            declared = [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
         }
 
         List<SavedSession> sessions = [.. read.Select(item => item.Session)];
         int[] filePlaces = [.. read.Select(item => item.Place)];
-        if (!TryPrepare(sessions, declared, strictFolders: declared is not null, filePlaces, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
+        if (!TryPrepare(sessions, declared, strictFolders: true, filePlaces, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> known, out string? error))
         {
             string message = $"{FileName}: {error}";
             ResetState(_loaded, message);
@@ -1495,7 +1489,7 @@ public sealed class SavedSessionStore
             // The file did not load: writing here would replace every session
             // it still holds with the ones in hand (vetting H-8). Restore and
             // Use Backup write on purpose and do not come through Save.
-            throw new InvalidOperationException(_loadError == NewerVersion ? _loadError : LoadFailedRefusal);
+            throw new InvalidOperationException(IsOtherVersions ? _loadError : LoadFailedRefusal);
         }
 
         if (!TryPrepare(sessions, _folders, strictFolders: false, out IReadOnlyList<SavedSession> prepared, out IReadOnlyList<string> folders, out string? error))
@@ -1766,6 +1760,11 @@ public sealed class SavedSessionStore
         using (SafeFile.Lock(FilePath))
         {
             EnsureUnchanged();
+            if (IsOtherVersions)
+            {
+                throw new InvalidOperationException(_loadError); // an undo comes here without Save's look at it
+            }
+
             if (Stamp().Exists && // a link to a file that is not there yet has nothing to keep
                 _loadError is null &&
                 (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
@@ -1840,7 +1839,7 @@ public sealed class SavedSessionStore
 
     private void BackupOnce()
     {
-        if (_loadedVersion is 1 or 2 or 3 or 4 &&
+        if (_loadedVersion is 4 &&
             File.Exists(FilePath) &&
             !File.Exists(BackupPathFor(_loadedVersion)))
         {
@@ -2105,47 +2104,14 @@ public sealed class SavedSessionStore
         return info.Exists ? new FileStamp(true, info.Length, info.LastWriteTimeUtc) : new FileStamp(false, 0, default);
     }
 
-    internal static bool TryFromJson(SessionJson json, int version, out SavedSession? session, out string? error)
+    internal static SavedSession SessionOf(SessionJson json)
     {
-        session = null;
-        error = null;
         string name = json.Name ?? string.Empty;
         SavedSessionAuth auth = json.Auth ?? SavedSessionAuth.Key;
         string keyPath = json.KeyPath ?? string.Empty;
         string terminal = string.IsNullOrWhiteSpace(json.Terminal) ? TerminalTypes.Default : json.Terminal;
-        SessionProtocol protocol = version == 1 ? SessionProtocol.Ssh : json.Protocol ?? SessionProtocol.Ssh;
-
-        if (version == 1)
-        {
-            if (string.IsNullOrWhiteSpace(json.Target))
-            {
-                error = "a version 1 session has no target";
-                return false;
-            }
-
-            try
-            {
-                (string user, string host, int port) = Session.ParseTarget(json.Target);
-                session = new SavedSession
-                {
-                    Name = name,
-                    Host = host,
-                    Port = port,
-                    User = user,
-                    Auth = auth,
-                    KeyPath = keyPath,
-                    Terminal = terminal,
-                };
-                return true;
-            }
-            catch (Exception ex) when (ex is ArgumentException or SshConnectException)
-            {
-                error = "a version 1 target is not user@host[:port]";
-                return false;
-            }
-        }
-
-        session = new SavedSession
+        SessionProtocol protocol = json.Protocol ?? SessionProtocol.Ssh;
+        return new SavedSession
         {
             Name = name,
             Folder = json.Folder ?? string.Empty,
@@ -2183,7 +2149,6 @@ public sealed class SavedSessionStore
             Colour = json.Colour ?? string.Empty,
             Unknown = json.Unknown,
         };
-        return true;
     }
 
     private static bool TryPrepare(
@@ -2449,10 +2414,6 @@ public sealed class SavedSessionStore
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? OwnWindow { get; init; }
-
-        // Version 1 only.
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? Target { get; init; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Unknown { get; init; }

@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 # sign-release.ps1 - signs a published release's exe with the key made by
-# new-update-key.ps1 and uploads Ssh.App-<tag>.exe.sig (PLAN.md Updates).
+# new-update-key.ps1 and uploads GlitchPipe-<tag>.exe.sig and, for the same
+# file under its old name, Ssh.App-<tag>.exe.sig (PLAN.md Updates).
 # -Sha256 is the hash of the exe that was built, from the release run's log
 # ("sha256 of the exe: ...") or your own build: only that file is signed,
 # not whatever stands on the release's page. -File signs a file you have instead.
@@ -65,6 +66,11 @@ function Find-Asset($Release, [string]$Name) {
     @($Release.assets) | Where-Object { $_.name -eq $Name } | Select-Object -First 1
 }
 
+# The release's exe under its name and its old one; a release from before the new name has only that.
+function Get-ExeName($Release) {
+    "GlitchPipe-$Tag.exe", "Ssh.App-$Tag.exe" | Where-Object { Find-Asset $Release $_ }
+}
+
 function Read-Token {
     if (-not (Test-Path -LiteralPath $TokenFile)) {
         Write-Error "missing $TokenFile"
@@ -88,25 +94,38 @@ if (-not $File) {
     }
 
     $release = Get-Release ''
-    $assetName = "Ssh.App-$Tag.exe"
-    $exeAsset = Find-Asset $release $assetName
-    $shaAsset = Find-Asset $release "$assetName.sha256"
-    if ($null -eq $exeAsset -or $null -eq $shaAsset) {
-        Write-Error "release $Tag has no $assetName and $assetName.sha256"
+    # The old name is attached last: without it the release is not whole.
+    $lastName = "Ssh.App-$Tag.exe"
+    if ($null -eq (Find-Asset $release $lastName) -or $null -eq (Find-Asset $release "$lastName.sha256")) {
+        Write-Error "release $Tag has no $lastName and $lastName.sha256"
         exit 1
     }
 
     $downloadDir = Join-Path ([System.IO.Path]::GetTempPath()) "glitchpipe-sign-$Tag"
     New-Item -ItemType Directory -Path $downloadDir -Force | Out-Null
-    $File = Join-Path $downloadDir $assetName
-    $shaFile = Join-Path $downloadDir "$assetName.sha256"
-    Invoke-WebRequest -Uri $exeAsset.browser_download_url -OutFile $File
-    Invoke-WebRequest -Uri $shaAsset.browser_download_url -OutFile $shaFile
-    $expected = (((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0]).ToLowerInvariant()
-    $actualDownload = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($actualDownload -ne $expected) {
-        Write-Error "SHA-256 mismatch: $assetName is $actualDownload but its .sha256 says $expected"
-        exit 1
+    foreach ($assetName in Get-ExeName $release) {
+        $shaAsset = Find-Asset $release "$assetName.sha256"
+        if ($null -eq $shaAsset) {
+            Write-Error "release $Tag has no $assetName.sha256"
+            exit 1
+        }
+
+        $File = Join-Path $downloadDir $assetName
+        $shaFile = Join-Path $downloadDir "$assetName.sha256"
+        Invoke-WebRequest -Uri (Find-Asset $release $assetName).browser_download_url -OutFile $File
+        Invoke-WebRequest -Uri $shaAsset.browser_download_url -OutFile $shaFile
+        $expected = (((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0]).ToLowerInvariant()
+        $actualDownload = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualDownload -ne $expected) {
+            Write-Error "SHA-256 mismatch: $assetName is $actualDownload but its .sha256 says $expected"
+            exit 1
+        }
+
+        # Every exe on the page gets the signature, so every one must be the file that was built.
+        if ($actualDownload -ne $Sha256) {
+            Write-Error "$assetName is $actualDownload, not the $($Sha256.ToLowerInvariant()) that was built; signing nothing"
+            exit 1
+        }
     }
 }
 
@@ -203,23 +222,29 @@ if ($NoUpload) {
 $TokenFile = Get-InfraValue 'TOKEN_FILE'
 $token = Read-Token
 $release = Get-Release $token
-$existing = @($release.assets) | Where-Object { $_.name -like '*.sig' } | Select-Object -First 1
-if ($null -ne $existing) {
-    Write-Error "release $Tag already has a signature asset ($($existing.name))"
+$exeNames = @(Get-ExeName $release)
+if ($exeNames.Count -eq 0) {
+    Write-Error "release $Tag has no exe"
     exit 1
 }
 
-$assetName = "Ssh.App-$Tag.exe.sig"
+$unsigned = @($exeNames | Where-Object { $null -eq (Find-Asset $release "$_.sig") })
+if ($unsigned.Count -eq 0) {
+    Write-Error "release $Tag is already signed"
+    exit 1
+}
+
 $sigTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("glitchpipe-sign-" + [System.Guid]::NewGuid().ToString('N') + ".sig")
 [System.IO.File]::WriteAllText($sigTemp, $signatureBase64, $utf8)
 try {
-    Invoke-RestMethod -Method Post `
-        -Uri "$ApiBase/releases/$($release.id)/assets?name=$assetName" `
-        -Headers @{ Authorization = "token $token" } `
-        -Form @{ attachment = Get-Item -LiteralPath $sigTemp } | Out-Null
+    foreach ($assetName in $unsigned) {
+        Invoke-RestMethod -Method Post `
+            -Uri "$ApiBase/releases/$($release.id)/assets?name=$assetName.sig" `
+            -Headers @{ Authorization = "token $token" } `
+            -Form @{ attachment = Get-Item -LiteralPath $sigTemp } | Out-Null
+        Write-Host "uploaded $assetName.sig"
+    }
 }
 finally {
     Remove-Item -LiteralPath $sigTemp -ErrorAction SilentlyContinue
 }
-
-Write-Host "uploaded $assetName"

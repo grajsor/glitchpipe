@@ -18,7 +18,7 @@ modern algorithm allow-list and nothing to install.
 **In the app:** key (with or without an OpenSSH certificate), SSH agent,
 password, keyboard-interactive and Kerberos authentication; saved sessions in
 folders, with passwords in Windows Credential Manager; import from
-`~/.ssh/config`, PuTTY, SecureCRT, `.rdp` files and an export file, and export; sessions
+`~/.ssh/config`, PuTTY, KiTTY, SecureCRT, WinSCP, `.rdp` files and an export file, and export; sessions
 that connect at startup, and reopening last time's tabs; reconnect after a
 lost connection; per-session keepalive, compression, environment variables,
 commands after login, port forwarding, a proxy, a jump host, agent and X11
@@ -50,7 +50,12 @@ to this file first.
   in between. Cancel leaves the ended tab's `Reconnect` and `Edit Session`, and Reconnect asks
   again. Replace removes the host's stored key of that type, saves the new one
   and connects again. An RDP tab's jump host keeps the hard failure.
-- Key types `known_hosts` already holds for a host are asked for first.
+- Key types `known_hosts` already holds for a host are asked for first. An RSA key in it that is too
+  short (next point) does not count there: a server that has another key as well is asked for that one.
+- An RSA host key shorter than 1024 bits is refused before anything else, a jump host's too, as
+  ssh does: `host key for <host> is RSA 768 bits, too short to be safe (at least 1024) · the
+  server needs a new host key`. `known_hosts` is neither asked nor written, so an entry made for
+  such a key does not help.
 - `@revoked` (including patterns) always wins; `@cert-authority` is ignored.
 - When a server renews the keys of an open connection, the host key it began with goes on
   without a question, also when its entry is gone or changed by then; another key, or one
@@ -1820,7 +1825,7 @@ Before every save the file as it was is copied to `sessions.json.bak`, inside
 the save's lock and only if that file loaded. A file that does not load offers
 `Use Backup` in the drawer when the backup loads: the bad file is kept as
 `sessions.json.bad` and the backup becomes the file, with no moment without one (one that may be moved but not read is moved); a file that can be read by then stays (`sessions.json can be read again`). A file that is gone while a backup with
-sessions in it is there counts as one that does not load (`sessions.json is gone · its backup is still there`): it is never taken for an empty
+sessions in it, or one of a version that is not read, is there counts as one that does not load (`sessions.json is gone · its backup is still there`): it is never taken for an empty
 list, whose next two saves would replace the backup too. Nor is it while the backup itself is held. Who wants to begin anew deletes `sessions.json.bak` as well (README). Without saved sessions to show, the drawer opens with the reason, not the
 connection form; the form says it as well, since its `Save` is off. A layout is not opened, and closes nothing, while its sessions cannot be read. While the file does not
 load, a save from the connection form, the drawer or Settings' Startup is
@@ -1918,13 +1923,14 @@ restart) waits until every log has its last text and last line, 2 s at most for 
   written back, on a session, in its `rdp` and at the top of the file; an edit in
   the form keeps it too. An export carries it. An import drops it: the preview
   could not name it.
-- Version 1 files (`target`, `auth`, `keyPath`) are read: the target is
-  split, folder empty, terminal `xterm-256color`. Version 2 files are read as
-  all `ssh`. Versions 1–3 take their folders from their sessions. Versions 1–4
-  are read in the order they showed (sessions and folders sorted by name).
+- Version 4 files, the first release's, are read in the order they showed
+  (sessions and folders sorted by name).
   Nothing is written on load; the first save copies the file to
-  `sessions.v1.json` … `sessions.v4.json`, once, then writes version 5 with
-  the order it read. A version 5 file keeps its own order: `sessions` and
+  `sessions.v4.json`, once, then writes version 5 with
+  the order it read. Versions 1 to 3, which only builds from before the first release
+  wrote, are not read: `sessions.json is from a version before the first release · it is
+  left as it is`. Such a file is never written over or renamed: saving stays off, `Use Backup` is not offered, and an undo
+  is refused. A version 5 file keeps its own order: `sessions` and
   `folders` are the drawer's order.
 - New sessions, folders, duplicates and imports go to the bottom of their
   folder (or of the folder list); an import keeps its source's order.
@@ -2263,7 +2269,7 @@ unreadable one, means no offer.
   Sessions · 1 replaced` when one of them is already saved and takes the file's settings
   (`Import Profile · 1 replaced` with a profile part). With no session
   ticked it brings the passwords the file has for sessions that are already
-  saved and have none here: `Import 2 Passwords`. In a version 1 or 2 file
+  saved and have none here: `Import 2 Passwords`. In a version 2 file
   they are only known after the passphrase: `Import Passwords`. The result then says
   `imported the passwords`, or `no password imported` when none was saved.
   It is off with nothing to import and when more than 2,000 sessions would be saved (4.1).
@@ -2341,12 +2347,13 @@ unreadable one, means no offer.
   characters no host name has`.
 
 The sheet opens before it scans. Its message line says `reading ~/.ssh/config…`,
-`reading PuTTY…`, `reading SecureCRT…` or `reading .rdp files…` while the read and plan run off the
+`reading PuTTY…` and so on for each source while the read and plan run off the
 UI thread, and the import action stays off; Cancel or Escape drops the late
 result. SecureCRT enumeration skips reparse points, stops at 16 levels, and
 skips folders it cannot read and files over 1 MiB with one `some SecureCRT files
-could not be read · skipped` note. A SecureCRT file or a PuTTY session that cannot
-be read is a refused row, `could not read: …`, a SecureCRT one with that note too.
+could not be read · skipped` note; a portable KiTTY's folder is read the same way (`some KiTTY files …`).
+A file of these two or a PuTTY, KiTTY or WinSCP session in the registry that cannot
+be read is a refused row, `could not read: …`, one from a file with that note too.
 
 #### `~/.ssh/config`
 
@@ -2430,8 +2437,8 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `passwords` without `sessions` is refused), `settings` (only the names of the
   ticked `settings`, `keys` and `commands` parts: `AppSettings.ProfileSettingNames`,
   `keys` and `commands`), and `layouts` (the `layouts` array of
-  `layouts.json`). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 1 and 2 files (passwords encrypted under `secrets`
-  with PBKDF2-SHA256, or none) are still read; another format, a version above 4, a file over
+  `layouts.json`). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 2 files (passwords encrypted under `secrets`
+  with PBKDF2-SHA256, or none) are still read; another format, a version 1 file or one above 4, a file over
   4 MiB or over 2,000 sessions, or an inner object that breaks a rule below is
   refused whole; an invalid session is a refused row, and one with a value this
   version cannot read says which: `session 12 (web-1): port is not a value this
@@ -2449,17 +2456,18 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `SessionColours.IsValid`, a layout whose `SavedLayouts.NameError` is not
   null, a layout whose name repeats an earlier one (case ignored: the first is
   kept) and an empty or null password are silently dropped. A version above 4
-  says `the export file is version {N}; this app reads versions 1 to 4`, and a
+  says `the export file is version {N}; this app reads versions 2 to 4`, version 1, which no release wrote,
+  `the export file is from a version before the first release; this app reads versions 2 to 4`, and a
   bad `sealed` block says `the export file is damaged`.
 - **Encryption:** every export is encrypted whole (the user). `sealed` has a
   16-byte salt, a 12-byte nonce, a 16-byte tag. One try of a passphrase costs 64 MiB of memory and three passes over it, about
   0.4 s: a graphics card has no room to try many at once, as it could with PBKDF2, and an export leaves the PC. A file's
-  own numbers must be 19–128 MiB and 2–4 passes; in a version 1 to 3 file 100,000–1,000,000 iterations.
+  own numbers must be 19–128 MiB and 2–4 passes; in a version 2 or 3 file 100,000–1,000,000 iterations.
   A higher count is refused as damaged before any derivation: a future stronger
   format needs a new file `version`, never a silent higher count. The export
   and import key work runs off the UI thread; the sheet says `encrypting…`
   while it does. Only format, version and exported are in the clear.
-- **Importing passwords:** a version 1 or 2 file with `secrets` shows `import
+- **Importing passwords:** a version 2 file with `secrets` shows `import
   saved passwords` (ticked) and a passphrase box. The passphrase is checked before
   anything is written: a wrong one (or a damaged file) imports nothing and
   asks again. Passwords go to Credential Manager only for imported password
@@ -2539,6 +2547,24 @@ not imported.
   certificate file, Kerberos delegation, SSH-1 only, host keys set by hand, other
   name for the host key.
 
+#### KiTTY
+
+PuTTY's format with fields of its own: `HKCU\Software\9bis.com\KiTTY\Sessions`
+(`SSH_KITTY_SESSIONS` replaces the key for tests), or a portable copy
+(`savemode=dir`), whose folder `Browse…` picks: its `Sessions` folder has a file
+for each session, `Name\value\` lines, names and values `%XX`-coded as PuTTY's names
+are, and its folders are the sessions' folders; a file directly in `Sessions` has its folder
+in its `Folder` line (`browsedirectory=no` keeps all files there). Folder field `kitty`. Without any it says `no KiTTY
+sessions found · choose a portable copy's folder with Browse…`.
+
+- **Read** as PuTTY's: the same settings, refusals and notes. A file without such a line
+  is no session, and a file's ending `.ktx` is not part of the name. In the registry the
+  folder is `Folder` too; `Default` is none.
+- **Noted** besides, in the same note and never shown or taken over: stored password, automatic
+  command, command before closing, logon script, text sent when idle, port knocking.
+  A proxy chosen from KiTTY's own list goes before the session's and is noted
+  `proxy X not imported`; with `- No proxy -` there is none.
+
 #### SecureCRT
 
 The Config folder: SecureCRT's `Config Path` (`HKCU\Software\VanDyke\SecureCRT`),
@@ -2584,6 +2610,33 @@ else `%APPDATA%\VanDyke\Config` (`SSH_SECURECRT_CONFIG` for tests);
   an automated logon, a logon script, a saved credential and, with Kerberos,
   its delegation. A folder with no session says `no SecureCRT sessions in …`, an
   `SSH2.ini` that cannot be read `could not read SSH2.ini`.
+
+#### WinSCP
+
+Where WinSCP itself looks: the ini file set in it (`IniFile` in `HKCU\Software\Martin
+Prikryl\WinSCP 2 Override`), else `%APPDATA%\WinSCP.ini`, and without that file
+`HKCU\Software\Martin Prikryl\WinSCP 2\Sessions` (`SSH_WINSCP_SESSIONS`, an ini file's path or a
+key, replaces all three for tests). One beside WinSCP's own program, as a portable copy has it, is not
+looked for: `Browse…` picks that or any other. Folder field `winscp`. Without any it says `no WinSCP sessions found · choose a WinSCP.ini
+with Browse…`; an ini file over 4 MiB or with more than 2,000 sites is refused whole, as an export file is.
+
+- **Read:** `[Sessions\…]` sections or keys. Names and texts are `%XX`-coded, with a byte-order mark before
+  what is not ASCII. A name is a path: `work/db` is `db` in folder `work`. `Default Settings` is
+  skipped, and so are the copies of sites in a workspace (`workspaces are not imported`).
+- **Mapped:** SFTP and SCP sites (`FSProtocol` 0 to 2, or not there) become ssh sessions: `HostName` (a `user@` in it is
+  the user), `PortNumber`, `UserName` (empty: ask), `PublicKeyFile` (key auth with that file; none:
+  password auth), `Compression`, `AgentFwd`, `PingInterval` (minutes) plus `PingIntervalSecs` when `PingType` is
+  on, and `ProxyMethod` 1–3 as PuTTY's. What is not there has WinSCP's default: it writes only what differs.
+- **One name in several folders** is numbered as SecureCRT's is, noted `named 'web' in WinSCP`.
+- **Jump hosts:** a `Tunnel` becomes one. It is the site that logs in to `TunnelHostName` with the same port, user and key
+  and has no tunnel itself; without such a site a session of its own comes along, named as the host and noted
+  `named only as a jump host`, one for all sites that go through it. A tunnel without a host is
+  noted `jump host not imported: no host name`.
+- **Passwords** (WinSCP only scrambles them) are never decoded, taken, shown or logged.
+- **Refused:** FTP, WebDAV and S3 sites (`FTP session, not ssh`), no host.
+- **Noted,** in one note as PuTTY's: stored password, stored jump host password, stored proxy password, file encryption
+  key (files WinSCP encrypted stay so here), sftp server command, shell, listing command, commands after login, login
+  without authentication, certificate file, Kerberos delegation, other name for the host key.
 
 #### `.rdp` files
 
@@ -2660,8 +2713,8 @@ and `passwords` is not, that settings, keys and commands are left out when
 settings.json was not read whole, and that layouts are left out when
 layouts.json could not be read. The action reads `Export Profile…` while a
 profile part is ticked, else `Export N Sessions…` / `Export 1 Session…`; the
-Save dialog names a profile `shh-profile-YYYY-MM-DD.json`, else
-`shh-sessions-YYYY-MM-DD.json`. The result's
+Save dialog names a profile `glitchpipe-profile-YYYY-MM-DD.json`, else
+`glitchpipe-sessions-YYYY-MM-DD.json`. The result's
 heading is `exported the profile` or `exported N session(s)[ with P saved
 password(s)]`; under it the file's name and, for a profile, its pieces, `keys` and
 `commands` only when there are some.
@@ -2818,7 +2871,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 |---|---|
 | everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key), open terminal here (`fileOpenTerminal`, Alt+T) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -3263,7 +3316,10 @@ the defaults; a bad one, as above.
   next one's first lines; it does so before the first output is read, from
   where on the terminal's answers and the keys go to the server.
   The window's own thread puts the text on the clipboard, after the read that
-  held it, so a program that sets it never holds up the window.
+  held it, so a program that sets it never holds up the window. Once it is there the
+  status line of that tab says `clipboard set by the server` in passing (below), each time:
+  never for text that was refused or that another program kept off the clipboard, for the
+  user's own copies, or in a local program's tab.
 - **When drawing fails** (a graphics driver that is replaced or keeps
   resetting), the terminal starts again by itself, in software; if that fails too, when
   it is shown or gets the keyboard. The shell goes on meanwhile.
@@ -3279,7 +3335,7 @@ the defaults; a bad one, as above.
   `HelpText` add the key exchange, cipher, host-key algorithm with the **full**
   fingerprint, terminal type and grid size, then the refusal reasons; the
   visible line stays one row. What a copy or a paste could not do (above) stands
-  there for five seconds, in `Warn`, and so do a refused agent or X11 connection (3.10), `screen reset`, in `Ok`, and
+  there for five seconds, in `Warn`, and so do `clipboard set by the server` (above), a refused agent or X11 connection (3.10), `screen reset`, in `Ok`, and
   `cannot open the link`, in `Bad`; a copy or a paste that works, or anything new the line has to
   say, ends it sooner, and the line says again what it said before. While the find bar
   is open it stands at the right of the row, over the bar in a narrow tab. While a log runs the visible line gains
@@ -3523,7 +3579,7 @@ the defaults; a bad one, as above.
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
   and its Edit Session… opens the `local program` box (3.15). Sessions ▸, New
   Window, Settings…, About and Exit are on `≡` (and the title bar) only, also on
-  a file tab and with no tab (then the menu reads Layouts ▸, Sessions ▸, New
+  a file tab (there with All Tabs ▸ too, 7.1) and with no tab (then the menu reads Layouts ▸, Sessions ▸, New
   Window, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
   opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
@@ -3731,7 +3787,8 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
 A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA);
 choosing it again goes to the tab it already has. The file tab's own menu has only
-`Close Tab` (on `≡` the app's own entries stay). The window is two panes, left and right, in the app's cards: each
+`Close Tab` (on `≡` the app's own entries stay, and All Tabs ▸ with Reconnect All, Join All Tabs and Arrange Tabs…, which
+act on the window). The window is two panes, left and right, in the app's cards: each
 begins as this PC (left) or the server (right) and the server's pane has the
 keyboard. Each has a 31 px heading on the card's top line: a drop-down button
 (`this PC ▾` or `<host> ▾`, on `Button.Bar` at 12 px, at most 160 wide, 4 px
@@ -3900,11 +3957,20 @@ user; the keys are the Keyboard page's, 5).
 user): at the right end of each pane's heading, `≡` opens a menu of what has a key and stands nowhere else, each
 with its key as the Keyboard page has it (the number pad's signs as `Num +`): `Filter…`, `Search…`, `Compare With the Other Side`, `Synchronise…`; `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`, `Read
-Again`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
-at the end, marks, compare, search and synchronise in the list of drives). `Name to Command Line` is in the row menu, after `Copy
+Again`, `Open Terminal Here`. It acts on its own pane, which is then the one in use; what cannot be done now is grey (back and forward
+at the end, marks, compare, search and synchronise in the list of drives, the terminal on this PC's side). `Name to Command Line` is in the row menu, after `Copy
 Path`. A new command of the file tab gets a button or a place in one of the two menus, never only a key. While one of a pane's
 menus is open the tab's keys do nothing, so Escape closes it and stops no copy. It opens with the keyboard on its pane's
 row, from the command line too, and gives it back there.
+
+**Open Terminal Here** (2026-12-27): Alt+T, or the item in a server pane's `≡` menu, goes to the terminal tab the files belong to and types
+`cd "<the pane's folder>"` there. Enter is left to the user: a line that was begun there, or a program that reads what is typed,
+would get it too, and nobody but the user sees that. The text goes in as a paste of one line does, and to this tab alone, also while input goes to all tabs. Nobody knows which
+shell reads it, so the line is one that sh, bash, zsh, fish, csh, PowerShell and cmd read alike: double quotes, and a folder with a character in its path that any of them acts on inside those
+(`"`, the curly `“` `”` `„`, `$`, `` ` ``, `\`, `!`, `%`, a control character such as a line break), or that is not UTF-8, is refused: `<folder>: cannot be typed into a shell`. On a Windows server (`/C:/…`)
+it is `pushd "C:/…"`, which changes the drive too in cmd, and `[` and `]`, which PowerShell takes for a pattern, are refused as well. While a full-screen program
+has the terminal (vim, less, but tmux too) letters would be its commands: `a program fills the terminal · nothing was typed`. A tab without a shell, closed or on another server
+says `the terminal is not connected · nothing was typed`, and this PC's pane `only a server's folder can be opened in the terminal`. All of these leave the user in the file tab.
 
 **Filter:** Ctrl+S (Ctrl+F only means find) opens a strip at the bottom of the pane in use, `filter`, a
 field, `3 of 14` and `×`, and the list shows only what fits as it is typed. Plain
@@ -4246,13 +4312,17 @@ When a copy fails because the connection or the
 server failed, its part file is kept. The next copy of the same file to the same
 place continues from the part's length when the source's size and time are what
 they were and the part's first and last 64 KiB are the source's own (files unpacked from one archive all have one
-time); otherwise, also when the server does not let the part be read back, it starts again and replaces the part. For an upload the source's own change time, which
+time); otherwise, also when the server does not let the part be read back, it starts again and replaces the part. Of a download's part 16 pieces of 64 KiB,
+spread evenly from its start to its end, must be the source's own, and until the app ends it is known which server file it is of: another one, from another folder, account or server (by its host key), always starts again.
+So does one whose part has the access rules of an old file here that is gone by now. For an upload the source's own change time, which
 Windows keeps and no program puts back, must be the same too, the part must have the owner, length, changed and access time it was left with, and it goes on 1 MiB before the last byte the server confirmed (up to 4 MiB on a
 line that lets so much be on the way; with less confirmed it starts again); over a file already there the part must
 also have that file's owner, group and permissions as they are now, and the drive here must keep a change time. A move starts over, in both directions, as its original is deleted after it; so do an edit's save and a file reached through a
-link on the server. Stop, Cancel and a
-failure on this PC's side (a full disk) still remove the part. So does the end of the app (the last window, Exit, `Restart Now`, a sign-out): it stops
-its copies and waits until their parts are removed, 5 s at most for all of them and a renaming together, 3 s at a sign-out. A file here that is read-only is refused before its first byte comes, `it is read-only`. When another program holds the
+link on the server. A download of a file over 1 MiB that is stopped keeps its part in the same way (2026-12-27), whatever stops it: `×`, Escape, `Cancel` in a question, a reconnect, its tab's
+or the app's end. The result then says `stopped · the part is kept`. It is the file `<name>.shh-part` beside where the whole one goes, and stays until the file is copied to that place again (which goes on with it, or
+begins anew and replaces it) or somebody deletes it like any file: nothing else removes it, however old, as only the user knows whether it is still wanted. A stopped upload, move, edit or smaller file, and a
+failure on this PC's side (a full disk), still remove the part. The end of the app (the last window, Exit, `Restart Now`, a sign-out) stops
+its copies and waits until that is done, 5 s at most for all of them and a renaming together, 3 s at a sign-out. A file here that is read-only is refused before its first byte comes, `it is read-only`. When another program holds the
 new part, or the old file here, as the part is put in place or a file is moved over it on one drive, it is tried again for up to a second (once in vain, the rest of the copy no longer waits); then the item fails as `it is open in
 another program`, or as `changed meanwhile` when that program has saved the old file by then, and a downloaded part of more than 1 MiB stays, complete, so that the next copy only puts it in place (not for a move). A
 download's part is marked with the source's time when it is kept, so it
@@ -4915,10 +4985,17 @@ text next changes (`AppVersion.UntilAgeChanges`: just past each whole minute
 of the age). A release build, and a test that sets
 `SSH_UPDATE_VERSION`, show none. Only a release whose tag is `YYMMDD.N` and
 newer than the running build (compared as date, then number) and that has both
-`Ssh.App-<tag>.exe` and `Ssh.App-<tag>.exe.sig` is offered. A release without a
-`.sig` is never offered (`<tag> is not signed`). The exe is downloaded into
+`GlitchPipe-<tag>.exe` and `GlitchPipe-<tag>.exe.sig` is offered; without that pair, one with both
+`Ssh.App-<tag>.exe` and `Ssh.App-<tag>.exe.sig`, the name before (never an exe of one name with the
+signature of the other). A release without such a pair is never offered (`<tag> is not signed`). Every release has the
+same exe under both names, each with its own `.sha256` and `.sig`: copies up to 261226.2 look for `Ssh.App-` only. That name can go
+once no copy that old is left to update: one that is left then says `(update <tag> not signed yet)` for good and needs a download by hand
+(TOOLING.md "Publish" has the places). Beside them stands `GlitchPipe-<tag>.build.txt`, for people: what the exe was built from (its commit, the
+.NET SDK and runtimes, the packages, the SSH.NET patch and the terminal control's Microsoft commit). The app does not read it, and a release can be
+without it. The exe is downloaded into
 `%LOCALAPPDATA%\ssh\updates\`, not the roaming settings folder (a test's
-`SSH_SETTINGS` folder holds its own `updates\`), as a `.part` file renamed
+`SSH_SETTINGS` folder holds its own `updates\`), as `Ssh.App-<tag>.exe` whatever its name in the release, so that copies of
+every version share one download and clear up after each other, first as a `.part` file renamed
 when complete, at most 512 MB (a larger answer is refused as it streams);
 the release JSON and the .sig are read only up to 1 MiB each (a larger answer is
 a failed check); a verified file is reused. Once a download is verified, the
@@ -4986,7 +5063,10 @@ old copy exits.
 
 Settings → Startup has both in a card of their own, `updates`.
 Opening About runs a check at once, even with both off (a dev
-build and a missing key still check nothing). About has no `updates` row; the
+build and a missing key still check nothing). With both off it only asks whether there is a newer
+release and downloads nothing: the note says so and is a link, and the click downloads and verifies the exe as
+any check does. The pill comes, and the note becomes `click to update`, once that is done; no card opens by itself. An update that
+was ready before stays offered. About has no `updates` row; the
 note after the version, right after it, is:
 
 | State | Note after `v261214.2` | Colour | Tooltip |
@@ -4994,6 +5074,9 @@ note after the version, right after it, is:
 | checking | `(checking…)` | `Dim` | none |
 | up to date | `(up to date)` | `Acc` | none |
 | a newer signed release is ready | `click to update` (the link) | `Ok` | none |
+| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | `Ok` | none |
+| that click's download | `(downloading <tag>…)` | `Dim` | none |
+| that download failed | `(download failed)` | `Dim` | the failure's message |
 | the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
 | the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
 | the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | `Warn` | the `not offered` reason above |
@@ -5061,9 +5144,9 @@ stay only for what only the window shows:
   (`documentation/BENCHMARKS.md`); GlitchPipe uses less CPU and must stay so.
 
 **Old unpacked copies:** a single-file build unpacks itself into
-`%TEMP%\.net\Ssh.App\<hash>` on its first start (about 162 MB, TOOLING.md
+`%TEMP%\.net\<the exe's name>\<hash>` on its first start (about 162 MB, TOOLING.md
 "Publish"), and .NET never deletes the old ones. Each start of the app deletes
-the copies no one has started for a day.
+the copies of an exe of that name that no one has started for a day.
 
 ## When the app fails
 
@@ -5077,7 +5160,8 @@ The unsent file edits are listed for the next start (7.1). The app
 then exits with code 3, with no dialog because the UI may be broken. An
 unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
 folder and does not end the app; the next start's notice reads crash reports
-only.
+only. While there are any, About has a row for them, `reports`: `2 fault reports ·
+Open Folder` (`1 fault report`), which shows the newest in Explorer.
 
 Nothing a server sends ends the app. A message that cannot be read ends that
 connection as any loss does (3.7), with the reason `the server sent a message
@@ -5125,7 +5209,7 @@ same-user code can already read or replace those files. There is no code gate.
 
 | Risk | Answer |
 |---|---|
-| An older `sessions.json` (version 1 to 4) is lost by the upgrade | nothing is written on load; the first save keeps it as `sessions.v<n>.json` |
+| An older `sessions.json` is lost by the upgrade | nothing is written on load; the first save keeps a version 4 file as `sessions.v4.json`; an older one is not read and never written over |
 | Two windows overwrite each other's edits | a named mutex serializes writes and the loser is refused if the file changed since it was loaded |
 | The native terminal draws over a page (airspace) | whatever shows over a terminal is a window of its own (a popup or the modal dialog); the file viewer hides the command line under it |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |

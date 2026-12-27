@@ -113,7 +113,7 @@ Windows Terminal's renderer draws every character: 24-bit colour, mouse and all.
 ### Your sessions, one keystroke away
 
 `Shift+Tab` slides out your saved sessions, with folders and a filter; the shell
-does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY, SecureCRT or `.rdp` files
+does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY, KiTTY, SecureCRT, WinSCP or `.rdp` files
 (their saved passwords stay behind). Export some to share with a colleague, or
 your whole profile to move to another PC, encrypted under a passphrase. Saved
 passwords go along unless you untick them.
@@ -191,9 +191,11 @@ GlitchPipe measured in December 2026, the other clients in November 2026.
   and checked before they run.
 - **No telemetry.** The one call home is the update check, which you can turn off.
 
+Found a fault or a security hole? Write to `gryzor<at>safehex.se`.
+
 ## Get it
 
-Download `Ssh.App-<version>.exe` from
+Download `GlitchPipe-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases/latest)** and run
 it. It needs Windows 10 or 11 (x64). The exe has no Windows code signature, so
 SmartScreen may ask the first time. After that the app offers each new release
@@ -202,11 +204,11 @@ itself.
 <details>
 <summary><b>Check the first download yourself</b></summary>
 
-Each release also has `Ssh.App-<version>.exe.sig`. Put it beside the exe, open
+Each release also has `GlitchPipe-<version>.exe.sig`. Put it beside the exe, open
 PowerShell 7 in that folder and run (with the version filled in):
 
 ```powershell
-$exe = "$PWD\Ssh.App-<version>.exe"
+$exe = "$PWD\GlitchPipe-<version>.exe"
 $key = [Security.Cryptography.ECDsa]::Create()
 $key.ImportSubjectPublicKeyInfo([Convert]::FromBase64String('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr8lBjL3H3r6yrklmxkyaoz/vTK8E/tlUXm9THE8xYmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q=='), [ref]0)
 $key.VerifyData([IO.File]::ReadAllBytes($exe), [Convert]::FromBase64String((Get-Content "$exe.sig")), 'SHA256', 'Rfc3279DerSequence')
@@ -215,7 +217,7 @@ $key.VerifyData([IO.File]::ReadAllBytes($exe), [Convert]::FromBase64String((Get-
 `True`: the release key signed exactly this file. Anything else: don't run it.
 The key is the one in [src/Ssh.App/UpdateKey.cs](src/Ssh.App/UpdateKey.cs).
 
-`Ssh.App-<version>.exe.sha256` only shows that a download arrived whole
+`GlitchPipe-<version>.exe.sha256` only shows that a download arrived whole
 (`Get-FileHash`).
 
 </details>
@@ -252,6 +254,10 @@ cd shh
 | session logs | `Documents\GlitchPipe logs` (a setting) |
 | copies of server files opened in an editor or viewer, and files dropped from a mail or a zip folder | `%LOCALAPPDATA%\ssh\edit` and `view`, deleted when the file tab closes, dropped ones as soon as they are copied; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
 | downloaded updates, crash reports | `%LOCALAPPDATA%\ssh\updates`, `crash-<time>-exe-….txt` (the exception only) |
+| the app itself, unpacked by the first start of each build | `%TEMP%\.net\<the exe's name>` (without `.exe`); a start deletes the ones there that were not used for a day |
+
+**To remove the app,** close it, unpin it from the taskbar and delete the exe, `%TEMP%\.net\<the exe's name>`, `%APPDATA%\ssh`, `%LOCALAPPDATA%\ssh`,
+the session logs and, in Credential Manager, the entries that begin with `ssh:`. The app itself writes nothing to the registry. `%USERPROFILE%\.ssh` stays: OpenSSH uses it too.
 
 </details>
 

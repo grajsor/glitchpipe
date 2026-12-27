@@ -9185,6 +9185,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             ReleaseProgramsButtons();
         }
 
+        // The control puts what a program set (OSC 52) on the clipboard when this message reaches it, right after this
+        // hook, and does not say whether it could.
+        if (msg == WmFkshhCopy && !IsLocal)
+        {
+            uint before = ClipboardWatch.Changes;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+            {
+                if (!_disposed && ClipboardWatch.Changes != before && ClipboardWatch.IsFrom(hwnd))
+                {
+                    SayInPassing("clipboard set by the server");
+                }
+            });
+        }
+
         // The control's own right press pastes the clipboard as it is. The filter below takes every one, but it hangs on
         // WPF's message loop, and an open Windows file dialog has a loop of its own.
         if (msg == WmRButtonDown)
@@ -10066,6 +10080,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private const int WheelNotch = 120;
     private const int FastWheelTurns = 5;
     private const int WmCaptureChanged = 0x215;
+    private const int WmFkshhCopy = 0x401; // the terminal patch's WM_FKSHH_COPY
     private const int WmSetCursor = 0x20;
     private const int WmMouseLeave = 0x2A3;
     private const int HtClient = 1;
@@ -10895,6 +10910,30 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         UserTyped?.Invoke(line, InputKind.Text);
     }
 
+    internal const string NoShell = "the terminal is not connected";
+
+    /// <summary>
+    /// Puts text on this tab's line as a paste of it would, for the user to send. This tab alone gets it, whatever goes
+    /// to all tabs. Returns why it did not: a full-screen program takes letters for commands.
+    /// </summary>
+    internal string? TypeForUser(string text)
+    {
+        if (!HasShell)
+        {
+            return NoShell;
+        }
+
+        if (_bridge.Modes.AlternateScreen)
+        {
+            return "a program fills the terminal";
+        }
+
+        EndMarking();
+        ScrollToBottomIfNeeded();
+        _bridge.Send(PasteFilter.ForTerminal(text, _bridge.Modes.BracketedPaste));
+        return null;
+    }
+
     /// <summary>
     /// Input relayed from another tab; a paste goes through this tab's own filter,
     /// and Windows key records only to a shell that asked for them too.
@@ -11540,7 +11579,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>What the line said before a passing word, while one stands there.</summary>
     private (string Text, Brush Brush, string Full)? _underPassingWord;
 
-    /// <summary>What a copy, a paste, a link or Full Screen just now could not do, that the screen was reset, or where the keyboard went: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
+    /// <summary>What a copy, a paste, a link or Full Screen just now could not do, that the server set the clipboard or the screen was reset, or where the keyboard went: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
     internal void SayInPassing(string text, Brush? brush = null)
     {
         var under = _underPassingWord ?? (StatusText.Text, StatusText.Foreground, AutomationProperties.GetHelpText(StatusText));

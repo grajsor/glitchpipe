@@ -162,7 +162,7 @@ public sealed record SessionExchangeFile(IReadOnlyList<ImportCandidate> Candidat
 /// <summary>
 /// The file Export writes and Import reads (PLAN.md 4.3): sealed whole, version 4,
 /// <c>{"format":"shh-sessions","version":4,"exported":…,"sealed":{…}}</c>.
-/// Version 3, sealed under PBKDF2, and versions 1 and 2, whose passwords alone are
+/// Version 3, sealed under PBKDF2, and version 2, whose passwords alone are
 /// encrypted (<c>secrets</c>), are still read.
 /// </summary>
 public static class SessionExchange
@@ -170,7 +170,7 @@ public static class SessionExchange
     public const string Format = "shh-sessions";
     public const int ProfileVersion = 4;
 
-    /// <summary>The older version <see cref="Write"/> makes for the tests; an export is a <see cref="ProfileVersion"/>.</summary>
+    /// <summary>The oldest version read, which <see cref="Write"/> makes for the tests; an export is a <see cref="ProfileVersion"/>.</summary>
     public const int Version = 2;
     private const int Pbkdf2ProfileVersion = 3;
 
@@ -571,15 +571,10 @@ public static class SessionExchange
         {
             if (node?.Deserialize<SavedSessionStore.SessionJson>(SavedSessionStore.JsonOptions) is { } json)
             {
-                if (SavedSessionStore.TryFromJson(json, SavedSessionStore.CurrentVersion, out SavedSession? session, out reason))
-                {
-                    return new ImportCandidate(session!.WithUnknownOf(null), []) { Whole = true };
-                }
+                return new ImportCandidate(SavedSessionStore.SessionOf(json).WithUnknownOf(null), []) { Whole = true };
             }
-            else
-            {
-                reason = "not a session";
-            }
+
+            reason = "not a session";
         }
         catch (JsonException ex)
         {
@@ -746,9 +741,14 @@ public static class SessionExchange
             throw new InvalidDataException("not an shh export file");
         }
 
-        if (file.Version is < 1 or > ProfileVersion)
+        if (file.Version == 1)
         {
-            throw new InvalidDataException($"the export file is version {file.Version}; this app reads versions 1 to {ProfileVersion}");
+            throw new InvalidDataException($"the export file is from a version before the first release; this app reads versions {Version} to {ProfileVersion}");
+        }
+
+        if (file.Version is < Version or > ProfileVersion)
+        {
+            throw new InvalidDataException($"the export file is version {file.Version}; this app reads versions {Version} to {ProfileVersion}");
         }
 
         if (file.Version >= Pbkdf2ProfileVersion)

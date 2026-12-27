@@ -26,7 +26,8 @@ public sealed class Catalogue
     /// <summary>The sessions every catalogue and layout run starts with.</summary>
     internal static string SessionsJson() => JsonSerializer.Serialize(new
     {
-        version = 2,
+        version = 4,
+        folders = new List<string> { "CI", "home", "work" },
         sessions = new object[]
         {
             new { name = "WinCI-PF", folder = "CI", host = "192.0.2.12", port = 22, user = "test", auth = "password", forwards = "L 4096:127.0.0.1:4096\nR 0.0.0.0:9000:127.0.0.1:22" },

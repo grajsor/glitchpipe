@@ -40,7 +40,7 @@ public sealed class SavedSessionStoreTests
         try
         {
             File.WriteAllText(path, """
-                { "version": 2, "sessions": [
+                { "version": 4, "sessions": [
                   { "name": "old", "folder": "", "host": "old.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
                 """);
             var store = new SavedSessionStore(path);
@@ -312,44 +312,26 @@ public sealed class SavedSessionStoreTests
     private static string[] Names(IReadOnlyList<SavedSession> sessions) => [.. sessions.Select(session => session.Name)];
 
     [TestMethod]
-    public void An_old_file_of_any_version_keeps_the_order_it_showed()
+    public void A_version_4_file_keeps_the_order_it_showed()
     {
-        foreach (int version in new[] { 1, 2, 3 })
-        {
-            File.Delete(_path);
-            foreach (string old in Directory.GetFiles(_directory, "sessions.v*.json"))
-            {
-                File.Delete(old);
-            }
+        Write("""
+            { "version": 4, "folders": ["zz", "aa"], "sessions": [
+              { "name": "b", "folder": "zz", "host": "b.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "A", "folder": "aa", "host": "a.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "c", "folder": "zz", "host": "c.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+            """);
 
-            // v1 had no folders: its sessions are top-level and keep the sorted order.
-            string json = version == 1
-                ? $$"""
-                    { "version": 1, "sessions": [
-                      { "name": "b", "target": "bmr@b.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-                      { "name": "A", "target": "bmr@a.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-                      { "name": "c", "target": "bmr@c.lan:22", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
-                    """
-                : $$"""
-                    { "version": {{version}}, "sessions": [
-                      { "name": "b", "folder": "zz", "host": "b.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-                      { "name": "A", "folder": "aa", "host": "a.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-                      { "name": "c", "folder": "zz", "host": "c.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
-                    """;
-            Write(json);
+        var store = new SavedSessionStore(_path);
+        SavedSessionLoadResult loaded = store.Load();
+        Assert.IsNull(loaded.Error);
+        Assert.AreEqual("A,b,c", string.Join(',', loaded.Sessions.Select(session => session.Name)), "it keeps the order it showed");
+        Assert.AreEqual("aa,zz", string.Join(',', loaded.Folders), "folders keep the order they showed");
 
-            var store = new SavedSessionStore(_path);
-            SavedSessionLoadResult loaded = store.Load();
-            Assert.IsNull(loaded.Error, $"v{version}");
-            Assert.AreEqual("A,b,c", string.Join(',', loaded.Sessions.Select(session => session.Name)), $"v{version} keeps the order it showed");
-            Assert.AreEqual(version == 1 ? string.Empty : "aa,zz", string.Join(',', loaded.Folders), $"v{version} folders keep the order they showed");
-
-            store.Save(loaded.Sessions);
-            using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(_path));
-            Assert.AreEqual(5, saved.RootElement.GetProperty("version").GetInt32(), $"v{version} saves as v5");
-            string[] names = [.. saved.RootElement.GetProperty("sessions").EnumerateArray().Select(session => session.GetProperty("name").GetString()!)];
-            Assert.AreEqual("A,b,c", string.Join(',', names), $"v{version} saves that order");
-        }
+        store.Save(loaded.Sessions);
+        using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(_path));
+        Assert.AreEqual(5, saved.RootElement.GetProperty("version").GetInt32(), "it saves as v5");
+        string[] names = [.. saved.RootElement.GetProperty("sessions").EnumerateArray().Select(session => session.GetProperty("name").GetString()!)];
+        Assert.AreEqual("A,b,c", string.Join(',', names), "it saves that order");
     }
 
     [TestMethod]
@@ -454,37 +436,6 @@ public sealed class SavedSessionStoreTests
     };
 
     [TestMethod]
-    public void A_version_2_file_is_ssh_and_saves_as_version_5_with_a_backup()
-    {
-        const string version2 = """
-            {
-              "version": 2,
-              "sessions": [
-                { "name": "nas", "folder": "", "host": "nas.lan", "port": 22, "user": "bmr",
-                  "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" }
-              ]
-            }
-            """;
-        Write(version2);
-        var store = Store;
-        SavedSessionLoadResult loaded = store.Load();
-        Assert.IsNull(loaded.Error);
-        Assert.AreEqual(2, loaded.Version);
-        Assert.AreEqual(SessionProtocol.Ssh, loaded.Sessions.Single().Protocol);
-
-        store.Save(loaded.Sessions);
-        string saved = File.ReadAllText(_path);
-        StringAssert.Contains(saved, "\"version\": 5");
-        StringAssert.Contains(saved, "\"protocol\": \"ssh\"");
-        Assert.IsFalse(saved.Contains("\"rdp\"", StringComparison.Ordinal), "an ssh session has no rdp block");
-        string backupPath = Path.Combine(_directory, "sessions.v2.json");
-        Assert.AreEqual(version2, File.ReadAllText(backupPath));
-
-        store.Save(loaded.Sessions);
-        Assert.AreEqual(version2, File.ReadAllText(backupPath), "the backup is written once");
-    }
-
-    [TestMethod]
     public void An_rdp_session_round_trips()
     {
         var store = Store;
@@ -508,9 +459,9 @@ public sealed class SavedSessionStoreTests
     [TestMethod]
     public void An_rdp_file_with_an_ssh_only_field_is_refused_not_cleared()
     {
-        const string version3 = """
+        const string text = """
             {
-              "version": 3,
+              "version": 4,
               "sessions": [
                 { "name": "dc", "folder": "", "host": "dc.lan", "port": 3389, "user": "bmr",
                   "auth": "password", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color",
@@ -518,13 +469,13 @@ public sealed class SavedSessionStoreTests
               ]
             }
             """;
-        Write(version3);
+        Write(text);
 
         SavedSessionLoadResult loaded = Store.Load();
 
         Assert.IsNotNull(loaded.Error);
         StringAssert.Contains(loaded.Error, "key path does not apply to an rdp session");
-        Assert.AreEqual(version3, File.ReadAllText(_path), "a bad file is reported, not changed");
+        Assert.AreEqual(text, File.ReadAllText(_path), "a bad file is reported, not changed");
     }
 
     [TestMethod]
@@ -757,48 +708,26 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void A_version_3_file_gets_its_folders_from_its_sessions()
+    public void The_first_write_backs_up_version_4_once()
     {
-        const string version3 = """
+        const string version4 = """
             {
-              "version": 3,
-              "sessions": [
-                { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-                { "name": "dc", "folder": "Work", "host": "dc.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-                { "name": "scratch", "folder": "", "host": "10.0.0.9", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" }
-              ]
-            }
-            """;
-        Write(version3);
-
-        SavedSessionLoadResult loaded = Store.Load();
-
-        Assert.IsNull(loaded.Error);
-        Assert.AreEqual(3, loaded.Version);
-        AssertFolders(loaded.Folders, "home", "Work");
-        Assert.AreEqual(string.Empty, loaded.Sessions.Single(session => session.Name == "scratch").Folder);
-    }
-
-    [TestMethod]
-    public void The_first_write_backs_up_version_3_once()
-    {
-        const string version3 = """
-            {
-              "version": 3,
+              "version": 4,
+              "folders": ["home", "Work"],
               "sessions": [
                 { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
                 { "name": "dc", "folder": "Work", "host": "dc.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" }
               ]
             }
             """;
-        Write(version3);
+        Write(version4);
         byte[] original = File.ReadAllBytes(_path);
         var store = Store;
         SavedSessionLoadResult loaded = store.Load();
 
         store.Save(loaded.Sessions);
 
-        string backupPath = Path.Combine(_directory, "sessions.v3.json");
+        string backupPath = Path.Combine(_directory, "sessions.v4.json");
         CollectionAssert.AreEqual(original, File.ReadAllBytes(backupPath), "the original bytes are kept");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(_path));
         Assert.AreEqual(5, document.RootElement.GetProperty("version").GetInt32());
@@ -1112,7 +1041,7 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Version_1_is_read_without_writing_and_backed_up_on_first_save()
+    public void Version_1_is_refused_and_left_alone()
     {
         const string version1 = """
             {
@@ -1125,41 +1054,28 @@ public sealed class SavedSessionStoreTests
             """;
         Write(version1);
         var store = Store;
-        SavedSessionLoadResult loaded = store.Load();
 
-        Assert.IsNull(loaded.Error);
-        Assert.AreEqual(1, loaded.Version);
-        Assert.AreEqual(2, loaded.Sessions.Count);
-        Assert.AreEqual("nas", loaded.Sessions[0].Host);
-        Assert.AreEqual(22, loaded.Sessions[0].Port);
-        Assert.AreEqual("root@pi:2200", loaded.Sessions[1].Target);
-        Assert.AreEqual(TerminalTypes.Default, loaded.Sessions[0].Terminal);
+        Assert.AreEqual("sessions.json is from a version before the first release · it is left as it is", store.Load().Error);
+        InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(() => store.Save([Session()]));
+        StringAssert.Contains(refused.Message, "before the first release");
         Assert.AreEqual(version1, File.ReadAllText(_path));
-
-        store.Save(loaded.Sessions);
-        Assert.AreEqual(version1, File.ReadAllText(store.BackupPath));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 5", StringComparison.Ordinal));
-
-        string backup = File.ReadAllText(store.BackupPath);
-        store.Save([loaded.Sessions[0]]);
-        Assert.AreEqual(backup, File.ReadAllText(store.BackupPath));
     }
 
     [TestMethod]
-    public void Version_2_with_unknown_terminal_is_refused_and_left_alone()
+    public void A_file_with_unknown_terminal_is_refused_and_left_alone()
     {
-        const string version2 = """
-            { "version": 2, "sessions": [
+        const string text = """
+            { "version": 4, "sessions": [
               { "name": "nas", "folder": "", "host": "nas", "port": 22, "user": "bmr",
                 "auth": "key", "keyPath": "", "terminal": "vt100" } ] }
             """;
-        Write(version2);
+        Write(text);
 
         SavedSessionLoadResult loaded = Store.Load();
 
         Assert.IsNotNull(loaded.Error);
         StringAssert.Contains(loaded.Error, "terminal");
-        Assert.AreEqual(version2, File.ReadAllText(_path));
+        Assert.AreEqual(text, File.ReadAllText(_path));
     }
 
     [TestMethod]

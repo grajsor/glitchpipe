@@ -341,7 +341,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's
   native `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\Ssh.App\<hash>` on the first start of a build, about 162 MB
+  `%TEMP%\.net\<the exe's name>\<hash>` (`Ssh.App` for the exe built here) on the first start of a build, about 162 MB
   each, and .NET never deletes old ones. Each start of the app deletes the
   copies no one has started for a day (`UnpackedCopies`), on the build machine
   too. The SDK warns (`NETSDK1244`); that is expected. If the
@@ -380,8 +380,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   `Directory.Build.props`, with the commit appended to the Product version.
 - **Publishing:** `.\build.ps1 -Version <tag> -Release` (with whatever test
   switches the run needs) creates the Forgejo release for that tag after a
-  green run, with the exe attached as `Ssh.App-<tag>.exe` and its SHA-256
-  as `Ssh.App-<tag>.exe.sha256` (sha256sum's format), through
+  green run, with the exe attached as `GlitchPipe-<tag>.exe` and its SHA-256
+  as `GlitchPipe-<tag>.exe.sha256` (sha256sum's format), and the same two again under the old name, `Ssh.App-<tag>.exe`, through
   `ci\publish-release.ps1`. It needs `FORGEJO_TOKEN`, a token that may write
   this repository's releases, and the tag's own commit checked out with
   nothing changed. The tag must already be pushed and carry the
@@ -399,13 +399,22 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   `tools\release-signing\sign-release.ps1 -Tag <YYMMDD.N> -Sha256 <hash>` downloads the
   published exe and its `.sha256`, refuses it unless it is the file with that hash, asks the passphrase
   (never for a plain key, so it can run unattended), signs the exe (ECDSA
-  P-256 over its SHA-256) and uploads `Ssh.App-<tag>.exe.sig` to the release
-  (with `-NoUpload` it writes `<exe>.sig` beside the file instead; a release
-  that already has a `.sig` is refused). The hash is what the build said, never what the release's page says: the
+  P-256 over its SHA-256; the name is not in it) and uploads the signature as `GlitchPipe-<tag>.exe.sig` and `Ssh.App-<tag>.exe.sig`
+  (both exes on the page must be that file; with `-NoUpload` it writes `<exe>.sig` beside the file instead; a release
+  whose exes all have a `.sig` is refused). The hash is what the build said, never what the release's page says: the
   end of the release run's log has it (`sha256 of the exe: <hash>`), and `ci\publish-release.ps1`
   prints the whole command. The passphrase is asked and never
   stored, and the token is never printed. A release without a `.sig` is never
   offered by the app (PLAN.md Updates).
+- **The build record, `GlitchPipe-<tag>.build.txt`:** `build.ps1 -Version` writes `artifacts\publish\build.txt` with `ci\build-record.ps1` right after the publish,
+  from the publish's own list of parts (`obj\…\win-x64\Ssh.App.deps.json`, which is in the exe) and the files that say what SSH.NET and the terminal control were built from. Both ways to
+  publish attach it when it names the SHA-256 of the exe they publish. When it cannot be made or attached, the release goes on without it and the log has a warning. Releases are
+  public: every value is checked for its form, so no machine's name, user's name or path gets in.
+- **The old name, `Ssh.App-<tag>.exe`,** is there for copies up to 261226.2, which look for no other (PLAN.md Updates). It is attached last, so
+  a release that has it and its `.sha256` is whole: `check_whole` in `gate.sh`, `glitchpipe-signer.py` and `sign-release.ps1` go by that. Once
+  no copy that old is left to update it can go, from these places together: `gate.sh`, `publish-release.ps1`, the line at the end of `page` in
+  `release-notes.sh`, `glitchpipe-signer.py` and `sign-release.ps1`, each of which then goes by the new name; the app's second look
+  (`UpdateCheck.Choose`) one release later or never.
 - **Unattended signing:** the Pi at SIGNER_HOST signs new releases itself:
   `tools\release-signing\pi-signer\` (installed with its `install.sh` as root)
   puts `glitchpipe-signer.py` in `/opt/glitchpipe-signer/`, run as the system
@@ -417,8 +426,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   makes the release, so that the hourly check can sign one whose run was cut, and again when the files are up. The Pi's
   host key is pinned in the runner's `known_hosts` (from `SIGNER_HOSTKEY`
   in `infra.env`). It signs each `YYMMDD.N` release not older than
-  `/var/lib/glitchpipe-signer/min-tag` that has the exe and its `.sha256` but
-  no `.sig`, when the exe is the file CI told it of; a release CI has not told it of stays unsigned, whatever
+  `/var/lib/glitchpipe-signer/min-tag` that is whole, each of its two exes that has
+  no `.sig` yet, when that exe is the file CI told it of; a release CI has not told it of stays unsigned, whatever
   stands on its page. When CI could not reach it (six tries in two minutes), the run's log has a warning with the line to run on the CI box
   as `runner`. What it was told and what it signed is in `releases.json` beside the key: **a tag is signed for one
   exe only.** A signed release that must change gets a new number. It refuses a key
@@ -587,7 +596,7 @@ when it reaches a release, look at each of these first.
 | A left press captures the mouse; a mark ends at the view's edge | `HwndTerminalWndProc`, `_MoveSelection` | yes |
 | A drag ends at the nearest edge of a cell, also where a program has the mouse (Windows Terminal does not then), and always takes the letter it began on along (Windows Terminal leaves it out in a drag down and to the left) | `_MoveSelection`, `Terminal::FkshhDragSelection` | look: it is `ControlInteractivity`'s |
 | A click counts from the last press, by the message's time | `_StartSelection` | yes, by the time it is handled |
-| OSC 52: the window's thread copies, without the terminal's lock (`WM_FKSHH_COPY`) | `Initialize`, `_fkshhCopyWaitingText` | by a callback |
+| OSC 52: the window's thread copies, without the terminal's lock (`WM_FKSHH_COPY`; the app sees that message in `SessionView.TerminalMessageHook` and says it) | `Initialize`, `_fkshhCopyWaitingText` | by a callback |
 | Drawing that failed starts again: in software, then when shown or focused (`WM_FKSHH_RENDER_FAILED`) | `_fkshhRenderFailed`, `_fkshhResumePainting` | in software only |
 | Input methods get the cursor's place on the screen | `TsfDataProvider::GetCursorPosition` | yes |
 | The write callback has a length, so a NUL gets through | `_WriteTextToConnection`, `TerminalContainer.OnWrite` | yes |
@@ -871,7 +880,7 @@ Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_FAVOURITES`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
 `SSH_RDP_KNOWN_HOSTS`, `SSH_FILES_HOME`, `SSH_PUTTY_SESSIONS`,
-`SSH_SECURECRT_CONFIG`, `SSH_WINDOWS_THEME`, `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
+`SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS`, `SSH_WINDOWS_THEME`, `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
 (Credential Manager entries are stored as `ssh-test-<folder>:` and deleted
 when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
 pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file
@@ -1058,7 +1067,7 @@ code can already read or replace those files.
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>`. Such a copy checks for updates by itself only with `SSH_UPDATE_URL` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
-| `SSH_PUTTY_SESSIONS`, `SSH_SECURECRT_CONFIG` | where the PuTTY and SecureCRT imports read from |
+| `SSH_PUTTY_SESSIONS`, `SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS` | where the PuTTY, KiTTY, SecureCRT and WinSCP imports read from: a key under `HKCU`, a folder for SecureCRT, a key or an ini file's full path for WinSCP |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
 | `SSH_FIXTURE_PROXY=<port>` | sends every fixture script to a localhost proxy that runs it in WSL; a harness workaround for the same problem |
@@ -1425,7 +1434,7 @@ again, and push it with `--force` (which starts a new run). The run that was goi
 with `tag <tag> moved since this run started`, or cancel it.
 
 The pushed tag's one run gates the tag and, if green, creates the release with
-the text and `Ssh.App-<tag>.exe` attached. To retry a release whose run failed (a flaky
+the text and the exe attached. To retry a release whose run failed (a flaky
 test), Run workflow with the tag as `ref` and **publish** ticked: it gates the
 tag again and publishes if green. An existing release is never overwritten. One
 whose upload failed stands there without its exe or `.sha256`, and the retry says
@@ -1527,7 +1536,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    console log, key traces, screenshots) is the run's artifact; when Forgejo
    cannot store it, a gate goes on without it.
 6. `publish` (only when asked) copies the exe back, checks it against its SHA-256 on the VM and that the tag has not moved, creates the release with
-   the exe and its `.sha256` using the repository secret `RELEASE_TOKEN`, and
+   the exe and its `.sha256` under both names, and its build record, using the repository secret `RELEASE_TOKEN`, and
    tells the signer the tag and that SHA-256. The token stays on the
    container and never reaches the VM. The fixture's scripts run on the same
    container as root, though, so whoever may have a branch run there is trusted with it.
@@ -1544,7 +1553,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 - `ci/vm-bootstrap.ps1` → `<home>\gate.ps1` on the VM, `ci/infra.ps1` → `<home>\infra.ps1` (it reads that one, not the checkout's, which is still
   the last run's): `.\ci\focus.ps1 -Install`. `gate.sh` and `gate.ps1` go together: `publish` stops when the VM does not name the id it built.
 - **When several of them change, in this order:** the VM (`.\ci\focus.ps1 -Install`), the CI box, then the signing Pi. A new Pi with an old `gate.sh` is
-  the one mix that fails quietly: the run is green and the release stays unsigned.
+  the one mix that fails quietly: the run is green and the release stays unsigned. A Pi from before the two names signs `Ssh.App-<tag>.exe` only: every copy of the
+  app still updates, but `GlitchPipe-<tag>.exe` has no `.sig` for README's check until `install.sh` is run on the Pi; its next hourly run then adds it.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
 - **A forgotten install shows in the nightly:** a warning names each installed script,
