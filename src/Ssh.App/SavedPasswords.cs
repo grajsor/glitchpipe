@@ -328,15 +328,22 @@ public static class SavedPasswords
     /// <summary>Removes <paramref name="target"/>'s password unless a remaining password session still uses it.</summary>
     public static void ForgetUnused(string target, IReadOnlyList<SavedSession> remaining)
     {
-        ArgumentNullException.ThrowIfNull(remaining);
-
-        // The host first: with 2,000 sessions making every name takes a while.
-        if (!remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
-                                      target.Contains(session.Host, StringComparison.OrdinalIgnoreCase) &&
-                                      Same(CredentialTargetOf(session, remaining), target)))
+        if (!IsUsed(target, remaining))
         {
             Delete(target);
         }
+    }
+
+    /// <summary>Whether a password session in <paramref name="remaining"/> uses <paramref name="target"/>'s password.</summary>
+    public static bool IsUsed(string target, IReadOnlyList<SavedSession> remaining)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(remaining);
+
+        // The host first: with 2,000 sessions making every name takes a while.
+        return remaining.Any(session => session.Auth == SavedSessionAuth.Password &&
+                                        target.Contains(session.Host, StringComparison.OrdinalIgnoreCase) &&
+                                        Same(CredentialTargetOf(session, remaining), target));
     }
 
     /// <summary>
