@@ -187,6 +187,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private Brush _badgeBrush = Brushes.Gray;
     private bool _hasBadge;
     private bool _hasActivity;
+    private bool _serverSilent;
     private bool _hasBell;
     private bool _showsQuestionMark;
     private string _pillQuestion = string.Empty;
@@ -316,6 +317,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>When this tab's connection was made (<see cref="Stopwatch"/>): one that is soon lost again goes on with the count above.</summary>
     private long _connectedAt;
     private bool _awaitingReconnect;
+
+    /// <summary>It ended because the give-up time was over, for no other reason: it tries again when the network is back.</summary>
+    private bool _gaveUp;
     private TypedSecretKind _typedSecret;
 
     /// <summary>Why a shell ended that the running connect had just opened; null when none did.</summary>
@@ -1779,7 +1783,22 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
-    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsShown && !ShowsAsksMark;
+    public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsShown && !ShowsAsksMark && !ServerSilent;
+
+    /// <summary>The tab's server has not answered for a while: the activity mark is a Warn "?" until it does (PLAN.md 7).</summary>
+    public bool ServerSilent
+    {
+        get => _serverSilent;
+        private set
+        {
+            if (Set(ref _serverSilent, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsBellMark)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsActivityMarkNow)));
+            }
+        }
+    }
 
     /// <summary>The tab asks: a Warn "!" in the mark's slot, over the other marks, and no badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _stateWord == "asks";
@@ -1936,7 +1955,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         private set => Set(ref _showsQuestionMark, value);
     }
 
-    /// <summary>The pill's UI Automation status (PLAN.md 7): on/shown/off, a state word, then new output.</summary>
+    /// <summary>The pill's UI Automation status (PLAN.md 7): on/shown/off, a state word, then the mark.</summary>
     public string PillStatus
     {
         get
@@ -1947,7 +1966,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 status += $" · {_stateWord}";
             }
 
-            if (!IsShown && HasBell)
+            if (ServerSilent)
+            {
+                status += " · no answer";
+            }
+            else if (!IsShown && HasBell)
             {
                 status += " · bell";
             }
@@ -11158,6 +11181,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer?.Stop();
         _retryTimer = null; // the attempt that just connected left it: a tab that waits for r has none
         _awaitingReconnect = true;
+        _gaveUp = false;
         _connectFromForm = false;
         if (Stopwatch.GetElapsedTime(_connectedAt) >= ReconnectSchedule.LastingConnection)
         {
@@ -11183,6 +11207,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // It did reconnect, and lost it again.
             ShowNotice($"\r\n[connection lost: {reason} · given up after {Describe(_retryGiveUp)} · press r to retry]\r\n");
             ShowEnded(reason, "closed", BadBrush);
+            _gaveUp = true;
             return;
         }
 
@@ -11231,6 +11256,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _retryAttempt++;
+        _gaveUp = false;
         _retryFailure = null;
         _attemptAsked = false;
         _connectFromForm = false; // r and the timer: what is missing is asked for in the terminal
@@ -11309,7 +11335,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush);
-            return; // waits for r
+            _gaveUp = true;
+            return; // waits for r, or the network
         }
 
         TimeSpan next = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
@@ -11330,6 +11357,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer?.Stop();
         _retryTimer = null;
         _awaitingReconnect = false;
+        _gaveUp = false;
     }
 
     /// <summary>Escape and Stop while the tab waits for its next attempt: it ends, and r and Reconnect still work.</summary>
@@ -11365,14 +11393,34 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             }
             else if (text is "r" or "R")
             {
-                _retryTimer?.Stop();
-                _retrySpent = TimeSpan.Zero;
-                ReadRetrySettings();
-                _retryAttempt = 0;
-                _bridge.Show(IsLocal ? "[restarting]\r\n" : "[reconnecting]\r\n");
-                await RetryAsync();
+                await RetryAnewAsync(IsLocal ? "restarting" : "reconnecting");
             }
         });
+    }
+
+    /// <summary>Tries now, with the schedule and the give-up time from their start.</summary>
+    private async Task RetryAnewAsync(string says)
+    {
+        _retryTimer?.Stop();
+        _retrySpent = TimeSpan.Zero;
+        ReadRetrySettings();
+        _retryAttempt = 0;
+        _bridge.Show($"[{says}]\r\n");
+        await RetryAsync();
+    }
+
+    /// <summary>
+    /// The network is back or the PC has woken (<paramref name="why"/>): a tab that waits for its next attempt, or gave up
+    /// after the give-up time, does what <c>r</c> does. No other does, nor one whose form is open (PLAN.md 3.7).
+    /// </summary>
+    internal async void ReconnectByItself(string why)
+    {
+        bool waits = _retryTimer is { IsEnabled: true };
+        if ((waits || _gaveUp) && !_connecting && !IsConnected && !IsFormShown && !FormIsRdp &&
+            AppSettings.Current.ReconnectAutomatically)
+        {
+            await RetryAnewAsync(waits ? "reconnecting" : $"{why} · reconnecting");
+        }
     }
 
     /// <summary>Whether this tab is writing a log now (PLAN.md 5).</summary>
@@ -11999,6 +12047,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private const int LatencyEverySeconds = 5;
     private const int PingTimeoutMilliseconds = 4000;
+
+    /// <summary>From here on a late answer is no figure any more: the line and the tab's mark say that none comes.</summary>
+    private static readonly TimeSpan SilentFrom = TimeSpan.FromSeconds(10);
     private int _latencyTicks;
     private long _pingSentAt;
     private TimeSpan? _pingLast;
@@ -12031,6 +12082,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _pingLast = null;
         _pingLost = false;
         _rdpReported = null;
+        ServerSilent = false;
         SetLatency(string.Empty, string.Empty);
     }
 
@@ -12094,9 +12146,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Shows the figure, or hides it when there is none.</summary>
-    private void SetLatency(string text, string help)
+    private void SetLatency(string text, string help, Brush? brush = null)
     {
         StatusLatency.Text = text;
+        StatusLatency.Foreground = brush ?? DimBrush;
         StatusLatency.ToolTip = help.Length > 0 ? help : null;
         AutomationProperties.SetHelpText(StatusLatency, help);
         StatusLatency.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -12104,8 +12157,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowLatency()
     {
+        ServerSilent = _session is { } own && own.NoAnswerFor >= SilentFrom; // a remote desktop's tab has no mark
         if ((_session ?? _rdpTunnel) is { RoundTrip: { } roundTrip, LowestRoundTrip: { } lowest } session)
         {
+            if (session.NoAnswerFor is var silent && silent >= SilentFrom)
+            {
+                string time = silent.TotalSeconds < 60 ? $"{(int)silent.TotalSeconds} s" : $"{(int)silent.TotalMinutes} min";
+                SetLatency($"no answer for {time}", $"lowest {LatencyFigure(lowest)}", WarnBrush);
+                return;
+            }
+
             string to = session.RoundTripTo;
             SetLatency(
                 to.Length > 0 ? $"latency · {LatencyFigure(roundTrip)} to {to}" : $"latency · {LatencyFigure(roundTrip)}",

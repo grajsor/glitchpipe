@@ -1067,7 +1067,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private async Task MonitorConnectionAsync(CancellationToken token)
     {
         long? received = null;
-        int silentLooks = 0;
         try
         {
             while (!token.IsCancellationRequested)
@@ -1079,7 +1078,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     return;
                 }
 
-                GiveUpWhenSilent(client, ref received, ref silentLooks);
+                GiveUpWhenSilent(client, ref received);
                 if (!client.IsConnected && !(_shellFailedAtOnce && _shellExited.IsSet && HasShell)) // the reader ends that one
                 {
                     if (_shell is { DataAvailable: true } || _delivering)
@@ -1099,6 +1098,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     private static readonly TimeSpan MonitorEvery = TimeSpan.FromMilliseconds(500);
+    private volatile int _silentLooks;
+
+    /// <summary>How long an answer has been due with nothing at all from the server; zero again with its next byte.</summary>
+    public TimeSpan NoAnswerFor => _silentLooks * MonitorEvery;
 
     /// <summary>
     /// A server that died behind a connection that stays up (a jump host's, a proxy's) is a loss: an answer has been
@@ -1106,7 +1109,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// (<see cref="MeasureRoundTrip"/>). Counted in the monitor's looks, not by the clock, which runs on while the
     /// PC sleeps; whichever tab on the connection sees it first ends it for all.
     /// </summary>
-    private void GiveUpWhenSilent(SshClient client, ref long? received, ref int silentLooks)
+    private void GiveUpWhenSilent(SshClient client, ref long? received)
     {
         if (_options.KeepAlive <= TimeSpan.Zero)
         {
@@ -1114,10 +1117,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         long? now = client.ReceivedWhileWaiting;
-        silentLooks = now is not null && now == received ? silentLooks + 1 : 0;
+        _silentLooks = now is not null && now == received ? _silentLooks + 1 : 0;
         received = now;
         TimeSpan limit = TimeSpan.FromSeconds(Math.Max(15, 3 * _options.KeepAlive.TotalSeconds));
-        if (silentLooks * MonitorEvery >= limit)
+        if (NoAnswerFor >= limit)
         {
             client.GiveUp(string.Create(CultureInfo.InvariantCulture, $"no answer from the server for {limit.TotalSeconds:0} s"));
         }

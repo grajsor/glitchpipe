@@ -153,7 +153,8 @@ public sealed partial class CopyQueue
             batchSeconds > 0 ? Math.Max(0, batchDone - (batch?.There ?? 0)) / batchSeconds : 0,
             route,
             batch?.ForEdit == true,
-            waits);
+            waits,
+            batch?.WentOn == true);
         if (_caller is { } caller)
         {
             caller.Post(_ => Progressed?.Invoke(progress), null);

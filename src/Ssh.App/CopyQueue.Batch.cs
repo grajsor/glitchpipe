@@ -258,6 +258,15 @@ public sealed partial class CopyQueue
         /// <inheritdoc cref="CopyReport.PartKept"/>
         public volatile bool PartKept;
 
+        /// <inheritdoc cref="CopyReport.Lost"/>
+        public bool Lost { get; set; }
+
+        /// <inheritdoc cref="CopyReport.WentOn"/>
+        public bool WentOn { get; init; }
+
+        /// <summary>The connection cut a file, and the next copy goes on further in it than this one did.</summary>
+        public volatile bool GotFurther;
+
         /// <inheritdoc cref="CopyReport.PermissionsRefused"/>
         public bool PermissionsRefused { get; set; }
 
@@ -413,7 +422,7 @@ public sealed partial class CopyQueue
         /// <summary>It has been taken from the queue; one that never was did not even begin.</summary>
         public volatile bool Began;
 
-        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, FoldersCopied = _foldersCopied, FoldersMoved = _foldersMoved, FoldersRenamed = _foldersRenamed, Fetched = Fetched, FetchedPermissions = FetchedPermissions, NothingDeleted = DeletesWait && _mayDelete != true, TimeNotKept = _timeNotKept, PartKept = PartKept, PermissionsRefused = PermissionsRefused, NotCome = _notCome.Count > 0 ? [new CopyAgain(_notCome, _options)] : [] };
+        public CopyReport Report() => new(Copied, Skipped.ToList(), Failed.ToList(), Stopped) { NeverBegan = !Began, Moved = Moved, Deleted = Deleted, Grew = Grew.ToList(), LeftOut = LeftOut, FoldersCopied = _foldersCopied, FoldersMoved = _foldersMoved, FoldersRenamed = _foldersRenamed, Fetched = Fetched, FetchedPermissions = FetchedPermissions, NothingDeleted = DeletesWait && _mayDelete != true, TimeNotKept = _timeNotKept, PartKept = PartKept, PermissionsRefused = PermissionsRefused, Lost = Lost, WentOn = WentOn, GotOn = GotFurther || Copied + Moved > 0, NotCome = _notCome.Count > 0 ? [new CopyAgain(_notCome, _options)] : [] };
     }
 
     /// <summary>A batch's skipped, failed or grown names, added to from several tasks at once.</summary>
@@ -516,6 +525,12 @@ public sealed partial class CopyQueue
 
         public bool PartKept { get; set; }
 
+        public bool Lost { get; set; }
+
+        public bool WentOn { get; set; }
+
+        public bool GotOn { get; set; }
+
         public List<CopyProblem> Skipped { get; } = [];
 
         public List<CopyProblem> Failed { get; } = [];
@@ -538,12 +553,15 @@ public sealed partial class CopyQueue
             NothingDeleted |= report.NothingDeleted;
             TimeNotKept |= report.TimeNotKept;
             PartKept |= report.PartKept;
+            Lost |= report.Lost;
+            WentOn |= report.WentOn;
+            GotOn |= report.GotOn;
             Skipped.AddRange(report.Skipped);
             Failed.AddRange(report.Failed);
             Grew.AddRange(report.Grew);
             NotCome.AddRange(report.NotCome);
         }
 
-        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, FoldersCopied = FoldersCopied, FoldersMoved = FoldersMoved, FoldersRenamed = FoldersRenamed, NothingDeleted = NothingDeleted, TimeNotKept = TimeNotKept, PartKept = PartKept, NotCome = NotCome, Nothing = _nothing };
+        public CopyReport ToReport() => new(Copied, Skipped, Failed, Stopped) { Moved = Moved, Deleted = Deleted, Grew = Grew, LeftOut = LeftOut, FoldersCopied = FoldersCopied, FoldersMoved = FoldersMoved, FoldersRenamed = FoldersRenamed, NothingDeleted = NothingDeleted, TimeNotKept = TimeNotKept, PartKept = PartKept, Lost = Lost, WentOn = WentOn, GotOn = GotOn, NotCome = NotCome, Nothing = _nothing };
     }
 }
