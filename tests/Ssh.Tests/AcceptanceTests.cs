@@ -6100,6 +6100,7 @@ public sealed partial class AcceptanceTests
             (IntPtr menu2, _, _) = await TabMenuAsync(app);
             AppDriver.Click(await app.WaitMenuItemAsync("Select All", Short));
             await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu2), Short, "the menu closes after Select All");
+            await AppDriver.WaitAsync(() => app.FocusedHwnd() == page.Hwnd, Short, "the terminal has the keyboard again");
             await app.ChordAsync(0x43, ctrl: true, shift: true);
             string copied = await WaitCopiedAsync("ssh-select-all-sentinel", "the Select All copy");
             string all = copied.TrimEnd();
