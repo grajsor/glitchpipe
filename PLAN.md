@@ -4611,7 +4611,7 @@ file held at the start, and the result line says `<name> grew during the copy`
 name each). Any other difference fails the copy as `it changed during the copy`
 and its part file is removed. A copied file of
 1 MiB or less, with no part file here, takes its start from the listing it was
-chosen from, one request a file less; when its end differs from that listing (an
+chosen from, one request a file less (and an OpenSSH server is asked for its size and time at the end right behind the close, with no wait between them); when its end differs from that listing (an
 old listing, or a change during the copy), its part is removed and it is copied
 once more with the server's size and time taken at the start, and only that copy
 can fail as `it changed during the copy`. A move to this PC is checked the same way
