@@ -36,7 +36,7 @@ was only closing or the test had made its last check: after every test the
 exit code of an app that ended by itself (0 is the right one) and its new
 `crash-*.txt` files are looked at. A `fault-*.txt` is printed only.
 
-The whole suite is 1,162 tests (957 unit and live, 188 acceptance, 17 Windows
+The whole suite is 1,156 tests (951 unit and live, 188 acceptance, 17 Windows
 RDP); `-Full` runs the 188 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
