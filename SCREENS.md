@@ -46,13 +46,13 @@ a card is a popup of its own).
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | a button's fill, a hovered caption button, the brand button while the drawer is open |
 | `BtnHover` | a hovered button or pill close, a folder toggle under the pointer |
-| `BtnDown` | a pressed button, a pressed pill close, the find bar's case toggle while on |
+| `BtnDown` | a pressed button, a pressed pill close, the find bar's toggles while on and its arrow of the direction Enter goes on in |
 | `BtnLine` | button borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
 | `Bar` | a folder's header in the drawer, a section card's head in Settings |
 | `Ok` | success text, the quiet activity checkmark, the version row's `click to update` link |
-| `Warn` | warnings, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
+| `Warn` | warnings, the finds' marks at the viewer's scroll bar, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
 
 `AccCore`, `OnFill`, `FieldLine`, `HotBg`, `SelFg`, `TextSel`, `Thumb`,
@@ -224,7 +224,8 @@ dialog's `×`, and the question card's answers.
 `StatusReconnect`, `StatusEditSession`, `Cancel` (the busy line's).
 
 **`BarField`** is the status line's `TextBox`; **`Toggle.Bar`** is the find
-bar's case toggle.
+bar's `Aa` and `^$`; **`Button.BarOn`** is `Button.Bar` with a checked `Toggle.Bar`'s look, for the
+find bar's arrow of the direction Enter goes on in.
 
 **Brand button** (`BrandButton`) — the app's icon in the header's corner. 32
 high and centred in the header; transparent, padding `5,3`, margin right 2,
@@ -1057,10 +1058,11 @@ Its other states share the row:
   for them, and for an open find bar, `Edit Session…` goes first, then `Reconnect`.
 - **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`; `waiting · 8 other tabs
   are logging in to …` while the login waits for its turn (PLAN.md 3.6).
-- **Find bar:** a 220 px `BarField` (down to 80 in a narrow tab), the `Aa` match-case toggle 4 px after it
+- **Find bar:** a 220 px `BarField` (down to 80 in a narrow tab, and less in the narrowest, where the count has gone), the `Aa` match-case toggle 4 px after it
   (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
-  `BtnDown` fill), `↑`/`↓`, a `Dim` count (`1 of 3`) or `Bad` `no match`, and
-  `×`; the status text is hidden while it is open, and what a copy or a paste could not
+  `BtnDown` fill), the `^$` pattern toggle, `↑`/`↓` (the one Enter goes on with looks checked:
+  `Button.BarOn`), a `Dim` count (`1 of 3`) or `Bad` `no match`, `invalid` or `too slow`, and
+  `×`; each row with a match has a 6 × 2 px mark in the terminal's own yellow over the right third of the terminal's scroll bar; the status text is hidden while it is open, and what a copy or a paste could not
   do, or `clipboard set by the server`, stands at the right of the row for its five seconds, in `Warn` on `Bg`, over the bar in a narrow tab.
 - **Ended RDP tab:** also a card in the middle of the tab, at most 480 wide,
   padded 16: a 15 px title, the cause, a `Dim` detail, then `Reconnect` and

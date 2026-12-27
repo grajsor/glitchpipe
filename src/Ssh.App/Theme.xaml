@@ -885,7 +885,13 @@
         <Setter Property="FontSize" Value="11" />
     </Style>
 
-    <!-- The find bar's case toggle: Button.Bar's look, and checked takes the
+    <!-- The find bar's arrow of the direction Enter goes on in: Toggle.Bar's look while checked. -->
+    <Style x:Key="Button.BarOn" TargetType="Button" BasedOn="{StaticResource Button.Bar}">
+        <Setter Property="Background" Value="{StaticResource BtnDown}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Acc}" />
+    </Style>
+
+    <!-- The find bar's case and pattern toggles: Button.Bar's look, and checked takes the
          accent border with the pressed background (SCREENS.md 7.9). -->
     <Style x:Key="Toggle.Bar" TargetType="ToggleButton">
         <Setter Property="Background" Value="{StaticResource BtnBg}" />

@@ -16,8 +16,22 @@ index 4b95aa1..7593274 100644
  {
  #pragma warning(push)
  #pragma warning(disable : 26462) // The value pointed to by '...' is assigned only once, mark it as a pointer to const (con.4).
+diff --git a/src/buffer/out/search.cpp b/src/buffer/out/search.cpp
+index 75143f0..dd7d3b6 100644
+--- a/src/buffer/out/search.cpp
++++ b/src/buffer/out/search.cpp
+@@ -25,7 +25,8 @@
+     _flags = flags;
+     _lastMutationId = textBuffer.GetLastMutationId();
+ 
+-    auto result = textBuffer.SearchText(needle, _flags);
++    // fkshh: a pattern has a search of its own
++    auto result = WI_IsFlagSet(_flags, SearchFlag::RegularExpression) ? textBuffer.FkshhSearchPattern(needle, _flags, _tooSlow) : textBuffer.SearchText(needle, _flags);
+     _ok = result.has_value();
+     _results = std::move(result).value_or(std::vector<til::point_span>{});
+     _index = reverse ? gsl::narrow_cast<ptrdiff_t>(_results.size()) - 1 : 0;
 diff --git a/src/buffer/out/search.h b/src/buffer/out/search.h
-index 304de1a..879523e 100644
+index 304de1a..104b134 100644
 --- a/src/buffer/out/search.h
 +++ b/src/buffer/out/search.h
 @@ -36,6 +36,7 @@
@@ -28,8 +42,24 @@ index 304de1a..879523e 100644
      void Reset(Microsoft::Console::Render::IRenderData& renderData, const std::wstring_view& needle, SearchFlag flags, bool reverse);
  
      void MoveToPoint(til::point anchor) noexcept;
+@@ -49,6 +50,7 @@
+     std::vector<til::point_span>&& ExtractResults() noexcept;
+     ptrdiff_t CurrentMatch() const noexcept;
+     bool IsOk() const noexcept;
++    bool IsTooSlow() const noexcept { return _tooSlow; } // fkshh: why a pattern is not ok
+ 
+ private:
+     // _renderData is a pointer so that Search() is constexpr default constructable.
+@@ -58,6 +60,7 @@
+     uint64_t _lastMutationId = 0;
+ 
+     bool _ok{ false };
++    bool _tooSlow{ false }; // fkshh
+     std::vector<til::point_span> _results;
+     ptrdiff_t _index = 0;
+     ptrdiff_t _step = 0;
 diff --git a/src/buffer/out/textBuffer.cpp b/src/buffer/out/textBuffer.cpp
-index bb36c1f..bf2bcc1 100644
+index bb36c1f..740b31c 100644
 --- a/src/buffer/out/textBuffer.cpp
 +++ b/src/buffer/out/textBuffer.cpp
 @@ -1007,11 +1007,38 @@
@@ -143,8 +173,98 @@ index bb36c1f..bf2bcc1 100644
      _currentHyperlinkId = other._currentHyperlinkId;
  }
  
+@@ -3377,6 +3427,89 @@
+     return results;
+ }
+ 
++// fkshh: SearchText for a regular expression. The text is copied first: a line ends where its text does, not at the
++// edge of the screen, or $ would find nothing, and ICU reads one piece faster. A match without a letter is none.
++// nullopt: the pattern is none, or (tooSlow) the search was given up, as the terminal is locked while it runs.
++std::optional<std::vector<til::point_span>> TextBuffer::FkshhSearchPattern(const std::wstring_view& needle, SearchFlag flags, bool& tooSlow) const
++{
++    tooSlow = false;
++    std::vector<til::point_span> results;
++    if (allWhitespace(needle))
++    {
++        return results;
++    }
++
++    uint32_t icuFlags{ UREGEX_MULTILINE };
++    WI_SetFlagIf(icuFlags, UREGEX_CASE_INSENSITIVE, WI_IsFlagSet(flags, SearchFlag::CaseInsensitive));
++    // .*x is tried from every letter of a line without x. From a line's begin and the last match's end it finds the same.
++    std::wstring pattern{ needle };
++    if (needle.starts_with(L".*") && (needle.size() == 2 || std::wstring_view{ L"?+*{" }.find(needle[2]) == std::wstring_view::npos))
++    {
++        pattern.insert(0, L"(?:^|\\G)");
++    }
++
++    UErrorCode status = U_ZERO_ERROR;
++    const auto re = til::ICU::CreateRegex(pattern, icuFlags, &status);
++    if (status > U_ZERO_ERROR)
++    {
++        return std::nullopt;
++    }
++
++    const uint64_t due = GetTickCount64() + 500;
++    const auto rowCount = CommittedRowCount();
++    std::wstring text;
++    std::vector<int64_t> rowStarts; // where each row begins in it
++    for (til::CoordType y = 0; y < rowCount; ++y)
++    {
++        const auto& row = GetRowByOffset(y);
++        const auto rowText = row.GetText();
++        rowStarts.push_back(text.size());
++        if (row.WasWrapForced())
++        {
++            text.append(rowText);
++        }
++        else
++        {
++            text.append(rowText.substr(0, rowText.find_last_not_of(L' ') + 1));
++            text.push_back(L'\n');
++        }
++    }
++
++    // ICU asks at every place it tries a match, and while it tries a long one.
++    const auto inTime = [](const void* limit, auto) -> UBool { return GetTickCount64() < *static_cast<const uint64_t*>(limit); };
++#pragma warning(suppress : 26490) // Don't use reinterpret_cast (type.1).
++    uregex_setText(re.get(), reinterpret_cast<const char16_t*>(text.data()), gsl::narrow<int32_t>(text.size()), &status);
++    uregex_setFindProgressCallback(re.get(), inTime, &due, &status);
++    uregex_setMatchCallback(re.get(), inTime, &due, &status);
++
++    til::CoordType y = 0; // the matches come in the text's order
++    const auto pointAt = [&](const int64_t index) {
++        while (y + 1 < rowCount && til::at(rowStarts, y + 1) <= index)
++        {
++            ++y;
++        }
++        return til::point{ GetRowByOffset(y).GetLeadingColumnAtCharOffset(gsl::narrow_cast<ptrdiff_t>(index - til::at(rowStarts, y))), y };
++    };
++
++    while (uregex_findNext(re.get(), &status) && GetTickCount64() < due)
++    {
++        const auto begin = uregex_start64(re.get(), 0, &status);
++        const auto end = uregex_end64(re.get(), 0, &status);
++        if (std::wstring_view{ text }.substr(gsl::narrow_cast<size_t>(begin), gsl::narrow_cast<size_t>(end - begin)).find_first_not_of(L'\n') != std::wstring_view::npos)
++        {
++            const auto start = pointAt(begin);
++            results.emplace_back(start, pointAt(end));
++        }
++    }
++
++    tooSlow = status > U_ZERO_ERROR || GetTickCount64() >= due;
++    if (tooSlow)
++    {
++        return std::nullopt;
++    }
++    return results;
++}
++
+ // Collect up all the rows that were marked, and the data marked on that row.
+ // This is what should be used for hot paths, like updating the scrollbar.
+ std::vector<ScrollMark> TextBuffer::GetMarkRows() const
 diff --git a/src/buffer/out/textBuffer.hpp b/src/buffer/out/textBuffer.hpp
-index be6ee82..d2c80fd 100644
+index be6ee82..28de6f6 100644
 --- a/src/buffer/out/textBuffer.hpp
 +++ b/src/buffer/out/textBuffer.hpp
 @@ -49,6 +49,8 @@
@@ -173,7 +293,15 @@ index be6ee82..d2c80fd 100644
      std::wstring GetCustomIdFromId(uint16_t id) const;
      void CopyHyperlinkMaps(const TextBuffer& OtherBuffer);
  
-@@ -335,6 +340,7 @@
+@@ -300,6 +305,7 @@
+ 
+     std::optional<std::vector<til::point_span>> SearchText(const std::wstring_view& needle, SearchFlag flags) const;
+     std::optional<std::vector<til::point_span>> SearchText(const std::wstring_view& needle, SearchFlag flags, til::CoordType rowBeg, til::CoordType rowEnd) const;
++    std::optional<std::vector<til::point_span>> FkshhSearchPattern(const std::wstring_view& needle, SearchFlag flags, bool& tooSlow) const; // fkshh
+ 
+     // Mark handling
+     std::vector<ScrollMark> GetMarkRows() const;
+@@ -335,6 +341,7 @@
      til::point _GetWordEndForAccessibility(const til::point target, const std::wstring_view wordDelimiters, const til::point limit) const;
      til::point _GetWordEndForSelection(const til::point target, const std::wstring_view wordDelimiters) const;
      void _PruneHyperlinks();
@@ -181,7 +309,7 @@ index be6ee82..d2c80fd 100644
  
      std::wstring _commandForRow(const til::CoordType rowOffset, const til::CoordType bottomInclusive, const bool clipAtCursor = false) const;
      MarkExtents _scrollMarkExtentForRow(const til::CoordType rowOffset, const til::CoordType bottomInclusive) const;
-@@ -350,6 +356,8 @@
+@@ -350,6 +357,8 @@
  
      std::unordered_map<uint16_t, std::wstring> _hyperlinkMap;
      std::unordered_map<std::wstring, uint16_t> _hyperlinkCustomIdMap;
@@ -191,7 +319,7 @@ index be6ee82..d2c80fd 100644
  
      // This block describes the state of the underlying virtual memory buffer that holds all ROWs, text and attributes.
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.cpp b/src/cascadia/TerminalControl/HwndTerminal.cpp
-index 2b32d77..52912f3 100644
+index 2b32d77..9e75a9f 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.cpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.cpp
 @@ -19,6 +19,10 @@
@@ -402,7 +530,7 @@ index 2b32d77..52912f3 100644
      this->_renderer->TriggerSelection();
  
      return S_OK;
-@@ -729,6 +800,428 @@
+@@ -729,6 +800,466 @@
      return false;
  }
  
@@ -482,8 +610,9 @@ index 2b32d77..52912f3 100644
 +// highlights every match, focuses the current one and scrolls it into view.
 +// total/current are 0 when nothing matches; current is zero-based. Without
 +// scroll the view stays, and so does the current match if its text is still
-+// there: for a search made again because the text changed.
-+HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll)
++// there: for a search made again because the text changed. With regex the text is
++// a pattern: S_FALSE when it is none, ERROR_TIMEOUT when it takes too long.
++HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool regex, bool execute, int* total, int* current, bool scroll)
 +try
 +{
 +    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
@@ -498,6 +627,7 @@ index 2b32d77..52912f3 100644
 +    auto& searcher = publicTerminal->_fkshhSearch;
 +    SearchFlag flags{};
 +    WI_SetFlagIf(flags, SearchFlag::CaseInsensitive, !caseSensitive);
++    WI_SetFlagIf(flags, SearchFlag::RegularExpression, regex);
 +    const std::wstring_view needle{ text };
 +    // The terminal's highlights move with the text, the searcher's results do not; a resize clears the terminal's only.
 +    using ::Microsoft::Terminal::Core::Terminal;
@@ -565,6 +695,42 @@ index 2b32d77..52912f3 100644
 +    {
 +        *total = gsl::narrow<int>(searcher.Results().size());
 +        *current = gsl::narrow<int>(index);
++    }
++
++    if (regex && !searcher.IsOk())
++    {
++        return searcher.IsTooSlow() ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : S_FALSE;
++    }
++    return S_OK;
++}
++CATCH_RETURN()
++
++// fkshh: the rows the matches begin in, each once, for the marks on the scroll bar:
++// 0 is the oldest row of the history. count is how many there are, also when they
++// are more than capacity, which is what rows has room for.
++HRESULT _stdcall FkshhGetSearchRows(void* terminal, int* rows, int capacity, int* count)
++try
++{
++    const auto publicTerminal = static_cast<HwndTerminal*>(terminal);
++    if (!publicTerminal || !publicTerminal->_terminal || (!rows && capacity > 0) || !count)
++    {
++        return E_INVALIDARG;
++    }
++
++    *count = 0;
++    const auto lock = publicTerminal->_terminal->LockForWriting();
++    auto last = -1;
++    for (const auto& match : publicTerminal->_terminal->GetSearchHighlights())
++    {
++        if (match.start.y != last)
++        {
++            last = match.start.y;
++            if (*count < capacity)
++            {
++                rows[*count] = last;
++            }
++            ++*count;
++        }
 +    }
 +
 +    return S_OK;
@@ -831,7 +997,7 @@ index 2b32d77..52912f3 100644
  // Returns the selected text in the terminal.
  const wchar_t* _stdcall TerminalGetSelection(void* terminal)
  try
-@@ -788,12 +1281,62 @@
+@@ -788,12 +1319,62 @@
      return flags;
  }
  
@@ -897,7 +1063,7 @@ index 2b32d77..52912f3 100644
  }
  
  bool HwndTerminal::_SendMouseEvent(UINT uMsg, WPARAM wParam, LPARAM lParam) noexcept
-@@ -851,6 +1394,9 @@
+@@ -851,6 +1432,9 @@
          return;
      }
  
@@ -907,7 +1073,7 @@ index 2b32d77..52912f3 100644
      auto modifiers = getControlKeyState();
      if (WI_IsFlagSet(flags, ENHANCED_KEY))
      {
-@@ -864,6 +1410,10 @@
+@@ -864,6 +1448,10 @@
      TerminalInput::OutputType out;
      {
          const auto lock = _terminal->LockForReading();
@@ -918,7 +1084,7 @@ index 2b32d77..52912f3 100644
          out = _terminal->SendKeyEvent(vkey, scanCode, modifiers, keyDown);
      }
      if (out)
-@@ -885,6 +1435,11 @@
+@@ -885,6 +1473,11 @@
      {
          const auto lock = _terminal->LockForWriting();
  
@@ -930,7 +1096,7 @@ index 2b32d77..52912f3 100644
          if (_terminal->IsSelectionActive())
          {
              _ClearSelection();
-@@ -952,6 +1507,14 @@
+@@ -952,6 +1545,14 @@
          const auto lock = publicTerminal->_terminal->LockForWriting();
  
          auto& renderSettings = publicTerminal->_terminal->GetRenderSettings();
@@ -945,7 +1111,7 @@ index 2b32d77..52912f3 100644
          renderSettings.SetColorTableEntry(TextColor::DEFAULT_FOREGROUND, theme.DefaultForeground);
          renderSettings.SetColorTableEntry(TextColor::DEFAULT_BACKGROUND, theme.DefaultBackground);
          renderSettings.SetColorTableEntry(TextColor::SELECTION_BACKGROUND, theme.DefaultSelectionBackground);
-@@ -968,6 +1531,22 @@
+@@ -968,6 +1569,22 @@
          renderSettings.SaveDefaultSettings();
  
          publicTerminal->_terminal->SetCursorStyle(static_cast<Microsoft::Console::VirtualTerminal::DispatchTypes::CursorStyle>(theme.CursorStyle));
@@ -968,7 +1134,7 @@ index 2b32d77..52912f3 100644
  
          publicTerminal->_desiredFont = { fontFamily, 0, DEFAULT_FONT_WEIGHT, static_cast<float>(fontSize), CP_UTF8 };
          publicTerminal->_desiredFont.SetEnableBuiltinGlyphs(true);
-@@ -1031,6 +1610,49 @@
+@@ -1031,6 +1648,49 @@
      {
          _WriteTextToConnection(*out);
      }
@@ -1019,7 +1185,7 @@ index 2b32d77..52912f3 100644
  
  // Routine Description:
 diff --git a/src/cascadia/TerminalControl/HwndTerminal.hpp b/src/cascadia/TerminalControl/HwndTerminal.hpp
-index 68ffc73..95701a3 100644
+index 68ffc73..ba9f5fc 100644
 --- a/src/cascadia/TerminalControl/HwndTerminal.hpp
 +++ b/src/cascadia/TerminalControl/HwndTerminal.hpp
 @@ -4,6 +4,7 @@
@@ -1030,7 +1196,7 @@ index 68ffc73..95701a3 100644
  #include "../../renderer/inc/FontInfoDesired.hpp"
  #include "../../types/IControlAccessibilityInfo.h"
  #include "../../tsf/Handle.h"
-@@ -54,10 +55,49 @@
+@@ -54,10 +55,50 @@
  __declspec(dllexport) bool _stdcall TerminalIsSelectionActive(void* terminal);
  __declspec(dllexport) void _stdcall DestroyTerminal(void* terminal);
  __declspec(dllexport) void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
@@ -1054,7 +1220,8 @@ index 68ffc73..95701a3 100644
 +// fkshh: find in the buffer (Windows Terminal's ControlCore::Search, without its
 +// select-on-close), select all, mark mode, and the link under a cell (an OSC 8
 +// link, or a detected URL once detection is on).
-+__declspec(dllexport) HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll);
++__declspec(dllexport) HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool regex, bool execute, int* total, int* current, bool scroll);
++__declspec(dllexport) HRESULT _stdcall FkshhGetSearchRows(void* terminal, int* rows, int capacity, int* count);
 +__declspec(dllexport) HRESULT _stdcall FkshhClearSearch(void* terminal);
 +__declspec(dllexport) HRESULT _stdcall FkshhSelectAll(void* terminal);
 +__declspec(dllexport) HRESULT _stdcall FkshhMarkText(void* terminal, bool on);
@@ -1081,7 +1248,7 @@ index 68ffc73..95701a3 100644
  };
  
  struct HwndTerminal : ::Microsoft::Console::Types::IControlAccessibilityInfo
-@@ -76,7 +116,7 @@
+@@ -76,7 +117,7 @@
      void SendOutput(std::wstring_view data);
      HRESULT Refresh(const til::size windowSize, _Out_ til::size* dimensions);
      void RegisterScrollCallback(std::function<void(int, int, int)> callback);
@@ -1090,7 +1257,7 @@ index 68ffc73..95701a3 100644
      ::Microsoft::Console::Render::IRenderData* GetRenderData() const noexcept;
      HWND GetHwnd() const noexcept;
  
-@@ -102,7 +142,7 @@
+@@ -102,7 +143,7 @@
      FontInfoDesired _desiredFont;
      FontInfo _actualFont;
      int _currentDpi;
@@ -1099,7 +1266,7 @@ index 68ffc73..95701a3 100644
      ::Microsoft::WRL::ComPtr<HwndTerminalAutomationPeer> _uiaProvider;
  
      std::unique_ptr<::Microsoft::Terminal::Core::Terminal> _terminal;
-@@ -123,6 +163,39 @@
+@@ -123,6 +164,39 @@
      TsfDataProvider _tsfDataProvider{ this };
      Microsoft::Console::TSF::Handle _tsfHandle;
  
@@ -1139,7 +1306,7 @@ index 68ffc73..95701a3 100644
      friend HRESULT _stdcall CreateTerminal(HWND parentHwnd, _Out_ void** hwnd, _Out_ void** terminal);
      friend HRESULT _stdcall TerminalTriggerResize(_In_ void* terminal, _In_ til::CoordType width, _In_ til::CoordType height, _Out_ til::size* dimensions);
      friend HRESULT _stdcall TerminalTriggerResizeWithDimension(_In_ void* terminal, _In_ til::size dimensions, _Out_ til::size* dimensionsInPixels);
-@@ -135,6 +208,30 @@
+@@ -135,6 +209,31 @@
      friend void _stdcall TerminalSendCharEvent(void* terminal, wchar_t ch, WORD scanCode, WORD flags);
      friend void _stdcall TerminalSetTheme(void* terminal, TerminalTheme theme, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
      friend void _stdcall TerminalSetFocused(void* terminal, bool focused);
@@ -1147,7 +1314,8 @@ index 68ffc73..95701a3 100644
 +    friend HRESULT _stdcall FkshhSetSnapOnInput(void* terminal, bool snap);
 +    friend const wchar_t* _stdcall FkshhGetSelection(void* terminal);
 +    friend void _stdcall FkshhSetFont(void* terminal, LPCWSTR fontFamily, til::CoordType fontSize, int newDpi);
-+    friend HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool execute, int* total, int* current, bool scroll);
++    friend HRESULT _stdcall FkshhSearch(void* terminal, LPCWSTR text, bool forward, bool caseSensitive, bool regex, bool execute, int* total, int* current, bool scroll);
++    friend HRESULT _stdcall FkshhGetSearchRows(void* terminal, int* rows, int capacity, int* count);
 +    friend HRESULT _stdcall FkshhClearSearch(void* terminal);
 +    friend HRESULT _stdcall FkshhSelectAll(void* terminal);
 +    friend HRESULT _stdcall FkshhMarkText(void* terminal, bool on);
@@ -1170,7 +1338,7 @@ index 68ffc73..95701a3 100644
  
      void _UpdateFont(int newDpi);
      void _WriteTextToConnection(const std::wstring_view text) noexcept;
-@@ -151,7 +248,7 @@
+@@ -151,7 +250,7 @@
  
      void _ClearSelection();
  
@@ -1180,10 +1348,10 @@ index 68ffc73..95701a3 100644
  
      void _SendKeyEvent(WORD vkey, WORD scanCode, WORD flags, bool keyDown) noexcept;
 diff --git a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-index 60ce76f..d207a92 100644
+index 60ce76f..9a74a2f 100644
 --- a/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
 +++ b/src/cascadia/TerminalControl/dll/Microsoft.Terminal.Control.def
-@@ -21,3 +21,22 @@
+@@ -21,3 +21,23 @@
    TerminalTriggerResize
    TerminalTriggerResizeWithDimension
    TerminalUserScroll
@@ -1194,6 +1362,7 @@ index 60ce76f..d207a92 100644
 +  FkshhGetKeywordScans
 +  FkshhGetKeywordSpans
 +  FkshhGetPatternScans
++  FkshhGetSearchRows
 +  FkshhGetSelection
 +  FkshhMarkKey
 +  FkshhMarkText
