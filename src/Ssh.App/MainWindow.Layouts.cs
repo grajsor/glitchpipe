@@ -231,7 +231,7 @@ public partial class MainWindow
             }
         }
 
-        IReadOnlyList<SavedLayout> saved = new SavedLayouts().TryRead() ?? [];
+        IReadOnlyList<SavedLayout> saved = new SavedLayouts().Read();
         if (saved.Count == 0)
         {
             layouts.Items.Add(new MenuItem { Header = "no saved layouts", Tag = "layout", IsEnabled = false });

@@ -1655,8 +1655,8 @@ combinations to the remote desktop itself while its tab is full screen (above).
   same server, whose certificate was renewed: it takes the old one's place in the
   file without a question, and the tab connects. The tab's own Cancel takes the
   question away and ends the attempt with `connect cancelled`; a tunnel that goes
-  meanwhile takes it away too. A pin file that exists but cannot be read asks
-  nothing: the tab ends `failed` with `rdp_known_hosts could not be read: …`,
+  meanwhile takes it away too. A pin file that exists but cannot be read, also after the
+  wait for another program (4.6), asks nothing: the tab ends `failed` with `rdp_known_hosts could not be read: …`,
   as an unreadable `known_hosts` refuses an SSH connect. Trust and Replace
   save the pin, and only then does the control connect with
   `AuthenticationLevel` 0, so Windows shows no warning. A certificate the app
@@ -1944,7 +1944,7 @@ the save's lock and only if that file loaded. A file that does not load offers
 `Use Backup` in the drawer when the backup loads: the bad file is kept as
 `sessions.json.bad` and the backup becomes the file, with no moment without one (one that may be moved but not read is moved); a file that can be read by then stays (`sessions.json can be read again`). A file that is gone while a backup with
 sessions in it, or one of a version that is not read, is there counts as one that does not load (`sessions.json is gone · its backup is still there`): it is never taken for an empty
-list, whose next two saves would replace the backup too. Nor is it while the backup itself is held. Who wants to begin anew deletes `sessions.json.bak` as well (README). Without saved sessions to show, the drawer opens with the reason, not the
+list, whose next two saves would replace the backup too. Nor is it while the backup itself is held. The same goes for a link whose file is away. Who wants to begin anew deletes `sessions.json.bak` as well (README). Without saved sessions to show, the drawer opens with the reason, not the
 connection form; the form says it as well, since its `Save` is off. A layout is not opened, and closes nothing, while its sessions cannot be read. While the file does not
 load, a save from the connection form, the drawer or Settings' Startup is
 refused: the form and the drawer say `sessions.json could not be read · fix it
@@ -2571,7 +2571,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `sessions`, `settings` is not an object, or a name is repeated. More than 2,000
   sessions or folder colours are refused as `the export file has more than 2,000
   sessions` (`folder colours`); a `settings` object whose JSON text is over
-  `AppSettings.MaxFileBytes` (256 KiB) with `the export file's settings are larger
+  `settings.json`'s 256 KiB with `the export file's settings are larger
   than settings.json can be`; more than `SavedLayouts.MaxLayouts` (50) layouts with `the export file
   has more than 50 layouts`. Settings names outside the listed parts'
   `AppSettings.NamesOf`, a folder colour that is empty or not
@@ -2952,10 +2952,24 @@ the same rules as saving, refusing a name another layout has) and `Delete`
 with `tabs`/`layout`/`keyboard` in `tabs.json`'s shape (3.6). At most 50
 layouts — a 51st save says `at most 50 layouts: delete one first` — and the
 file is capped at 256 KB. An unreadable or over-size file reads as no layouts
-and is kept as `layouts.json.bad` before the next save replaces it. A `null` layout is skipped, and its `tabs` and `layout` read as `tabs.json`'s
+and is kept as `layouts.json.bad` before the next save replaces it. While another program holds the file, the menu and the drawer
+do not wait for it and show no layouts. A `null` layout is skipped, and its `tabs` and `layout` read as `tabs.json`'s
 do. Writes go through `SafeFile`, as every other file does. Layouts change
 nothing else: startup sessions, `reopenTabs`, the crash reopen, `tabs.json`,
 the jump list and the command line are unaffected.
+
+### 4.6 The app's own files
+
+One class (`AppFile`) names every file the app keeps for itself and has the one way to read and write it. What stands in a file, and what a
+damaged one means, is told where the file is described.
+
+| Rule | |
+|---|---|
+| where | `%APPDATA%\ssh`; what belongs to this PC (updates, crash reports, copies of server files, the list of unsent edits) in `%LOCALAPPDATA%\ssh`. A test's `SSH_…` variable moves a file |
+| reading | a file that another program holds is waited for, up to a second (not again within ten seconds of a wait in vain), and is then an error; one that cannot be reached (a share that is away) is one at once. Neither is ever taken for an empty or a missing one, which a save would write over. A link that leads to nothing is an error too; for `sessions.json` it is a missing file (4.1) |
+| changing | read, changed and written under one lock per file, so that two copies of the app do not lose each other's change (`sessions.json` refuses instead, 4.1) |
+| writing | a new file beside the old one, then swapped: whole or not at all. Never larger than it can be read again |
+| damaged | what the user made by hand or by choice (settings, sessions, layouts, favourites) and the list of unsent edits (7.1) are kept as `<name>.bad` before they are written over; the other lists the app makes itself begin anew |
 
 ## 5. Settings
 
@@ -3127,8 +3141,8 @@ rule (a number outside its range) is that setting's default, and the rest of
 the file is kept (a `scrollbackLines` above the cap is the one exception: it
 loads as the cap, and nothing is said). A file that is not a JSON object, is
 over 256 KiB or cannot be opened means the defaults for every setting; a file
-that cannot be opened (another program holds it at logon) is first tried again
-for about 1 s at start (20 tries, 50 ms apart). Either way the start shows one
+that cannot be opened (another program holds it at logon) is first waited for
+(4.6). Either way the start shows one
 notice with `Open Folder`, at every start until a save from Settings rewrites
 the file (a file that could not be opened is never rewritten in that run), and
 copies the file to `settings.json.bad` beside it (replacing an older one): `settings.json: terminalFontSize not read ·
@@ -3149,7 +3163,10 @@ names this build does not know stay (not when one holds half a character: then t
 file is written whole, and the old one is in `.bad`). A setting missing in the file is added,
 and one this build could not read at its start is written with the value in
 use. A file that is not a settings object, or that gives a name twice, is
-written whole. The open window keeps its own values until its next start.
+written whole, and the old one is in `.bad`; when it cannot be kept there, the save is refused. The open window keeps its own values until its next start.
+
+A save that would make the file larger than its 256 KiB is refused, since the next start would read none of it:
+`settings could not be saved: the settings would be larger than settings.json can be`. The file and the settings in use stay.
 
 A save from Settings while the file could not be opened does not rewrite it:
 the new settings apply in memory (`Current`, so the tabs follow them), the
@@ -3168,7 +3185,7 @@ default on the primary work area, maximised if it was, and a size below 900 × 5
 A rectangle bigger than the work area of the monitor it is mostly on is shrunk
 to fit it (not below 900 × 520) and kept inside it, and the default is shrunk
 the same way on a smaller primary work area (a 1280 × 752 desktop, 1920 × 1200
-at 150%, once opened the window past the screen's bottom). A missing or bad file means the default, and one that another program holds is not written over; `--size` still wins. The test seam is
+at 150%, once opened the window past the screen's bottom). A missing or bad file means the default, and one that another program holds is not written over; a field that this version does not know stays in the file; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
 The Settings dialog's page, import sheet and export sheet are created on first
@@ -4753,7 +4770,8 @@ its server and its copy here, earlier ones too while their copies are there. `Op
 lists them the same way before the app ends. A save that failed or was cancelled is on the list from that moment until it is
 saved, so that a power cut or Task Manager loses nothing; an edit that is listed by a copy of the app that still
 runs is not told by the start of another one, and stays on the list. Edit copies older than a week are
-deleted at start, except those on the list,
+deleted at start, except those on the list (none at a start that cannot read the list; when a damaged list is replaced, it is kept as `unsent-edits.json.bad`,
+and every copy there is for another week),
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
@@ -5058,7 +5076,7 @@ or the window closes, the app's exit included: `{ "version": 1, "windows": [ {
 screen opens centred); with none it opens as New Window does, or stays where the
 empty window is. A tab dragged to another window leaves the place as it was. A
 rename takes the place along; an entry whose session is gone is dropped at the
-next write; an unreadable file reads as no places, but one that another program holds is not written over. The file stays on this PC: no
+next write; an unreadable file reads as no places, but one that another program holds is not written over (a window that opens does not wait for it). The file stays on this PC: no
 export or profile holds it. A restored window (3.6) whose only tab is such a
 session counts as its own again; reopened tabs and layouts otherwise put the
 session where they recorded it. The place of a session's own window is never the

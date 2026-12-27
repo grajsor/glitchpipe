@@ -49,8 +49,6 @@ public sealed record AppSettings
     /// <summary>The local program's longest command line.</summary>
     public const int MaxLocalProgram = 1024;
 
-    internal const int MaxFileBytes = 256 * 1024;
-
     internal static IReadOnlyList<string> ProfileSettingNames { get; } =
     [
         "interfaceFont",
@@ -236,6 +234,10 @@ public sealed record AppSettings
 
         return result.Deserialize<AppSettings>(JsonOptions)!;
     }
+
+    /// <summary>Prepares the first read for <see cref="App"/>'s start: a made-up text, no file, and nothing of it is kept.</summary>
+    internal static void Warm() => _ = JsonSerializer.Deserialize<AppSettings>(
+        """{ "terminalFontSize": 12, "tabTitle": "name", "keys": {}, "renames": [], "neverOfferSave": [], "reconnectDelaysSeconds": [1] }""", JsonOptions);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -475,16 +477,10 @@ public sealed record AppSettings
         }
     }
 
-    public static string FilePath =>
-        Environment.GetEnvironmentVariable("SSH_SETTINGS") is { Length: > 0 } path
-            ? path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "settings.json");
+    public static string FilePath => AppFile.Settings.FilePath;
 
     /// <summary>The connect screen's recent-target list (PLAN.md 3.1); <c>SSH_RECENT</c> replaces the path for tests.</summary>
-    public static string RecentPath =>
-        Environment.GetEnvironmentVariable("SSH_RECENT") is { Length: > 0 } path
-            ? path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json");
+    public static string RecentPath => AppFile.Recent.FilePath;
 
     /// <summary>
     /// What the last <see cref="Load"/> could not read, as the start's notice
@@ -493,7 +489,7 @@ public sealed record AppSettings
     public static string? LoadNotice { get; private set; }
 
     /// <summary>Where a file that was not read whole is kept, beside it.</summary>
-    public static string BadFilePath => FilePath + ".bad";
+    public static string BadFilePath => AppFile.Settings.BadPath;
 
     /// <summary>
     /// Reads settings.json. A value that cannot be read or breaks its rule
@@ -509,47 +505,28 @@ public sealed record AppSettings
         var settings = new AppSettings();
         var notRead = new List<string>();
         bool unreadable = false;
-        int attempts = 0;
-        while (true)
+        try
         {
-            try
-            {
-                if (File.Exists(FilePath))
-                {
-                    AppSettings? read = new FileInfo(FilePath).Length <= MaxFileBytes
-                        ? Read(File.ReadAllText(FilePath), notRead)
-                        : null;
-                    unreadable = read is null;
-                    settings = read ?? settings;
-                }
-
-                break;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Another program may hold the file at logon: try for a moment
-                // before falling back to the defaults, and remember not to
-                // write over the file that could not be read (vetting J-8).
-                if (++attempts >= 20)
-                {
-                    unreadable = true;
-                    _readFailed = File.Exists(FilePath);
-                    break;
-                }
-
-                Thread.Sleep(50);
-            }
-            catch (Exception)
-            {
-                // Whatever else is in the file: nothing in it is worth not starting for.
-                unreadable = true;
-                break;
-            }
+            FileRead file = AppFile.Settings.Read();
+            AppSettings? read = file.Text is { } text ? Read(text, notRead) : null;
+            unreadable = read is null && (file.TooLarge || file.Text is not null);
+            settings = read ?? settings;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Held or out of reach: the defaults, and never written over (vetting J-8).
+            unreadable = true;
+            _readFailed = true;
+        }
+        catch (Exception)
+        {
+            // Whatever else is in the file: nothing in it is worth not starting for.
+            unreadable = true;
         }
 
         if (unreadable || notRead.Count > 0)
         {
-            bool kept = KeepBadFile();
+            bool kept = AppFile.Settings.KeepBad();
             _readFailed |= !kept && File.Exists(FilePath); // the only copy of what was not read
             string what = (unreadable
                 ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use"
@@ -741,32 +718,6 @@ public sealed record AppSettings
         return read;
     }
 
-    /// <summary>Copies the file aside before a save can replace it; false when it could not.</summary>
-    private static bool KeepBadFile()
-    {
-        try
-        {
-            if (!File.Exists(FilePath))
-            {
-                return false;
-            }
-
-            // The copy takes a read-only or hidden mark along, and with it no later one could replace it.
-            if (File.Exists(BadFilePath))
-            {
-                File.SetAttributes(BadFilePath, FileAttributes.Normal);
-            }
-
-            File.Copy(FilePath, BadFilePath, overwrite: true);
-            File.SetAttributes(BadFilePath, FileAttributes.Normal);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
     /// <summary>One settings write at a time, its read of <see cref="Current"/> included (vetting R126-4).</summary>
     private static readonly object WriteGate = new();
 
@@ -775,7 +726,8 @@ public sealed record AppSettings
     /// writers from any thread never drop each other's change (vetting R126-4).
     /// Only the settings this save changed go into the file as it is on disk
     /// (<see cref="TextOver"/>), so another build's values survive. False
-    /// when this run's file could not be read, so nothing was written.
+    /// when this run's file could not be read, so nothing was written; an
+    /// <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the write failed.
     /// </summary>
     public static bool Update(Func<AppSettings, AppSettings> change, out AppSettings saved)
     {
@@ -793,9 +745,15 @@ public sealed record AppSettings
                 return false;
             }
 
-            using (SafeFile.Lock(FilePath))
+            using (AppFile.Settings.Lock())
             {
-                SafeFile.WriteAllText(FilePath, TextOver(before, saved));
+                string text = TextOver(before, saved);
+                if (!AppFile.Settings.Fits(text))
+                {
+                    throw new IOException("the settings would be larger than settings.json can be"); // the next start would read none of them
+                }
+
+                AppFile.Settings.Write(text);
             }
 
             _lastNotRead = [];
@@ -809,13 +767,14 @@ public sealed record AppSettings
     /// save changed replaced. Unknown names stay, a setting missing from the
     /// file is added, and a value that was unreadable at <see cref="Load"/> and
     /// still is gets the value in use. A file that is not a settings object, or
-    /// that gives a name twice, is written whole.
+    /// that gives a name twice, is kept as <see cref="BadFilePath"/> and written whole.
     /// </summary>
     private static string TextOver(AppSettings before, AppSettings after)
     {
         JsonObject whole = after.ToJsonObject();
         var notRead = new List<string>();
-        if (ReadFileText() is { } text && Read(text, notRead) is not null && notRead.All(whole.ContainsKey))
+        FileRead onDisk = AppFile.Settings.Read();
+        if (onDisk.Text is { } text && Read(text, notRead) is not null && notRead.All(whole.ContainsKey))
         {
             try
             {
@@ -836,39 +795,19 @@ public sealed record AppSettings
                     return file.ToJsonString(JsonOptions);
                 }
             }
-            catch (ArgumentException)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
-                // A name given twice: JsonObject refuses it at the first look-up.
+                // A name given twice: JsonObject refuses it at the first look-up. Or half a character in a value that
+                // stays as it is (a setting this build does not know): it cannot be written again.
             }
-            catch (InvalidOperationException)
-            {
-                // Half a character in a value that stays as it is (a setting this
-                // build does not know): it cannot be written again, so the file is
-                // kept aside before it is written whole.
-                if (!KeepBadFile())
-                {
-                    throw new IOException($"{Path.GetFileName(FilePath)} could not be kept as {Path.GetFileName(BadFilePath)}");
-                }
-            }
+        }
+
+        if ((onDisk.TooLarge || onDisk.Text is not null) && !AppFile.Settings.KeepBad())
+        {
+            throw new IOException($"{Path.GetFileName(FilePath)} could not be kept as {Path.GetFileName(BadFilePath)}");
         }
 
         return whole.ToJsonString(JsonOptions);
-    }
-
-    /// <summary>The file's text with <see cref="Load"/>'s patience; null when there is none or it is too large.</summary>
-    private static string? ReadFileText()
-    {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                return File.Exists(FilePath) && new FileInfo(FilePath).Length <= MaxFileBytes ? File.ReadAllText(FilePath) : null;
-            }
-            catch (Exception ex) when (attempt < 20 && ex is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(50);
-            }
-        }
     }
 
     /// <summary>True when this Credential Manager target's save offer is marked never (case-insensitive).</summary>

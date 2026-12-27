@@ -42,7 +42,7 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     public static string Root =>
         Environment.GetEnvironmentVariable("SSH_EDIT_DIR") is { Length: > 0 } given
             ? given
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "edit");
+            : Path.Combine(AppFile.LocalFolder, "edit");
 
     /// <summary>The tab's files and queue as they are now: a reconnect replaces both.</summary>
     private Task<(RemoteFiles Files, CopyQueue Queue)> CurrentAsync() => current();

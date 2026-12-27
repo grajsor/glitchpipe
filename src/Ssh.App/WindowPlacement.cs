@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -31,17 +32,17 @@ public sealed record WindowPlacement(
     public const double MinWidth = 900;
     public const double MinHeight = 520;
 
-    public static string FilePath =>
-        Environment.GetEnvironmentVariable("SSH_WINDOW") is { Length: > 0 } path
-            ? path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "window.json");
+    /// <summary>What another version wrote and this one does not know: it goes back into the file.</summary>
+    [JsonInclude, JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Others { get; init; }
+
+    public static string FilePath => AppFile.Window.FilePath;
 
     public static WindowPlacement? Load(string? path = null)
     {
-        string file = path ?? FilePath;
         try
         {
-            return Read(file);
+            return Read(path is null ? AppFile.Window : AppFile.Window.At(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -49,17 +50,12 @@ public sealed record WindowPlacement(
         }
     }
 
-    private static WindowPlacement? Read(string file)
+    private static WindowPlacement? Read(AppFile file)
     {
-        if (!File.Exists(file))
-        {
-            return null;
-        }
-
         try
         {
-            WindowPlacement? placement = JsonSerializer.Deserialize<WindowPlacement>(SafeFile.ReadAllText(file));
-            return placement is { Width: > 0, Height: > 0 } &&
+            return file.Read().Text is { } text &&
+                JsonSerializer.Deserialize<WindowPlacement>(text) is { Width: > 0, Height: > 0 } placement &&
                 double.IsFinite(placement.Left) && double.IsFinite(placement.Top) &&
                 double.IsFinite(placement.Width) && double.IsFinite(placement.Height)
                 ? placement
@@ -77,14 +73,24 @@ public sealed record WindowPlacement(
     /// </summary>
     internal static void Change(Func<WindowPlacement?, WindowPlacement> change)
     {
-        using IDisposable alone = SafeFile.Lock(FilePath);
-        Save(change(Read(FilePath)));
+        using IDisposable alone = AppFile.Window.Lock();
+        Save(change(Read(AppFile.Window)));
     }
 
     public static void Save(WindowPlacement placement, string? path = null)
     {
         ArgumentNullException.ThrowIfNull(placement);
-        SafeFile.WriteAllText(path ?? FilePath, JsonSerializer.Serialize(placement));
+        string text;
+        try
+        {
+            text = JsonSerializer.Serialize(placement);
+        }
+        catch (JsonException)
+        {
+            text = JsonSerializer.Serialize(placement with { Others = null }); // half a character in one: it can be read, not written
+        }
+
+        (path is null ? AppFile.Window : AppFile.Window.At(path)).Write(text);
     }
 
     /// <summary>

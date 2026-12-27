@@ -7,7 +7,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -1042,7 +1041,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             // Held from the read to the write: another window's save in between
             // would make this one refuse.
-            using IDisposable held = SafeFile.Lock(store.FilePath);
+            using IDisposable held = AppFile.Sessions.Lock();
             SavedSessionLoadResult loaded = store.Load();
             if (loaded.Error is { Length: > 0 } problem)
             {
@@ -3589,7 +3588,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             if (TryPinnedTarget(out string rdpHost, out int rdpPort, out string jumpHost, out int jumpPort))
             {
-                known = new RdpPins(RdpPins.DefaultPath).Find(rdpHost, rdpPort, jumpHost, jumpPort) is null ? string.Empty : "certificate known";
+                known = new RdpPins(RdpPins.DefaultPath).Find(rdpHost, rdpPort, jumpHost, jumpPort, wait: TimeSpan.Zero) is null ? string.Empty : "certificate known";
             }
             else if (TryHostKeyTarget(out string host, out int port) &&
                 KnownHosts.For(KnownHostsPath).KnownTypes(host, port, wait: false) is { Count: > 0 } types)
@@ -12354,45 +12353,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void LoadRecent()
     {
-        foreach (string target in ReadRecentFile())
+        foreach (string target in RecentTargets.Load())
         {
             _recent.Add(target);
         }
-    }
-
-    private static List<string> ReadRecentFile()
-    {
-        try
-        {
-            return File.Exists(AppSettings.RecentPath) && new FileInfo(AppSettings.RecentPath).Length <= 64 * 1024
-                ? [.. (JsonSerializer.Deserialize<List<string>>(SafeFile.ReadAllText(AppSettings.RecentPath)) ?? [])
-                    .Where(target => !string.IsNullOrWhiteSpace(target))]
-                : [];
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return [];
-        }
-    }
-
-    /// <summary>The list with <paramref name="target"/> first, at most twenty.</summary>
-    private static List<string> WithTarget(List<string> recent, string target)
-    {
-        _ = recent.RemoveAll(item => string.Equals(item, target, StringComparison.OrdinalIgnoreCase));
-        recent.Insert(0, target);
-        if (recent.Count > 20)
-        {
-            recent.RemoveRange(20, recent.Count - 20);
-        }
-
-        return recent;
     }
 
     /// <summary>Not on the window's thread, which would wait for the disk at every connect.</summary>
     private async void AddRecent(string target)
     {
         RecordSavedSessionConnected();
-        List<string> recent = await Task.Run(() => WriteRecent(target));
+        List<string> shown = [.. _recent];
+        List<string> recent = await Task.Run(() => RecentTargets.Add(target, shown));
         string typed = TargetField.Text;
         _recent.Clear();
         foreach (string item in recent)
@@ -12401,28 +12373,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         TargetField.Text = typed;
-    }
-
-    private static List<string> WriteRecent(string target)
-    {
-        try
-        {
-            // The lock covers the read too: two tabs connecting at once would
-            // otherwise each write their own list and lose the other's (V16).
-            using (SafeFile.Lock(AppSettings.RecentPath))
-            {
-                // Other tabs write the same file: start from what is on disk, not from
-                // this tab's copy, or each tab would drop the others' targets.
-                List<string> recent = WithTarget(ReadRecentFile(), target);
-                SafeFile.WriteAllText(AppSettings.RecentPath, JsonSerializer.Serialize(recent));
-                return recent;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A recent-target list is a convenience, never a connect blocker.
-            return WithTarget(ReadRecentFile(), target);
-        }
     }
 
     /// <summary>A saved session connected: the taskbar's Recent list has it first (PLAN.md 7).</summary>

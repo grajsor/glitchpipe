@@ -96,29 +96,9 @@ public sealed class ThemeTests
     }
 
     [TestMethod]
-    public void The_theme_setting_reads_writes_and_resolves()
+    public void The_theme_setting_resolves_against_Windows()
     {
         Assert.AreEqual(AppTheme.Dark, new AppSettings().Theme, "dark is the default");
-        string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
-        {
-            AppSettings.Update(_ => new AppSettings { Theme = AppTheme.Windows }, out _);
-            StringAssert.Contains(File.ReadAllText(path), "\"theme\": \"windows\"", "written as a word");
-            Assert.AreEqual(AppTheme.Windows, AppSettings.Load().Theme);
-            File.WriteAllText(path, """{ "theme": "sepia", "cursorBlink": false }""");
-            AppSettings loaded = AppSettings.Load();
-            Assert.AreEqual(AppTheme.Dark, loaded.Theme, "an unknown theme reads as dark");
-            Assert.IsFalse(loaded.CursorBlink, "the rest of the file is kept");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            AppSettings.ResetForTests();
-        }
-
         Assert.AreEqual(ThemeKind.Light, Palette.Resolve(AppTheme.Windows, new WindowsLook(Light: true, HighContrast: false)), "as Windows, Windows light");
         Assert.AreEqual(ThemeKind.Dark, Palette.Resolve(AppTheme.Windows, new WindowsLook(Light: false, HighContrast: false)), "as Windows, Windows dark");
         Assert.AreEqual(ThemeKind.Dark, Palette.Resolve(AppTheme.Dark, new WindowsLook(Light: true, HighContrast: false)), "dark stays dark under a light Windows");

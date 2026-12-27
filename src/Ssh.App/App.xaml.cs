@@ -15,6 +15,23 @@ public partial class App : Application, IDisposable
 {
     private SingleInstance? _instance;
 
+    /// <summary>
+    /// The first JSON text of each kind costs a tenth of a second in all, however small it is: that goes to another thread
+    /// while this one starts WPF. No file is read, since a second start hands over without reading any (B-6).
+    /// </summary>
+    static App() => _ = Task.Run(() =>
+    {
+        try
+        {
+            AppSettings.Warm();
+            SavedSessionStore.Warm();
+        }
+        catch (Exception)
+        {
+            // Only a head start: the real reads do without it and say what is wrong.
+        }
+    });
+
     /// <summary>The window a handed-over second start opens its arguments in.</summary>
     private MainWindow? _window;
 
@@ -230,12 +247,17 @@ public partial class App : Application, IDisposable
         // Edit copies older than a week go; one still in use waits for the next
         // start (PLAN.md 7.1). Off the window's thread, so the first paint does
         // not wait for the walk (B-6).
-        // The unsent list is read first: the start's notice clears it, and its
-        // copies must still be there when it offers Open Folder (review F023).
-        string[] unsent = [.. UnsentEditStore.Read().Select(edit => edit.Copy)];
+        // The copies on the unsent list must still be there when the start's
+        // notice offers Open Folder (review F023); what it told of is as good as
+        // new (UnsentEditStore.Told), so the list may be read before or after it.
+        // While it cannot be read, any copy may be on it: none goes this time.
         _ = Task.Run(() =>
         {
-            ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7), unsent);
+            if (UnsentEditStore.TryRead()?.Select(edit => edit.Copy).ToArray() is { } unsent)
+            {
+                ServerEdits.CleanOld(ServerEdits.Root, TimeSpan.FromDays(7), unsent);
+            }
+
             ServerEdits.CleanOld(FileView.ViewRoot, TimeSpan.FromDays(7));
         });
 

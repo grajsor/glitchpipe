@@ -23,6 +23,8 @@ public sealed class WindowPlacementTests
             string without = File.ReadAllText(path).Replace(",\"RdpStripPinned\":true", string.Empty, StringComparison.Ordinal);
             File.WriteAllText(path, without);
             Assert.IsFalse(WindowPlacement.Load(path)!.RdpStripPinned, "a file without the property loads unpinned");
+            File.WriteAllText(path, "not json");
+            Assert.IsNull(WindowPlacement.Load(path), "a bad file means the default");
         }
         finally
         {
@@ -68,20 +70,5 @@ public sealed class WindowPlacementTests
         WindowPlacement placement = WindowPlacement.Clamp(new WindowPlacement(100, 100, 400, 200, false), Screen, Work);
         Assert.AreEqual(WindowPlacement.MinWidth, placement.Width);
         Assert.AreEqual(WindowPlacement.MinHeight, placement.Height);
-    }
-
-    [TestMethod]
-    public void A_bad_file_means_the_default()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "ssh-window-" + Guid.NewGuid().ToString("N") + ".json");
-        try
-        {
-            File.WriteAllText(path, "not json");
-            Assert.IsNull(WindowPlacement.Load(path));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 }

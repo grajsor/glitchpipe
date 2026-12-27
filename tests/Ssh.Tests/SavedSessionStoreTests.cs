@@ -256,29 +256,6 @@ public sealed class SavedSessionStoreTests
     private SavedSessionStore Store => new(_path);
 
     [TestMethod]
-    public void A_version_4_file_keeps_the_order_it_showed_and_saves_as_version_5()
-    {
-        Write("""
-            { "version": 4, "folders": ["work", "home"], "sessions": [
-              { "name": "z", "folder": "work", "host": "z.lan" },
-              { "name": "a", "folder": "work", "host": "a.lan" },
-              { "name": "m", "folder": "home", "host": "m.lan" } ] }
-            """);
-
-        var store = new SavedSessionStore(_path);
-        SavedSessionLoadResult loaded = store.Load();
-        Assert.AreEqual(
-            "a,m,z",
-            string.Join(',', loaded.Sessions.Select(session => session.Name)),
-            "a v4 file keeps the order it showed (by name)");
-        AssertFolders(loaded.Folders, "home", "work");
-
-        store.Save(loaded.Sessions);
-        StringAssert.Contains(File.ReadAllText(_path), "\"version\": 5", "written back as v5");
-        Assert.IsTrue(File.Exists(Path.Combine(_directory, "sessions.v4.json")), "the v4 backup");
-    }
-
-    [TestMethod]
     public void Moves_stay_in_the_folder_and_at_the_edges()
     {
         SavedSession[] all =
@@ -316,22 +293,22 @@ public sealed class SavedSessionStoreTests
     {
         Write("""
             { "version": 4, "folders": ["zz", "aa"], "sessions": [
-              { "name": "b", "folder": "zz", "host": "b.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "A", "folder": "aa", "host": "a.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
-              { "name": "c", "folder": "zz", "host": "c.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
+              { "name": "c", "folder": "zz", "host": "c.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "a", "folder": "zz", "host": "a.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
+              { "name": "B", "folder": "aa", "host": "b.lan", "port": 22, "user": "bmr", "auth": "key", "keyPath": "", "terminal": "xterm-256color" } ] }
             """);
 
         var store = new SavedSessionStore(_path);
         SavedSessionLoadResult loaded = store.Load();
         Assert.IsNull(loaded.Error);
-        Assert.AreEqual("A,b,c", string.Join(',', loaded.Sessions.Select(session => session.Name)), "it keeps the order it showed");
+        Assert.AreEqual("a,B,c", string.Join(',', loaded.Sessions.Select(session => session.Name)), "it keeps the order it showed: by name, whatever the folder and the case");
         Assert.AreEqual("aa,zz", string.Join(',', loaded.Folders), "folders keep the order they showed");
 
         store.Save(loaded.Sessions);
         using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(_path));
         Assert.AreEqual(5, saved.RootElement.GetProperty("version").GetInt32(), "it saves as v5");
         string[] names = [.. saved.RootElement.GetProperty("sessions").EnumerateArray().Select(session => session.GetProperty("name").GetString()!)];
-        Assert.AreEqual("A,b,c", string.Join(',', names), "it saves that order");
+        Assert.AreEqual("a,B,c", string.Join(',', names), "it saves that order");
     }
 
     [TestMethod]
@@ -1090,22 +1067,6 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Outside_change_refuses_the_write_until_reload()
-    {
-        var store = Store;
-        store.Save([Session()]);
-        SavedSessionLoadResult loaded = store.Load();
-        File.WriteAllText(_path, File.ReadAllText(_path) + "\n");
-
-        InvalidOperationException change = Assert.ThrowsExactly<InvalidOperationException>(
-            () => store.Save(loaded.Sessions));
-        StringAssert.Contains(change.Message, "changed outside this window");
-
-        store.Load();
-        store.Save(loaded.Sessions);
-    }
-
-    [TestMethod]
     public void Rename_folder_writes_once_and_merges_into_existing_spelling()
     {
         var store = Store;
@@ -1216,6 +1177,12 @@ public sealed class SavedSessionStoreTests
             Assert.AreSame(drawer.LoadIfChanged(), afterSave, "the other store takes the save's own result: nothing parses what was just written");
             InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(() => late.Save([.. seen.Sessions]), "a store that read the file before the save refuses to write over it");
             StringAssert.Contains(refused.Message, "changed outside this window");
+
+            // So does one after another program's change, until it has read the file again.
+            File.WriteAllText(path, File.ReadAllText(path) + "\n");
+            refused = Assert.ThrowsExactly<InvalidOperationException>(() => tab.Save(afterSave.Sessions), "another program's change");
+            StringAssert.Contains(refused.Message, "changed outside this window");
+            tab.Save(tab.Load().Sessions);
         }
         finally
         {

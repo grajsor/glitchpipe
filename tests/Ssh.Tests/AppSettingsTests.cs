@@ -35,34 +35,7 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
-    public void A_stored_scrollback_above_the_cap_loads_as_the_cap()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "ssh-scroll-cap-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
-        {
-            Assert.AreEqual(10_000, AppSettings.Load().ScrollbackLines, "absent");
-            foreach (int stored in new[] { 50_000, 100_000 })
-            {
-                File.WriteAllText(
-                    path,
-                    $$"""{ "scrollbackLines": {{stored}}, "rightClickPastes": true }""");
-                AppSettings loaded = AppSettings.Load();
-                Assert.AreEqual(32_000, loaded.ScrollbackLines);
-                Assert.IsTrue(loaded.RightClickPastes, "the rest of the settings survive the clamp");
-            }
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            AppSettings.ResetForTests();
-        }
-    }
-
-    [TestMethod]
-    public void Click_drift_defaults_to_five_and_has_bounds()
+    public void Click_drift_and_the_bells_tone_have_bounds()
     {
         Assert.AreEqual(5, new AppSettings().ClickDriftPixels);
         Assert.IsTrue(AppSettings.TryValidate(new AppSettings { ClickDriftPixels = 0 }, out _));
@@ -72,27 +45,19 @@ public sealed class AppSettingsTests
             Assert.IsFalse(AppSettings.TryValidate(new AppSettings { ClickDriftPixels = value }, out string error));
             Assert.AreEqual("click drift must be 0–50 pixels", error);
         }
-    }
 
-    [TestMethod]
-    public void Agent_forwarding_defaults_off_and_round_trips()
-    {
-        Assert.IsFalse(new AppSettings().AgentForwarding);
-        string path = Path.Combine(Path.GetTempPath(), "ssh-agent-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { BellToneHertz = 200, BellToneMilliseconds = 20 }, out _), "the low ends are accepted");
+        Assert.IsTrue(AppSettings.TryValidate(new AppSettings { BellToneHertz = 4000, BellToneMilliseconds = 1000 }, out _), "the high ends are accepted");
+        foreach (int value in new[] { 199, 4001 })
         {
-            File.WriteAllText(path, """{ "agentForwarding": true }""");
-            Assert.IsTrue(AppSettings.Load().AgentForwarding);
-            File.WriteAllText(path, """{ "terminalFont": "Consolas" }""");
-            Assert.IsFalse(AppSettings.Load().AgentForwarding, "an old settings file has it off");
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneHertz = value }, out string error), $"{value} Hz is refused");
+            Assert.AreEqual("bell tone must be 200–4000 Hz", error);
         }
-        finally
+
+        foreach (int value in new[] { 19, 1001 })
         {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            AppSettings.ResetForTests();
+            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneMilliseconds = value }, out string error), $"{value} ms is refused");
+            Assert.AreEqual("bell length must be 20–1000 ms", error);
         }
     }
 
@@ -277,54 +242,14 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
-    public void Tab_title_and_tab_font_default_round_trip_and_are_checked()
+    public void Each_setting_is_written_by_its_name_and_a_bad_value_leaves_the_rest()
     {
         var defaults = new AppSettings();
+        Assert.IsFalse(defaults.AgentForwarding);
         Assert.AreEqual(TabTitleMode.Name, defaults.TabTitle, "the session's name, as SecureCRT");
         Assert.AreEqual("Segoe UI", defaults.TabFont, "Windows Terminal's tab font, on every Windows 10/11");
         Assert.AreEqual(TabFontWidth.Normal, defaults.TabFontWidth);
         Assert.AreEqual(DrawerPlacement.Group, defaults.DrawerPlacement, "the default is group");
-
-        string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
-        {
-            var chosen = new AppSettings { TabTitle = TabTitleMode.Host, TabFont = "Arial", TabFontWidth = TabFontWidth.SemiCondensed, DrawerPlacement = DrawerPlacement.Plus };
-            _ = AppSettings.Update(_ => chosen, out _);
-            Assert.AreEqual(chosen, AppSettings.Load());
-            string json = File.ReadAllText(path);
-            StringAssert.Contains(json, "\"tabTitle\": \"host\"", "written as a word, not a number");
-            StringAssert.Contains(json, "\"tabFontWidth\": \"semiCondensed\"");
-            StringAssert.Contains(json, "\"drawerPlacement\": \"plus\"");
-
-            File.WriteAllText(path, """{ "tabTitle": "userAtName", "tabFont": "Consolas", "tabFontWidth": "normal" }""");
-            Assert.AreEqual(new AppSettings { TabTitle = TabTitleMode.UserAtName, TabFont = "Consolas", TabFontWidth = TabFontWidth.Normal }, AppSettings.Load());
-
-            File.WriteAllText(path, """{ "tabTitle": "everything" }""");
-            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "an unknown title mode: the defaults");
-            File.WriteAllText(path, """{ "tabTitle": 7 }""");
-            Assert.AreEqual(new AppSettings(), AppSettings.Load(), "a number outside the modes: the defaults");
-            File.WriteAllText(path, """{ "drawerPlacement": "sideways", "tabTitle": "host" }""");
-            AppSettings sideways = AppSettings.Load();
-            Assert.AreEqual(DrawerPlacement.Group, sideways.DrawerPlacement, "an unknown drawer placement reads as group");
-            Assert.AreEqual(TabTitleMode.Host, sideways.TabTitle, "the rest of the file is kept");
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TabFont = "A, B" }, out string error));
-            Assert.AreEqual("font must be a font family name", error);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            File.Delete(path + ".bad");
-            AppSettings.ResetForTests();
-        }
-    }
-
-    [TestMethod]
-    public void Cursor_shape_and_blink_default_and_round_trip()
-    {
-        var defaults = new AppSettings();
         Assert.AreEqual(CursorShape.Block, defaults.CursorShape, "today's cursor is a block");
         Assert.IsTrue(defaults.CursorBlink, "and it blinks");
         Assert.AreEqual(Bell.Flash, defaults.Bell, "the bell flashes by default");
@@ -336,37 +261,74 @@ public sealed class AppSettingsTests
         Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
         try
         {
-            var chosen = new AppSettings { CursorShape = CursorShape.Bar, CursorBlink = false, Bell = Bell.FlashAndBeep, BellToneHertz = 440, BellToneMilliseconds = 300 };
+            var chosen = new AppSettings
+            {
+                AgentForwarding = true,
+                TabTitle = TabTitleMode.Host,
+                TabFont = "Arial",
+                TabFontWidth = TabFontWidth.SemiCondensed,
+                DrawerPlacement = DrawerPlacement.Plus,
+                CursorShape = CursorShape.Bar,
+                CursorBlink = false,
+                Bell = Bell.FlashAndBeep,
+                BellToneHertz = 440,
+                BellToneMilliseconds = 300,
+                ColorScheme = ColorScheme.OneHalfDark,
+                WindowColours = WindowColours.DarkBlue,
+                Theme = AppTheme.Windows,
+            };
             _ = AppSettings.Update(_ => chosen, out _);
             Assert.AreEqual(chosen, AppSettings.Load());
             string json = File.ReadAllText(path);
-            StringAssert.Contains(json, @"""bell"": ""flashAndBeep""", "the bell is written as a word");
-            StringAssert.Contains(json, "\"bellToneHertz\": 440", "the tone's pitch is written");
-            StringAssert.Contains(json, "\"bellToneMilliseconds\": 300", "the tone's length is written");
-            StringAssert.Contains(json, "\"cursorShape\": \"bar\"", "written as a word");
-            StringAssert.Contains(json, "\"cursorBlink\": false");
+            foreach (string written in new[]
+            {
+                "\"agentForwarding\": true",
+                "\"tabTitle\": \"host\"",
+                "\"tabFontWidth\": \"semiCondensed\"",
+                "\"drawerPlacement\": \"plus\"",
+                "\"cursorShape\": \"bar\"",
+                "\"cursorBlink\": false",
+                "\"bell\": \"flashAndBeep\"",
+                "\"bellToneHertz\": 440",
+                "\"bellToneMilliseconds\": 300",
+                "\"colorScheme\": \"oneHalfDark\"",
+                "\"windowColours\": \"darkBlue\"",
+                "\"theme\": \"windows\"",
+            })
+            {
+                StringAssert.Contains(json, written, "a choice is written as a word, not a number");
+            }
 
-            File.WriteAllText(path, """{ "cursorShape": "triangle", "cursorBlink": false, "bell": "gong" }""");
-            AppSettings loaded = AppSettings.Load();
-            Assert.AreEqual(CursorShape.Block, loaded.CursorShape, "an unknown shape reads as the default");
-            Assert.IsFalse(loaded.CursorBlink, "the rest of the file is kept");
-            Assert.AreEqual(Bell.Flash, loaded.Bell, "an unknown bell reads as flash");
+            File.WriteAllText(path, """{ "tabTitle": "userAtName", "tabFont": "Consolas", "tabFontWidth": "normal" }""");
+            Assert.AreEqual(new AppSettings { TabTitle = TabTitleMode.UserAtName, TabFont = "Consolas" }, AppSettings.Load(), "what an old file does not have is the default");
 
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneHertz = 199 }, out string lowTone), "199 Hz is refused");
-            Assert.AreEqual("bell tone must be 200–4000 Hz", lowTone, "the tone's refusal");
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneHertz = 4001 }, out string highTone), "4001 Hz is refused");
-            Assert.AreEqual("bell tone must be 200–4000 Hz", highTone, "the tone's refusal");
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneMilliseconds = 19 }, out string shortTone), "19 ms is refused");
-            Assert.AreEqual("bell length must be 20–1000 ms", shortTone, "the length's refusal");
-            Assert.IsFalse(AppSettings.TryValidate(new AppSettings { BellToneMilliseconds = 1001 }, out string longTone), "1001 ms is refused");
-            Assert.AreEqual("bell length must be 20–1000 ms", longTone, "the length's refusal");
-            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { BellToneHertz = 200, BellToneMilliseconds = 20 }, out _), "the low ends are accepted");
-            Assert.IsTrue(AppSettings.TryValidate(new AppSettings { BellToneHertz = 4000, BellToneMilliseconds = 1000 }, out _), "the high ends are accepted");
+            var rest = new AppSettings { RightClickPastes = false };
+            foreach ((string name, string bad, AppSettings read) in new[]
+            {
+                ("tabTitle", "\"everything\"", rest),
+                ("tabTitle", "7", rest),
+                ("drawerPlacement", "\"sideways\"", rest),
+                ("cursorShape", "\"triangle\"", rest),
+                ("bell", "\"gong\"", rest),
+                ("colorScheme", "\"neon\"", rest),
+                ("windowColours", "\"pink\"", rest),
+                ("theme", "\"sepia\"", rest),
+                ("neverOfferSave", "5", rest),
+                ("neverOfferSave", "null", rest),
+                ("neverOfferSave", "[1, null]", rest),
+                ("scrollbackLines", "50000", rest with { ScrollbackLines = 32_000 }),
+                ("scrollbackLines", "100000", rest with { ScrollbackLines = 32_000 }),
+            })
+            {
+                File.WriteAllText(path, $$"""{ "{{name}}": {{bad}}, "rightClickPastes": false }""");
+                Assert.AreEqual(read, AppSettings.Load(), $"{name}: {bad} is its default (its most for the scrollback), and the rest of the file is kept");
+            }
         }
         finally
         {
             Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
             File.Delete(path);
+            File.Delete(path + ".bad");
             AppSettings.ResetForTests();
         }
     }
@@ -403,6 +365,8 @@ public sealed class AppSettingsTests
         Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TerminalFont = "" }, out _));
         Assert.IsFalse(AppSettings.TryValidate(new AppSettings { InterfaceFont = "A, B" }, out _), "one family, no list");
         Assert.IsFalse(AppSettings.TryValidate(new AppSettings { InterfaceFont = "bad\nfont" }, out _));
+        Assert.IsFalse(AppSettings.TryValidate(new AppSettings { TabFont = "A, B" }, out string error));
+        Assert.AreEqual("font must be a font family name", error);
         Assert.AreEqual(30, new AppSettings().KeepAliveSeconds, "the keepalive the app always had");
         Assert.IsFalse(new AppSettings().Compression, "compression is opt-in");
         Assert.IsTrue(AppSettings.TryValidate(new AppSettings { KeepAliveSeconds = 0 }, out _));
@@ -564,35 +528,6 @@ public sealed class AppSettingsTests
 
             AppSettings.Update(_ => added, out _);
             Assert.AreEqual(1, AppSettings.Load().NeverOfferSave.Count, "the list survives a round trip");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            AppSettings.ResetForTests();
-        }
-    }
-
-    [TestMethod]
-    public void A_bad_never_list_reads_as_empty()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "ssh-never-bad-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
-        {
-            foreach (string json in new[]
-            {
-                """{ "neverOfferSave": 5, "rightClickPastes": false }""",
-                """{ "neverOfferSave": null, "rightClickPastes": false }""",
-                """{ "neverOfferSave": [1, null], "rightClickPastes": false }""",
-            })
-            {
-                File.WriteAllText(path, json);
-                AppSettings loaded = AppSettings.Load();
-                Assert.AreEqual(0, loaded.NeverOfferSave.Count, json);
-                Assert.IsFalse(loaded.RightClickPastes, "the rest of the file still loads");
-            }
         }
         finally
         {

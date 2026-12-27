@@ -130,9 +130,7 @@ public static class CrashReport
         get
         {
             string? overridden = Environment.GetEnvironmentVariable("SSH_CRASH_DIR");
-            return string.IsNullOrWhiteSpace(overridden)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh")
-                : overridden;
+            return string.IsNullOrWhiteSpace(overridden) ? AppFile.LocalFolder : overridden;
         }
     }
 

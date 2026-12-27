@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -35,9 +34,6 @@ public sealed class SavedLayouts
     /// <summary>What a save at <see cref="MaxLayouts"/> is told, word for word.</summary>
     public const string FullMessage = "at most 50 layouts: delete one first";
 
-    /// <summary>The biggest file read; anything larger is no layouts.</summary>
-    private const long MaxBytes = 256 * 1024;
-
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -46,33 +42,29 @@ public sealed class SavedLayouts
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private readonly string _path;
+    private readonly AppFile _file;
 
-    /// <summary>The store at <paramref name="path"/>, or at <see cref="FilePath"/> when null.</summary>
+    /// <summary>The store at <paramref name="path"/>, or <c>layouts.json</c> in <c>settings.json</c>'s folder when null.</summary>
     public SavedLayouts(string? path = null)
     {
-        _path = Path.GetFullPath(path ?? FilePath);
+        _file = path is null ? AppFile.Layouts : AppFile.Layouts.At(path);
     }
 
-    /// <summary><c>layouts.json</c> in <c>settings.json</c>'s folder.</summary>
-    public static string FilePath =>
-        Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "layouts.json");
-
-    /// <summary>The saved layouts in name order, case ignored; a bad file is no layouts.</summary>
-    public IReadOnlyList<SavedLayout> Read() => ReadOrNull() ?? [];
+    /// <summary>The saved layouts in name order, case ignored; a bad file is no layouts. For a list on screen: a held file is not waited for.</summary>
+    public IReadOnlyList<SavedLayout> Read() => TryRead(TimeSpan.Zero) ?? [];
 
     /// <summary>True when a layout named <paramref name="name"/> is saved, case ignored.</summary>
     public bool Contains(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return ReadOrNull()?.Any(layout => Same(layout.Name, name)) == true;
+        return TryRead()?.Any(layout => Same(layout.Name, name)) == true;
     }
 
-    /// <summary>The lowest <c>layout &lt;n&gt;</c> (n ≥ 1) that is not taken, case ignored.</summary>
+    /// <summary>The lowest <c>layout &lt;n&gt;</c> (n ≥ 1) that is not taken, case ignored. Only a proposal: a held file is not waited for.</summary>
     public string NextName()
     {
         HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
-        foreach (SavedLayout layout in ReadOrNull() ?? [])
+        foreach (SavedLayout layout in Read())
         {
             taken.Add(layout.Name);
         }
@@ -109,8 +101,8 @@ public sealed class SavedLayouts
         }
 
         // Read and write as one step against another window's (review F078).
-        using IDisposable held = SafeFile.Lock(_path);
-        List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? KeepBadFileAside();
+        using IDisposable held = _file.Lock();
+        List<SavedLayout> layouts = Load() ?? KeepBadFileAside();
         string name = layout.Name.Trim();
         int existing = layouts.FindIndex(saved => Same(saved.Name, name));
         if (existing >= 0)
@@ -143,8 +135,8 @@ public sealed class SavedLayouts
             throw new ArgumentException(error);
         }
 
-        using IDisposable held = SafeFile.Lock(_path);
-        List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? KeepBadFileAside();
+        using IDisposable held = _file.Lock();
+        List<SavedLayout> layouts = Load() ?? KeepBadFileAside();
         int existing = layouts.FindIndex(saved => Same(saved.Name, from));
         if (existing < 0)
         {
@@ -178,8 +170,8 @@ public sealed class SavedLayouts
             return;
         }
 
-        using IDisposable held = SafeFile.Lock(_path);
-        List<SavedLayout>? layouts = ReadOrNull(forWrite: true);
+        using IDisposable held = _file.Lock();
+        List<SavedLayout>? layouts = Load();
         if (layouts is null)
         {
             return;
@@ -214,8 +206,8 @@ public sealed class SavedLayouts
     public void Delete(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        using IDisposable held = SafeFile.Lock(_path);
-        List<SavedLayout> layouts = ReadOrNull(forWrite: true) ?? [];
+        using IDisposable held = _file.Lock();
+        List<SavedLayout> layouts = Load() ?? [];
         int count = layouts.RemoveAll(saved => Same(saved.Name, name));
         if (count > 0)
         {
@@ -274,19 +266,30 @@ public sealed class SavedLayouts
         }
     }
 
-    internal IReadOnlyList<SavedLayout>? TryRead() => ReadOrNull();
+    /// <summary>The saved layouts in name order, or null when the file is held, too big or not layouts.</summary>
+    internal List<SavedLayout>? TryRead(TimeSpan? wait = null)
+    {
+        try
+        {
+            return Load(wait);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     public LayoutImportPlan PlanImport(IReadOnlyList<SavedLayout> incoming)
     {
         ArgumentNullException.ThrowIfNull(incoming);
-        return Plan(incoming, ReadOrNull() ?? [], out _);
+        return Plan(incoming, TryRead() ?? [], out _);
     }
 
     public LayoutImportPlan Import(IReadOnlyList<SavedLayout> incoming)
     {
         ArgumentNullException.ThrowIfNull(incoming);
-        using IDisposable held = SafeFile.Lock(_path);
-        List<SavedLayout>? existing = ReadOrNull(forWrite: true);
+        using IDisposable held = _file.Lock();
+        List<SavedLayout>? existing = Load();
         bool unreadable = existing is null;
         LayoutImportPlan plan = Plan(incoming, existing ?? [], out List<SavedLayout> merged);
         if (plan.TooLarge)
@@ -303,7 +306,7 @@ public sealed class SavedLayouts
         return plan;
     }
 
-    private static LayoutImportPlan Plan(IReadOnlyList<SavedLayout> incoming, List<SavedLayout> existing, out List<SavedLayout> merged)
+    private LayoutImportPlan Plan(IReadOnlyList<SavedLayout> incoming, List<SavedLayout> existing, out List<SavedLayout> merged)
     {
         List<SavedLayout> layouts = [.. existing];
         List<string> added = [];
@@ -333,85 +336,27 @@ public sealed class SavedLayouts
             }
         }
 
-        bool tooLarge = Encoding.UTF8.GetByteCount(ToText(layouts)) > MaxBytes;
+        bool tooLarge = !_file.Fits(ToText(layouts));
         merged = layouts;
         return new LayoutImportPlan(added, replaced, skipped, tooLarge);
     }
 
     /// <summary>
-    /// The saved layouts in name order, or null when the file is too big or not layouts.
-    /// <paramref name="forWrite"/>: a read the next write builds on retries a
-    /// locked file for about a second and then throws, so a backup tool's moment
-    /// never counts as "unreadable" and replaces every layout (review F027).
+    /// The saved layouts in name order, or null when the file is too big or not layouts. One that is held throws: the
+    /// next write builds on this read, and a backup tool's moment must not replace every layout (review F027).
     /// </summary>
-    private List<SavedLayout>? ReadOrNull(bool forWrite = false)
+    private List<SavedLayout>? Load(TimeSpan? wait = null)
     {
-        for (int attempt = 0; ; attempt++)
-        {
-            try
-            {
-                return ReadOnce();
-            }
-            catch (Exception ex) when (forWrite && ex is IOException or UnauthorizedAccessException)
-            {
-                if (attempt == 9)
-                {
-                    throw;
-                }
-
-                Thread.Sleep(100);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return null;
-            }
-        }
+        FileRead read = _file.Read(wait);
+        List<SavedLayout>? layouts = read.TooLarge ? null : read.Text is { } text ? Parse(text) : [];
+        layouts?.Sort((one, other) => StringComparer.OrdinalIgnoreCase.Compare(one.Name, other.Name));
+        return layouts;
     }
 
-    private List<SavedLayout>? ReadOnce()
-    {
-        try
-        {
-            if (!File.Exists(_path))
-            {
-                return [];
-            }
-
-            if (new FileInfo(_path).Length > MaxBytes)
-            {
-                return null;
-            }
-
-            List<SavedLayout>? layouts = Parse(File.ReadAllText(_path));
-            if (layouts is null)
-            {
-                return null;
-            }
-
-            layouts.Sort((one, other) => StringComparer.OrdinalIgnoreCase.Compare(one.Name, other.Name));
-            return layouts;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The bad file is kept beside the new one; a fresh store has nothing to keep.</summary>
+    /// <summary>The bad file is kept beside the new one; losing that copy never blocks a save.</summary>
     private List<SavedLayout> KeepBadFileAside()
     {
-        try
-        {
-            if (File.Exists(_path))
-            {
-                File.Copy(_path, _path + ".bad", overwrite: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Losing the bad copy never blocks a save.
-        }
-
+        _ = _file.KeepBad();
         return [];
     }
 
@@ -425,12 +370,12 @@ public sealed class SavedLayouts
         string text = ToText(layouts);
 
         // Its own limit, for every save, not only an import (review F078).
-        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
+        if (!_file.Fits(text))
         {
             throw new InvalidOperationException("the layouts would be larger than layouts.json can be");
         }
 
-        SafeFile.WriteAllText(_path, text);
+        _file.Write(text);
     }
 
     private sealed class LayoutFile

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -1124,10 +1123,11 @@ public sealed class SavedSessionStore
     private static readonly Dictionary<string, SavedSessionStore> SharedStores = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly object _readLock = new();
+    private readonly AppFile _file;
 
     public SavedSessionStore(string? filePath = null)
     {
-        FilePath = Path.GetFullPath(filePath ?? DefaultPath);
+        _file = AppFile.Sessions.At(Path.GetFullPath(filePath ?? DefaultPath));
     }
 
     /// <summary>The one store every reader of the default file shares (PLAN.md 4.1).</summary>
@@ -1173,7 +1173,7 @@ public sealed class SavedSessionStore
         }
     }
 
-    public string FilePath { get; }
+    public string FilePath => _file.FilePath;
 
     /// <summary>Every folder as of the last <see cref="Load"/> or write, empty ones included.</summary>
     public IReadOnlyList<string> Folders => _folders;
@@ -1194,19 +1194,7 @@ public sealed class SavedSessionStore
             : _folderColours.TryGetValue(session.Folder.Trim(), out string? folderColour) ? folderColour : string.Empty;
     }
 
-    public static string DefaultPath
-    {
-        get
-        {
-            string? overridePath = Environment.GetEnvironmentVariable("SSH_SESSIONS");
-            return string.IsNullOrWhiteSpace(overridePath)
-                ? Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "ssh",
-                    "sessions.json")
-                : overridePath;
-        }
-    }
+    public static string DefaultPath => AppFile.Sessions.FilePath;
 
     /// <summary>Where the one backup of a file loaded at <paramref name="version"/> goes.</summary>
     public string BackupPathFor(int version) => Path.Combine(Path.GetDirectoryName(FilePath)!, $"sessions.v{version}.json");
@@ -1215,7 +1203,7 @@ public sealed class SavedSessionStore
     public string BackupFilePath => FilePath + ".bak";
 
     /// <summary>Where a file that did not load is kept when the backup replaces it.</summary>
-    public string BadFilePath => FilePath + ".bad";
+    public string BadFilePath => _file.BadPath;
 
     /// <summary>Why a file a newer version has written does not load. Nothing is wrong with it, so its backup is not offered.</summary>
     private string NewerVersion => $"{FileName} was written by a newer GlitchPipe · update this one";
@@ -1238,7 +1226,7 @@ public sealed class SavedSessionStore
     /// </summary>
     private bool IsGone()
     {
-        if (File.Exists(FilePath) || !File.Exists(BackupFilePath))
+        if (_file.Stamp().Exists || !File.Exists(BackupFilePath)) // a link to a file that is away is gone too
         {
             return false;
         }
@@ -1263,9 +1251,9 @@ public sealed class SavedSessionStore
     public string UseBackup()
     {
         string done;
-        using (SafeFile.Lock(FilePath))
+        using (_file.Lock())
         {
-            bool there = File.Exists(FilePath);
+            bool there = _file.Stamp().Exists;
             var now = new SavedSessionStore(FilePath);
             if (there && now.Load().Error is null)
             {
@@ -1277,13 +1265,13 @@ public sealed class SavedSessionStore
             }
             else
             {
-                string backup = File.ReadAllText(BackupFilePath, Encoding.UTF8);
+                string backup = _file.At(BackupFilePath).Read().Text ?? throw new IOException($"could not read {Path.GetFileName(BackupFilePath)}");
                 if (there)
                 {
                     KeepBad();
                 }
 
-                SafeFile.WriteAllText(FilePath, backup);
+                _file.Write(backup);
                 done = there ? "backup in use · the unreadable file is kept as sessions.json.bad" : "backup in use";
             }
         }
@@ -1295,16 +1283,20 @@ public sealed class SavedSessionStore
 
     private void KeepBad()
     {
-        MakeWritable(BadFilePath);
         try
         {
-            File.Copy(FilePath, BadFilePath, overwrite: true);
-            MakeWritable(FilePath);
+            if (_file.KeepBad())
+            {
+                MakeWritable(FilePath);
+                return;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            File.Move(FilePath, BadFilePath, overwrite: true); // it may be moved, though not read
+            // Its mark cannot be taken off: moved instead.
         }
+
+        File.Move(FilePath, BadFilePath, overwrite: true); // it may be moved, though not read
     }
 
     /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
@@ -1337,7 +1329,7 @@ public sealed class SavedSessionStore
     {
         lock (_readLock)
         {
-            FileStamp stamp = Stamp();
+            FileStamp stamp = _file.Stamp();
             if (_cachedResult is not null && stamp == _cachedStamp)
             {
                 return _cachedResult;
@@ -1397,7 +1389,7 @@ public sealed class SavedSessionStore
     {
         lock (_readLock)
         {
-            return LoadAndCache(Stamp());
+            return LoadAndCache(_file.Stamp());
         }
     }
 
@@ -1427,6 +1419,10 @@ public sealed class SavedSessionStore
             return 0;
         }
     }
+
+    /// <summary>As <see cref="AppSettings.Warm"/>, for sessions.json.</summary>
+    internal static void Warm() => _ = JsonSerializer.Deserialize<SessionFile>(
+        """{ "version": 5, "folders": ["a"], "sessions": [{ "name": "a", "auth": "key", "port": 22, "log": true }] }""", JsonOptions);
 
     private SavedSessionLoadResult LoadFile()
     {
@@ -1526,7 +1522,8 @@ public sealed class SavedSessionStore
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> s_unread = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The file's text with the stamp from before the read; neither text nor error: there is none. Another program (a
+    /// The file's text with the stamp from before the read; neither text nor error: there is none, or a link to one that
+    /// is not there yet. Another program (a
     /// backup, a sync client) may hold it for a moment, or put a new one in its place by taking the old one away first:
     /// that is waited for, up to a second.
     /// </summary>
@@ -1535,27 +1532,39 @@ public sealed class SavedSessionStore
         var watch = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
-            FileStamp before = Stamp();
+            FileStamp before = _file.Stamp();
             string error;
             try
             {
-                if (new FileInfo(FilePath).Length > MaxFileBytes)
+                FileRead read = default;
+                try
+                {
+                    read = _file.Read(TimeSpan.Zero); // the wait is this loop's: a file that is gone is waited for as well
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    // A link to nothing.
+                }
+
+                if (read.TooLarge)
                 {
                     return (before, null, $"{FileName} is too large (over 8 MiB)");
                 }
 
-                string text = File.ReadAllText(FilePath, Encoding.UTF8);
-                _ = s_unread.TryRemove(FilePath, out _);
-                return (before, text, null);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                if (!IsGone())
+                if (read.Text is { } text)
+                {
+                    _ = s_unread.TryRemove(FilePath, out _);
+                    return (before, text, null);
+                }
+
+                bool gone = IsGone();
+                if (!gone && !before.Exists && !_file.Stamp().Exists)
                 {
                     return (before, null, null);
                 }
 
-                error = $"{FileName} is gone · its backup is still there";
+                // Not gone, but there before or after the read: it is being replaced, and the next look finds it.
+                error = gone ? $"{FileName} is gone · its backup is still there" : $"could not read {FileName}: another program is replacing it";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1871,12 +1880,12 @@ public sealed class SavedSessionStore
             throw new InvalidOperationException($"{Path.GetFileName(FilePath)} holds a value that cannot be written again", ex);
         }
 
-        if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
+        if (!_file.Fits(text))
         {
             throw new InvalidOperationException("the sessions would be larger than sessions.json can be");
         }
 
-        using (SafeFile.Lock(FilePath))
+        using (_file.Lock())
         {
             EnsureUnchanged();
             if (IsOtherVersions)
@@ -1884,24 +1893,26 @@ public sealed class SavedSessionStore
                 throw new InvalidOperationException(_loadError); // an undo comes here without Save's look at it
             }
 
-            if (Stamp().Exists && // a link to a file that is not there yet has nothing to keep
+            if (_file.Stamp().Exists && // a link to a file that is not there yet has nothing to keep
                 _loadError is null &&
                 (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
             {
                 // Written as the file itself is: a program that holds the backup for a moment is waited for, and no
                 // mark of the file (read-only, hidden) comes along, with which no later save could replace it.
                 MakeWritable(BackupFilePath);
-                SafeFile.WriteAllText(BackupFilePath, File.ReadAllText(FilePath, Encoding.UTF8));
+                string was = _file.Read().Text ?? throw new InvalidOperationException(ChangedOutside);
+                EnsureUnchanged(); // the read may have waited for a program that was writing it
+                _file.At(BackupFilePath).Write(was);
             }
 
             BackupOnce();
-            SafeFile.WriteAllText(FilePath, text);
+            _file.Write(text);
             _folders = folders;
             _folderColours = keptColours;
             _sessions = sessions;
             _loadError = null;
             _loadedVersion = CurrentVersion;
-            _loaded = Stamp();
+            _loaded = _file.Stamp();
 
             // What was just written is the cache: the reload after a save reads
             // nothing (every caller passes the prepared lists a load would give).
@@ -2201,26 +2212,10 @@ public sealed class SavedSessionStore
 
     private void EnsureUnchanged()
     {
-        if (_loaded is { } expected && Stamp() != expected)
+        if (_loaded is { } expected && _file.Stamp() != expected)
         {
             throw new InvalidOperationException(ChangedOutside);
         }
-    }
-
-    private FileStamp Stamp()
-    {
-        // One look at the disk: another program may take the file away at any moment.
-        var info = new FileInfo(FilePath);
-        try
-        {
-            info = new FileInfo(SafeFile.BehindLink(info));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // What the link stands for cannot be reached: the read says why.
-        }
-
-        return info.Exists ? new FileStamp(true, info.Length, info.LastWriteTimeUtc) : new FileStamp(false, 0, default);
     }
 
     internal static SavedSession SessionOf(SessionJson json)
@@ -2439,8 +2434,6 @@ public sealed class SavedSessionStore
         unknown is null ? null : new Dictionary<string, JsonElement>(unknown);
 
     private string FileName => Path.GetFileName(FilePath);
-
-    private readonly record struct FileStamp(bool Exists, long Length, DateTime LastWriteTimeUtc);
 
     private sealed class VersionOnly
     {
