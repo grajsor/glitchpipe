@@ -4209,7 +4209,8 @@ the other way round from there too. The path field is not on the way: `cd` and `
   down. A folder it marks is also counted: its `size` shows what has been found so
   far and then the whole, everything in it at every depth with links not
   followed, and the status's `N selected, <size>` counts it too. The count runs in the
-  background, the server's on a channel of its own, one folder at a time;
+  background, the server's on a channel of its own, one marked folder at a time (of what is in it on a
+  server, six folders are read at once);
   unmarking the folder, opening another one or closing the tab stops it. Folders
   that cannot be read are left out and the status says `<name>: 2 folders could
   not be read` in `Warn`. The size stays, also over a re-read, until the pane opens
@@ -4524,7 +4525,8 @@ skips it `not newer`.
 **The copy itself:** when confirmed, F5 (or `F5 Copy…`) copies the pane in use's selection to the other
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
-round trips, not bytes, while a folder, a link or a bigger file waits for them
+round trips, not bytes (marked files on a server are deleted six at a time for the same reason, and what could
+not be deleted is named in their order), while a folder, a link or a bigger file waits for them
 and keeps its place; a file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
 aside when it turns out that it has to be copied. Together the files going up have no more sent and not yet confirmed than one big file has, so typing in
 the terminal stays quick. How much that is follows the server's answers: less when they come more than 100 ms later than the fastest, and when it is
