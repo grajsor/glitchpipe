@@ -114,6 +114,7 @@ public sealed partial class Session
                         .Distinct(StringComparer.Ordinal)
                         .Order(StringComparer.Ordinal)],
                     NotSaved = notSaved,
+                    KnownToPutty = PuttyHostKeys.Has(host, port, keyType, e.HostKey),
                 };
 
                 bool accepted;
@@ -160,13 +161,14 @@ public sealed partial class Session
     /// ask for those types first, so a server that still has them presents one
     /// we can verify instead of a new type that could only be trusted blindly. An RSA
     /// key too short to be taken is no reason to ask for RSA: the server may have another.
+    /// With none there, the types PuTTY has, so that the question can say whether it is the key PuTTY trusts.
     /// </summary>
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
         IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port, MinRsaHostKeyBits);
         if (known.Count == 0)
         {
-            return;
+            known = PuttyHostKeys.KnownTypes(host, port, MinRsaHostKeyBits);
         }
 
         int position = 0;

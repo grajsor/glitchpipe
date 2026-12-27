@@ -34,6 +34,22 @@ public sealed class KnownHostsTests
         return path;
     }
 
+    /// <summary>
+    /// The entries PuTTY writes for these keys, both from its own <c>test/cryptsuite.py</c> (<c>testKeyMethods</c>). In the
+    /// second row the last digit of x is another, so that x is even where the key says odd.
+    /// </summary>
+    [TestMethod]
+    [DataRow("ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIM7jupzef6CD0ps2JYxJp9IlwY49oorOseV5z5JFDFKn",
+        "0xf4d6e7f6f4479c23f0764ef43cea1711dbfe02aa2b5a32ff925c7c1fbf0f0db,0x27520c4592cf79e5b1ce8aa23d8ec125d2a7498c25369bd283a07fde9cbae3ce", true)]
+    [DataRow("ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIM7jupzef6CD0ps2JYxJp9IlwY49oorOseV5z5JFDFKn",
+        "0xf4d6e7f6f4479c23f0764ef43cea1711dbfe02aa2b5a32ff925c7c1fbf0f0da,0x27520c4592cf79e5b1ce8aa23d8ec125d2a7498c25369bd283a07fde9cbae3ce", false)]
+    [DataRow("ecdsa-sha2-nistp256", "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHkYQ0sQoq5LbJI1VMWhw3bV43TSYi3WVpqIgKcBKK91TcFFlAMZgceOHQ0xAFYcSczIttLvFu+xkcLXrRd4N7Q=",
+        "nistp256,0x7918434b10a2ae4b6c923554c5a1c376d5e374d2622dd6569a8880a70128af75,0x4dc14594031981c78e1d0d3100561c49ccc8b6d2ef16efb191c2d7ad177837b4", true)]
+    [DataRow("ssh-rsa", "AAAAB3NzaC1yc2EAAAABJQAAAGEA2ChX9+mQD/NULFkBrxLDI8d1PHgrInC2u11U4Grqu4oVzKvnFROo6DZeCu6sKhFJE5CnIL7evAthQ9hkXVHDhQ7xGVauzqyHGdIU4/pHRScAYWBv/PZOlNMrSoP/PP91",
+        "0x25,0xd82857f7e9900ff3542c5901af12c323c7753c782b2270b6bb5d54e06aeabb8a15ccabe71513a8e8365e0aeeac2a11491390a720bedebc0b6143d8645d51c3850ef11956aeceac8719d214e3fa4745270061606ffcf64e94d32b4a83ff3cff75", true)]
+    public void Only_the_key_putty_wrote_down_is_the_same(string type, string key, string entry, bool same) =>
+        Assert.AreEqual(same, PuttyHostKeys.IsSame(type, entry, Convert.FromBase64String(key)));
+
     [TestMethod]
     public void Replace_on_a_non_ascii_host_drops_the_old_key_and_keeps_other_bytes()
     {

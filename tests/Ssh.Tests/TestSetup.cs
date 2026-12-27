@@ -22,6 +22,8 @@ public static class TestSetup
 
         // No test asks the user's own SSH agent for its keys: one that needs an agent names its own (TestAgent) and puts this back.
         Environment.SetEnvironmentVariable("SSH_AUTH_SOCK", $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}");
+        // Nor PuTTY's host keys, which would decide the key type a live test is asked about.
+        Environment.SetEnvironmentVariable("SSH_PUTTY_HOST_KEYS", $@"Software\GlitchPipeTests\NoPuttyKeys-{Guid.NewGuid():N}");
         Leftovers.Sweep();
     }
 

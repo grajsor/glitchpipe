@@ -501,6 +501,8 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 
 - The dialog's caption is the form's title (`new connection`, or the saved
   session's `folder / name`); the form shows no title of its own inside it.
+- The drawing has a default key file in `~/.ssh`. Without one a new form opens on `password`, with the
+  password row and its save box in place of the `key` row.
 - The form is a **modal dialog** over the main window, 34 + 644 + the scroll
   bar's gutter wide (about 695), centred, as tall as the form up to the
   window's height less 48; the fields scroll inside, and the actions are pinned at the
@@ -537,7 +539,10 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   when a password is saved and its target is also marked never. The row is
   also shown for a key session whose target has a never mark, and an ssh session
   with another method than password shows `a password is saved for this address` with
-  `Forget Saved Password` when one is. A small
+  `Forget Saved Password` when one is. As soon as a password session with a saved one gets another
+  method in the form the line is `the saved password is forgotten on Save`, or `a password is saved
+  for this address` when another password session keeps it, with the same button; with another address
+  in the form as well there is neither. A small
   button, not a link: the app has no link style.
 - An empty `proxy password` box whose proxy has a saved password holds
   `saved · leave empty to use it`, `Dim` 12 px, as the drawer's empty filter holds its
@@ -905,7 +910,7 @@ message                                   [Import 3 Sessions] [Cancel]
 - A sheet (section 4) over the whole content area, not light-dismissed. Its
   rows are in one section card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
   Cards); the message and the two buttons are under the card.
-- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `shh export file`, `PuTTY`, `KiTTY`,
+- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `GlitchPipe export file`, `PuTTY`, `KiTTY`,
   `SecureCRT`, `WinSCP`, `.rdp files`), `Browse…` 8 after it (for a file
   source, and for `KiTTY`, `SecureCRT` and `WinSCP` to read another place), the path 8 after that, or `3 files in C:\rdp` for several `.rdp` files
   (`3 files` when their folders differ).
@@ -1090,7 +1095,8 @@ Its other states share the row:
 - **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
   6, The message page): the information icon, a heading and one fact a line, buttons at the
   bottom right. Import's result: title `import`, `imported N session(s)` and
-  what else changed, `OK`. Export's result: title `export`, `exported the
+  what else changed, last what the first start found in other sources
+  (`also found: 2 in ~/.ssh/config`), `OK`. Export's result: title `export`, `exported the
   profile` (or `exported N session(s) with M saved password(s)`), the file's
   name and its parts, `Open Folder` and `OK`. OK, Escape and × close it and
   the drawer opens.
@@ -1100,7 +1106,8 @@ Its other states share the row:
   at the form width (`The authenticity of host '[host]:port' can't be
   established.` and `ED25519 key fingerprint is SHA256:…`, or the
   `known_hosts` sentence and `This is expected only if the server's keys were
-  changed on purpose.`), then `Accept and Save` (`Accept` under one more line
+  changed on purpose.`), one more line when PuTTY has a key for that host (PLAN.md 2.1), as in the
+  terminal, then `Accept and Save` (`Accept` under one more line
   when `known_hosts` is UTF-16 and the key is not saved) and `Cancel` at the bottom
   right, 8 px apart. **Cancel is the default** and has the keyboard; Accept,
   Cancel, Escape and × close the page, and only Accept trusts the key.
@@ -1375,7 +1382,8 @@ and a folder's colour is the same mark last on its row, after the count, so
 every mark in the drawer is in one column at the rows' right edge. Settings → **Commands** (the seventh page) holds
 the app's `commands` box; the form's Advanced area has the session's own
 `saved commands` card. The import notice reads `<N> sessions found in
-<source> · import them?` with one `Import…` action.
+<source> · import them?`, with more than one source `<N> sessions found in <source> · <N> in <source> ·
+import them?`, the one with the most first, with one `Import…` action.
 
 ### 7.16 Search Commands
 

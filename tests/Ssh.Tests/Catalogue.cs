@@ -91,6 +91,7 @@ public sealed class Catalogue
             Shot(app, "01-new-form");
 
             // New key…, a page of the dialog (PLAN.md 2.3); Escape goes back without making one.
+            app.SelectAuth("key"); // no default key here: the form opened on password
             app.SelectCombo("KeyPathField", "New Key…");
             await AppDriver.WaitAsync(() => app.Find("NewKeyName") is not null, TimeSpan.FromSeconds(5), "the new key box");
             await Task.Delay(300);
