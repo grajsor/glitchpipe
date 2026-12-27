@@ -247,6 +247,8 @@ public sealed partial class CopyQueue
             }
 
             s_partOf[part] = partOf;
+            bool looksAtOnce = false;
+            Task<SftpFileAttributes?>? looked = null;
             using (partStream)
             {
                 // Before the next byte, a continued part's too; nobody else can
@@ -274,7 +276,16 @@ public sealed partial class CopyQueue
                     throw;
                 }
 
-                await using (new SourceEnd(source))
+                // Behind the close, so that both cost one wait: every byte has come by then.
+                void LookAgain()
+                {
+                    if (looksAtOnce)
+                    {
+                        LetGo(looked = RemoteAttributesAsync(remotePath));
+                    }
+                }
+
+                await using (new SourceEnd(source, LookAgain))
                 {
                     byte[] buffer = new byte[ReadBlock];
 
@@ -358,6 +369,8 @@ public sealed partial class CopyQueue
                             DeleteLocal(part);
                             throw;
                         }
+
+                        looksAtOnce = listed && _server.IsOpenSsh;
                     }
                 }
             }
@@ -384,7 +397,7 @@ public sealed partial class CopyQueue
             // so there it never replaces an old file here; and with the original gone
             // meanwhile, what came is the only one there is. A made-up file is what came
             // until its end; one that states another size now is an ordinary file after all.
-            SftpFileAttributes? now = await RemoteAttributesAsync(remotePath).ConfigureAwait(false);
+            SftpFileAttributes? now = await (looked ?? RemoteAttributesAsync(remotePath)).ConfigureAwait(false);
             (long Size, DateTime Changed)? after = now is null ? null : ((long)now.Size, now.LastWriteTimeUtc);
             if (batch.ForEdit && now is not null)
             {
@@ -625,18 +638,20 @@ public sealed partial class CopyQueue
     /// Closes a server file that was read. When the server has stopped answering nobody waits for that: it would be
     /// another minute, and the file goes with its channel.
     /// </summary>
-    private readonly struct SourceEnd(SftpFileStream source) : IAsyncDisposable
+    /// <param name="asked">Called once the close is asked for, before the answer.</param>
+    private readonly struct SourceEnd(SftpFileStream source, Action? asked = null) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
             Task closing = source.DisposeAsync().AsTask();
+            asked?.Invoke();
             if (CurrentItem.Value?.Silence is null)
             {
                 await closing.ConfigureAwait(false);
                 return;
             }
 
-            _ = closing.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            LetGo(closing);
         }
     }
 }

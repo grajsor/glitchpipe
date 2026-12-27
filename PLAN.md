@@ -344,7 +344,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password, keepalive and key exchange changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.40`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.42`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -4209,7 +4209,8 @@ the other way round from there too. The path field is not on the way: `cd` and `
   down. A folder it marks is also counted: its `size` shows what has been found so
   far and then the whole, everything in it at every depth with links not
   followed, and the status's `N selected, <size>` counts it too. The count runs in the
-  background, the server's on a channel of its own, one folder at a time;
+  background, the server's on a channel of its own, one marked folder at a time (of what is in it on a
+  server, six folders are read at once);
   unmarking the folder, opening another one or closing the tab stops it. Folders
   that cannot be read are left out and the status says `<name>: 2 folders could
   not be read` in `Warn`. The size stays, also over a re-read, until the pane opens
@@ -4524,7 +4525,8 @@ skips it `not newer`.
 **The copy itself:** when confirmed, F5 (or `F5 Copy…`) copies the pane in use's selection to the other
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
-round trips, not bytes, while a folder, a link or a bigger file waits for them
+round trips, not bytes (marked files on a server are deleted six at a time for the same reason, and what could
+not be deleted is named in their order), while a folder, a link or a bigger file waits for them
 and keeps its place; a file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
 aside when it turns out that it has to be copied. Together the files going up have no more sent and not yet confirmed than one big file has, so typing in
 the terminal stays quick. How much that is follows the server's answers: less when they come more than 100 ms later than the fastest, and when it is
@@ -4609,7 +4611,7 @@ file held at the start, and the result line says `<name> grew during the copy`
 name each). Any other difference fails the copy as `it changed during the copy`
 and its part file is removed. A copied file of
 1 MiB or less, with no part file here, takes its start from the listing it was
-chosen from, one request a file less; when its end differs from that listing (an
+chosen from, one request a file less (and an OpenSSH server is asked for its size and time at the end right behind the close, with no wait between them); when its end differs from that listing (an
 old listing, or a change during the copy), its part is removed and it is copied
 once more with the server's size and time taken at the start, and only that copy
 can fail as `it changed during the copy`. A move to this PC is checked the same way
@@ -4642,7 +4644,9 @@ it continues in the same run of the app, a reconnect included, when the part is
 still its owner's and no shorter than it was left (a file of 1 MiB or less starts
 over). A new folder on the server is made with its permissions. A new file costs
 four requests (a check, the upload, its time, the
-rename); the rename itself refuses a name that appeared meanwhile; a stale part
+rename); on an OpenSSH server, which does what it is asked in the order it is asked, its time and its close go
+right behind its last byte (of a file over 1 MiB the time once the bytes are confirmed), with no wait between them, and the rename only once all of it is confirmed; there, in a folder that this very copy has just made, a file of 1 MiB or less and a folder go without the check (not in a synchronise): nothing can be
+there yet, and one that somebody else puts there meanwhile stays, the file skipped `already there` and the folder continued into; the rename itself refuses a name that appeared meanwhile; a stale part
 file is deleted and the upload made once more. A link, a folder that cannot take
 the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided

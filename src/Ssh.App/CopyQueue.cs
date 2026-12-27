@@ -789,7 +789,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// beside up to <see cref="Lanes"/> others on the copy channel, where a
     /// folder of small files spends its time on round trips; anything else
     /// waits for them first, so a folder, a link or a big file keeps its place
-    /// (PLAN.md 7.1). False when the connection is gone, or the batch is given up:
+    /// (PLAN.md 7.1). Marked server files that are deleted go side by side too
+    /// (<see cref="DeleteServerFilesAsync"/>). False when the connection is gone, or the batch is given up:
     /// then the first one left is named.
     /// </summary>
     private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
@@ -799,6 +800,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         bool alive = true;
         bool left = false;
         int index = 0;
+        int deletedTo = 0;
         foreach (CopyItem item in items)
         {
             if (left)
@@ -813,6 +815,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
 
             int at = index++;
+            if (at < deletedTo)
+            {
+                continue; // it went with those before it
+            }
+
             bool small = IsSmall(item);
             long asks = small ? AsksFor(item) : 0;
             if (asks > 0 && !HasRoomFor(asks) && StaysHere(item, batch))
@@ -868,6 +875,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 Interlocked.Add(ref _asked, asks);
                 lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, asks, batch, askToken)));
+            }
+            else if (IsMarkedServerFile(item))
+            {
+                // Only marked items are deletes, so these are the batch's own.
+                deletedTo = await DeleteServerFilesAsync(at, batch, askToken).ConfigureAwait(false);
+                alive = !batch.Gone;
             }
             else
             {
@@ -1117,30 +1130,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             string name = state.Over is { } there && (!state.OfSource || ex is IncompleteCopyException) ? there : item.Entry.Name;
             bool silent = IsSilence(ex);
             batch.Failed.Add(new CopyProblem(name, NameRefused(ex, item, state.Moved) ?? ReasonOf(ex)));
-            if (silent)
-            {
-                LeaveIfSilent(ex);
-            }
-            else if (!KeepsChannel(ex, item) || state.Moved)
-            {
-                if (InLane.Value)
-                {
-                    // The other lanes are using the channel: it is dropped when they are done.
-                    _laneFailed = true;
-                }
-                else
-                {
-                    DropChannel();
-                }
-            }
-
-            if (!IsGone(ex, item))
-            {
-                return true;
-            }
-
-            batch.Gone = true;
-            return false;
+            return GoesOnAfter(ex, silent, item, state.Moved, batch);
         }
         finally
         {
@@ -1166,6 +1156,35 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 EndSilence(batch);
             }
         }
+    }
+
+    /// <summary>What an item's failure means for the copy channel and for the items after it. False when the connection is gone.</summary>
+    private bool GoesOnAfter(Exception ex, bool silent, CopyItem item, bool moved, Batch batch)
+    {
+        if (silent)
+        {
+            LeaveIfSilent(ex);
+        }
+        else if (!KeepsChannel(ex, item) || moved)
+        {
+            if (InLane.Value)
+            {
+                // The other lanes are using the channel: it is dropped when they are done.
+                _laneFailed = true;
+            }
+            else
+            {
+                DropChannel();
+            }
+        }
+
+        if (!IsGone(ex, item))
+        {
+            return true;
+        }
+
+        batch.Gone = true;
+        return false;
     }
 
     /// <summary>For a file whose size and time were listed just before: asking the server again would cost a request a file.</summary>

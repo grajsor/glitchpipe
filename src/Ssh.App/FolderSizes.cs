@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Sftp;
@@ -132,6 +133,7 @@ internal sealed class FolderSizes
     /// </summary>
     private static async Task<(long Size, int Unread)> WalkAsync(Request request, IProgress<long> progress, CancellationToken stop)
     {
+        var counting = new Lock();
         long size = 0;
         int unread = 0;
         long shown = Environment.TickCount64;
@@ -139,74 +141,131 @@ internal sealed class FolderSizes
         {
             // The sizes are the server's own: the sum stops at the largest number (FileEntry.TotalSize).
             bytes = Math.Max(bytes, 0);
-            size = bytes > long.MaxValue - size ? long.MaxValue : size + bytes;
-            if (Environment.TickCount64 - shown >= ShownEvery)
+            lock (counting)
             {
-                shown = Environment.TickCount64;
-                progress.Report(size);
+                size = bytes > long.MaxValue - size ? long.MaxValue : size + bytes;
+                if (Environment.TickCount64 - shown >= ShownEvery)
+                {
+                    shown = Environment.TickCount64;
+                    progress.Report(size); // in the lock: a smaller one must not come after it
+                }
             }
         }
 
-        var folders = new Stack<string>([request.Path]);
+        // The one found last is read first: level by level, a whole level of the tree would wait here at once.
+        var folders = new Stack<string>();
+        using var waiting = new SemaphoreSlim(0); // as many as there are folders, and one more when all are read
+        int unfinished = 0;
+        void Put(string folder)
+        {
+            lock (counting)
+            {
+                folders.Push(folder);
+                unfinished++;
+            }
+
+            waiting.Release();
+        }
+
+        async IAsyncEnumerable<string> FoldersAsync([EnumeratorCancellation] CancellationToken token)
+        {
+            while (true)
+            {
+                await waiting.WaitAsync(token).ConfigureAwait(false);
+                string? folder;
+                lock (counting)
+                {
+                    if (!folders.TryPop(out folder))
+                    {
+                        yield break;
+                    }
+                }
+
+                yield return folder;
+            }
+        }
+
         SftpClient? channel = null;
+        async Task ReadAsync(string folder, CancellationToken token)
+        {
+            try
+            {
+                if (channel is not null)
+                {
+                    await foreach (ISftpFile child in RemoteFiles.NamesAsync(channel, folder, token).ConfigureAwait(false))
+                    {
+                        if (child.IsSymbolicLink)
+                        {
+                            continue;
+                        }
+
+                        if (child.IsDirectory)
+                        {
+                            Put(request.Side.Join(folder, child.Name));
+                        }
+                        else if (child.IsRegularFile)
+                        {
+                            Add(child.Length);
+                        }
+                    }
+
+                    return;
+                }
+
+                if (request.Side is LocalFiles && folder[^1] is '.' or ' ')
+                {
+                    // Windows drops the last dot or blank: this would list another folder, maybe the one it is in.
+                    Interlocked.Increment(ref unread);
+                    return;
+                }
+
+                foreach (FileEntry entry in await request.Side.ListAsync(folder, token).ConfigureAwait(false))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (entry.Kind == FileKind.Folder)
+                    {
+                        Put(request.Side.Join(folder, entry.Name));
+                    }
+                    else if (entry.Kind == FileKind.File)
+                    {
+                        Add(entry.Size);
+                    }
+                }
+            }
+            catch (Exception ex) when (request.Side is RemoteFiles server
+                ? ex is SftpException or IOException && server.HasConnection // too many names is an IOException
+                : ex is IOException or UnauthorizedAccessException)
+            {
+                Interlocked.Increment(ref unread);
+            }
+        }
+
         try
         {
             channel = (request.Side as RemoteFiles)?.OpenCopyChannel();
-            while (folders.TryPop(out string? folder))
+            if (channel is not null)
             {
-                stop.ThrowIfCancellationRequested();
-                try
-                {
-                    if (channel is not null)
-                    {
-                        await foreach (ISftpFile child in RemoteFiles.NamesAsync(channel, folder, stop).ConfigureAwait(false))
-                        {
-                            if (child.IsSymbolicLink)
-                            {
-                                continue;
-                            }
-
-                            if (child.IsDirectory)
-                            {
-                                folders.Push(request.Side.Join(folder, child.Name));
-                            }
-                            else if (child.IsRegularFile)
-                            {
-                                Add(child.Length);
-                            }
-                        }
-
-                        continue;
-                    }
-
-                    if (request.Side is LocalFiles && folder[^1] is '.' or ' ')
-                    {
-                        // Windows drops the last dot or blank: this would list another folder, maybe the one it is in.
-                        unread++;
-                        continue;
-                    }
-
-                    foreach (FileEntry entry in await request.Side.ListAsync(folder, stop).ConfigureAwait(false))
-                    {
-                        stop.ThrowIfCancellationRequested();
-                        if (entry.Kind == FileKind.Folder)
-                        {
-                            folders.Push(request.Side.Join(folder, entry.Name));
-                        }
-                        else if (entry.Kind == FileKind.File)
-                        {
-                            Add(entry.Size);
-                        }
-                    }
-                }
-                catch (Exception ex) when (request.Side is RemoteFiles server
-                    ? ex is SftpException or IOException && server.HasConnection // too many names is an IOException
-                    : ex is IOException or UnauthorizedAccessException)
-                {
-                    unread++;
-                }
+                channel.OperationTimeout = TimeSpan.FromMinutes(3); // the last of six waits for the five before it too, as in a search
             }
 
+            Put(request.Path);
+
+            // Several at once on a server, one by one on this PC, as a search does (FileSearch.RunAsync). It is over when
+            // none of them runs any more, also when one has thrown: only then is the channel let go.
+            await Parallel.ForEachAsync(
+                FoldersAsync(stop),
+                new ParallelOptions { MaxDegreeOfParallelism = channel is null ? 1 : CopyQueue.Lanes, CancellationToken = stop },
+                async (folder, token) =>
+                {
+                    await ReadAsync(folder, token).ConfigureAwait(false);
+                    lock (counting)
+                    {
+                        if (--unfinished == 0)
+                        {
+                            waiting.Release();
+                        }
+                    }
+                }).ConfigureAwait(false);
             return (size, unread);
         }
         finally

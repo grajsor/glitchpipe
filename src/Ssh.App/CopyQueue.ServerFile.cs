@@ -120,6 +120,21 @@ public sealed partial class CopyQueue
         /// <summary>Null once it is closed.</summary>
         public SftpUploadFile? Open { get; private set; } = file;
 
+        /// <summary>For one that was closed with its last write: whether the server took its time then. Null when it is still to be set.</summary>
+        public bool? TimeKept { get; set; }
+
+        /// <summary>
+        /// Writes the whole of it, sets its time and closes it with one wait for all three. Only when each was answered is it
+        /// closed here.
+        /// </summary>
+        /// <returns>Why the server refused the time, which is no failure; null when it took it.</returns>
+        public async Task<SftpException?> WriteAndCloseAsync(Stream input, DateTime? changed, IProgress<UploadFileProgressReport> progress)
+        {
+            SftpException? refused = await Open!.WriteAndCloseAsync(input, 0, changed, progress, CancellationToken.None).ConfigureAwait(false);
+            Open = null;
+            return refused;
+        }
+
         /// <summary>Closes it, when it still is open, and throws what the server says to that.</summary>
         public async Task CloseAsync()
         {
@@ -248,8 +263,9 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>Sets the changed time. A server that refuses it has the file all the same (PLAN.md 7.1).</summary>
+    /// <param name="asked">Called once the open file's time is asked for, before the answer; not when it goes by name.</param>
     /// <returns><see langword="false"/> when it refused.</returns>
-    private async Task<bool> SetTimeAsync(ServerTarget target, DateTime changed)
+    private async Task<bool> SetTimeAsync(ServerTarget target, DateTime changed, Action? asked = null)
     {
         if (changed == DateTime.MinValue)
         {
@@ -258,7 +274,15 @@ public sealed partial class CopyQueue
 
         try
         {
-            await SetAsync(target, open => open.SetLastWriteTimeUtcAsync(WithinSftp(changed), CancellationToken.None), named => Stamp(named, changed)).ConfigureAwait(false);
+            await SetAsync(
+                target,
+                open =>
+                {
+                    Task setting = open.SetLastWriteTimeUtcAsync(WithinSftp(changed), CancellationToken.None);
+                    asked?.Invoke();
+                    return setting;
+                },
+                named => Stamp(named, changed)).ConfigureAwait(false);
             return true;
         }
         catch (SftpException ex) when (IsRefusal(ex))
@@ -266,6 +290,24 @@ public sealed partial class CopyQueue
             return false;
         }
     }
+
+    /// <summary>
+    /// Sets a new file's changed time and closes it. OpenSSH does what it is asked in the order it is asked, so there the
+    /// close goes right behind the time, and both cost one wait. The time comes first in what is told, too: why it failed
+    /// is the reason, and a refused one is no failure.
+    /// </summary>
+    /// <returns><see langword="false"/> when the server refused the time.</returns>
+    private async Task<bool> SetTimeAndCloseAsync(ServerTarget target, DateTime changed)
+    {
+        Task? closing = null;
+        bool timeKept = await SetTimeAsync(target, changed, _server.IsOpenSsh ? () => LetGo(closing = target.CloseAsync()) : null).ConfigureAwait(false);
+        await (closing ?? target.CloseAsync()).ConfigureAwait(false);
+        return timeKept;
+    }
+
+    /// <summary>Another failure may come first, and then nobody waits for this one.</summary>
+    private static void LetGo(Task task) =>
+        _ = task.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
     /// <summary>The server does not do it, for this file or at all. "No such file" is none: something happened to the file then.</summary>
     private static bool IsRefusal(SftpException ex) =>
@@ -351,7 +393,8 @@ public sealed partial class CopyQueue
         changed < DateTime.UnixEpoch ? DateTime.UnixEpoch : changed > s_lastTime ? s_lastTime : changed;
 
     /// <summary>Writes the rest of a stream into a file on the server, as fast as the connection confirms.</summary>
-    private async Task WriteFromAsync(ServerTarget target, PacedStream paced, long offset, IProgress<UploadFileProgressReport> progress)
+    /// <param name="closesWith">For the whole of a small new file: its changed time, with which it is closed right behind the last byte.</param>
+    private async Task WriteFromAsync(ServerTarget target, PacedStream paced, long offset, IProgress<UploadFileProgressReport> progress, DateTime? closesWith = null)
     {
         Interlocked.Increment(ref _sending);
         if (paced.Share is { } share)
@@ -361,6 +404,17 @@ public sealed partial class CopyQueue
 
         try
         {
+            if (closesWith is { } changed)
+            {
+                Interlocked.Increment(ref _serverRequests);
+                SftpException? refused = await target.WriteAndCloseAsync(paced, changed == DateTime.MinValue ? null : WithinSftp(changed), progress).ConfigureAwait(false);
+
+                // As in SetAsync: "permission denied" stands, any other refusal is asked again by name.
+                target.TimeKept = refused is null ? true : refused.StatusCode == StatusCode.PermissionDenied ? false : null;
+                _setsByName |= refused?.StatusCode == StatusCode.OperationUnsupported;
+                return;
+            }
+
             await (target.Open is { } open
                 ? open.WriteFromAsync(paced, offset, progress, CancellationToken.None)
                 : Channel().UploadFileAsync(paced, target.Path, canOverride: true, progress, CancellationToken.None)).ConfigureAwait(false);

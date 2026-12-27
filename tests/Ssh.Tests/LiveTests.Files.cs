@@ -1946,6 +1946,17 @@ public sealed partial class LiveTests
                     Assert.AreEqual("gone", RemoteRun($"test -e '{remote}/link-pack/pack' && echo here || echo gone").Trim(), "the folder is gone");
                     Assert.AreEqual("keep", RemoteRun($"cat '{remote}/link-pack/kept/keep.txt'").Trim(), "the link's target stays");
 
+                    // Marked files go six at a time: only those, a refused one stops none, and what stays is named in their order.
+                    RemoteRun($"mkdir -p '{remote}/marked/dir' '{remote}/locked' && cd '{remote}' && touch marked/{{1,2,3,4,5,6,7,8}}.txt marked/not-marked.txt marked/dir/in.txt locked/no.txt && chmod 555 locked");
+                    CopyItem Marked(string folder, string name, FileKind kind = FileKind.File) =>
+                        new(CopyDirection.ToHere, $"{remote}/{folder}", new FileEntry(name, kind, 0, DateTime.UtcNow, false), string.Empty, Work: FileWork.Delete);
+                    CopyReport marked = await RunCopyAsync(
+                        queue,
+                        [Marked("marked", "1.txt"), Marked("marked", "not-there.txt"), Marked("locked", "no.txt"), .. Enumerable.Range(2, 6).Select(i => Marked("marked", $"{i}.txt")), Marked("marked", "dir", FileKind.Folder), Marked("marked", "8.txt")],
+                        TimeSpan.FromSeconds(60));
+                    Assert.AreEqual((9, "not-there.txt no.txt"), (marked.Deleted, string.Join(' ', marked.Failed.Select(problem => problem.Name))), marked.Summary);
+                    Assert.AreEqual("locked/no.txt marked/not-marked.txt", RemoteRun($"cd '{remote}' && find marked locked -type f | sort; chmod 755 locked").Trim().ReplaceLineEndings(" "), "nothing else went");
+
                     LocalFilesTests.MakeJunction(junction, kept);
                     CopyReport junctionMoved = await RunCopyAsync(
                         queue,

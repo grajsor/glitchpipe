@@ -530,6 +530,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.38 | the environment variables, agent and X11 forwarding and the shell are asked for together (`ShellStream.RequestShell`), and the answers are taken in the order of the requests; a forwarding's gate opens on its own yes. A request is never sent after the channel's own close, for which OpenSSH ends the whole connection | `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` |
 | fkshh.39 | in the Diffie-Hellman group exchange a group of another size than asked for (2048 to 8192 bits) is refused before the client's value is sent; when the two sides have nothing in common the exception carries everything the server offered (`SshConnectionException.ServerOffer`); a command may serve the files in place of the `sftp` subsystem, and one that ends or prints text first says so with its own words (`SftpCommandException`) | `KeyExchangeDiffieHellmanGroupExchange`, `Session` (`OnKeyExchangeInitReceived`), `Common/SshConnectionException`, `SubsystemSession`, `SftpClient`, `SshClient`, `Common/SftpCommandException` |
 | fkshh.40 | no change in the code: the package is the same on every machine that packs it | `external/sshnet/build.ps1` |
+| fkshh.42 | fewer waits in a row on a slow line: an OpenSSH server is asked for a folder's names two requests at a time, and no server's close is waited for, so a small folder takes two waits there and not four; `SftpUploadFile.WriteAndCloseAsync` sends a small file's writes, its time and its close together and then takes the answers; a refused time is returned, a refused write or close is thrown | `SftpClient` (`ListDirectoryAsync`, `WriteStreamAsync`), `Sftp/SftpUploadFile` | no test; tried by hand on 2026-12-27 against made-up answers in memory | upstream asks ahead for a folder's names, and has an upload that does not wait before its close |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -1779,7 +1780,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.40` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.42` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

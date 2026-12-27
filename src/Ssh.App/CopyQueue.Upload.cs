@@ -33,10 +33,10 @@ public sealed partial class CopyQueue
             }
         }
 
-        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Expected, item.ExpectedFolder, item.Permissions, item.Seen, askToken).ConfigureAwait(false);
+        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Expected, item.ExpectedFolder, item.Permissions, item.Seen, item.InNewFolder, askToken).ConfigureAwait(false);
     }
 
-    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, (long Size, DateTime Changed)? expected, string? expectedFolder, string? permissions, SeenThere? seen, CancellationToken askToken)
+    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, (long Size, DateTime Changed)? expected, string? expectedFolder, string? permissions, SeenThere? seen, bool inNewFolder, CancellationToken askToken)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -47,16 +47,8 @@ public sealed partial class CopyQueue
 
             string name = toName ?? entry.Name;
             string target = _server.Join(toFolder, name);
-            SftpFileAttributes? existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
-            if (existing is not null)
-            {
-                if (!existing.IsDirectory)
-                {
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                    return;
-                }
-            }
-            else
+            SftpFileAttributes? existing = inNewFolder ? null : await RemoteAttributesAsync(target).ConfigureAwait(false);
+            if (existing is null)
             {
                 if (_stopped)
                 {
@@ -64,12 +56,32 @@ public sealed partial class CopyQueue
                 }
 
                 NoteMade();
-                await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (SftpException ex) when (inNewFolder && ex.StatusCode == StatusCode.Failure)
+                {
+                    // Somebody else was quicker, or two names are one there: then it is one that was there.
+                    existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
+                    if (existing is null)
+                    {
+                        throw;
+                    }
+                }
             }
 
+            if (existing is { IsDirectory: false })
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            // A synchronise looks at every place before it writes there.
+            bool isNew = existing is null && seen is null && _server.IsOpenSsh;
             IReadOnlyList<FileEntry> children = await here.ListAsync(localPath, askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
-                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
+                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask) { InNewFolder = isNew }),
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
@@ -111,7 +123,9 @@ public sealed partial class CopyQueue
         }
 
         long lookedAt = Environment.TickCount64;
-        SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+
+        // A small file is soon sent, and the rename is the check. A big one would be sent in vain.
+        SftpFileAttributes? found = inNewFolder && entry.Size <= SmallFile ? null : await RemoteAttributesAsync(destination).ConfigureAwait(false);
         NoteThere(found is not null);
         if (expectedFolder is not null && found is { IsRegularFile: false })
         {
@@ -232,7 +246,7 @@ public sealed partial class CopyQueue
         {
             file = await ContinueUploadAsync(localPath, destination, before, replaced: null, toFolder, entry, work).ConfigureAwait(false) is { } continued
                 ? continued.File
-                : await UploadNewFileAsync(localPath, destination, before, permissions, ProgressFor(entry.Name, toFolder, entry.Size, work), batch).ConfigureAwait(false);
+                : await UploadNewFileAsync(localPath, destination, before, before?.Changed ?? entry.Changed, permissions, ProgressFor(entry.Name, toFolder, entry.Size, work), batch).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -250,8 +264,7 @@ public sealed partial class CopyQueue
         try
         {
             EnsureSourceUnchanged(localPath, before);
-            bool timeKept = await SetTimeAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
-            await file.CloseAsync().ConfigureAwait(false);
+            bool timeKept = file.TimeKept ?? await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
             await EnsureAsSeenAsync(seen, remote: true, destination, askToken).ConfigureAwait(false);
             try
             {
@@ -568,7 +581,7 @@ public sealed partial class CopyQueue
     /// when the connection goes meanwhile. After a refused write there can be a hole that the part's length hides, so
     /// that part is not gone on with (review F093).
     /// </summary>
-    private async Task WritePartAsync(ServerTarget part, Stream source, string destination, CutUpload? upload, ConfirmingProgress progress)
+    private async Task WritePartAsync(ServerTarget part, Stream source, string destination, CutUpload? upload, ConfirmingProgress progress, DateTime? closesWith = null)
     {
         long from = upload?.From ?? 0;
         long confirmed = 0;
@@ -588,7 +601,7 @@ public sealed partial class CopyQueue
                 Interlocked.Exchange(ref confirmed, Math.Max(uploaded, Interlocked.Read(ref confirmed)));
                 Interlocked.Exchange(ref ahead, Math.Max(_pace.Limit + ReadBlock, Interlocked.Read(ref ahead)));
                 progress.Report(uploaded);
-            })).ConfigureAwait(false);
+            }), closesWith).ConfigureAwait(false);
         }
         catch (Exception ex) when (upload is not null && ex is not SftpException && IsGone(ex))
         {
@@ -633,7 +646,8 @@ public sealed partial class CopyQueue
 
     /// <summary>Makes a new file's part, writes the file into it and returns it still open.</summary>
     /// <param name="permissions">Those it gets, before its first byte; null: the server's own.</param>
-    private async Task<ServerTarget> UploadNewFileAsync(string localPath, string destination, (long Size, DateTime Changed)? before, string? permissions, ConfirmingProgress progress, Batch batch)
+    /// <returns>The part. A small one is closed already on a server that does what it is asked in the order it is asked.</returns>
+    private async Task<ServerTarget> UploadNewFileAsync(string localPath, string destination, (long Size, DateTime Changed)? before, DateTime changed, string? permissions, ConfirmingProgress progress, Batch batch)
     {
         using var source = OpenToSend(localPath);
         long madeAt = Environment.TickCount64;
@@ -660,7 +674,8 @@ public sealed partial class CopyQueue
                 }
             }
 
-            await WritePartAsync(file, source, destination, upload, progress).ConfigureAwait(false);
+            bool closes = source.Length <= SmallFile && _server.IsOpenSsh && !_setsByName && file.Open is not null;
+            await WritePartAsync(file, source, destination, upload, progress, closes ? changed : null).ConfigureAwait(false);
             return file;
         }
         catch
