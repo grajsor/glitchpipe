@@ -120,18 +120,19 @@ public sealed partial class CopyQueue
         /// <summary>Null once it is closed.</summary>
         public SftpUploadFile? Open { get; private set; } = file;
 
-        /// <summary>It was closed with its last write, and the server took its time then.</summary>
-        public bool HasTime { get; private set; }
+        /// <summary>For one that was closed with its last write: whether the server took its time then. Null when it is still to be set.</summary>
+        public bool? TimeKept { get; set; }
 
         /// <summary>
         /// Writes the whole of it, sets its time and closes it with one wait for all three. Only when each was answered is it
-        /// closed here; a refused time is no failure, and leaves <see cref="HasTime"/> false.
+        /// closed here.
         /// </summary>
-        public async Task WriteAndCloseAsync(Stream input, DateTime? changed, IProgress<UploadFileProgressReport> progress)
+        /// <returns>Why the server refused the time, which is no failure; null when it took it.</returns>
+        public async Task<SftpException?> WriteAndCloseAsync(Stream input, DateTime? changed, IProgress<UploadFileProgressReport> progress)
         {
             SftpException? refused = await Open!.WriteAndCloseAsync(input, 0, changed, progress, CancellationToken.None).ConfigureAwait(false);
             Open = null;
-            HasTime = refused is null;
+            return refused;
         }
 
         /// <summary>Closes it, when it still is open, and throws what the server says to that.</summary>
@@ -406,7 +407,11 @@ public sealed partial class CopyQueue
             if (closesWith is { } changed)
             {
                 Interlocked.Increment(ref _serverRequests);
-                await target.WriteAndCloseAsync(paced, changed == DateTime.MinValue ? null : WithinSftp(changed), progress).ConfigureAwait(false);
+                SftpException? refused = await target.WriteAndCloseAsync(paced, changed == DateTime.MinValue ? null : WithinSftp(changed), progress).ConfigureAwait(false);
+
+                // As in SetAsync: "permission denied" stands, any other refusal is asked again by name.
+                target.TimeKept = refused is null ? true : refused.StatusCode == StatusCode.PermissionDenied ? false : null;
+                _setsByName |= refused?.StatusCode == StatusCode.OperationUnsupported;
                 return;
             }
 

@@ -264,7 +264,7 @@ public sealed partial class CopyQueue
         try
         {
             EnsureSourceUnchanged(localPath, before);
-            bool timeKept = file.HasTime || await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
+            bool timeKept = file.TimeKept ?? await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
             await EnsureAsSeenAsync(seen, remote: true, destination, askToken).ConfigureAwait(false);
             try
             {
