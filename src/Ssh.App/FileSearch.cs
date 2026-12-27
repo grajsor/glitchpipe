@@ -72,7 +72,7 @@ internal sealed class FileSearch(
         Put(0, top);
         try
         {
-            // A folder on a server is four round trips, one after the other, so several are asked for at once. On
+            // A folder on a server is round trips, one after the other, so several are asked for at once. On
             // this PC they go one by one: a disk is slower when it is read in many places.
             await Parallel.ForEachAsync(
                 _folders.Reader.ReadAllAsync(stop),
