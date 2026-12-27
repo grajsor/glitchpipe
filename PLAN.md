@@ -828,7 +828,7 @@ positional targets on the command line, the startup sessions are skipped**
 once ten have not logged in yet (`MaxStartups 10:30:100`), so with more tabs some ended as failed. It holds for every
 SSH login the app makes: a connect, a reconnect, Reconnect All, a layout, the last tabs, startup sessions, and an RDP
 tab's jump host; tabs that share a connection log in only once. The rest follow as each one ends (0.1 s later, as the server
-counts it that much longer), a tab on the screen first, then in the order they were started; at a start and with Reconnect All the tabs on the screen begin.
+counts it that much longer), a tab on the screen first, then in the order they were started; at a start, with Reconnect All and when the network is back (3.7) the tabs on the screen begin.
 **A tab on the screen may be the ninth**, also one that already waits when it is shown, so that it does not wait behind eight
 background tabs that stand at a question; a second one waits for its turn.
 A login has its place from before the TCP connect until it has succeeded, failed or been cancelled, also while it waits for a
@@ -938,7 +938,7 @@ refusal should decide (7.1).
   given up: `no answer from the server for 90 s`. That is how a server that died
   behind a jump host or a proxy is noticed, whose own connection stays up. Not with
   keepalives off, not for a server that never answers them, and time the PC sleeps does
-  not count.
+  not count. From 10 s on the status line (6) and the tab's mark (7) say that no answer comes.
 - **The tab keeps its terminal and scrollback** and says how it will retry.
   With `reconnect automatically` on (Settings → Connections, the
   default) it writes
@@ -971,6 +971,15 @@ refusal should decide (7.1).
   Cancel or Escape (in the find bar it closes the bar) while an
   attempt is connecting ends the retrying: `[reconnect cancelled · press r to
   retry]`, the tab `connect cancelled`.
+- **When the network is back, or the PC has woken,** an SSH tab that waits for its next attempt tries at once, as
+  with `r`: the schedule and the give-up time start again. So does one that had given up after
+  `reconnectGiveUpMinutes`; it writes `[the network is back · reconnecting]`, or
+  `[the PC was asleep · reconnecting]`. The network is back when the PC has an address it did not have before (an
+  adapter's that is up; not loopback, not one Windows gave itself, 169.254… or fe80…), looked at 2 s after
+  Windows' last word about its addresses or the wake; after a wake any address will do, and with none yet it is done
+  when one comes. All other ended tabs stay as they are (stopped, cancelled, refused, a typed secret, a declined
+  question, `exit`), so does a tab that is connecting, and one with its form open goes on waiting. Nothing is done with
+  `reconnect automatically` off, nor for remote desktops and local programs. The keyboard stays where somebody types.
 - **Off:** a loss writes `[connection lost: reason · press r to reconnect]`,
   the status line `disconnected · reason · press r to reconnect`, the pill
   says `closed`, and nothing retries until `r` or Reconnect.
@@ -986,7 +995,7 @@ refusal should decide (7.1).
 - **Reconnect All** (the tab menu, from SecureCRT's File menu):
   every SSH and RDP tab in the window that shows `Reconnect` (ended, failed,
   or waiting between automatic attempts) does what its `Reconnect` does, at
-  once (eight logins at a time at one server, 3.6): after sleep or a network change, one click instead of one a tab. A
+  once (eight logins at a time at one server, 3.6): after a server was away, one click instead of one a tab. A
   local program's tab is left alone (its `Restart` starts a program, not a
   connection), and so are tabs connected, connecting or waiting with their RDP login.
   Greyed when no tab shows `Reconnect`.
@@ -3577,11 +3586,13 @@ the defaults; a bad one, as above.
   `keepalive@openssh.com` request on the tab's own connection, asked every 5 s,
   so it covers the whole way (jump host and proxy included) and what a key
   press waits for too: queues, lost packets, a busy server. An answer that is
-  late is seen growing. Hidden until a first answer, and nothing is asked with
+  late is seen growing; once it has been due for 10 s and nothing at all has come meanwhile, `no answer for 12 s` stands there
+  in `Warn` (`no answer for 2 min` from a minute on) until the server's next byte. A big transfer that holds the answer up is
+  no silence. Hidden until a first answer, and nothing is asked with
   keepalives off (Windows' own network round trips stayed low on a line that
   felt slow, so they are not used). RDP: a ping
   to the host every 5 s, `no answer` when one that did answer stops; through a
-  jump host the SSH figure `to <jump>`; for a host that never answers, or
+  jump host the SSH figure `to <jump>`, and its `no answer for …`; for a host that never answers, or
   through a proxy, what the control last reported (`OnNetworkStatusChanged`),
   with `measured HH:mm:ss` in the tooltip. Otherwise the tooltip has the lowest
   figure (`lowest <n> ms`). Hidden while it reconnects.
@@ -3932,7 +3943,9 @@ the defaults; a bad one, as above.
   at it; making a tab active clears its mark. A tab that is not active and rang
   shows a bell instead of the exclamation point (the same 10 px slot, `Acc`),
   and its `ItemStatus` says ` · bell` instead of ` · new output`; making it
-  active clears it. A BEL that ends a title, an OSC 8 link or a DCS/SOS/PM/APC
+  active clears it. While the server does not answer, from 10 s on as in the status line (6), the mark
+  is a `Warn` question mark instead, in the active tab too, and `ItemStatus` says ` · no answer`; with the server's next byte
+  the mark from before is back. A BEL that ends a title, an OSC 8 link or a DCS/SOS/PM/APC
   string does not ring. A new, connecting, closed or
   failed tab, and an RDP tab, have no mark (their state word is enough). A
   tab that **asks** (a login, host-key or jump-host question waiting for it,
@@ -3940,7 +3953,7 @@ the defaults; a bad one, as above.
   any other mark, and no `asks` badge; its `ItemStatus` still says ` · asks`.
   The
   pill's `ItemStatus` carries the state word and the mark: `on`, `off`,
-  `off · new output`, `off · bell`, `off · asks`, `on · retrying`,
+  `off · new output`, `off · bell`, `on · no answer`, `off · asks`, `on · retrying`,
   `off · asks · new output`.
   The signal is raised once per transition by the terminal bridge's reader
   thread (6), so a flood in a background tab only queues one UI dispatch, and
@@ -4528,7 +4541,15 @@ does a file that came without its old access rules; a delete is not tried again.
 replaces without a question only the file that was there the first time, and asks about another one or one that has changed since; where nobody had looked yet it is as the first time. An answer given to a question, an
 `… All` too, was for that time: it is asked again. The row then tells of these files only, and has `Try Again` again while some of
 them fail. It is there as long as the row, also after a reconnect; while the server is away it says `not connected to <host> · nothing copied` (`nothing moved`) in the status and the
-row stays. While the share is known the tab's badge says it: `copying 61 %`. A
+row stays.
+**A copy or a move that the connection cut goes on by itself (2026-12-27)** once the files are open again on a new connection: what `Try Again` would copy or move, in the
+same way, with the batches that waited behind it, and a question where `Try Again` would ask. Until then the row says ` · goes on when <tab> is connected again` after its result, not in
+`Bad` but for the `!`, and has no `Try Again`; its `×` means that it does not go on. Once it goes on, `went on after a lost connection` stands before the
+percentage (the first part to go in a narrow tab) and at the end of the result, whose count is then of the rest only. It goes on by itself once more only when the time before brought a
+file, or more of one that the next copy continues; else the row stays with `Try Again`. The row has `Try Again` too when the terminal tab is closed or
+reaches another server. These do not go on by themselves: what was stopped, a copy whose question stood open, a delete, an edit's save, a copy after which the user has begun
+another copy, move or delete, and one that ended because the server did not answer or closed only the file transfer.
+While the share is known the tab's badge says it: `copying 61 %`. A
 batch of files counts the whole batch: `<name> → <folder>`, `37 % · file 12 of
 340 · 1.2 of 4 GB · 11.0 MB/s · 3 min left`. A batch with a folder in it walks
 the whole tree alongside the copy (the copy starts at once) and, once the

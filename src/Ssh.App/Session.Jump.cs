@@ -58,13 +58,12 @@ public sealed partial class Session
     private async Task MonitorTunnelAsync(SshClient jump, CancellationToken token)
     {
         long? received = null;
-        int silentLooks = 0;
         try
         {
             while (!token.IsCancellationRequested)
             {
                 await Task.Delay(MonitorEvery, token).ConfigureAwait(false);
-                GiveUpWhenSilent(jump, ref received, ref silentLooks);
+                GiveUpWhenSilent(jump, ref received);
                 if (jump.IsConnected)
                 {
                     continue;

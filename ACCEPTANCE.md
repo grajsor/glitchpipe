@@ -565,7 +565,8 @@ one waits until the release is signed.
 - [ ] **A reopened typed tab** (`reopenTabs` on, a typed user@host tab open at close): it connects again the way it was connected (login method, key file, jump host, proxy) and asks in its tab for what it needs, a password for one; the other tabs keep the keyboard.
 - [ ] **Reconnect for real:** pull the network (or sleep the laptop) on a
       connected key session; the tab says `connection lost`, retries
-      after 5, 15 and 30 s and then every 60 s, and reconnects when the network is back.
+      after 5, 15 and 30 s and then every 60 s, and reconnects a few seconds after the network
+      is back or the PC has woken, also when it had given up (`[the network is back · reconnecting]`).
 - [ ] **An end without a report:** end the app in Task Manager with two tabs open;
       the next start says `the last session ended without closing · 2 tabs were open`
       with `Reopen 2 Tabs`, which brings them back. With `reopenTabs` on they come back

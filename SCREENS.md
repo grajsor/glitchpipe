@@ -52,7 +52,7 @@ a card is a popup of its own).
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
 | `Bar` | a folder's header in the drawer, a section card's head in Settings |
 | `Ok` | success text, the quiet activity checkmark, the version row's `click to update` link |
-| `Warn` | warnings, the finds' marks at the viewer's scroll bar, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
+| `Warn` | warnings, the mark of a tab whose server does not answer, the finds' marks at the viewer's scroll bar, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
 
 `AccCore`, `OnFill`, `FieldLine`, `HotBg`, `SelFg`, `TextSel`, `Thumb`,
@@ -249,7 +249,8 @@ disabled opacity 0.45. 2 px apart; 4 px after the last tab.
 A connected SSH tab's 10 px activity mark
 sits at the pill's 10 px padding and 4 px before the title: an `Ok` checkmark while
 quiet, an `Acc` exclamation point when the tab is not active and new output
-arrived, or a bell in `Acc` in the same slot when it rang. A tab receiving
+arrived, or a bell in `Acc` in the same slot when it rang; while the server does not
+answer, a `Warn` question mark in their place (PLAN.md 7). A tab receiving
 `Send Input to All Tabs` shows the 10 px `TabInput`
 mark (two `Acc` chevrons, 1.5 px round-cap strokes) after it, 4 px before the
 title; a tab left out shows the same mark at 35 % opacity. The mark is a
@@ -1027,7 +1028,8 @@ or `· older algorithms to bastion` when only the jump host needs them. A tab wh
 (PLAN.md 3.16), and its tooltip has no terminal type and grid. The latency is a
 text of its own right of it, in the same style, 8 px
 away: `latency · 12 ms`, `<1 ms` or `no answer`, with the lowest in its tooltip;
-hidden until there is a figure (PLAN.md 6).
+hidden until there is a figure (PLAN.md 6). A server that has been silent for 10 s has
+`no answer for 12 s` there, in `Warn`.
 While text is marked with the keyboard, `marking · Enter copies · Escape ends ·
 Shift+arrows mark` stands in the line's place, in `Acc`. What the line says in
 passing then stands at its right end, as beside the find bar.
@@ -1249,7 +1251,7 @@ at least 32 high, 10 px before the text and 6 after the last button, buttons
 `Button.Bar` 8 apart), collapsed until needed. The progress row: the name in `Bright`, ` → <folder>`
 and the right part (11 px) in `Dim` with the percentage in `Fg`, a 3 px `Acc` line on the
 card's bottom edge as long as the share done; while it waits only `waiting for the server · 12 s`; while files dropped from a mail or a zip folder are read, `reading <name> · 12 MB` in `Fg`; done, a `✓` in `Ok` or, when a file
-failed, `!`, the words and the card's border in `Bad`, then `Try Again` (`FilesProgressRetry`) when a copy or move failed, and `Show`/`Hide` when there are names. The not-saved row: the border
+failed, `!`, the words and the card's border in `Bad`, then `Try Again` (`FilesProgressRetry`) when a copy or move failed, and `Show`/`Hide` when there are names; while a copy that the connection cut waits to go on by itself, `!` in `Bad`, then in `Fg` the result and ` · goes on when <tab> is connected again`, no `Try Again` and the card's own border; when it goes on, `went on after a lost connection · ` in `Dim` before the percentage, and after the result. The not-saved row: the border
 in `Bad`, a bold `!`, the file name in `Bright`, the reason in `Bad`, wrapping to a second
 line when the tab is narrow (under 560 px without `Open Folder`). The compared row: `compared` in
 `Bright`, then three spaces apart `+ 2 on one side only`, `› 1 newer` and `≠ 1 differs, same time`, each

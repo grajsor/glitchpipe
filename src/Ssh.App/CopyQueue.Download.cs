@@ -297,6 +297,11 @@ public sealed partial class CopyQueue
                             LeaveIfSilent(ex);
                             partStream.Dispose();
                             LeavePart();
+                            if (work != FileWork.Move && done > startAt)
+                            {
+                                batch.GotFurther = true; // a move begins anew
+                            }
+
                             throw;
                         }
 

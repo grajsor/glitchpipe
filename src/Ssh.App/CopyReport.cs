@@ -14,7 +14,8 @@ public sealed record CopyProgress(
     double BatchBytesPerSecond = 0,
     string? Route = null,
     bool ForEdit = false,
-    string? Waits = null);
+    string? Waits = null,
+    bool WentOn = false);
 
 public sealed record CopyProblem(string Name, string Reason);
 
@@ -68,6 +69,15 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 
     /// <summary>What Try Again copies or moves: each item of <see cref="Failed"/> that did not come, and what was left with it.</summary>
     internal IReadOnlyList<CopyAgain> NotCome { get; init; } = [];
+
+    /// <summary>The connection went and ended it, and the user had not stopped it (PLAN.md 7.1).</summary>
+    internal bool Lost { get; init; }
+
+    /// <summary>It is the rest of a copy that the connection cut, begun by itself.</summary>
+    internal bool WentOn { get; init; }
+
+    /// <summary>A file came, or more of one that the next copy goes on with.</summary>
+    internal bool GotOn { get; init; }
 
     /// <summary>
     /// True on <see cref="CopyQueue.Finished"/> when every batch of the run was a

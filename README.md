@@ -55,7 +55,7 @@ pane.
   once with a preview and undo, and synchronise two folders once you have seen
   what will change.
 - **Copy with care:** a file is written under a temporary name first, and a copy
-  cut off by a dropped connection can pick up where it stopped when you copy it
+  cut off by a dropped connection goes on by itself when the tab is connected
   again.
 - **Edit system files:** the file tab can work as root on servers where you log in
   as an ordinary user, for example to change files in `/etc`. You turn it on per

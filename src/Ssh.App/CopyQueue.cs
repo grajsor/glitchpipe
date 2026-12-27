@@ -273,7 +273,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>What did not come, once more: all of it in one run, which ends with one report.</summary>
-    internal void AddAgain(IReadOnlyList<CopyAgain> again) => Enqueue([.. again.Select(copy => new Batch(copy.Items, copy.Options))]);
+    /// <param name="wentOn">Nobody asked for it: it was cut by a lost connection, and the files are back.</param>
+    internal void AddAgain(IReadOnlyList<CopyAgain> again, bool wentOn = false) =>
+        Enqueue([.. again.Select(copy => new Batch(copy.Items, copy.Options) { WentOn = wentOn })]);
 
     private void Enqueue(Batch[] batches)
     {
@@ -630,6 +632,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
                             foreach (Batch next in stopped)
                             {
+                                next.Gone = true;
+
                                 // An edit's caller sends it again itself.
                                 if (!next.ForEdit)
                                 {
@@ -964,6 +968,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private void Complete(Batch batch)
     {
+        batch.Lost = batch.Gone && !_stopped && HasLost(batch.Server ?? _server);
         CopyReport report = batch.Report();
         if (!batch.ForEdit)
         {

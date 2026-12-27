@@ -598,6 +598,11 @@ public sealed partial class CopyQueue
             from = Math.Max(from, Math.Min(reached - Interlocked.Read(ref ahead), start + paced.WholeTo));
             if (from > 0)
             {
+                if (from > start)
+                {
+                    _batch?.GotFurther = true;
+                }
+
                 _continued.Remember(_server.Account, PlaceName(destination), upload with
                 {
                     From = from,

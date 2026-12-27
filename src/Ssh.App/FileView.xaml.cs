@@ -92,6 +92,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Shows the last result again; null once its × was pressed or the next copy began.</summary>
     private Action? _result;
 
+    /// <summary>The copy that the connection cut, with the <see cref="_result"/> that tells of it (<see cref="GoesOn"/>).</summary>
+    private (Action Result, CopyReport Report)? _cut;
+
+    /// <summary>What goes on by itself when the files are back: only while the row still has that result.</summary>
+    private CopyReport? GoesOn => _cut is { } cut && ReferenceEquals(cut.Result, _result) ? cut.Report : null;
+
     /// <summary>The whole percentage the badge says; null while the share is not known.</summary>
     private int? _percent;
 
@@ -1481,7 +1487,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     /// <summary>The copy row's Try Again: only what did not come; the queue looks at all of it anew (PLAN.md 7.1).</summary>
-    private void TryAgain(IReadOnlyList<CopyAgain> notCome)
+    private void TryAgain(IReadOnlyList<CopyAgain> notCome) => TryAgain(notCome, byItself: false);
+
+    private void TryAgain(IReadOnlyList<CopyAgain> notCome, bool byItself)
     {
         CopyItem first = notCome[0].Items[0];
         bool move = first.Work == FileWork.Move;
@@ -1499,7 +1507,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         _copyTargetFolder = first.Direction is CopyDirection.ToHere or CopyDirection.OnThisPc ? first.ToFolder : null;
         BeginWork(first.Work, move ? "moving again…" : "copying again…");
-        Queue().AddAgain(notCome);
+        Queue().AddAgain(notCome, wentOn: byItself);
     }
 
     /// <summary>The user's own work begins: the badge, and the row says what was asked until the first report.</summary>
@@ -2163,7 +2171,13 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         RaiseCopyState();
         if (!report.Nothing)
         {
-            _result = () => CopyRow.ShowResult(report);
+            _result = () => CopyRow.ShowResult(
+                report,
+                ReferenceEquals(GoesOn, report) ? $"goes on when {Terminal.TabTitle} is connected again" : null);
+
+            // Not over and over: the last time by itself must have brought something.
+            bool goesOn = report.Lost && report.NotCome.Count > 0 && (!report.WentOn || report.GotOn) && State() != FilesState.Gone;
+            _cut = goesOn ? (_result, report) : null;
             ShowLastResult();
             CopyRow.Announce();
         }
@@ -2314,6 +2328,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         DragTrace.Write("files terminal closed");
     }
 
+    private FilesState State() => FilesConnection.Next(
+        _files.IsConnected,
+        _terminalClosed,
+        Terminal.IsConnected,
+        Terminal.OpensFilesOf(_files));
+
     private async Task WatchAsync()
     {
         if (_disposed)
@@ -2341,11 +2361,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             next();
         }
 
-        FilesState state = FilesConnection.Next(
-            _files.IsConnected,
-            _terminalClosed,
-            Terminal.IsConnected,
-            Terminal.OpensFilesOf(_files));
+        FilesState state = State();
         if (state != FilesState.Connected && _lastState == FilesState.Connected)
         {
             foreach (FilePane pane in new[] { LeftPane, RightPane })
@@ -2368,6 +2384,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                     UpdateStatus();
                 }
 
+                if (!_reopening && !_copying && GoesOn is { } cut)
+                {
+                    TryAgain(cut.NotCome, byItself: true);
+                }
+
                 break;
             case FilesState.Waiting:
                 // The terminal dropped: its next connection is a new chance, so
@@ -2380,6 +2401,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 ShowLost(!_terminalClosed && Terminal.IsOnServerOf(_files)
                     ? "connection lost · the session's files command has changed · open Files (SFTP) again"
                     : "connection lost · open Files (SFTP) from a connected tab", "Bad");
+                if (GoesOn is not null)
+                {
+                    _cut = null;
+                    if (!_editRow)
+                    {
+                        ShowLastResult(); // with Try Again
+                    }
+                }
+
                 break;
             case FilesState.Reopen:
                 if (!_reopening && DateTime.UtcNow >= _retryAfter)

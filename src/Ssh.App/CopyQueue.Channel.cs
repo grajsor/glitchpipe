@@ -85,7 +85,9 @@ public sealed partial class CopyQueue
     private bool IsLost(Exception ex) =>
         ex is SshException and not SftpException or InvalidOperationException or System.Net.Sockets.SocketException &&
         CurrentItem.Value is { } state && ItemUsesServer(state.Item) &&
-        SpinWait.SpinUntil(() => !_server.HasConnection, TimeSpan.FromMilliseconds(200));
+        HasLost(_server);
+
+    private static bool HasLost(RemoteFiles server) => SpinWait.SpinUntil(() => !server.HasConnection, TimeSpan.FromMilliseconds(200));
 
     /// <summary>Why the current item failed, on one line.</summary>
     private string ReasonOf(Exception ex) =>

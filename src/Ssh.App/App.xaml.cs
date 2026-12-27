@@ -292,6 +292,8 @@ public partial class App : Application, IDisposable
             SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => AppSettings.Current.ApplyTheme());
         }
 
+        NetworkBack.Listen();
+
         if (Environment.GetEnvironmentVariable("SSH_TRACE_BINDINGS") is { Length: > 0 } tracePath)
         {
             System.Diagnostics.PresentationTraceSources.Refresh();

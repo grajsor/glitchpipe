@@ -81,12 +81,25 @@ public partial class ProgressNotice : UserControl
     }
 
     /// <summary>How the work ended; it stays until its × or the next work.</summary>
-    public void ShowResult(CopyReport report)
+    /// <param name="goesOn">When it goes on by itself, which is no failure yet; null when it does not.</param>
+    public void ShowResult(CopyReport report, string? goesOn = null)
     {
         ArgumentNullException.ThrowIfNull(report);
         bool failed = report.Failed.Count > 0;
-        ShowDone(report.Summary, [.. report.Skipped, .. report.Failed, .. report.Grew], failed);
-        _notCome = report.NotCome;
+        string? after = goesOn ?? (report.WentOn ? FileText.WentOnWords : null);
+        ShowDone(
+            after is null ? report.Summary : $"{report.Summary} · {after}",
+            [.. report.Skipped, .. report.Failed, .. report.Grew],
+            failed && goesOn is null);
+        if (goesOn is null)
+        {
+            _notCome = report.NotCome;
+        }
+        else
+        {
+            CloseButton.ToolTip = "hides this row, and it does not go on by itself";
+        }
+
         RetryButton.Visibility = _notCome.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!failed && (report.Stopped || report.DidNothing))
         {
@@ -221,9 +234,10 @@ public partial class ProgressNotice : UserControl
 
     private void ShowDetail(string text, bool percent)
     {
-        // The percentage comes first and is the part to read; the rest is in the row's Dim.
-        int end = percent ? text.IndexOf(" · ", StringComparison.Ordinal) : 0;
-        Say(Detail, text, "Fg", 0, end < 0 ? text.Length : end);
+        // The percentage is the part to read, and only that it went on is before it; the rest is in the row's Dim.
+        int start = percent && text.StartsWith(FileText.WentOnWords, StringComparison.Ordinal) ? FileText.WentOnWords.Length + " · ".Length : 0;
+        int end = percent ? text.IndexOf(" · ", start, StringComparison.Ordinal) : 0;
+        Say(Detail, text, "Fg", start, (end < 0 ? text.Length : end) - start);
         Detail.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

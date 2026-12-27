@@ -125,16 +125,20 @@ public static class FileText
     private static bool HasControl(string text) => text.Any(char.IsControl);
 
     // The copy row's parts in reading order, the folder of the left text last.
-    private const int Percentage = 0;
-    private const int File = 1;
-    private const int Sizes = 2;
-    private const int Rate = 3;
-    private const int Left = 4;
-    private const int Route = 5;
-    private const int Folder = 6;
+    private const int WentOn = 0;
+    private const int Percentage = 1;
+    private const int File = 2;
+    private const int Sizes = 3;
+    private const int Rate = 4;
+    private const int Left = 5;
+    private const int Route = 6;
+    private const int Folder = 7;
+
+    /// <summary>Of the rest of a copy that a lost connection cut, begun by itself: why its count is smaller than the user's.</summary>
+    internal const string WentOnWords = "went on after a lost connection";
 
     /// <summary>What a row too narrow for everything gives up, in this order; the name and the percentage stay (PLAN.md 7.1).</summary>
-    private static readonly int[] DropOrder = [Rate, Route, Sizes, File, Folder, Left];
+    private static readonly int[] DropOrder = [WentOn, Rate, Route, Sizes, File, Folder, Left];
 
     /// <summary>The copy row's two texts, with the parts dropped (PLAN.md 7.1) until fits(left, right) says yes.</summary>
     public static (string Left, string Right) CopyRow(CopyProgress progress, Func<string, string, bool> fits)
@@ -212,6 +216,7 @@ public static class FileText
             return parts;
         }
 
+        parts[WentOn] = progress.WentOn ? WentOnWords : null;
         parts[Route] = string.IsNullOrEmpty(progress.Route) ? null : progress.Route;
 
         bool counting = StillCounting(progress);
