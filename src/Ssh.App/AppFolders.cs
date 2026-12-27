@@ -225,6 +225,15 @@ internal static class AppFolders
         }
     }
 
+    /// <summary>As before <see cref="Choose()"/>: a test that gave made-up folders leaves none behind.</summary>
+    internal static void ResetForTests()
+    {
+        LetGo();
+        s_roots = null;
+        (Settings, Local, Place) = (s_ofThisPc.Roaming, s_ofThisPc.Local, SettingsPlace.Roaming);
+        WhyNotBesideExe = OfAnotherUser = null;
+    }
+
     private static void Use(string folder, SettingsPlace place) => (Settings, Place) = (folder, place);
 
     /// <summary>What a folder holds of the settings.</summary>
@@ -287,6 +296,13 @@ internal static class AppFolders
             places.Add((roots.OldRoaming, SettingsPlace.Roaming, Look(roots.OldRoaming)));
         }
 
+        // Settings alone beside the exe do not hide the sessions in %APPDATA%: a copy of the app that did not see the move saved one there.
+        if (besideToo && places[0].Held == Held.Sessions && !HasSessions(places[0].Folder) && !IsCarried(places[0].Folder) &&
+            places.Find(found => found.Place == SettingsPlace.Roaming && found.Held == Held.Sessions && HasSessions(found.Folder)) is { Folder: not null } sessions)
+        {
+            return (sessions.Folder, sessions.Place);
+        }
+
         if (besideReadOnly && besideToo && places[0] is { Held: not Held.Unknown } beside)
         {
             places.RemoveAt(0);
@@ -306,6 +322,11 @@ internal static class AppFolders
 
         return besideForNew ? (roots.Beside!, SettingsPlace.BesideExe) : (roots.Roaming, SettingsPlace.Roaming);
     }
+
+    private static bool HasSessions(string folder) => File.Exists(Path.Combine(folder, "sessions.json")) || File.Exists(Path.Combine(folder, "sessions.json.bak"));
+
+    /// <summary>On a stick, which has its settings with it on every PC.</summary>
+    private static bool IsCarried(string folder) => DriveOf(folder)?.DriveType is DriveType.Removable or DriveType.CDRom or DriveType.Ram;
 
     /// <summary>The folder of a place; for %APPDATA% the older version's while that one holds the settings and the new one none.</summary>
     private static string? HomeOf(AppRoots roots, SettingsPlace place) =>
@@ -369,7 +390,7 @@ internal static class AppFolders
         }
         catch (Exception ex) when (IsFault(ex))
         {
-            readOnly = (ex is UnauthorizedAccessException || (ex.HResult & 0xFFFF) == 19) && DriveOf(beside)?.DriveType is not (DriveType.Removable or DriveType.CDRom or DriveType.Ram); // 19: write-protected
+            readOnly = (ex is UnauthorizedAccessException || (ex.HResult & 0xFFFF) == 19) && !IsCarried(beside); // 19: write-protected
         }
 
         if (made)
@@ -413,8 +434,7 @@ internal static class AppFolders
     {
         try
         {
-            if (DriveOf(path) is { } drive && (drive.DriveType is DriveType.Removable or DriveType.CDRom or DriveType.Ram ||
-                (drive.DriveType == DriveType.Fixed && drive.DriveFormat is not ("NTFS" or "ReFS")))) // it knows no owners
+            if (IsCarried(path) || DriveOf(path) is { DriveType: DriveType.Fixed, DriveFormat: not ("NTFS" or "ReFS") }) // it knows no owners
             {
                 return false;
             }

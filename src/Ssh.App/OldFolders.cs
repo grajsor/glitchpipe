@@ -330,7 +330,7 @@ internal static class OldFolders
     }
 
     /// <summary>A junction, which needs no rights, where a symbolic link needs an administrator.</summary>
-    private static void MakeLink(string link, string target)
+    internal static void MakeLink(string link, string target)
     {
         _ = Directory.CreateDirectory(link);
         target = Path.GetFullPath(target); // it is written into the link as it is

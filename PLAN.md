@@ -2982,6 +2982,7 @@ damaged one means, is told where the file is described.
 
 1. the folder beside the exe has `sessions.json` or `settings.json`: that one, so a stick on a PC with settings of its own neither asks nor mixes them.
    When Windows lets this user save nothing there (`Program Files`, a share to read only; a stick is not meant), 2 and 3 go before it: somebody else's few settings would hide the user's own;
+   When it has `settings.json` but no sessions, and `%APPDATA%` has sessions, those go before it too (not on a stick): a copy of the app that did not see a move can save a setting there;
 2. else `%APPDATA%\GlitchPipe` has them: that one;
 3. else `%APPDATA%\ssh` has them, the folder up to 261227.1: it is taken over (below);
 4. else one of the three, in the same order, that has other files of the settings only (a favourite folder, a certificate);
@@ -3002,7 +3003,7 @@ and the move from it copies the files to `%APPDATA%` and leaves them where they 
 (`settings-move.json`) says how far it is. The app can end at any moment: the next start goes back while the note does not say that all are there, and finishes from then on.
 Files that were to go get their names again when the folder they went to is gone, those in `%APPDATA%` only while there are no sessions or settings anywhere else.
 When a file cannot be copied or taken away, all is as it was, and the message says why (`nothing was moved · <reason>`). It is refused while another copy of the app uses either place, or an older version runs (`close the other GlitchPipe first`):
-each copy holds an event of Windows named after its settings folder, and an older version has its running mark. A second login on the same PC is seen; the exe run on another PC from the same share is not, and what it saves after the move starts a new set beside the exe. A file that is a link to elsewhere is not moved; the message names it.
+each copy holds an event of Windows named after its settings folder, and an older version has its running mark. A second login on the same PC is seen; the exe run on another PC from the same share is not: a session that it saves after the move starts a new set beside the exe. A file that is a link to elsewhere is not moved; the message names it.
 When the other place has settings already, either those or these stay in use, as the user says. The others go to `GlitchPipe before <yyyy-MM-dd>` beside their place (with a number when there is one): nothing that the user made is deleted.
 
 **An older version's folders** (`OldFolders`, to be taken out in a later version). `%APPDATA%\ssh` is renamed to `%APPDATA%\GlitchPipe`, and a link (a junction) at the old name leads an older version to the same files;
