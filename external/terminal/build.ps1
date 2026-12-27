@@ -141,7 +141,10 @@ try {
     # Newer compilers than Microsoft's build machines warn about a few things in
     # upstream code (C4706, C4245, C4456); upstream builds with warnings as
     # errors. /WX- keeps them warnings without touching the source.
-    $env:_CL_ = '/WX-'
+    # The files are public: the names of source files in them and the place of
+    # their .pdb go without this folder's path.
+    $env:_CL_ = "/WX- /d1trimfile:`"$source`""
+    $env:_LINK_ = '/PDBALTPATH:%_PDB%'
     $env:MSBUILDDISABLENODEREUSE = '1'
     $props = @('/p:Configuration=Release', '/p:Platform=x64', "/p:SolutionDir=$source\", "/p:OpenConsoleDir=$source\", '/nodeReuse:false', '/m', '/nologo', '/v:m')
     # The ITerminalHandoff interface header the control includes is generated
@@ -185,11 +188,11 @@ try {
     $feedSources = @(foreach ($feed in @($feedConfig.configuration.packageSources.add)) { '--source'; $feed.value })
     dotnet restore $wpf --configfile NuGet.Config @feedSources --source https://api.nuget.org/v3/index.json -p:TargetFrameworks=net8.0-windows | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "the WPF wrapper's restore failed ($LASTEXITCODE)" }
-    dotnet build $wpf -c Release --no-restore -nologo -v:m -p:TargetFrameworks=net8.0-windows -p:SignAssembly=false
+    dotnet build $wpf -c Release --no-restore -nologo -v:m -p:TargetFrameworks=net8.0-windows -p:SignAssembly=false "-p:PathMap=$source=/_/terminal"
     if ($LASTEXITCODE -ne 0) { Fail "the WPF wrapper failed to build ($LASTEXITCODE)" }
 }
 finally {
-    Remove-Item Env:\_CL_ -ErrorAction SilentlyContinue
+    Remove-Item Env:\_CL_, Env:\_LINK_ -ErrorAction SilentlyContinue
     Pop-Location
 }
 
