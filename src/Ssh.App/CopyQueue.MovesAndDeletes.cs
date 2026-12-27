@@ -71,6 +71,101 @@ public sealed partial class CopyQueue
         return LocalFiles.Entry(Path.Combine(item.FromFolder, item.Entry.Name))?.Kind ?? item.Entry.Kind;
     }
 
+    /// <summary>A plain file on the server that F8 deletes. Not a synchronise's: that is looked at first, and goes in its order.</summary>
+    private static bool IsMarkedServerFile(CopyItem item) =>
+        item is { Work: FileWork.Delete, Direction: CopyDirection.ToHere, Entry.Kind: FileKind.File, Seen: null, NotRead: null };
+
+    /// <summary>
+    /// Deletes the marked server files that follow each other from <paramref name="at"/> on, up to <see cref="Lanes"/> at a
+    /// time, and then tells of those that failed in their order. The server's OK is enough here: no file is looked for again.
+    /// </summary>
+    /// <returns>Where the batch goes on: at the first one that was not asked for.</returns>
+    private async Task<int> DeleteServerFilesAsync(int at, Batch batch, CancellationToken stop)
+    {
+        List<CopyItem> files = [.. batch.Items.Skip(at).TakeWhile(IsMarkedServerFile)];
+        string[] paths = [.. files.Select(PathOf)];
+        CurrentItem.Value = new ItemState(files[0], CurrentItem.Value);
+        RemoteDelete.FilesRun run;
+        try
+        {
+            if (_continued.HasHalf)
+            {
+                // Now, and once for each folder: MarkWholeAsync then asks a server that is gone by the end nothing.
+                foreach (string path in paths.DistinctBy(_server.Parent))
+                {
+                    _ = await RealPathAsync(path, batch).ConfigureAwait(false);
+                }
+            }
+
+            run = await RemoteDelete.DeleteFilesAsync(
+                Channel(),
+                paths,
+                i => Report(files[i].Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew()),
+                Moved,
+                ex => IsGone(ex) || IsSilence(ex),
+                stop).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // No channel: the first one fails, and the next one asks for another, as any item does.
+            run = new(1, [ex], ex);
+        }
+
+        Exception? end = run.End;
+        bool answered = false;
+        if (end is OperationCanceledException)
+        {
+            // As in DeleteEntryAsync: the last ones asked for may still be under way. One answer is enough for all of them.
+            try
+            {
+                _ = await Channel().GetAttributesAsync(paths[0], CancellationToken.None).ConfigureAwait(false);
+                end = null;
+            }
+            catch (Exception ex)
+            {
+                end = ex is SftpException or OperationCanceledException ? null : ex;
+            }
+
+            if (end is null)
+            {
+                Moved();
+                answered = true;
+            }
+        }
+
+        for (int i = 0; i < run.Asked; i++)
+        {
+            Exception? failure = run.Failures[i];
+            if (failure is null or SftpPathNotFoundException)
+            {
+                await MarkWholeAsync(paths[i], batch).ConfigureAwait(false);
+            }
+
+            answered |= failure is null or SftpException;
+            if (failure is null)
+            {
+                batch.AddDeleted();
+            }
+            else if ((failure is OperationCanceledException ? end : failure) is { } why)
+            {
+                batch.Failed.Add(new CopyProblem(files[i].Entry.Name, NameRefused(why, files[i], moved: false) ?? ReasonOf(why)));
+            }
+        }
+
+        if (answered)
+        {
+            batch.Answered();
+        }
+
+        if (end is not null)
+        {
+            _ = GoesOnAfter(end, IsSilence(end), files[0], moved: false, batch);
+        }
+
+        EndSilence(batch);
+        return at + run.Asked;
+    }
+
     private async Task DeleteEntryAsync(CopyItem item, Batch batch, CancellationToken stop)
     {
         bool remote = item.Direction switch
