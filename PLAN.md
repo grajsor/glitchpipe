@@ -4644,7 +4644,8 @@ it continues in the same run of the app, a reconnect included, when the part is
 still its owner's and no shorter than it was left (a file of 1 MiB or less starts
 over). A new folder on the server is made with its permissions. A new file costs
 four requests (a check, the upload, its time, the
-rename); the rename itself refuses a name that appeared meanwhile; a stale part
+rename); on an OpenSSH server, which does what it is asked in the order it is asked, its close goes right behind its time, with no
+wait between them, and the rename only once the close is confirmed; the rename itself refuses a name that appeared meanwhile; a stale part
 file is deleted and the upload made once more. A link, a folder that cannot take
 the part file, an owner the server will not
 set, or a rename the server refuses is written in place instead (decided
