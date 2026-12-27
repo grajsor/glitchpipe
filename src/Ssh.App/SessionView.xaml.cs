@@ -8356,6 +8356,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
               $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n" +
               "This is expected only if the server's keys were changed on purpose.";
+        text += question.PuttyLine is { } putty ? "\r\n" + putty : string.Empty;
         text += question.NotSaved ? "\r\n" + KeyNotSaved : string.Empty;
         var accept = new MessageButton(question.NotSaved ? "Accept" : "Accept and Save", "RdpHostKeyAccept");
         var page = new MessagePage("RdpHostKey", MessageIcon.None, string.Empty, text,
@@ -8651,6 +8652,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
                     $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n");
                 _bridge.Show("This is expected only if the server's keys were changed on purpose.\r\n");
+            }
+
+            if (question.PuttyLine is { } putty)
+            {
+                _bridge.Show(putty + "\r\n");
             }
 
             if (question.NotSaved)

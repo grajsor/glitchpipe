@@ -21,6 +21,17 @@ public sealed class HostKeyQuestion
     /// <summary>known_hosts is UTF-16 and is not written: the key counts for this connection only, and the UI must say so.</summary>
     public bool NotSaved { get; init; }
 
+    /// <summary>What <see cref="PuttyHostKeys.Has"/> says of the key; null is nothing.</summary>
+    public bool? KnownToPutty { get; init; }
+
+    /// <summary>The line about PuTTY, for the terminal and for the RDP dialog; null is none.</summary>
+    public string? PuttyLine => KnownToPutty switch
+    {
+        true => "PuTTY on this PC already trusts this key.",
+        false => $"PuTTY on this PC has a different {KeyType} key for this host. This is expected only if the server's keys were changed on purpose.",
+        null => null,
+    };
+
     public bool Accept { get; set; }
 }
 

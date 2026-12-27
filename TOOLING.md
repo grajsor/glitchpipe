@@ -885,7 +885,7 @@ on).
 Each test gets its own folder, and the app is pointed at it, so nothing of
 yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 `SSH_RECENT`, `SSH_RECENT_SESSIONS`, `SSH_FAVOURITES`, `SSH_CONFIG`, `SSH_KEY_DIR`, `SSH_WINDOW`,
-`SSH_RDP_KNOWN_HOSTS`, `SSH_FILES_HOME`, `SSH_PUTTY_SESSIONS`,
+`SSH_RDP_KNOWN_HOSTS`, `SSH_FILES_HOME`, `SSH_PUTTY_SESSIONS`, `SSH_PUTTY_HOST_KEYS`,
 `SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS`, `SSH_LINK_REGISTRY`, `SSH_WINDOWS_THEME`, `SSH_CRASH_DIR`, `SSH_EDIT_DIR`, `SSH_VIEW_DIR`, `SSH_CREDENTIAL_PREFIX`
 (Credential Manager entries are stored as `ssh-test-<folder>:` and deleted
 when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
@@ -1079,6 +1079,7 @@ code can already read or replace those files.
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
 | `SSH_PUTTY_SESSIONS`, `SSH_KITTY_SESSIONS`, `SSH_SECURECRT_CONFIG`, `SSH_WINSCP_SESSIONS` | where the PuTTY, KiTTY, SecureCRT and WinSCP imports read from: a key under `HKCU`, a folder for SecureCRT, a key or an ini file's full path for WinSCP |
+| `SSH_PUTTY_HOST_KEYS` | the key under `HKCU` that the question about an unknown host key looks PuTTY's trusted keys up in (PLAN.md 2.1; PuTTY's own `SshHostKeys` otherwise) |
 | `SSH_LINK_REGISTRY=<key>` | a key under `HKCU` that stands for `HKCU` itself for the `ssh://` links' three places (PLAN.md 3.17); Windows is then not told of a change, its page is not opened, and its choice is read under that key too |
 | `SSH_FIXTURE_DIRECT=1` | a test host that cannot start WSL: the fixture is started beforehand, and only the scripts that report state work, over the fixture's SSH port; `rdp_end.sh` and `ssh_kill.sh` need real `wsl.exe` |
 | `SSH_FIXTURE_UP=1` | build.ps1 sets it once it has checked the fixture, so the acceptance class does not run `up.sh` again |
