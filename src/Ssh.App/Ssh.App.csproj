@@ -14,6 +14,10 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <RootNamespace>Ssh.App</RootNamespace>
     <AssemblyName>Ssh.App</AssemblyName>
+    <!-- What Windows shows for the exe (Properties, Task Manager); the assembly and file names stay. -->
+    <AssemblyTitle>GlitchPipe</AssemblyTitle>
+    <Product>GlitchPipe</Product>
+    <Company>GlitchPipe</Company>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The header's and About's app mark; app-icon.ps1 draws it. Windows without an Icon use the exe's. -->
     <ApplicationIcon>app.ico</ApplicationIcon>

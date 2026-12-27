@@ -14895,7 +14895,7 @@ public sealed partial class AcceptanceTests
     {
         await app.OpenImportAsync();
         await AppDriver.WaitAsync(() => app.IsShown("ImportSourceCombo"), Short, "the import sheet");
-        app.SelectCombo("ImportSourceCombo", "shh export file");
+        app.SelectCombo("ImportSourceCombo", "GlitchPipe export file");
         await AppDriver.WaitAsync(() => app.IsShown("ImportBrowseButton"), Short, "Browse for the file");
         await app.PickKeyAsync(file, "ImportBrowseButton");
     }

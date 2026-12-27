@@ -905,7 +905,7 @@ message                                   [Import 3 Sessions] [Cancel]
 - A sheet (section 4) over the whole content area, not light-dismissed. Its
   rows are in one section card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
   Cards); the message and the two buttons are under the card.
-- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `shh export file`, `PuTTY`, `KiTTY`,
+- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `GlitchPipe export file`, `PuTTY`, `KiTTY`,
   `SecureCRT`, `WinSCP`, `.rdp files`), `Browse…` 8 after it (for a file
   source, and for `KiTTY`, `SecureCRT` and `WinSCP` to read another place), the path 8 after that, or `3 files in C:\rdp` for several `.rdp` files
   (`3 files` when their folders differ).

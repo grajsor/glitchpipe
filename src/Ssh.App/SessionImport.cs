@@ -266,7 +266,7 @@ public static class SessionImport
 
     public static string SourceName(ImportSource source) => source switch
     {
-        ImportSource.ShhFile => "shh export file",
+        ImportSource.ShhFile => "GlitchPipe export file",
         ImportSource.PuTTY => "PuTTY",
         ImportSource.KiTTY => "KiTTY",
         ImportSource.SecureCrt => "SecureCRT",
@@ -305,7 +305,7 @@ public static class SessionImport
     /// <summary>The Browse… dialog's filter for a file source.</summary>
     public static string BrowseFilter(ImportSource source) => source switch
     {
-        ImportSource.ShhFile => "shh export (*.json)|*.json|All files|*.*",
+        ImportSource.ShhFile => "GlitchPipe export (*.json)|*.json|All files|*.*",
         ImportSource.WinScp => "WinSCP.ini (*.ini)|*.ini|All files|*.*",
         ImportSource.RdpFiles => "Remote Desktop files (*.rdp)|*.rdp|All files|*.*",
         _ => "All files|*.*",
