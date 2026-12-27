@@ -43,6 +43,12 @@ to this file first.
   `n`/`no` declines, anything else asks again, and Escape or Ctrl+C declines.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
+- When PuTTY on this PC has a key of that type for the host and port
+  (`HKCU\Software\SimonTatham\PuTTY\SshHostKeys`), the unknown key's question says so on a line
+  of its own: `PuTTY on this PC already trusts this key.`, or `PuTTY on this PC has a different
+  ED25519 key for this host. This is expected only if the server's keys were changed on purpose.` It
+  is still the user who answers; nothing is taken over from PuTTY and nothing is written there. A
+  store that cannot be read, or an entry that makes no sense, says nothing.
 - A changed key fails the connect: the tab ends `failed` with the reason on its
   status line (the form closes), then asks in the tab's question card, **Replace** or
   Cancel (the default). The card shows both fingerprints and says that a change is
@@ -52,6 +58,8 @@ to this file first.
   and connects again. An RDP tab's jump host keeps the hard failure.
 - Key types `known_hosts` already holds for a host are asked for first. An RSA key in it that is too
   short (next point) does not count there: a server that has another key as well is asked for that one.
+  When `known_hosts` has none, the types PuTTY has for it are, by the same rule, so that there is
+  something to compare the key with; the key that is saved is then of that type.
 - An RSA host key shorter than 1024 bits is refused before anything else, a jump host's too, as
   ssh does: `host key for <host> is RSA 768 bits, too short to be safe (at least 1024) · the
   server needs a new host key`. `known_hosts` is neither asked nor written, so an entry made for
@@ -118,7 +126,9 @@ Old network devices often have nothing of the table. These are offered behind it
 
 ### 2.3 Authentication
 
-The form's authentication `method` is one of:
+A new connection's form opens on `key` when one of the default key files (below) is there, else on
+`password`. It never opens on `agent`, and the agent is not asked for it. The form's authentication
+`method` is one of:
 
 - **key:** a file picked from the list (never typed): `default`, the
   `~/.ssh/id_*` files, or one chosen with `Browse…`. An encrypted key the SSH
@@ -316,7 +326,7 @@ still lists `password` or `keyboard-interactive`. In the connection dialog the
 form switches to password auth, says `authentication failed: the server refused
 the key … · enter the password` and focuses the password box. A tab opened
 outside the dialog asks in its terminal, on the same connection (a saved
-password answers first, 2.4), when the server lists `password`; with only
+password answers first and the terminal says so, 2.4), when the server lists `password`; with only
 `keyboard-interactive` it asks nothing and ends with the refused key.
 
 **Kerberos messages** say what to fix: `kerberos: the domain does not know
@@ -366,7 +376,11 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - A password saved for `user@host[:port]` answers first, without a question and
   only after the host key, wherever an SSH tab would ask for it in its terminal:
   also after a refused key, after the user was asked, and for a target typed in
-  the drawer or on the command line. Unless it is the session's own, the user's
+  the drawer or on the command line. When it answers although the login began with a key, the terminal
+  says why, so that nobody takes the key for the one that works: `the server refused the key
+  id_ed25519 · using the saved password` (`the keys …, …` for several), and when the server accepted
+  the key, or one of the agent's, and wants a password as well, `the server also wants a password ·
+  using the saved one`. Unless it is the session's own, the user's
   case must match, a jump host's too, and a user with a `:` has none. A jump host's own login
   asks instead, after a refused key (3.9). A refused one prints
   `the server refused the saved password` and the terminal asks, and the tab asks
@@ -457,7 +471,7 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   opened, no target, form or drawer: one such tab says `unknown option --x`, for `-p`
   `unknown option -p · the port goes behind the host: bob@host:2222`. A saved session's name that begins
   with one `-` is no option, and after `--` no word is. A typed target
-  connects as the form would (same host-key question and auth default) and has no
+  connects by `key` with `default` (2.3), with the form's host-key question, and has no
   saved-session name; a password saved for that target is used (2.4). `--size` and `--screenshot` work.
   After `--link` the rest of the line is one `ssh://` link (3.17), whatever it looks like.
 - **Connect** uses the form as it stands; unsaved edits are a one-off. A tab
@@ -492,7 +506,9 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   that is saved for the new target: that one stays. When a session with another method
   moves to another address, the password saved for the old one is forgotten, not taken
   along. No move forgets one that another saved session logs in with (4.1). Switching away
-  from password auth forgets it (unless another password session uses that target). The
+  from password auth forgets it (unless another password session uses that target); as soon as another
+  method is picked in the form the state says `the saved password is forgotten on Save`, or `a password is
+  saved for this address` when it stays. The
   password row's state says
   `saved · leave empty to use it` with `Forget Saved Password`, which deletes
   the stored password at once (not on Save); `never offered` with `Ask Again`
@@ -2372,15 +2388,16 @@ reopens the drawer.
 
 Every source is only read, never written, and nothing in it is executed.
 On the first start, when there is no sessions file and `window.json` does not
-say `importOffered`, the app looks at `~/.ssh/config`, PuTTY and SecureCRT in
-that order, off the window's thread, and offers the first source with a
-session that can be imported in the question line, after the crash and
-settings notices: `14 sessions found in ~/.ssh/config · import them?` (or
-`1 session found in PuTTY · import it?`), with one button `Import…` that
-opens this sheet on that source. Escape dismisses it; `importOffered` is
-written when it is shown, so it is offered once; nothing is imported without
-the sheet's `Import N Sessions`. A sessions file, even an empty or
-unreadable one, means no offer.
+say `importOffered`, the app looks at `~/.ssh/config`, PuTTY, KiTTY, SecureCRT and WinSCP,
+off the window's thread, and offers every source with a session that can be imported in the
+question line, after the crash and settings notices, the one with the most first:
+`14 sessions found in ~/.ssh/config · import them?` (or `1 session found in PuTTY · import it?`),
+with more than one source `80 sessions found in PuTTY · 2 in ~/.ssh/config · import them?`. There is
+no total, as the programs import from each other. The one button `Import…` opens this sheet on the
+first of them. Escape dismisses it; `importOffered` is written when it is shown, so it is offered
+once; nothing is imported without the sheet's `Import N Sessions`. While that run of the app lasts, the
+message after an import names what is left, `also found: 2 in ~/.ssh/config`, and `Import…` opens on
+the first of those. A sessions file, even an empty or unreadable one, means no offer.
 
 - **The preview** has a row for each session: a box, its name, folder, host,
   port, user, auth and key, and on a second line under them what there is to say
@@ -2549,7 +2566,7 @@ be read is a refused row, `could not read: …`, one from a file with that note 
   same, when that has a space), no `Port` 22, no `IdentityFile` `default`.
 - **Folder:** the field starts as `ssh config`. The import is one write.
 
-#### shh export file
+#### GlitchPipe export file
 
 What `Export…` writes, picked with `Browse…`; sessions keep their folders
 (the folder field starts empty).
@@ -5013,7 +5030,7 @@ the delete question says `… from <host> as root?`, Synchronise's `delete 3 on 
   open Files (SFTP) again`.
 
 **Dragging out:** rows from either pane can be dragged to an Explorer window
-or the desktop; it always copies, and nothing outside shh can move or delete
+or the desktop; it always copies, and nothing outside the app can move or delete
 an original. With Shift held, Explorer refuses the drop: Shift means move, and
 only a copy is offered. The server's files are Windows' virtual files: Explorer
 is given their names and reads each one from us after the drop, with no
