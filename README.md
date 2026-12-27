@@ -57,7 +57,9 @@ pane.
 - **Copy with care:** a file is written under a temporary name first, and a copy
   cut off by a dropped connection can pick up where it stopped when you copy it
   again.
-- **As root:** a session can name the command that serves its files, such as `sudo /usr/lib/openssh/sftp-server`.
+- **Edit system files:** the file tab can work as root on servers where you log in
+  as an ordinary user, for example to change files in `/etc`. You turn it on per
+  session, and the server must allow `sudo` without a password for it.
 - **Drag** files to and from Explorer, or type `sftp` commands underneath.
 
 ### Tabs and windows
