@@ -69,6 +69,17 @@ public sealed class FileWordsTests
 
     /// <summary>A line that would delete, overwrite or change something else than it says.</summary>
     [TestMethod]
+    public void No_folder_name_can_run_anything_in_a_shell()
+    {
+        Assert.AreEqual("cd \"/srv/my app; ls & 'x' #1\"", FileWords.ShellLine("/srv/my app; ls & 'x' #1"));
+        Assert.AreEqual("pushd \"C:/a b\"", FileWords.ShellLine("/C:/a b"));
+        foreach (char sign in "\"$`\\!%\u201C\u201D\u201E\r\n\t\u001B\u0003\u007F\u0085")
+        {
+            Assert.IsNull(FileWords.ShellLine($"/srv/a{sign}b"), $"U+{(int)sign:X4}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(@"rm -r old\ logs", true)]
     [DataRow("rm a.txt &&put b.txt", true)]
     [DataRow("rm a.txt # b.txt", true)]

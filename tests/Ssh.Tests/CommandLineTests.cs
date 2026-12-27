@@ -35,6 +35,17 @@ public sealed class CommandLineTests
         Assert.IsFalse(fresh.OpenDrawer);
         Assert.IsTrue(fresh.NewConnection);
         Assert.AreEqual(0, fresh.Targets.Count);
+
+        // Behind --link all words are the link's: whatever a web page puts in it, it never becomes a switch or a target.
+        foreach (string[] link in (string[][])[["ssh://u@h", "--new"], ["ssh://u@h", "--drawer", "nas"], ["--new"], ["ssh://-oProxyCommand=x@h"], ["ssh://u:pw@h"], ["ssh://u@h/x"], ["ssh://u@h --new"], ["nas"]])
+        {
+            ParsedCommandLine opened = CommandLine.Parse(["--link", .. link], _ => Saved("nas"));
+            string words = string.Join(' ', link);
+            Assert.IsNotNull(opened.Link?.Refusal, words);
+            Assert.IsFalse(opened.NewConnection || opened.OpenDrawer || opened.AfterUpdate, words);
+            Assert.AreEqual(0, opened.Targets.Count, words);
+            Assert.AreEqual(0, CommandLine.Switches(["--link", .. link]).Length, words);
+        }
     }
 
     [TestMethod]
