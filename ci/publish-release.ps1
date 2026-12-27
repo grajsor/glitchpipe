@@ -49,22 +49,20 @@ $body = @{ tag_name = $Tag; name = $Tag; body = ($text -join "`n"); draft = $fal
 $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
 
 $hash = (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash.ToLowerInvariant()
-# The same exe under both names (PLAN.md Updates), the old one last: with it the release is whole.
-foreach ($name in "GlitchPipe-$Tag.exe", "Ssh.App-$Tag.exe") {
-    $asset = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name" -Headers $headers `
-        -Form @{ attachment = Get-Item $Exe }
-    # The exe's SHA-256 beside it, in sha256sum's own format (hash, two spaces,
-    # name, LF), so a download can be checked.
-    $sumFile = Join-Path ([IO.Path]::GetTempPath()) "$name.sha256"
-    [IO.File]::WriteAllText($sumFile, "$hash  $name`n", [Text.UTF8Encoding]::new($false))
-    try {
-        $sum = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name.sha256" -Headers $headers `
-            -Form @{ attachment = Get-Item -LiteralPath $sumFile }
-    } finally {
-        Remove-Item -LiteralPath $sumFile -Force -ErrorAction SilentlyContinue
-    }
-    Write-Host "attached $($asset.name) ($($asset.size) bytes) and $($sum.name)"
+$name = "GlitchPipe-$Tag.exe"
+$asset = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name" -Headers $headers `
+    -Form @{ attachment = Get-Item $Exe }
+# The exe's SHA-256 beside it, in sha256sum's own format (hash, two spaces,
+# name, LF), so a download can be checked.
+$sumFile = Join-Path ([IO.Path]::GetTempPath()) "$name.sha256"
+[IO.File]::WriteAllText($sumFile, "$hash  $name`n", [Text.UTF8Encoding]::new($false))
+try {
+    $sum = Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/assets?name=$name.sha256" -Headers $headers `
+        -Form @{ attachment = Get-Item -LiteralPath $sumFile }
+} finally {
+    Remove-Item -LiteralPath $sumFile -Force -ErrorAction SilentlyContinue
 }
+Write-Host "attached $($asset.name) ($($asset.size) bytes) and $($sum.name)"
 # What it was built from (ci\build-record.ps1), when that is this exe's. The release goes on without it.
 $record = Join-Path (Split-Path $PSScriptRoot) 'artifacts\publish\build.txt'
 try {

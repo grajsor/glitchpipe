@@ -124,7 +124,6 @@ page() {
     git for-each-ref --format='%(contents)' "refs/tags/$1" | tr -d '\r' > "$text"
     check "$text" "$1^{commit}"
     sed -E 's/ *\[[0-9a-f]{8}(, ?[0-9a-f]{8})*\]$//' "$text"
-    printf '\n`Ssh.App-%s.exe` is the same file as `GlitchPipe-%s.exe`, under its old name, for copies that update themselves.\n' "$1" "$1"
 }
 
 case ${1:-}:$# in

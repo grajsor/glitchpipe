@@ -4,13 +4,11 @@
 Runs on the signing machine when CI tells it of a release, and hourly from a
 systemd timer (TOOLING.md, Signing a release). For each release on Forgejo
 whose tag is YYMMDD.N, not older than the state folder's min-tag, with
-an exe (GlitchPipe-<tag>.exe, and the same file under its old name
-Ssh.App-<tag>.exe) and its .sha256 but no .sig: it downloads the exe, checks
+an exe (GlitchPipe-<tag>.exe) and its .sha256 but no .sig: it downloads the exe, checks
 that its SHA-256 is the one CI told it over ssh, signs it with the key in the
 state folder (ECDSA P-256 over the exe's SHA-256, DER, base64: what
 sign-release.ps1 writes and the app's UpdateSignature checks), verifies the
-signature, and uploads it as the exe's name with .sig. Each name is done on
-its own, so that every exe on the page was looked at itself.
+signature, and uploads it as the exe's name with .sig.
 
 What stands on the release's page is never enough: whoever can write there is
 not CI. trigger.sh leaves an empty file <tag>_<sha256> in the requests folder;
@@ -200,48 +198,41 @@ def run(dry_run):
             continue
 
         assets = {asset["name"]: asset for asset in release.get("assets", [])}
-        # CI attaches the old name last (gate.sh): without it the release is not whole yet.
-        last = f"Ssh.App-{tag}.exe"
-        unsigned = [
-            name
-            for name in (f"GlitchPipe-{tag}.exe", last)
-            if f"{name}.sig" not in assets and (name == last or (name in assets and f"{name}.sha256" in assets))
-        ]
-        if not unsigned:
+        exe_name = f"GlitchPipe-{tag}.exe"
+        if any(name.endswith(".exe.sig") for name in assets):  # an older release's exe is Ssh.App-<tag>.exe
             continue
-        if last not in assets or f"{last}.sha256" not in assets:
-            log(f"{tag}: waiting for {last} and its .sha256")
+        if exe_name not in assets or f"{exe_name}.sha256" not in assets:
+            log(f"{tag}: waiting for {exe_name} and its .sha256")
             continue
         told = known["signed"].get(tag) or known["told"].get(tag)
         if not told:
             log(f"{tag}: not signed: CI has not said which file it built (ssh signer '<tag> <sha256>', TOOLING.md)")
             continue
         if dry_run:
-            log(f"{tag}: would sign {' and '.join(unsigned)} if the SHA-256 is {told}")
+            log(f"{tag}: would sign {exe_name} if the SHA-256 is {told}")
             continue
 
-        for exe_name in unsigned:
-            try:
-                with tempfile.TemporaryDirectory() as folder:
-                    exe_path = os.path.join(folder, exe_name)
-                    with open(exe_path, "wb") as out:
-                        out.write(get(assets[exe_name]["browser_download_url"], raw=True))
-                    expected = get(assets[f"{exe_name}.sha256"]["browser_download_url"], raw=True).decode().split()[0].lower()
-                    with open(exe_path, "rb") as source:
-                        actual = hashlib.sha256(source.read()).hexdigest()
-                    if actual != told:
-                        raise RuntimeError(f"{exe_name} is {actual} but CI built {told}")
-                    if actual != expected:
-                        raise RuntimeError(f"{exe_name} is {actual} but its .sha256 says {expected}")
-                    known["signed"][tag] = actual
-                    known["told"].pop(tag, None)
-                    remember(known)
-                    signature = sign_file(KEY, exe_path)
-                upload(release["id"], f"{exe_name}.sig", signature.encode(), token)
-                log(f"{tag}: signed {exe_name} (sha256 {actual})")
-            except (RuntimeError, OSError, ValueError, IndexError, urllib.error.URLError) as error:
-                failures += 1
-                log(f"{tag}: not signed: {error}")
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                exe_path = os.path.join(folder, exe_name)
+                with open(exe_path, "wb") as out:
+                    out.write(get(assets[exe_name]["browser_download_url"], raw=True))
+                expected = get(assets[f"{exe_name}.sha256"]["browser_download_url"], raw=True).decode().split()[0].lower()
+                with open(exe_path, "rb") as source:
+                    actual = hashlib.sha256(source.read()).hexdigest()
+                if actual != told:
+                    raise RuntimeError(f"{exe_name} is {actual} but CI built {told}")
+                if actual != expected:
+                    raise RuntimeError(f"{exe_name} is {actual} but its .sha256 says {expected}")
+                known["signed"][tag] = actual
+                known["told"].pop(tag, None)
+                remember(known)
+                signature = sign_file(KEY, exe_path)
+            upload(release["id"], f"{exe_name}.sig", signature.encode(), token)
+            log(f"{tag}: signed {exe_name} (sha256 {actual})")
+        except (RuntimeError, OSError, ValueError, IndexError, urllib.error.URLError) as error:
+            failures += 1
+            log(f"{tag}: not signed: {error}")
     return 1 if failures else 0
 
 

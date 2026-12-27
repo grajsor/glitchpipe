@@ -5277,10 +5277,9 @@ of the age). A release build, and a test that sets
 newer than the running build (compared as date, then number) and that has both
 `GlitchPipe-<tag>.exe` and `GlitchPipe-<tag>.exe.sig` is offered; without that pair, one with both
 `Ssh.App-<tag>.exe` and `Ssh.App-<tag>.exe.sig`, the name before (never an exe of one name with the
-signature of the other). A release without such a pair is never offered (`<tag> is not signed`). Every release has the
-same exe under both names, each with its own `.sha256` and `.sig`: copies up to 261226.2 look for `Ssh.App-` only. That name can go
-once no copy that old is left to update: one that is left then says `(update <tag> not signed yet)` for good and needs a download by hand
-(TOOLING.md "Publish" has the places). Beside them stands `GlitchPipe-<tag>.build.txt`, for people: what the exe was built from (its commit, the
+signature of the other). A release without such a pair is never offered (`<tag> is not signed`). Releases since 261227.2 have the exe only as
+`GlitchPipe-<tag>.exe`, with its `.sha256` and `.sig` (the user, 2026-12-27). A copy of 261226.2 or older looks for `Ssh.App-` only, and only
+at the latest release: it says `(update <tag> not signed yet)` and needs one download by hand. Beside them stands `GlitchPipe-<tag>.build.txt`, for people: what the exe was built from (its commit, the
 .NET SDK and runtimes, the packages, the SSH.NET patch and the terminal control's Microsoft commit). The app does not read it, and a release can be
 without it. The exe is downloaded into
 `updates\` in the folder of this PC (4.7), never one that Windows takes along to other PCs (a test's

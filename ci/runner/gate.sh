@@ -113,13 +113,13 @@ release_text() {
 }
 
 # Release $1 is out: whether it is whole. Its files are attached after it is
-# made, the old name's exe and .sha256 last (publish), so an upload that failed
+# made, the .sha256 after its exe (publish), so an upload that failed
 # leaves one without them, and the server has taken it for the latest release.
 # Only a person deletes a release.
 check_whole() {
     page=$(curl -fsS -m 30 "$SERVER/api/v1/repos/$REPO/releases/tags/$1") || die "release $1 could not be read"
-    printf '%s' "$page" | jq -e --arg e "Ssh.App-$1.exe" \
-        '[.assets[].name] as $names | all($e, $e + ".sha256"; . as $n | any($names[]; . == $n))' >/dev/null \
+    printf '%s' "$page" | jq -e --arg t "$1" \
+        '[.assets[].name] as $names | any($names[] | select(endswith("-" + $t + ".exe")); . + ".sha256" as $s | any($names[]; . == $s))' >/dev/null \
         || die "release $1 is out without its exe or its .sha256: delete the release (not the tag) in Forgejo, then run this again"
 }
 
@@ -232,7 +232,8 @@ publish() {
     : "${ID:?}" "${SHA:?}" "${VERSION:?}" "${RELEASE_TOKEN:?RELEASE_TOKEN is not set}"
     status | grep -qx "$ID at $SHA" \
         || die "the build VM does not say that it built $SHA (its gate.ps1 is an older copy? TOOLING.md \"Changing it\")"
-    exe="out/Ssh.App-$VERSION.exe"
+    name="GlitchPipe-$VERSION.exe"
+    exe="out/$name"
     mkdir -p out
     scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/Ssh.App.exe" "$exe" || die "no exe on the VM"
     # The exe's SHA-256 as the build VM has it: what the release and the signer get.
@@ -269,21 +270,17 @@ publish() {
         "$api/releases") || die "the release could not be created"
     id=$(printf '%s' "$answer" | jq -r .id) || die "the release answer did not parse: $answer"
     [ -n "$id" ] && [ "$id" != null ] || die "the release answer has no id: $answer"
-    # The same exe under both names (PLAN.md Updates), the old one last: with it
-    # the release is whole, for check_whole and for the signer.
-    for name in "GlitchPipe-$VERSION.exe" "Ssh.App-$VERSION.exe"; do
-        attached=$(forgejo -fsS -F "attachment=@$exe" "$api/releases/$id/assets?name=$name") \
-            || die "the upload of $name failed"
-        printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
-            || die "the exe upload answer did not parse: $attached"
-        # The exe's SHA-256 beside it, in sha256sum's own format, so a download
-        # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
-        printf '%s  %s\n' "$hash" "$name" > "out/$name.sha256" || die "no checksum"
-        attached=$(forgejo -fsS -F "attachment=@out/$name.sha256" "$api/releases/$id/assets?name=$name.sha256") \
-            || die "the upload of $name.sha256 failed"
-        printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
-            || die "the checksum upload answer did not parse: $attached"
-    done
+    attached=$(forgejo -fsS -F "attachment=@$exe" "$api/releases/$id/assets?name=$name") \
+        || die "the upload of $name failed"
+    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+        || die "the exe upload answer did not parse: $attached"
+    # The exe's SHA-256 beside it, in sha256sum's own format, so a download
+    # can be checked: `sha256sum -c`, or `Get-FileHash` against its first word.
+    printf '%s  %s\n' "$hash" "$name" > "out/$name.sha256" || die "no checksum"
+    attached=$(forgejo -fsS -F "attachment=@out/$name.sha256" "$api/releases/$id/assets?name=$name.sha256") \
+        || die "the upload of $name.sha256 failed"
+    printf '%s' "$attached" | jq -r '"attached \(.name) (\(.size) bytes)"' \
+        || die "the checksum upload answer did not parse: $attached"
     # What it was built from (ci/build-record.ps1), when that is this exe's. The release goes on without it.
     record="GlitchPipe-$VERSION.build.txt"
     if scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/build.txt" "out/$record" && grep -qF "$hash" "out/$record" \
