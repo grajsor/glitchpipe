@@ -1,11 +1,12 @@
 using Renci.SshNet;
+using Renci.SshNet.Messages.Transport;
 
 namespace Ssh.App;
 
 /// <summary>
 /// The modern-only allow-list from PLAN.md section 2.2. Everything else SSH.NET
 /// ships is removed from <see cref="ConnectionInfo"/> before connecting, so it
-/// is never offered.
+/// is never offered. A session can be allowed the older ones below as well.
 /// </summary>
 public static class AllowList
 {
@@ -48,6 +49,25 @@ public static class AllowList
         "hmac-sha2-256-etm@openssh.com",
     ];
 
+    /// <summary>
+    /// Only for a session that allows older algorithms (PLAN.md 2.2, 3.4), after the ones above, so that a server that knows
+    /// better gets the better one. Unbroken all of them: nothing with SHA-1, MD5 or CBC, and no older host or user key.
+    /// The group exchange stands behind the fixed groups, as its group is the server's choice (2048 bits at least: SSH.NET).
+    /// </summary>
+    public static readonly string[] OlderKeyExchange =
+    [
+        "diffie-hellman-group16-sha512",
+        "diffie-hellman-group18-sha512",
+        "diffie-hellman-group-exchange-sha256",
+        "diffie-hellman-group14-sha256",
+    ];
+
+    /// <inheritdoc cref="OlderKeyExchange"/>
+    public static readonly string[] OlderCipher = ["aes256-ctr", "aes192-ctr", "aes128-ctr"];
+
+    /// <inheritdoc cref="OlderKeyExchange"/>
+    public static readonly string[] OlderMac = ["hmac-sha2-512", "hmac-sha2-256"];
+
     public static readonly string[] Compression = ["none"];
 
     /// <summary>
@@ -89,14 +109,78 @@ public static class AllowList
         public IReadOnlyCollection<Renci.SshNet.Security.HostAlgorithm> HostKeyAlgorithms { get; } = algorithms;
     }
 
-    public static void Apply(ConnectionInfo info, bool compression = false)
+    public static void Apply(ConnectionInfo info, bool compression = false, bool older = false)
     {
         ArgumentNullException.ThrowIfNull(info);
-        Restrict(info.KeyExchangeAlgorithms, KeyExchange);
+        Restrict(info.KeyExchangeAlgorithms, older ? [.. KeyExchange, .. OlderKeyExchange] : KeyExchange);
         Restrict(info.HostKeyAlgorithms, HostKey);
-        Restrict(info.Encryptions, Cipher);
-        Restrict(info.HmacAlgorithms, Mac);
+        Restrict(info.Encryptions, older ? [.. Cipher, .. OlderCipher] : Cipher);
+        Restrict(info.HmacAlgorithms, older ? [.. Mac, .. OlderMac] : Mac);
         Restrict(info.CompressionAlgorithms, compression ? CompressionOptIn : Compression);
+    }
+
+    /// <summary>The older algorithms a connection really uses, each once: the two directions can differ.</summary>
+    public static IReadOnlyList<string> OlderIn(ConnectionInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        string?[] used =
+        [
+            info.CurrentKeyExchangeAlgorithm,
+            info.CurrentClientEncryption,
+            info.CurrentServerEncryption,
+            info.CurrentClientHmacAlgorithm,
+            info.CurrentServerHmacAlgorithm,
+        ];
+        string[] older = [.. OlderKeyExchange, .. OlderCipher, .. OlderMac];
+        return [.. used.OfType<string>().Where(name => older.Contains(name, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// What a server has nothing of even for a session that allows the older algorithms, with what it offers in its place;
+    /// null when allowing them is all it needs.
+    /// </summary>
+    public static (string Kind, string[] Offers)? MissingWithOlder(KeyExchangeInitMessage offer, bool compression)
+    {
+        ArgumentNullException.ThrowIfNull(offer);
+
+        // The client's order decides, as in the key exchange itself.
+        static string? Common(string[] ours, string[] theirs) =>
+            ours.FirstOrDefault(name => theirs.Contains(name, StringComparer.Ordinal));
+
+        if (Common([.. KeyExchange, .. OlderKeyExchange], offer.KeyExchangeAlgorithms) is null)
+        {
+            return ("key exchange", offer.KeyExchangeAlgorithms);
+        }
+
+        if (Common(HostKey, offer.ServerHostKeyAlgorithms) is null)
+        {
+            return ("host key", offer.ServerHostKeyAlgorithms);
+        }
+
+        foreach ((string[] ciphers, string[] macs, string[] compressions) in new[]
+        {
+            (offer.EncryptionAlgorithmsClientToServer, offer.MacAlgorithmsClientToServer, offer.CompressionAlgorithmsClientToServer),
+            (offer.EncryptionAlgorithmsServerToClient, offer.MacAlgorithmsServerToClient, offer.CompressionAlgorithmsServerToClient),
+        })
+        {
+            if (Common([.. Cipher, .. OlderCipher], ciphers) is not { } cipher)
+            {
+                return ("cipher", ciphers);
+            }
+
+            // The others bring their own.
+            if (OlderCipher.Contains(cipher, StringComparer.Ordinal) && Common([.. Mac, .. OlderMac], macs) is null)
+            {
+                return ("MAC", macs);
+            }
+
+            if (Common(compression ? CompressionOptIn : Compression, compressions) is null)
+            {
+                return ("compression", compressions);
+            }
+        }
+
+        return null;
     }
 
     private static void Restrict<T>(IOrderedDictionary<string, T> algorithms, string[] allowed)

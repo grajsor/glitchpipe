@@ -96,6 +96,34 @@ public partial class FileView
         }
     }
 
+    /// <summary>
+    /// Goes to the terminal this tab's files belong to, with the line that takes its shell to the pane's folder typed
+    /// there. Enter is the user's: a line begun before, or a program that reads what is typed, is seen only there.
+    /// </summary>
+    private void OpenTerminalHere(FilePane pane)
+    {
+        if (pane.Side is not RemoteFiles)
+        {
+            ShowStatus("only a server's folder can be opened in the terminal", "Warn");
+            return;
+        }
+
+        if (FileWords.ShellLine(pane.Folder) is not { } line)
+        {
+            ShowStatus($"{pane.Folder}: cannot be typed into a shell", "Warn");
+            return;
+        }
+
+        string? refusal = _terminalClosed || !Terminal.IsOnServerOf(_files) ? SessionView.NoShell : Terminal.TypeForUser(line);
+        if (refusal is not null)
+        {
+            ShowStatus($"{refusal} · nothing was typed", "Warn");
+            return;
+        }
+
+        MainWindow.GoTo(Terminal);
+    }
+
     /// <summary>Makes an empty file and opens it as F4 does; one that is there already opens as it is.</summary>
     private async Task MakeAndEditAsync(FilePane pane, IFileSide side, string folder, string name)
     {

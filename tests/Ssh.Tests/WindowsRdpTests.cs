@@ -85,7 +85,7 @@ public sealed class WindowsRdpTests
     public async Task A_dialog_password_is_saved_after_the_logon_completes()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -125,7 +125,7 @@ public sealed class WindowsRdpTests
         string jumpPassword = File.ReadAllText(Path.Combine(fixture, "password")).Trim();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[{FixtureHost.Address}]:2222 {hostKey[0]} {hostKey[1]}\n");
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "hop", "folder": "", "host": {{Json(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
@@ -200,7 +200,7 @@ public sealed class WindowsRdpTests
         // saved SSH session whose port refuses, so its tab ends at once.
         int closedPort = ClosedPort();
         string sessions = $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
                 "auth": "password", "protocol": "rdp", "rdp": {} },
               { "name": "other", "folder": "", "host": "127.0.0.1", "port": {{closedPort}}, "user": {{Json(User)}},
@@ -508,7 +508,7 @@ public sealed class WindowsRdpTests
         await using var relay = new TcpRelay(parts[1], 22);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), $"[127.0.0.1]:{relay.Port} {Env("SSH_WINRDP_JUMP_HOSTKEY")}{Environment.NewLine}");
         string sessions = $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "jump", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": {{Json(parts[0])}},
                 "auth": "key", "keyPath": {{Json(Env("SSH_WINRDP_JUMP_KEY"))}}, "terminal": "xterm-256color" },
               { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
@@ -566,7 +566,7 @@ public sealed class WindowsRdpTests
         string openSession = "win")
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), sessionsJson ?? $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "win", "folder": "", "host": {{Json(host)}}, "port": {{port}}, "user": {{Json(user)}},
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -852,7 +852,7 @@ public sealed class WindowsRdpTests
     {
         string seam = Path.Combine(_directory, "keys-seam.txt");
         string sessions = $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "win", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},
                 "auth": "password", "protocol": "rdp", "rdp": {} },
               { "name": "keys", "folder": "", "host": {{Json(Host)}}, "port": {{RdpPort}}, "user": {{Json(User)}},

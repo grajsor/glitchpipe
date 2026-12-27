@@ -36,6 +36,8 @@ public partial class FileConsole : UserControl
     private LineEditor? _editor;
     private FileCommands? _commands;
     private Action? _stopCopies;
+    private Func<ColorScheme>? _scheme;
+    private ColorScheme _appliedScheme;
     private CancellationTokenSource? _running;
 
     /// <summary>A Tab that waits for its answer; null too once it was given up.</summary>
@@ -76,9 +78,11 @@ public partial class FileConsole : UserControl
         }
     }
 
-    public void Init(IFileDesk desk, Action stopCopies)
+    /// <summary><paramref name="scheme"/> is the terminal colours of the session the tab belongs to.</summary>
+    public void Init(IFileDesk desk, Action stopCopies, Func<ColorScheme> scheme)
     {
         ArgumentNullException.ThrowIfNull(desk);
+        _scheme = scheme;
         _stopCopies = stopCopies;
         _bridge = new TerminalBridge();
         _bridge.Resized += (columns, _) => _editor!.Columns = (int)Math.Max(columns, 1);
@@ -147,13 +151,11 @@ public partial class FileConsole : UserControl
 
         // Only what changed is re-applied: an Apply that touched another page
         // must not rebuild this terminal's theme or reset its cursor (J-4).
-        (string family, int size) = Font();
         if (!string.Equals(before.TerminalFont, after.TerminalFont, StringComparison.Ordinal) ||
             before.TerminalFontSize != after.TerminalFontSize ||
-            before.ColorScheme != after.ColorScheme)
+            _appliedScheme != _scheme!())
         {
-            _terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, SessionView.ThemeBackground(AppSettings.Current.ColorScheme));
-            Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
+            ApplyTheme(_terminal);
         }
 
         if (before.WordDelimiters != after.WordDelimiters)
@@ -165,6 +167,24 @@ public partial class FileConsole : UserControl
         {
             _bridge.Show(SessionView.CursorStyleSequence);
         }
+    }
+
+    /// <summary>The session's terminal colours changed.</summary>
+    public void SchemeChanged()
+    {
+        if (_terminal is not null && _appliedScheme != _scheme!())
+        {
+            ApplyTheme(_terminal);
+        }
+    }
+
+    private void ApplyTheme(Microsoft.Terminal.Wpf.TerminalControl terminal)
+    {
+        (string family, int size) = Font();
+        _appliedScheme = _scheme!();
+        terminal.SetTheme(SessionView.MakeTheme(_appliedScheme), family, (short)size, SessionView.ThemeBackground(_appliedScheme));
+        Surface.Background = SessionView.ThemeBackgroundBrush(_appliedScheme);
+        _editor!.PromptColour = ColorSchemes.Prompt(_appliedScheme);
     }
 
     private static void SetWordDelimiters(Microsoft.Terminal.Wpf.TerminalControl terminal)
@@ -240,9 +260,7 @@ public partial class FileConsole : UserControl
             }
         }
 
-        (string family, int size) = Font();
-        terminal.SetTheme(SessionView.MakeTheme(), family, (short)size, SessionView.ThemeBackground(AppSettings.Current.ColorScheme));
-        Surface.Background = SessionView.ThemeBackgroundBrush(AppSettings.Current.ColorScheme);
+        ApplyTheme(terminal);
         terminal.Connection = _bridge;
         _bridge.Show(SessionView.CursorStyleSequence);
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
@@ -254,6 +272,7 @@ public partial class FileConsole : UserControl
         }
 
         _terminal = terminal;
+        SchemeChanged(); // meanwhile, perhaps
         TerminalNative.SetSnapOnInput(terminal, true);
         SetWordDelimiters(terminal);
 

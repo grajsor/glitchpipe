@@ -97,12 +97,13 @@ public partial class FileView
         bool leftLocal = LeftPane.Side is LocalFiles;
         bool rightLocal = RightPane.Side is LocalFiles;
         string Name(bool local, string place) => leftLocal == rightLocal ? place : local ? "this PC" : _files.Name;
-        return (new SyncSide(leftLocal, LeftPane.Folder, Name(leftLocal, "the left side")),
-            new SyncSide(rightLocal, RightPane.Folder, Name(rightLocal, "the right side")));
+        string As(bool local) => !local && _files.CommandUser is { } user ? $" as {user}" : string.Empty;
+        return (new SyncSide(leftLocal, LeftPane.Folder, Name(leftLocal, "the left side"), As(leftLocal)),
+            new SyncSide(rightLocal, RightPane.Folder, Name(rightLocal, "the right side"), As(rightLocal)));
     }
 
     private string TitleOf(SyncSide side, int most) =>
-        FileText.Shortened(FileWords.Visible(side.Local ? side.Folder : $"{_files.Name}:{side.Folder}"), most);
+        FileText.Shortened(FileWords.Visible(side.Local ? side.Folder : $"{(_files.CommandUser is { } user ? user + "@" : string.Empty)}{_files.Name}:{side.Folder}"), most);
 
     /// <summary>Reads both folders for the window, from the start; a reading that still runs is stopped.</summary>
     private async Task ReadToSynchroniseAsync(SynchronisePage page, SyncSide left, SyncSide right)

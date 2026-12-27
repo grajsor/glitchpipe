@@ -20,15 +20,43 @@ public static class PuttyImport
     public static string ConfiguredKey =>
         System.Environment.GetEnvironmentVariable("SSH_PUTTY_SESSIONS") is { Length: > 0 } key ? key : SessionsKey;
 
+    /// <summary>
+    /// The values that hold a password or a key, or text that can have one, here and in the programs that keep their
+    /// sessions the same way (KiTTY, WinSCP).
+    /// </summary>
+    private static readonly HashSet<string> s_secrets = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Password", "PasswordPlain", "ProxyPassword", "ProxyPasswordEnc", "TunnelPassword", "TunnelPasswordPlain",
+        "TunnelPassphrase", "TunnelPassphrasePlain", "EncryptKey", "EncryptKeyPlain", "ScriptfileContent",
+    };
+
     public static ImportResult Load()
     {
-        using RegistryKey? sessions = Registry.CurrentUser.OpenSubKey(ConfiguredKey, writable: false);
+        List<ImportCandidate> candidates = [.. ReadRegistry(ConfiguredKey).Select(stored => stored.ToCandidate(Parse))];
+        return new ImportResult(candidates, candidates.Count == 0 ? ["no PuTTY sessions found"] : []);
+    }
+
+    /// <summary>A session as its program keeps it. <c>Error</c> is why it could not be read, null when it could.</summary>
+    internal sealed record Stored(string Name, IReadOnlyDictionary<string, object?> Values, string? Error = null)
+    {
+        internal ImportCandidate ToCandidate(Func<string, IReadOnlyDictionary<string, object?>, ImportCandidate> parse) =>
+            Error is null ? parse(Name, Values) : new ImportCandidate(new SavedSession { Name = Name }, [], $"could not read: {Error}");
+    }
+
+    /// <summary>What is kept of a value: of a password only that there is one.</summary>
+    internal static object? Kept(string name, object? value) =>
+        !s_secrets.Contains(name) ? value : value is null or "" ? null : "set";
+
+    /// <summary>The sessions under a key of HKCU, by name, without <c>Default Settings</c>. Only read.</summary>
+    internal static List<Stored> ReadRegistry(string key)
+    {
+        var read = new List<Stored>();
+        using RegistryKey? sessions = Registry.CurrentUser.OpenSubKey(key, writable: false);
         if (sessions is null)
         {
-            return new ImportResult([], ["no PuTTY sessions found"]);
+            return read;
         }
 
-        var candidates = new List<ImportCandidate>();
         foreach (string keyName in sessions.GetSubKeyNames().OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
         {
             string name = DecodeName(keyName);
@@ -48,20 +76,20 @@ public static class PuttyImport
 
                 foreach (string value in session.GetValueNames())
                 {
-                    values[value] = session.GetValue(value);
+                    values[value] = Kept(value, session.GetValue(value));
                 }
             }
             catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
             {
                 // One session's: the others still come.
-                candidates.Add(new ImportCandidate(new SavedSession { Name = name }, [], $"could not read: {ex.Message}"));
+                read.Add(new Stored(name, values, ex.Message));
                 continue;
             }
 
-            candidates.Add(Parse(name, values));
+            read.Add(new Stored(name, values));
         }
 
-        return new ImportResult(candidates, candidates.Count == 0 ? ["no PuTTY sessions found"] : []);
+        return read;
     }
 
     /// <summary>
@@ -110,7 +138,10 @@ public static class PuttyImport
     }
 
     /// <summary>One PuTTY session: its registry values (strings and DWORDs) as a candidate.</summary>
-    public static ImportCandidate Parse(string name, IReadOnlyDictionary<string, object?> values)
+    public static ImportCandidate Parse(string name, IReadOnlyDictionary<string, object?> values) => Parse(name, values, []);
+
+    /// <summary>The same, with the settings of its own that KiTTY has in the note on what is left out.</summary>
+    internal static ImportCandidate Parse(string name, IReadOnlyDictionary<string, object?> values, (string Name, bool IsSet)[] own)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(values);
@@ -170,18 +201,21 @@ public static class PuttyImport
         bool proxied = session.Proxy.Length > 0;
         NoteNotImported(
             notes,
-            ("remote command", Has("RemoteCommand")),
-            ("command before connecting", Has("PreConnectCommand")),
-            ("stored proxy password", proxied && Has("ProxyPassword")),
-            ("hosts the proxy is not used for", proxied && Has("ProxyExcludeList")),
-            ("login without authentication", Number(values, "SshNoAuth", 0) != 0),
-            ("authentication plugin", Has("AuthPlugin")),
-            ("certificate file", Has("DetachedCertificate")),
-            ("Kerberos delegation", Number(values, "GssapiFwd", 0) != 0),
-            // 1 was "SSH-1 preferred"; PuTTY reads it as SSH-1 only today.
-            ("SSH-1 only", Number(values, "SshProt", 3) is 0 or 1),
-            ("host keys set by hand", Has("SSHManualHostKeys")),
-            ("other name for the host key", Has("LogHost")));
+            [
+                .. own,
+                ("remote command", Has("RemoteCommand")),
+                ("command before connecting", Has("PreConnectCommand")),
+                ("stored proxy password", proxied && Has("ProxyPassword")),
+                ("hosts the proxy is not used for", proxied && Has("ProxyExcludeList")),
+                ("login without authentication", Number(values, "SshNoAuth", 0) != 0),
+                ("authentication plugin", Has("AuthPlugin")),
+                ("certificate file", Has("DetachedCertificate")),
+                ("Kerberos delegation", Number(values, "GssapiFwd", 0) != 0),
+                // 1 was "SSH-1 preferred"; PuTTY reads it as SSH-1 only today.
+                ("SSH-1 only", Number(values, "SshProt", 3) is 0 or 1),
+                ("host keys set by hand", Has("SSHManualHostKeys")),
+                ("other name for the host key", Has("LogHost")),
+            ]);
         return new ImportCandidate(session, notes);
     }
 
@@ -320,7 +354,7 @@ public static class PuttyImport
         return forwards;
     }
 
-    private static string Proxy(IReadOnlyDictionary<string, object?> values, List<string> notes)
+    internal static string Proxy(IReadOnlyDictionary<string, object?> values, List<string> notes)
     {
         int method = Number(values, "ProxyMethod", 0);
         string host = Text(values, "ProxyHost").Trim();
@@ -406,12 +440,12 @@ public static class PuttyImport
         return entries;
     }
 
-    private static string Text(IReadOnlyDictionary<string, object?> values, string name, string fallback = "") =>
+    internal static string Text(IReadOnlyDictionary<string, object?> values, string name, string fallback = "") =>
         values.TryGetValue(name, out object? value) && value is not null
             ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? fallback
             : fallback;
 
-    private static int Number(IReadOnlyDictionary<string, object?> values, string name, int fallback) =>
+    internal static int Number(IReadOnlyDictionary<string, object?> values, string name, int fallback) =>
         values.TryGetValue(name, out object? value) ? value switch
         {
             int number => number,

@@ -6,6 +6,7 @@ namespace Ssh.App;
 public enum KeyCommand
 {
     Sessions,
+    SearchCommands,
     NewTab,
     NewWindow,
     CloseTab,
@@ -76,6 +77,7 @@ public enum KeyCommand
     FilePermissions,
     FileSearch,
     FileSynchronise,
+    FileOpenTerminal,
     FindNext,
     FindPrevious,
     PasteBoxPaste,
@@ -100,6 +102,7 @@ public static class KeyCommands
     private static readonly KeyCommandInfo[] List =
     [
         new(KeyCommand.Sessions, KeyPlace.Everywhere, "sessions", "sessions", new(ModifierKeys.Shift, Key.Tab)),
+        new(KeyCommand.SearchCommands, KeyPlace.Everywhere, "searchCommands", "search commands", new(ModifierKeys.Control | ModifierKeys.Shift, Key.P)),
         new(KeyCommand.NewTab, KeyPlace.Everywhere, "newTab", "new tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.T)),
         new(KeyCommand.NewWindow, KeyPlace.Everywhere, "newWindow", "new window", new(ModifierKeys.Control | ModifierKeys.Shift, Key.N)),
         new(KeyCommand.CloseTab, KeyPlace.Everywhere, "closeTab", "close tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.W)),
@@ -170,6 +173,7 @@ public static class KeyCommands
         new(KeyCommand.FilePermissions, KeyPlace.FileTab, "filePermissions", "permissions", new(ModifierKeys.Alt, Key.Enter)),
         new(KeyCommand.FileSearch, KeyPlace.FileTab, "fileSearch", "search for files", new(ModifierKeys.Alt, Key.F7)),
         new(KeyCommand.FileSynchronise, KeyPlace.FileTab, "fileSynchronise", "synchronise the panes", KeyChord.None),
+        new(KeyCommand.FileOpenTerminal, KeyPlace.FileTab, "fileOpenTerminal", "open terminal here", new(ModifierKeys.Alt, Key.T)),
         new(KeyCommand.FindNext, KeyPlace.FindBar, "findNext", "find next", new(ModifierKeys.None, Key.Enter)),
         new(KeyCommand.FindPrevious, KeyPlace.FindBar, "findPrevious", "find previous", new(ModifierKeys.Shift, Key.Enter)),
         new(KeyCommand.PasteBoxPaste, KeyPlace.PasteBox, "pasteBoxPaste", "paste it", new(ModifierKeys.Control, Key.Enter)),

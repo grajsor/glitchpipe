@@ -33,6 +33,8 @@
                             <TextBlock Text=" ▾" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+                    <TextBlock x:Name="SideMark" DockPanel.Dock="Left" Margin="2,0,6,0" VerticalAlignment="Center"
+                               Foreground="{StaticResource Warn}" Visibility="Collapsed" />
                     <Button x:Name="StarButton" DockPanel.Dock="Left" Margin="0,0,4,0" Content="☆"
                             VerticalAlignment="Center" Style="{StaticResource Button.Bar}" FontSize="12"
                             Focusable="False" IsTabStop="False" Click="StarButton_Click"
@@ -58,6 +60,7 @@
                                 <MenuItem Header="S_ame Folder on Both Sides" Tag="FileSameFolder" Click="PaneMenu_Click" />
                                 <MenuItem Header="Swa_p the Sides" Tag="FileSwapSides" Click="PaneMenu_Click" />
                                 <MenuItem Header="_Read Again" Tag="FileReload" Click="PaneMenu_Click" />
+                                <MenuItem Header="_Open Terminal Here" Tag="FileOpenTerminal" Click="PaneMenu_Click" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>

@@ -67,6 +67,12 @@ internal static class ClipboardWatch
         }
     }
 
+    /// <summary>Counts the clipboard's changes, by any program.</summary>
+    internal static uint Changes => GetClipboardSequenceNumber();
+
+    /// <summary>What is on the clipboard was put there by <paramref name="window"/>.</summary>
+    internal static bool IsFrom(IntPtr window) => window != IntPtr.Zero && GetClipboardOwner() == window;
+
     /// <summary>
     /// Asked before WPF is: to copy it tries for a second on the window's thread, and a paste may get an empty text from it
     /// instead of an error. Most programs hold the clipboard for a few milliseconds only.

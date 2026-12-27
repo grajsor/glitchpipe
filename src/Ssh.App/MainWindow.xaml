@@ -147,6 +147,9 @@
                           automation:AutomationProperties.AutomationId="TabMenuExport" />
             </MenuItem>
             <Separator automation:AutomationProperties.AutomationId="TabMenuSeparator5" />
+            <MenuItem Header="Searc_h Commands…"
+                      Click="TabMenuSearchCommands_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuSearchCommands" />
             <MenuItem Header="_New Window"
                       Click="NewWindowMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
@@ -171,7 +174,8 @@
                     Click="TabPill_Click"
                     MouseDown="TabPill_MouseDown"
                     ContextMenuOpening="TabPill_ContextMenuOpening"
-                    automation:AutomationProperties.Name="{Binding View.TabAutomationName}"
+                    ToolTip="{Binding View.PillTip}"
+                    automation:AutomationProperties.Name="{Binding View.PillTitle, StringFormat={}{0} tab}"
                     automation:AutomationProperties.ItemStatus="{Binding View.PillStatus}"
                     automation:AutomationProperties.HelpText="{Binding View.PillQuestion}"
                     automation:AutomationProperties.AutomationId="TabPill">
@@ -232,11 +236,11 @@
                                           ClipToBounds="True"
                                           VerticalAlignment="Center">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding View.TabTitle}"
+                                            <TextBlock Text="{Binding View.PillTitle}"
                                                        FontFamily="{DynamicResource TabFont}"
                                                        FontStretch="{DynamicResource TabFontStretch}"
                                                        MaxWidth="{Binding (local:MainWindow.PillTitleWidth), RelativeSource={RelativeSource Self}}"
-                                                       ToolTip="{Binding View.TabTitle}"
+                                                       ToolTip="{Binding View.PillTitle}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        local:TitleScroller.Enabled="True"

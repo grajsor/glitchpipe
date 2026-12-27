@@ -18,14 +18,24 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     private bool _disposed;
     private volatile bool _channelEnded;
 
-    internal RemoteFiles(Session session, SharedClient shared, SshClient client, SftpClient browsing)
+    internal RemoteFiles(Session session, SharedClient shared, SshClient client, SftpClient browsing, string command = "")
     {
+        Command = command;
         _session = session;
         _shared = shared;
         _client = client;
         _browsing = browsing;
         _browsing.LiteralPaths = true;
     }
+
+    /// <summary>
+    /// The command that serves these files (PLAN.md 7.1), empty for the server's own SFTP. It never changes: every channel
+    /// for them is opened with it, so what waits or was cut goes on with the rights it began with, or not at all.
+    /// </summary>
+    internal string Command { get; }
+
+    /// <summary>The account the files are used with, when the command names one: <c>root</c>.</summary>
+    internal string? CommandUser => FilesCommand.UserOf(Command);
 
     /// <summary>False too once an answer could not be read: every later call on the channel fails, so the file tab opens another.</summary>
     public bool IsConnected => !_disposed && !_channelEnded && _browsing.IsConnected;
@@ -89,15 +99,22 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
 
     /// <summary>
     /// Whose files these are, for telling one place from another: one address can be two machines, in two networks, and a
-    /// web host shows each account a folder of its own under the same name.
+    /// web host shows each account a folder of its own under the same name. Not by the command that serves them: root's tab
+    /// and one's own write to the same places, and must know of each other.
     /// </summary>
     internal string Account => $"{_session.User}@" + $"{_session.Host}:{_session.Port} ".ToUpperInvariant() + _session.HostKeyFingerprint;
+
+    /// <summary>Whose files these are by whatever address: the account and the server's key.</summary>
+    internal string Holder => $"{_session.User} {_session.HostKeyFingerprint}";
 
     /// <summary>Whether a session, connected anew, is on the server these files are of.</summary>
     internal bool IsServerOf(Session? session) => session is not null && _session.IsOnServerOf(session);
 
     /// <summary>The server's host name, for the pane's heading.</summary>
     public string Name => _session.Host;
+
+    /// <summary><see cref="Session.OlderWarning"/> of the connection these files come over, which can outlive its terminal tab.</summary>
+    internal string OlderWarning => _session.OlderWarning;
 
     public string Home => _browsing.WorkingDirectory;
 
@@ -411,7 +428,11 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         SftpClient channel;
         try
         {
-            channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout);
+            channel = _client.OpenSftpClient(_client.ConnectionInfo.Timeout, Command.Length > 0 ? Command : null);
+        }
+        catch (SshException ex) when (HasConnection && Command.Length > 0 && ex is not SshOperationTimeoutException && FilesCommand.Refusal(ex) is { } refusal)
+        {
+            throw new SshException(refusal, ex);
         }
         catch (SshException ex) when (HasConnection && ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal))
         {

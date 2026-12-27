@@ -523,7 +523,7 @@ public partial class ExportSheet : UserControl
 
     /// <summary>
     /// The hosts <paramref name="layouts"/> name that are not among <paramref name="rows"/>: other sessions,
-    /// addresses typed into a tab and their proxies. Nothing while every session goes along: the file is then for the user's own next PC.
+    /// addresses typed into a tab and their proxies and gateways. Nothing while every session goes along: the file is then for the user's own next PC.
     /// </summary>
     private string NamingOthers(IReadOnlyList<SavedLayout> layouts, List<ExportRow> rows)
     {
@@ -535,7 +535,8 @@ public partial class ExportSheet : UserControl
         LastTab[] tabs = [.. layouts.SelectMany(layout => layout.Tabs.Tabs)];
         int others = Others(tabs.SelectMany(tab => new[] { tab.Session, tab.Jump }), row => row.Name) +
             Others(tabs.Select(tab => tab.Target), row => row.Session.Target) +
-            Others(tabs.Select(tab => tab.Proxy), row => row.Session.Proxy);
+            Others(tabs.Select(tab => tab.Proxy), row => row.Session.Proxy) +
+            Others(tabs.Select(tab => tab.Rdp?.Gateway ?? string.Empty), row => row.Session.Rdp.Gateway);
         return others == 0 ? string.Empty : $", naming {others} other host{(others == 1 ? string.Empty : "s")}";
 
         int Others(IEnumerable<string> named, Func<ExportRow, string> inFile) => named
@@ -586,8 +587,8 @@ public partial class ExportSheet : UserControl
         var dialog = new SaveFileDialog
         {
             FileName = isProfile
-                ? $"shh-profile-{DateTime.Now:yyyy-MM-dd}.json"
-                : $"shh-sessions-{DateTime.Now:yyyy-MM-dd}.json",
+                ? $"glitchpipe-profile-{DateTime.Now:yyyy-MM-dd}.json"
+                : $"glitchpipe-sessions-{DateTime.Now:yyyy-MM-dd}.json",
             DefaultExt = ".json",
             AddExtension = true,
             Filter = SessionImport.BrowseFilter(ImportSource.ShhFile),
@@ -736,14 +737,14 @@ public partial class ExportSheet : UserControl
                     sessions.Any(other => string.Equals(other.Name, session.Jump, StringComparison.OrdinalIgnoreCase));
             }
 
-            if (session.ParsedProxy is { User.Length: > 0 } proxy && isSaved(proxy.CredentialTarget))
+            if (SavedPasswords.WayTargetOf(session) is { } way && isSaved(way))
             {
-                Passwords.Add(proxy.CredentialTarget);
-                HasPasswords.Add("has saved proxy password");
+                Passwords.Add(way);
+                HasPasswords.Add(session.Protocol == SessionProtocol.Rdp ? "has saved gateway password" : "has saved proxy password");
             }
         }
 
-        /// <summary>The names of its saved passwords, its own and its proxy's: the ones the export reads.</summary>
+        /// <summary>The names of its saved passwords, its own and its proxy's or gateway's: the ones the export reads.</summary>
         public List<string> Passwords { get; } = [];
 
         /// <summary>The same in words, for its line.</summary>

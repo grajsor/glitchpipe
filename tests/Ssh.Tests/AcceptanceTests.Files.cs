@@ -1974,8 +1974,9 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Cancel keeps the window");
 
             app.Invoke("FilesStop");
-            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "stopped", TimeSpan.FromSeconds(30), "the copy stops");
-            Assert.AreEqual(0, Directory.GetFiles(local).Length, "the local folder is empty");
+            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "stopped · the part is kept", TimeSpan.FromSeconds(30), "the copy stops");
+            Assert.AreEqual("big.bin.shh-part", Path.GetFileName(Directory.GetFiles(local).Single()), "only the part is there");
+            File.Delete(Path.Combine(local, "big.bin.shh-part")); // the typed copy begins anew and lasts as long
 
             // A copy typed on the command line has the badge and the question too.
             await AppDriver.WaitAsync(() => !AppDriver.PillText(app.Pills()[1]).Contains("copying", StringComparison.Ordinal), Short, "the badge goes with the copy");

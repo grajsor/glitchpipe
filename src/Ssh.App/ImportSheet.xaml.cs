@@ -163,7 +163,7 @@ public partial class ImportSheet : UserControl
         Window? owner = OwnerWindow();
         if (SessionImport.BrowsesFolder(_importSource))
         {
-            var folder = new OpenFolderDialog { Title = $"{SessionImport.SourceName(_importSource)} Config folder" };
+            var folder = new OpenFolderDialog { Title = SessionImport.BrowseTitle(_importSource) };
             if ((owner is null ? folder.ShowDialog() : folder.ShowDialog(owner)) == true)
             {
                 _importPaths = [folder.FolderName];
@@ -809,6 +809,12 @@ public partial class ImportSheet : UserControl
             parts.Add($"with tabs to {Named(preview.Targets)}");
         }
 
+        string[] gateways = [.. preview.Typed.Select(tab => tab.Rdp?.Gateway ?? string.Empty).Where(gateway => gateway.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (gateways.Length > 0)
+        {
+            parts.Add($"goes through the gateway {Named([.. gateways.Select(SessionImport.Shown)])}, which gets your login");
+        }
+
         if (preview.Typed.Any(tab => tab.Rdp is { Drives: true }))
         {
             parts.Add("shares this PC's drives");
@@ -972,8 +978,8 @@ public partial class ImportSheet : UserControl
     private static string ReplacedNote(int replaced) => replaced > 0 ? $" · {replaced} replaced" : string.Empty;
 
     /// <summary>
-    /// Whether a click with no session ticked brings passwords for sessions that are already saved. In a version 1
-    /// or 2 file nobody knows whose it has before the passphrase.
+    /// Whether a click with no session ticked brings passwords for sessions that are already saved. In a version 2
+    /// file nobody knows whose it has before the passphrase.
     /// </summary>
     private bool BringsPasswords(bool sessionsTicked) =>
         sessionsTicked && (_profilePreview is not null

@@ -2089,11 +2089,57 @@ index ec12cdf..cae37a0 100644
 +        void Bind(EndPoint remoteEndpoint, IForwardedPort forwardedPort);
      }
  }
+diff --git a/src/Renci.SshNet/Common/SftpCommandException.cs b/src/Renci.SshNet/Common/SftpCommandException.cs
+new file mode 100644
+index 0000000..ff660fc
+--- /dev/null
++++ b/src/Renci.SshNet/Common/SftpCommandException.cs
+@@ -0,0 +1,40 @@
++using System;
++
++namespace Renci.SshNet.Common
++{
++    /// <summary>
++    /// The command that was to serve SFTP ended, or printed text before it spoke SFTP (fkshh.39).
++    /// </summary>
++    public class SftpCommandException : SshException
++    {
++        /// <summary>
++        /// Initializes a new instance of the <see cref="SftpCommandException"/> class.
++        /// </summary>
++        /// <param name="output">The first of what it printed, when that is no SFTP.</param>
++        /// <param name="errorOutput">The last of its error output.</param>
++        /// <param name="exitStatus">Its exit status, when it ended with one.</param>
++        /// <param name="innerException">What its start failed with.</param>
++        public SftpCommandException(string output, string errorOutput, uint? exitStatus, Exception innerException)
++            : base("The command does not serve SFTP.", innerException)
++        {
++            Output = output;
++            ErrorOutput = errorOutput;
++            ExitStatus = exitStatus;
++        }
++
++        /// <summary>
++        /// Gets the first of what the command printed; empty when it printed nothing, or SFTP.
++        /// </summary>
++        public string Output { get; }
++
++        /// <summary>
++        /// Gets the last of the command's error output, or an empty string.
++        /// </summary>
++        public string ErrorOutput { get; }
++
++        /// <summary>
++        /// Gets the command's exit status; <see langword="null"/> when it has not ended, or not by itself.
++        /// </summary>
++        public uint? ExitStatus { get; }
++    }
++}
 diff --git a/src/Renci.SshNet/Common/SshConnectionException.cs b/src/Renci.SshNet/Common/SshConnectionException.cs
-index 6ab3687..8581fb8 100644
+index 6ab3687..a037d18 100644
 --- a/src/Renci.SshNet/Common/SshConnectionException.cs
 +++ b/src/Renci.SshNet/Common/SshConnectionException.cs
-@@ -20,6 +20,12 @@ public class SshConnectionException : SshException
+@@ -20,6 +20,18 @@ public class SshConnectionException : SshException
          /// </summary>
          public DisconnectReason DisconnectReason { get; private set; }
  
@@ -2102,6 +2148,12 @@ index 6ab3687..8581fb8 100644
 +        /// or no text; <see langword="null"/> when this is not why the connection ended (fkshh.31).
 +        /// </summary>
 +        public string ReceivedText { get; internal set; }
++
++        /// <summary>
++        /// Gets everything the server offered when the key exchange could not be agreed on, so that a caller sees more than
++        /// the first kind of algorithm with nothing in common; otherwise <see langword="null"/>.
++        /// </summary>
++        public KeyExchangeInitMessage ServerOffer { get; internal set; }
 +
          /// <summary>
          /// Initializes a new instance of the <see cref="SshConnectionException"/> class.
@@ -3853,6 +3905,23 @@ index 7c40ba9..2d403b7 100644
          /// <summary>
          /// Disconnects from the server.
          /// </summary>
+diff --git a/src/Renci.SshNet/ISubsystemSession.cs b/src/Renci.SshNet/ISubsystemSession.cs
+index f15de0c..6166dd2 100644
+--- a/src/Renci.SshNet/ISubsystemSession.cs
++++ b/src/Renci.SshNet/ISubsystemSession.cs
+@@ -29,6 +29,12 @@ internal interface ISubsystemSession : IDisposable
+         /// </value>
+         int OperationTimeout { get; set; }
+ 
++        /// <summary>
++        /// Gets or sets the command that serves the subsystem in place of the server's own (fkshh.39);
++        /// <see langword="null"/> asks for the subsystem.
++        /// </summary>
++        string Command { get; set; }
++
+         /// <summary>
+         /// Gets a value indicating whether this session is open.
+         /// </summary>
 diff --git a/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs b/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs
 index 89eb804..1097f12 100644
 --- a/src/Renci.SshNet/KeyboardInteractiveAuthenticationMethod.cs
@@ -4683,8 +4752,43 @@ index 3b0eada..2d26c38 100644
      {
          // Blowfish parameters
          private const int BLOWFISH_NUM_ROUNDS = 16;
+diff --git a/src/Renci.SshNet/Security/KeyExchangeDiffieHellmanGroupExchange.cs b/src/Renci.SshNet/Security/KeyExchangeDiffieHellmanGroupExchange.cs
+index d755b56..6b3731e 100644
+--- a/src/Renci.SshNet/Security/KeyExchangeDiffieHellmanGroupExchange.cs
++++ b/src/Renci.SshNet/Security/KeyExchangeDiffieHellmanGroupExchange.cs
+@@ -1,5 +1,6 @@
+ ﻿#nullable enable
+ using System;
++using System.Globalization;
+ using System.Security.Cryptography;
+ 
+ using Org.BouncyCastle.Crypto.Agreement;
+@@ -7,6 +8,7 @@
+ using Org.BouncyCastle.Crypto.Parameters;
+ 
+ using Renci.SshNet.Abstractions;
++using Renci.SshNet.Common;
+ using Renci.SshNet.Messages.Transport;
+ 
+ namespace Renci.SshNet.Security
+@@ -162,6 +164,15 @@ private void Session_KeyExchangeDhGroupExchangeGroupReceived(object? sender, Mes
+             _prime = groupMessage.SafePrimeBytes;
+             _group = groupMessage.SubGroupBytes;
+ 
++            // The server may answer with any group: one of another size than asked for is refused before this side's value is sent.
++            var groupSize = new Org.BouncyCastle.Math.BigInteger(_prime).BitLength;
++            if (groupSize < _minimumGroupSize || groupSize > _maximumGroupSize)
++            {
++                throw new SshConnectionException(
++                    string.Format(CultureInfo.InvariantCulture, "the server's key exchange group has {0} bits, not the {1} to {2} asked for", groupSize, _minimumGroupSize, _maximumGroupSize),
++                    DisconnectReason.KeyExchangeFailed);
++            }
++
+             // https://datatracker.ietf.org/doc/html/rfc4419#section-6.2
+             var minimumBitLength = 2 * _hashLengthInBits;
+ 
 diff --git a/src/Renci.SshNet/Session.cs b/src/Renci.SshNet/Session.cs
-index ac548b2..7d184ea 100644
+index ac548b2..ddfc418 100644
 --- a/src/Renci.SshNet/Session.cs
 +++ b/src/Renci.SshNet/Session.cs
 @@ -402,6 +402,11 @@ public string ClientVersion
@@ -5009,7 +5113,40 @@ index ac548b2..7d184ea 100644
              DisconnectReceived?.Invoke(this, new MessageEventArgs<DisconnectMessage>(message));
  
              Disconnected?.Invoke(this, EventArgs.Empty);
-@@ -1665,6 +1898,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
+@@ -1512,17 +1745,25 @@ internal void OnKeyExchangeInitReceived(KeyExchangeInitMessage message)
+             // Disable messages that are not key exchange related
+             _sshMessageFactory.DisableNonKeyExchangeMessages(strict: _isStrictKex && _isInitialKex);
+ 
+-            _keyExchange = _serviceFactory.CreateKeyExchange(ConnectionInfo.KeyExchangeAlgorithms,
+-                                                             message.KeyExchangeAlgorithms);
++            try
++            {
++                _keyExchange = _serviceFactory.CreateKeyExchange(ConnectionInfo.KeyExchangeAlgorithms,
++                                                                 message.KeyExchangeAlgorithms);
+ 
+-            ConnectionInfo.CurrentKeyExchangeAlgorithm = _keyExchange.Name;
++                ConnectionInfo.CurrentKeyExchangeAlgorithm = _keyExchange.Name;
+ 
+-            _logger.LogDebug("[{SessionId}] Performing {KeyExchangeAlgorithm} key exchange.", SessionIdHex, ConnectionInfo.CurrentKeyExchangeAlgorithm);
++                _logger.LogDebug("[{SessionId}] Performing {KeyExchangeAlgorithm} key exchange.", SessionIdHex, ConnectionInfo.CurrentKeyExchangeAlgorithm);
+ 
+-            _keyExchange.HostKeyReceived += KeyExchange_HostKeyReceived;
++                _keyExchange.HostKeyReceived += KeyExchange_HostKeyReceived;
+ 
+-            // Start the algorithm implementation
+-            _keyExchange.Start(this, message, sendClientInitMessage);
++                // Start the algorithm implementation
++                _keyExchange.Start(this, message, sendClientInitMessage);
++            }
++            catch (SshConnectionException ex) when (ex.DisconnectReason == DisconnectReason.KeyExchangeFailed)
++            {
++                ex.ServerOffer = message;
++                throw;
++            }
+ 
+             KeyExchangeInitReceived?.Invoke(this, new MessageEventArgs<KeyExchangeInitMessage>(message));
+         }
+@@ -1665,6 +1906,11 @@ internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
              UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
          }
  
@@ -5021,7 +5158,7 @@ index ac548b2..7d184ea 100644
          /// <summary>
          /// Called when <see cref="GlobalRequestMessage"/> message received.
          /// </summary>
-@@ -1683,6 +1921,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
+@@ -1683,6 +1929,11 @@ internal void OnGlobalRequestReceived(GlobalRequestMessage message)
          /// <param name="message"><see cref="RequestSuccessMessage"/> message.</param>
          internal void OnRequestSuccessReceived(RequestSuccessMessage message)
          {
@@ -5033,7 +5170,7 @@ index ac548b2..7d184ea 100644
              RequestSuccessReceived?.Invoke(this, new MessageEventArgs<RequestSuccessMessage>(message));
          }
  
-@@ -1692,6 +1935,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
+@@ -1692,6 +1943,11 @@ internal void OnRequestSuccessReceived(RequestSuccessMessage message)
          /// <param name="message"><see cref="RequestFailureMessage"/> message.</param>
          internal void OnRequestFailureReceived(RequestFailureMessage message)
          {
@@ -5045,7 +5182,7 @@ index ac548b2..7d184ea 100644
              RequestFailureReceived?.Invoke(this, new MessageEventArgs<RequestFailureMessage>(message));
          }
  
-@@ -1702,6 +1950,52 @@ internal void OnRequestFailureReceived(RequestFailureMessage message)
+@@ -1702,6 +1958,52 @@ internal void OnRequestFailureReceived(RequestFailureMessage message)
          internal void OnChannelOpenReceived(ChannelOpenMessage message)
          {
              ChannelOpenReceived?.Invoke(this, new MessageEventArgs<ChannelOpenMessage>(message));
@@ -5098,7 +5235,7 @@ index ac548b2..7d184ea 100644
          }
  
          /// <summary>
-@@ -1796,7 +2090,83 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
+@@ -1796,7 +2098,83 @@ internal void OnChannelFailureReceived(ChannelFailureMessage message)
  
          private void KeyExchange_HostKeyReceived(object sender, HostKeyEventArgs e)
          {
@@ -5183,7 +5320,7 @@ index ac548b2..7d184ea 100644
          }
  
          /// <summary>
-@@ -1854,7 +2224,7 @@ private Message LoadMessage(byte[] data, int offset, int count)
+@@ -1854,7 +2232,7 @@ private Message LoadMessage(byte[] data, int offset, int count)
          /// The number of bytes read.
          /// </returns>
          /// <exception cref="SocketException">The read failed.</exception>
@@ -5192,7 +5329,7 @@ index ac548b2..7d184ea 100644
          {
              Debug.Assert(offset >= 0);
              Debug.Assert((uint)length <= buffer.Length - offset);
-@@ -1876,6 +2246,7 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+@@ -1876,6 +2254,7 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
                  }
  
                  totalRead += read;
@@ -5200,7 +5337,7 @@ index ac548b2..7d184ea 100644
              }
  
              return totalRead;
-@@ -1884,9 +2255,16 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
+@@ -1884,9 +2263,16 @@ private static int TrySocketRead(Socket socket, byte[] buffer, int offset, int l
          /// <summary>
          /// Shuts down and disposes the socket.
          /// </summary>
@@ -5219,7 +5356,7 @@ index ac548b2..7d184ea 100644
              {
                  if (_socket is null)
                  {
-@@ -1907,7 +2285,7 @@ private void SocketDisconnectAndDispose()
+@@ -1907,7 +2293,7 @@ private void SocketDisconnectAndDispose()
                          // was already shut down.
                          _socket.Shutdown(SocketShutdown.Both);
                      }
@@ -5228,7 +5365,7 @@ index ac548b2..7d184ea 100644
                      {
                          _logger.LogInformation(ex, "Failure shutting down socket");
                      }
-@@ -1918,6 +2296,10 @@ private void SocketDisconnectAndDispose()
+@@ -1918,6 +2304,10 @@ private void SocketDisconnectAndDispose()
                  _logger.LogDebug("[{SessionId}] Disposed socket.", SessionIdHex);
                  _socket = null;
              }
@@ -5239,7 +5376,7 @@ index ac548b2..7d184ea 100644
          }
  
          /// <summary>
-@@ -1955,7 +2337,9 @@ private void MessageListener()
+@@ -1955,7 +2345,9 @@ private void MessageListener()
              }
              catch (Exception exp)
              {
@@ -5250,7 +5387,7 @@ index ac548b2..7d184ea 100644
              }
              finally
              {
-@@ -1982,6 +2366,8 @@ private void RaiseError(Exception exp)
+@@ -1982,6 +2374,8 @@ private void RaiseError(Exception exp)
              _exception = exp;
              _ = _exceptionWaitHandle.Set();
  
@@ -5259,7 +5396,7 @@ index ac548b2..7d184ea 100644
              ErrorOccured?.Invoke(this, new ExceptionEventArgs(exp));
  
              if (exp is SshConnectionException connectionException)
-@@ -2184,6 +2570,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
+@@ -2184,6 +2578,29 @@ IChannelDirectTcpip ISession.CreateChannelDirectTcpip()
              return new ChannelDirectTcpip(this, NextChannelNumber, InitialLocalWindowSize, LocalChannelDataPacketSize);
          }
  
@@ -5289,7 +5426,7 @@ index ac548b2..7d184ea 100644
          /// <summary>
          /// Creates a "forwarded-tcpip" SSH channel.
          /// </summary>
-@@ -2228,7 +2637,7 @@ void ISession.SendMessage(Message message)
+@@ -2228,7 +2645,7 @@ void ISession.SendMessage(Message message)
          /// <exception cref="InvalidOperationException">The size of the packet exceeds the maximum size defined by the protocol.</exception>
          /// <remarks>
          /// This methods returns <see langword="false"/> when the attempt to send the message results in a
@@ -6318,7 +6455,7 @@ index 0000000..01b7eb0
 +    }
 +}
 diff --git a/src/Renci.SshNet/SftpClient.cs b/src/Renci.SshNet/SftpClient.cs
-index 947139f..417089e 100644
+index 947139f..344c1ec 100644
 --- a/src/Renci.SshNet/SftpClient.cs
 +++ b/src/Renci.SshNet/SftpClient.cs
 @@ -17,6 +17,7 @@
@@ -6468,7 +6605,8 @@ index 947139f..417089e 100644
  
 -            var fullPath = await _sftpSession.GetCanonicalPathAsync(path, cancellationToken).ConfigureAwait(false);
 +            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
-+
+ 
+-            await _sftpSession.RequestMkDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
 +            await _sftpSession.RequestMkDirAsync(fullPath, attributes: null, cancellationToken).ConfigureAwait(false);
 +        }
 +
@@ -6500,8 +6638,7 @@ index 947139f..417089e 100644
 +            }
 +
 +            var fullPath = await FullPathAsync(path, cancellationToken).ConfigureAwait(false);
- 
--            await _sftpSession.RequestMkDirAsync(fullPath, cancellationToken).ConfigureAwait(false);
++
 +            await _sftpSession.RequestMkDirAsync(fullPath, attributes, cancellationToken).ConfigureAwait(false);
          }
  
@@ -7066,6 +7203,28 @@ index 947139f..417089e 100644
          }
  #pragma warning restore CA1849 // Call async methods when in an async method
  
+@@ -2643,6 +3006,9 @@ protected override void Dispose(bool disposing)
+             }
+         }
+ 
++        /// <summary>Gets the command that serves the files in place of the server's subsystem (fkshh.39), or <see langword="null"/>.</summary>
++        internal string? Command { get; init; }
++
+         private ISftpSession CreateAndConnectToSftpSession()
+         {
+             var sftpSession = ServiceFactory.CreateSftpSession(Session,
+@@ -2651,6 +3017,11 @@ private ISftpSession CreateAndConnectToSftpSession()
+                                                                ServiceFactory.CreateSftpResponseFactory());
+             try
+             {
++                if (Command is not null)
++                {
++                    sftpSession.Command = Command;
++                }
++
+                 sftpSession.Connect();
+                 return sftpSession;
+             }
 diff --git a/src/Renci.SshNet/ShellStream.cs b/src/Renci.SshNet/ShellStream.cs
 index 2c7c52b..e60768e 100644
 --- a/src/Renci.SshNet/ShellStream.cs
@@ -7281,7 +7440,7 @@ index 2c7c52b..e60768e 100644
  
                  e.Data.AsSpan().CopyTo(_readBuffer.AvailableSpan);
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..e9862c0 100644
+index 331ccaf..b6b1fcd 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
 @@ -4,8 +4,11 @@
@@ -7296,7 +7455,7 @@ index 331ccaf..e9862c0 100644
  
  namespace Renci.SshNet
  {
-@@ -142,9 +145,140 @@ protected override void OnDisconnecting()
+@@ -142,9 +145,156 @@ protected override void OnDisconnecting()
          {
              base.OnDisconnecting();
  
@@ -7416,6 +7575,22 @@ index 331ccaf..e9862c0 100644
 +        /// <exception cref="SshOperationTimeoutException">The handshake did not finish in time.</exception>
 +        public SftpClient OpenSftpClient(TimeSpan handshakeTimeout)
 +        {
++            return OpenSftpClient(handshakeTimeout, command: null);
++        }
++
++        /// <summary>
++        /// Opens an SFTP client on this client's connection (fkshh) whose files a command
++        /// of the caller's serves, such as <c>sudo /usr/lib/openssh/sftp-server</c> (fkshh.39).
++        /// </summary>
++        /// <param name="handshakeTimeout">As in the other overload.</param>
++        /// <param name="command">The command to run on the server; <see langword="null"/> asks for the server's own SFTP.</param>
++        /// <returns>The connected SFTP client.</returns>
++        /// <exception cref="SshConnectionException">The client is not connected.</exception>
++        /// <exception cref="SftpCommandException">The command ended, or printed text before it spoke SFTP.</exception>
++        /// <exception cref="SshException">The server refused the command, or the SFTP subsystem.</exception>
++        /// <exception cref="SshOperationTimeoutException">The handshake did not finish in time.</exception>
++        public SftpClient OpenSftpClient(TimeSpan handshakeTimeout, string? command)
++        {
 +            CheckDisposed();
 +
 +            var session = Session;
@@ -7426,7 +7601,7 @@ index 331ccaf..e9862c0 100644
 +
 +            // fkshh.17: the timeout is in force before Connect(), so the SFTP
 +            // version exchange waits at most that long (vetting E-7).
-+            var client = new SftpClient(this) { OperationTimeout = handshakeTimeout };
++            var client = new SftpClient(this) { OperationTimeout = handshakeTimeout, Command = command };
 +            try
 +            {
 +                client.Connect();
@@ -7439,7 +7614,7 @@ index 331ccaf..e9862c0 100644
              }
          }
  
-@@ -156,7 +290,10 @@ public void AddForwardedPort(ForwardedPort port)
+@@ -156,7 +306,10 @@ public void AddForwardedPort(ForwardedPort port)
              EnsureSessionIsOpen();
  
              AttachForwardedPort(port);
@@ -7451,7 +7626,7 @@ index 331ccaf..e9862c0 100644
          }
  
          /// <inheritdoc />
-@@ -168,7 +305,10 @@ public void RemoveForwardedPort(ForwardedPort port)
+@@ -168,7 +321,10 @@ public void RemoveForwardedPort(ForwardedPort port)
              port.Stop();
  
              DetachForwardedPort(port);
@@ -7463,7 +7638,7 @@ index 331ccaf..e9862c0 100644
          }
  
          private void AttachForwardedPort(ForwardedPort port)
-@@ -298,11 +438,17 @@ protected override void OnDisconnected()
+@@ -298,11 +454,17 @@ protected override void OnDisconnected()
          {
              base.OnDisconnected();
  
@@ -7502,25 +7677,46 @@ index 9985e16..e411505 100644
  
          private static readonly Dictionary<string, MessageMetadata> MessagesByName = CreateMessagesByNameMapping();
 diff --git a/src/Renci.SshNet/SubsystemSession.cs b/src/Renci.SshNet/SubsystemSession.cs
-index 3185cf5..01eaefa 100644
+index 3185cf5..00448b0 100644
 --- a/src/Renci.SshNet/SubsystemSession.cs
 +++ b/src/Renci.SshNet/SubsystemSession.cs
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,8 @@
  ﻿using System;
  using System.Globalization;
 +using System.Net.Sockets;
  using System.Runtime.ExceptionServices;
++using System.Text;
  using System.Threading;
  using System.Threading.Tasks;
-@@ -31,6 +32,7 @@ internal abstract class SubsystemSession : ISubsystemSession
+ 
+@@ -8,6 +10,7 @@
+ 
+ using Renci.SshNet.Channels;
+ using Renci.SshNet.Common;
++using Renci.SshNet.Messages.Connection;
+ 
+ namespace Renci.SshNet
+ {
+@@ -31,10 +34,18 @@ internal abstract class SubsystemSession : ISubsystemSession
          private EventWaitHandle _sessionDisconnectedWaitHandle = new ManualResetEvent(initialState: false);
          private EventWaitHandle _channelClosedWaitHandle = new ManualResetEvent(initialState: false);
          private bool _isDisposed;
 +        private volatile bool _closedHere;
++        private CommandStart _start;
  
          /// <inheritdoc/>
          public int OperationTimeout { get; set; }
-@@ -118,6 +120,7 @@ public void Connect()
+ 
++        /// <summary>
++        /// Gets or sets the command that serves the subsystem in place of the server's own (fkshh.39): it is
++        /// sent as an exec request. <see langword="null"/> asks for the subsystem.
++        /// </summary>
++        public string Command { get; set; }
++
+         /// <summary>
+         /// Occurs when an error occurred.
+         /// </summary>
+@@ -118,6 +129,7 @@ public void Connect()
              _ = _sessionDisconnectedWaitHandle.Reset();
              _ = _sessionDisconnectedWaitHandle.Reset();
              _ = _channelClosedWaitHandle.Reset();
@@ -7528,7 +7724,135 @@ index 3185cf5..01eaefa 100644
  
              _session.ErrorOccured += Session_ErrorOccurred;
              _session.Disconnected += Session_Disconnected;
-@@ -152,6 +155,11 @@ public void Disconnect()
+@@ -126,6 +138,13 @@ public void Connect()
+             _channel.DataReceived += Channel_DataReceived;
+             _channel.Exception += Channel_Exception;
+             _channel.Closed += Channel_Closed;
++
++            if (Command is not null)
++            {
++                ConnectCommand();
++                return;
++            }
++
+             _channel.Open();
+ 
+             if (!_channel.SendSubsystemRequest(_subsystemName))
+@@ -142,6 +161,113 @@ public void Connect()
+             OnChannelOpen();
+         }
+ 
++        /// <summary>Starts <see cref="Command"/> (fkshh.39); one that ends or prints text first throws with what it said.</summary>
++        private void ConnectCommand()
++        {
++            var channel = _channel;
++            var start = new CommandStart();
++            _start = start;
++            channel.ExtendedDataReceived += start.OnErrorOutput;
++            channel.RequestReceived += start.OnRequest;
++            try
++            {
++                channel.Open();
++                if (!channel.SendExecRequest(Command))
++                {
++                    throw new SshException("The command was refused.");
++                }
++
++                try
++                {
++                    OnChannelOpen();
++                }
++                catch (Exception ex) when (ex is not SshOperationTimeoutException && _session.IsConnected && (!channel.IsOpen || start.IsText))
++                {
++                    throw new SftpCommandException(start.Output, start.ErrorOutput, start.ExitStatus, ex);
++                }
++            }
++            finally
++            {
++                _start = null;
++                channel.ExtendedDataReceived -= start.OnErrorOutput;
++                channel.RequestReceived -= start.OnRequest;
++            }
++        }
++
++        /// <summary>What a command says while it starts; the first bytes of its output and the last of its errors are enough.</summary>
++        private sealed class CommandStart
++        {
++            private const int Most = 1024;
++
++            private readonly Lock _lock = new Lock();
++            private byte[] _output = Array.Empty<byte>();
++            private byte[] _errors = Array.Empty<byte>();
++
++            public uint? ExitStatus { get; private set; }
++
++            /// <summary>Gets a value indicating whether the output does not begin as an SFTP packet does: with a length below 16 MiB.</summary>
++            public bool IsText
++            {
++                get
++                {
++                    lock (_lock)
++                    {
++                        return _output.Length > 0 && _output[0] != 0;
++                    }
++                }
++            }
++
++            public string Output
++            {
++                get
++                {
++                    lock (_lock)
++                    {
++                        return IsText ? Encoding.UTF8.GetString(_output) : string.Empty;
++                    }
++                }
++            }
++
++            public string ErrorOutput
++            {
++                get
++                {
++                    lock (_lock)
++                    {
++                        return Encoding.UTF8.GetString(_errors);
++                    }
++                }
++            }
++
++            public void OnOutput(ReadOnlySpan<byte> data)
++            {
++                lock (_lock)
++                {
++                    if (_output.Length < Most)
++                    {
++                        _output = [.. _output, .. data.Slice(0, Math.Min(data.Length, Most - _output.Length))];
++                    }
++                }
++            }
++
++            public void OnErrorOutput(object sender, ChannelExtendedDataEventArgs e)
++            {
++                lock (_lock)
++                {
++                    byte[] all = [.. _errors, .. e.Data.AsSpan()];
++                    _errors = all.Length > Most ? all.AsSpan(all.Length - Most).ToArray() : all;
++                }
++            }
++
++            public void OnRequest(object sender, ChannelRequestEventArgs e)
++            {
++                if (e.Info is ExitStatusRequestInfo status)
++                {
++                    ExitStatus = status.ExitStatus;
++                }
++            }
++        }
++
+         /// <summary>
+         /// Disconnects the subsystem channel.
+         /// </summary>
+@@ -152,6 +278,11 @@ public void Disconnect()
              var channel = _channel;
              if (channel is not null)
              {
@@ -7540,7 +7864,7 @@ index 3185cf5..01eaefa 100644
                  _channel = null;
                  channel.DataReceived -= Channel_DataReceived;
                  channel.Exception -= Channel_Exception;
-@@ -200,6 +208,13 @@ public void SendData(byte[] data, int offset, int count)
+@@ -200,6 +331,13 @@ public void SendData(byte[] data, int offset, int count)
          /// <param name="error">The error.</param>
          protected void RaiseError(Exception error)
          {
@@ -7554,7 +7878,15 @@ index 3185cf5..01eaefa 100644
              _exception = error;
  
              _logger.LogInformation(error, "Raised exception");
-@@ -231,6 +246,12 @@ private void Channel_Closed(object sender, ChannelEventArgs e)
+@@ -211,6 +349,7 @@ protected void RaiseError(Exception error)
+ 
+         private void Channel_DataReceived(object sender, ChannelDataEventArgs e)
+         {
++            _start?.OnOutput(e.Data);
+             try
+             {
+                 OnDataReceived(e.Data);
+@@ -231,6 +370,12 @@ private void Channel_Closed(object sender, ChannelEventArgs e)
              _ = _channelClosedWaitHandle?.Set();
          }
  
@@ -7567,7 +7899,7 @@ index 3185cf5..01eaefa 100644
          /// <summary>
          /// Waits a specified time for a given <see cref="WaitHandle"/> to get signaled.
          /// </summary>
-@@ -258,7 +279,7 @@ public void WaitOnHandle(WaitHandle waitHandle, int millisecondsTimeout)
+@@ -258,7 +403,7 @@ public void WaitOnHandle(WaitHandle waitHandle, int millisecondsTimeout)
                  case 1:
                      throw new SshException("Connection was closed by the server.");
                  case 2:
@@ -7576,7 +7908,7 @@ index 3185cf5..01eaefa 100644
                  case 3:
                      break;
                  case WaitHandle.WaitTimeout:
-@@ -300,7 +321,7 @@ async Task<T> DoWaitAsync(TaskCompletionSource<T> tcs, int millisecondsTimeout,
+@@ -300,7 +445,7 @@ async Task<T> DoWaitAsync(TaskCompletionSource<T> tcs, int millisecondsTimeout,
  
                  using RegisteredWait channelClosedReg = new(
                      _channelClosedWaitHandle,
@@ -7585,7 +7917,7 @@ index 3185cf5..01eaefa 100644
                      state: tcs);
  
                  using var timeoutCts = new CancellationTokenSource(millisecondsTimeout);
-@@ -358,7 +379,7 @@ public int WaitAny(WaitHandle[] waitHandles, int millisecondsTimeout)
+@@ -358,7 +503,7 @@ public int WaitAny(WaitHandle[] waitHandles, int millisecondsTimeout)
                  case 1:
                      throw new SshException("Connection was closed by the server.");
                  case 2:
@@ -7595,14 +7927,14 @@ index 3185cf5..01eaefa 100644
                      throw new SshOperationTimeoutException("Operation has timed out.");
                  default:
 diff --git a/version.json b/version.json
-index 47fd8a1..047a175 100644
+index 47fd8a1..526b96f 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.38",
++  "version": "2026.0.1-fkshh.39",
    "assemblyVersion": {
      "precision": "revision"
    },

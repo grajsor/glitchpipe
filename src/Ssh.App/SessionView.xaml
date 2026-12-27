@@ -259,6 +259,16 @@
                                                          automation:AutomationProperties.AutomationId="FontSizeField" />
                                             </Grid>
                                         </DockPanel>
+                                        <DockPanel Style="{StaticResource FormRow}">
+                                            <TextBlock Text="terminal colours" Style="{StaticResource FormLabel}" />
+                                            <!-- default (the settings', PLAN.md 5), or a scheme of its own. -->
+                                            <ComboBox x:Name="TerminalColoursCombo"
+                                                      Style="{StaticResource SchemeCombo}"
+                                                      Width="{StaticResource ChoiceWidth}"
+                                                      HorizontalAlignment="Left"
+                                                      automation:AutomationProperties.Name="Terminal colours"
+                                                      automation:AutomationProperties.AutomationId="TerminalColoursCombo" />
+                                        </DockPanel>
                                     </StackPanel>
                                 </HeaderedContentControl>
 
@@ -383,9 +393,75 @@
                                                           Width="{StaticResource NameWidth}"
                                                           HorizontalAlignment="Left"
                                                           ToolTip="a saved ssh session to go through"
+                                                          SelectionChanged="JumpCombo_SelectionChanged"
                                                           automation:AutomationProperties.Name="Jump host"
                                                           automation:AutomationProperties.AutomationId="JumpCombo" />
                                             </DockPanel>
+                                            <!-- Rdp only (PLAN.md 3.13): a jump host and a gateway exclude each other. -->
+                                            <StackPanel x:Name="GatewayRows" Visibility="Collapsed">
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Text="gateway" Style="{StaticResource FormLabel}" />
+                                                    <TextBox x:Name="GatewayField"
+                                                             Width="{StaticResource NameWidth}"
+                                                             HorizontalAlignment="Left"
+                                                             ToolTip="an RD Gateway to go through: host, or host:port when it is not 443; empty connects without one"
+                                                             TextChanged="GatewayField_TextChanged"
+                                                             automation:AutomationProperties.Name="Gateway"
+                                                             automation:AutomationProperties.AutomationId="GatewayField" />
+                                                    <TextBlock x:Name="GatewayNotUsed"
+                                                               Text="not with a jump host"
+                                                               Style="{StaticResource FieldHint}"
+                                                               Margin="0"
+                                                               Visibility="Collapsed"
+                                                               automation:AutomationProperties.AutomationId="GatewayNotUsed" />
+                                                </DockPanel>
+                                                <StackPanel x:Name="GatewayLoginRows" Visibility="Collapsed">
+                                                    <DockPanel Style="{StaticResource FormRow}">
+                                                        <TextBlock Text="gateway user" Style="{StaticResource FormLabel}" />
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBox x:Name="GatewayUserField"
+                                                                     Width="{StaticResource ChoiceWidth}"
+                                                                     ToolTip="user, DOMAIN\user or user@domain; empty: the gateway gets the computer's login"
+                                                                     TextChanged="GatewayField_TextChanged"
+                                                                     automation:AutomationProperties.Name="Gateway user"
+                                                                     automation:AutomationProperties.AutomationId="GatewayUserField" />
+                                                            <TextBlock Text="empty: the same login" Style="{StaticResource FieldHint}" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <DockPanel Style="{StaticResource FormRow}">
+                                                        <TextBlock Text="gateway password" Style="{StaticResource FormLabel}" />
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Grid>
+                                                                <PasswordBox x:Name="GatewayPasswordField"
+                                                                             Width="{StaticResource NameWidth}"
+                                                                             ToolTip="only with a gateway user; Save keeps it in Windows Credential Manager"
+                                                                             PasswordChanged="GatewayPasswordField_PasswordChanged"
+                                                                             automation:AutomationProperties.Name="Gateway password"
+                                                                             automation:AutomationProperties.AutomationId="GatewayPasswordField" />
+                                                                <TextBlock x:Name="GatewayPasswordHint"
+                                                                           Margin="8,0,0,0"
+                                                                           VerticalAlignment="Center"
+                                                                           Text="saved · leave empty to use it"
+                                                                           Foreground="{StaticResource Dim}"
+                                                                           FontSize="12"
+                                                                           IsHitTestVisible="False"
+                                                                           Visibility="Collapsed"
+                                                                           automation:AutomationProperties.AutomationId="GatewayPasswordHint" />
+                                                            </Grid>
+                                                            <Button x:Name="ForgetGatewayPasswordButton"
+                                                                    Content="_Forget"
+                                                                    Style="{StaticResource Button.Small}"
+                                                                    Margin="8,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    Visibility="Collapsed"
+                                                                    ToolTip="the saved password is used by every session with this gateway and user"
+                                                                    Click="ForgetGatewayPasswordButton_Click"
+                                                                    automation:AutomationProperties.Name="Forget saved gateway password"
+                                                                    automation:AutomationProperties.AutomationId="ForgetGatewayPasswordButton" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </StackPanel>
                                             <DockPanel Style="{StaticResource FormRow}">
                                                 <TextBlock Text="wake MAC" Style="{StaticResource FormLabel}" />
                                                 <Grid Width="{StaticResource SectionValueWidth}" HorizontalAlignment="Left">
@@ -394,7 +470,7 @@
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBox x:Name="WakeMacField"
-                                                             ToolTip="wakes the host when its port does not answer; direct sessions only (no jump host or proxy)"
+                                                             ToolTip="wakes the host when its port does not answer; direct sessions only (no jump host, gateway or proxy)"
                                                              automation:AutomationProperties.Name="Wake MAC address"
                                                              automation:AutomationProperties.AutomationId="WakeMacField" />
                                                     <Button x:Name="WakeLookupButton"
@@ -484,6 +560,18 @@
                                                                 automation:AutomationProperties.AutomationId="ForgetProxyPasswordButton" />
                                                     </StackPanel>
                                                 </DockPanel>
+                                                <CheckBox x:Name="OlderAlgorithmsCheck"
+                                                          Style="{StaticResource FormCheck}"
+                                                          Content="allow older algorithms"
+                                                          ToolTip="for an old device: Diffie-Hellman key exchange, AES-CTR and SHA-2 MACs, unbroken but not the best; nothing with SHA-1 or CBC"
+                                                          Checked="OlderAlgorithms_Changed"
+                                                          Unchecked="OlderAlgorithms_Changed"
+                                                          automation:AutomationProperties.AutomationId="OlderAlgorithmsCheck" />
+                                                <TextBlock x:Name="OlderAlgorithmsNote"
+                                                           Style="{StaticResource FieldNote}"
+                                                           Text="used only when the server has nothing newer"
+                                                           Visibility="Collapsed"
+                                                           automation:AutomationProperties.AutomationId="OlderAlgorithmsNote" />
                                             </StackPanel>
                                         </StackPanel>
                                     </HeaderedContentControl>
@@ -585,6 +673,29 @@
                                                              automation:AutomationProperties.Name="Commands after login"
                                                              automation:AutomationProperties.AutomationId="LoginCommandsField" />
                                                 </DockPanel>
+                                            </StackPanel>
+                                        </HeaderedContentControl>
+                                        <HeaderedContentControl Style="{StaticResource SectionCard}" Header="files">
+                                            <StackPanel>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Text="command" Style="{StaticResource FormLabel}" />
+                                                    <ComboBox x:Name="FilesCommandField"
+                                                              Width="{StaticResource SectionValueWidth}"
+                                                              HorizontalAlignment="Left"
+                                                              IsEditable="True"
+                                                              IsTextSearchEnabled="False"
+                                                              PreviewMouseWheel="FilesCommandField_PreviewMouseWheel"
+                                                              ToolTip="runs on the server; empty is the server's own SFTP"
+                                                              automation:AutomationProperties.Name="Files command"
+                                                              automation:AutomationProperties.AutomationId="FilesCommandField">
+                                                        <ComboBoxItem Content="sudo /usr/lib/openssh/sftp-server" ToolTip="Debian and Ubuntu" />
+                                                        <ComboBoxItem Content="sudo /usr/libexec/openssh/sftp-server" ToolTip="Red Hat and Fedora" />
+                                                        <ComboBoxItem Content="sudo /usr/lib/ssh/sftp-server" ToolTip="Arch" />
+                                                    </ComboBox>
+                                                </DockPanel>
+                                                <TextBlock x:Name="FilesCommandNote"
+                                                           Style="{StaticResource FieldNote}"
+                                                           Text="serves the Files tab in place of the server's own SFTP · it must not ask for a password" />
                                             </StackPanel>
                                         </HeaderedContentControl>
                                         <HeaderedContentControl Style="{StaticResource SectionCard}" Header="saved commands">

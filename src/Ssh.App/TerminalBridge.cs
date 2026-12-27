@@ -81,6 +81,33 @@ public sealed class VtModes
 
     private int _sequenceLength;
 
+    /// <summary>How many characters of a title are kept; the rest is dropped as it comes.</summary>
+    public const int MaxTitleLength = 200;
+
+    private readonly StringBuilder _oscText = new();
+    private int _oscCode;
+    private bool _inOscText;
+    private volatile string _title = string.Empty;
+    private string _titleBeforeAlternate = string.Empty;
+
+    /// <summary>
+    /// The window title a program set last (OSC 0 or 2), as it was sent but without
+    /// control characters: it is the server's text, so <see cref="TabTitles.Clean"/>
+    /// comes before any use. Leaving the alternate screen brings back the one from
+    /// before it: a shell that sends no title would keep the title of the vim that ended.
+    /// </summary>
+    public string Title => _title;
+
+    /// <summary>Another connection's output follows: the title was the old one's.</summary>
+    public void ForgetTitle()
+    {
+        lock (_gate)
+        {
+            _title = string.Empty;
+            _titleBeforeAlternate = string.Empty;
+        }
+    }
+
     /// <summary>The sequence that is open now has more than <see cref="MaxSequenceLength"/> characters.</summary>
     public bool Endless => _sequenceLength > MaxSequenceLength;
 
@@ -222,7 +249,7 @@ public sealed class VtModes
                 }
                 else if (_state == State.Osc)
                 {
-                    _state = State.Ground;
+                    EndOsc();
                 }
             }
 
@@ -291,13 +318,13 @@ public sealed class VtModes
                 break;
 
             case State.Osc:
-                if (c == '\a')
-                {
-                    _state = State.Ground;
-                }
-                else if (c == '\u001b')
+                if (c == '\u001b')
                 {
                     _state = State.OscTermination;
+                }
+                else
+                {
+                    Osc(c);
                 }
 
                 break;
@@ -305,7 +332,7 @@ public sealed class VtModes
             case State.OscTermination:
                 if (c == '\\')
                 {
-                    _state = State.Ground;
+                    EndOsc();
                 }
                 else
                 {
@@ -340,6 +367,9 @@ public sealed class VtModes
                 _state = State.CsiEntry;
                 break;
             case ']':
+                _oscText.Clear();
+                _oscCode = 0;
+                _inOscText = false;
                 _state = State.Osc;
                 break;
             case 'P':
@@ -354,7 +384,7 @@ public sealed class VtModes
                 SgrMouse = false;
                 BracketedPaste = false;
                 Win32Keys = false;
-                AlternateScreen = false;
+                SwitchScreen(alternate: false);
                 CursorToDefault = true;
                 CursorStyle = 0;
                 _state = State.Ground;
@@ -362,6 +392,36 @@ public sealed class VtModes
             default:
                 _state = c >= ' ' && c <= '/' ? State.EscapeIntermediate : State.Ground;
                 break;
+        }
+    }
+
+    /// <summary>One character of an OSC: its number, then the text, kept only for a title.</summary>
+    private void Osc(char c)
+    {
+        if (_inOscText)
+        {
+            if (_oscCode is 0 or 2 && _oscText.Length < MaxTitleLength)
+            {
+                _oscText.Append(c);
+            }
+        }
+        else if (c == ';')
+        {
+            _inOscText = true;
+        }
+        else if (char.IsAsciiDigit(c))
+        {
+            _oscCode = Math.Min((_oscCode * 10) + (c - '0'), 9999);
+        }
+    }
+
+    /// <summary>The OSC ended as it should: a title that says something new is taken.</summary>
+    private void EndOsc()
+    {
+        _state = State.Ground;
+        if (_inOscText && _oscCode is 0 or 2 && !_oscText.Equals(_title))
+        {
+            _title = _oscText.ToString();
         }
     }
 
@@ -613,12 +673,31 @@ public sealed class VtModes
                 BracketedPaste = on;
                 break;
             case 1049:
-                AlternateScreen = on;
+                SwitchScreen(on);
                 break;
             case 9001:
                 Win32Keys = on;
                 break;
         }
+    }
+
+    private void SwitchScreen(bool alternate)
+    {
+        if (alternate == AlternateScreen)
+        {
+            return;
+        }
+
+        if (alternate)
+        {
+            _titleBeforeAlternate = _title;
+        }
+        else
+        {
+            _title = _titleBeforeAlternate;
+        }
+
+        AlternateScreen = alternate;
     }
 
     private void ResetCsi()
@@ -708,6 +787,7 @@ public sealed class TerminalBridge : ITerminalConnection
     private long _echoSent;
     private char _echoKey;
     private int _activity;
+    private int _titleRaised;
     private volatile string? _settingsCursor;
     private volatile SessionLog? _log;
     private volatile bool _serverSetsClipboard = true;
@@ -727,6 +807,14 @@ public sealed class TerminalBridge : ITerminalConnection
     /// thread, so the tab only queues UI work once per transition.
     /// </summary>
     public event Action? ActivityArrived;
+
+    /// <summary>
+    /// The title is another one (<see cref="VtModes.Title"/>), raised once until
+    /// <see cref="ListenForTitle"/>, on the session's reader thread or, at a
+    /// <see cref="Reset"/>, the window's: a flood of titles costs the window one
+    /// item, not one a title.
+    /// </summary>
+    public event Action? TitleArrived;
 
     /// <summary>
     /// The control has parsed text it was given, the app's own too: raised once,
@@ -784,6 +872,7 @@ public sealed class TerminalBridge : ITerminalConnection
                 if (value is not null)
                 {
                     _clipboardGuard.Reset(); // not at an end: the reader may still have output of the old one
+                    Modes.ForgetTitle();
                 }
             }
 
@@ -973,6 +1062,9 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
+    /// <summary>The next change of the title raises <see cref="TitleArrived"/> again; one that came before this call does not.</summary>
+    public void ListenForTitle() => Interlocked.Exchange(ref _titleRaised, 0);
+
     /// <summary>The tab was left: the next normal-screen output raises the event again.</summary>
     public void ClearActivity() => Interlocked.Exchange(ref _activity, 0);
 
@@ -1062,6 +1154,7 @@ public sealed class TerminalBridge : ITerminalConnection
 
     private void ShowCore(string text)
     {
+        string title = Modes.Title;
         Modes.Feed(text);
         if (Modes.Endless)
         {
@@ -1077,6 +1170,12 @@ public sealed class TerminalBridge : ITerminalConnection
         finally
         {
             _showing--;
+        }
+
+        // Here and not in Output: the app's own reset leaves the alternate screen too, and its title with it.
+        if (!string.Equals(title, Modes.Title, StringComparison.Ordinal) && Interlocked.Exchange(ref _titleRaised, 1) == 0)
+        {
+            TitleArrived?.Invoke();
         }
 
         // After the control has the text: a search that follows a set of WatchShown saw it, or this raises.

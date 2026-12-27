@@ -1922,6 +1922,7 @@ public sealed partial class AcceptanceTests
         (IntPtr sendMenu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(sendMenu), Short, "the send menu closed");
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").Contains(" · input to ", StringComparison.Ordinal), Short, "sending is on");
         await c.RunAsync("echo all-$((3*3))");
         await c.WaitForAsync("all-9");
         // Each read waits for the clicked tab's own terminal: right after the
@@ -4094,7 +4095,7 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "xrdp", folder = string.Empty, host = FixtureHost.Address, port = 3390, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { } },
@@ -4266,7 +4267,7 @@ public sealed partial class AcceptanceTests
     public async Task Rdp_full_screen_ends_with_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -4324,7 +4325,7 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[]
             {
                 new { name = "fixture", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", commands = "both = echo own-$((50+5))" },
@@ -4375,6 +4376,7 @@ public sealed partial class AcceptanceTests
         (menu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the broadcast menu closed");
+        await AppDriver.WaitAsync(() => !app.Text("StatusLine").Contains(" · input to ", StringComparison.Ordinal), Short, "sending is off again");
         AppDriver.Click(app.Pills()[1]);
         await second.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the second tab ended");
@@ -4397,7 +4399,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "near", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
@@ -4441,7 +4443,7 @@ public sealed partial class AcceptanceTests
         AppDriver.DeleteCredentials(app.CredentialPrefix);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "outer", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "mid", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
@@ -4468,7 +4470,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "jumpy", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "missing" },
@@ -5076,7 +5078,8 @@ public sealed partial class AcceptanceTests
     private static string OneSession(string name, string user, string auth, string keyPath = "", string terminal = "xterm-256color", string folder = "") =>
         JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
+            folders = folder.Length == 0 ? Array.Empty<string>() : [folder],
             sessions = new[] { new { name, folder, host = FixtureHost.Address, port = 2222, user, auth, keyPath, terminal } },
         });
 
@@ -5094,7 +5097,7 @@ public sealed partial class AcceptanceTests
             terminal = "xterm-256color",
         };
 
-        return JsonSerializer.Serialize(new { version = 2, sessions = new[] { Session(first), Session(second) } });
+        return JsonSerializer.Serialize(new { version = 4, sessions = new[] { Session(first), Session(second) } });
     }
 
     /// <summary>The fixture's known host line, so a test that connects at startup is not asked.</summary>
@@ -5633,7 +5636,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
@@ -5702,7 +5705,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "a-good", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
@@ -6193,7 +6196,7 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "a", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "{{Out("client_ed25519").Replace("\\", "\\\\")}}", "terminal": "xterm-256color" },
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
@@ -6206,7 +6209,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
         string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
@@ -6251,7 +6254,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -6264,7 +6267,7 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "no tab: Layouts, Sessions, New Window, Settings and About");
+        Assert.AreEqual("Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "no tab: Layouts, Sessions, Search Commands, New Window, Settings and About");
         AppDriver.Click(await app.WaitMenuItemAsync("Settings…", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is not null, Short, "Settings opens from the tab menu");
         await app.EscapeAsync();
@@ -6294,7 +6297,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -6802,7 +6805,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[]
             {
                 new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
@@ -7424,7 +7427,7 @@ public sealed partial class AcceptanceTests
     public async Task An_rdp_session_asks_its_password_in_a_dialog()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -7497,7 +7500,7 @@ public sealed partial class AcceptanceTests
         // Part 1: A_background_rdp_tab_asks_when_shown
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "a-rdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {}, "startup": true },
               { "name": "b-rdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
@@ -7575,7 +7578,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         string key = JsonSerializer.Serialize(Out("client_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "a", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": {{key}}, "terminal": "xterm-256color" },
               { "name": "b", "folder": "", "host": {{JsonSerializer.Serialize(FixtureHost.Address)}}, "port": 2222, "user": "sshtest",
@@ -7615,7 +7618,7 @@ public sealed partial class AcceptanceTests
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -7678,7 +7681,7 @@ public sealed partial class AcceptanceTests
         AppDriver.DeleteCredentials(app.CredentialPrefix);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -7730,7 +7733,7 @@ public sealed partial class AcceptanceTests
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "a-rdp", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -7765,7 +7768,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[]
             {
                 new { name = "gone", folder = "", host = FixtureHost.Address, port = closedPort, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
@@ -8335,7 +8338,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2223));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[]
             {
                 new { name = "2fa", folder = "", host = FixtureHost.Address, port = 2223, user = "sshtest2fa", auth = "password", keyPath = "", terminal = "xterm-256color" },
@@ -8699,7 +8702,7 @@ public sealed partial class AcceptanceTests
         // Duplicate at the limit says so in the drawer's message line.
         string many = JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = Enumerable.Range(0, 2000).Select(i => new
             {
                 name = $"s{i}",
@@ -8731,7 +8734,7 @@ public sealed partial class AcceptanceTests
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
         const string sessions = """
-            { "version": 2, "sessions": [
+            { "version": 4, "folders": ["home"], "sessions": [
               { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
                 "auth": "password", "keyPath": "", "terminal": "xterm-256color" },
               { "name": "n2", "folder": "home", "host": "n2", "port": 22, "user": "bmr",
@@ -8820,7 +8823,7 @@ public sealed partial class AcceptanceTests
         string[] folders = ["home", "work", "misc"];
         string many3 = JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             folders,
             sessions = new object[]
             {
@@ -8994,7 +8997,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "Edit Session opens the form on a connected tab");
         Assert.AreEqual("lab", app.Value("FormName"), "the tab's own session");
         app.Invoke("SaveSessionButton");
-        await AppDriver.WaitAsync(() => app.Text("MessageLine").EndsWith(" · the font changes now, the rest at the next connect", StringComparison.Ordinal), Short, "Save says when it applies");
+        await AppDriver.WaitAsync(() => app.Text("MessageLine").EndsWith(" · the font and colours change now, the rest at the next connect", StringComparison.Ordinal), Short, "Save says when it applies");
         app.Invoke("ConnectButton");
         Assert.AreEqual("reconnect lab with these settings?", await app.WaitConfirmAsync("the reconnect question"), "Connect asks first");
         app.ConfirmCancel();
@@ -9735,7 +9738,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
@@ -9813,7 +9816,7 @@ public sealed partial class AcceptanceTests
             File.WriteAllText(Path.Combine(badDirectory, "known_hosts"), KnownHostLine());
             File.WriteAllText(Path.Combine(badDirectory, "sessions.json"), JsonSerializer.Serialize(new
             {
-                version = 2,
+                version = 4,
                 sessions = new object[]
                 {
                     new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
@@ -11216,7 +11219,7 @@ public sealed partial class AcceptanceTests
         // while connecting asks nothing and leaves the app up.
         File.WriteAllText(app.SessionsPath, JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "held", folder = "", host = "127.0.0.1", port = relay.Port, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
@@ -11237,7 +11240,7 @@ public sealed partial class AcceptanceTests
 
         // An RDP connect through a jump host that does not answer can be cancelled too (V13).
         File.WriteAllText(app.SessionsPath, $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "hop-held", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
                 "auth": "key", "keyPath": {{JsonSerializer.Serialize(Out("client_ed25519"))}}, "terminal": "xterm-256color" },
               { "name": "rdp-held", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -11356,7 +11359,7 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "hop", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "inner", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2223, "user": "sshtest",
@@ -11851,7 +11854,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "nas", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
@@ -11867,7 +11870,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
@@ -12030,7 +12033,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "a-key", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm", startup = true },
@@ -13043,7 +13046,8 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
+            folders = new List<string> { "home", "work" },
             sessions = new object[]
             {
                 new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
@@ -13745,7 +13749,7 @@ public sealed partial class AcceptanceTests
         };
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[] { Session("tab-one"), Session("tab-two"), Session("tab-three") },
         }));
         await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
@@ -14159,7 +14163,7 @@ public sealed partial class AcceptanceTests
         };
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[] { Session("tab-one"), Session("tab-two"), Session("tab-three") },
         }));
         await using AppDriver app = await StartAsync(args: ["tab-one", "tab-two", "tab-three"]);
@@ -14295,10 +14299,10 @@ public sealed partial class AcceptanceTests
 
 
     [TestMethod]
-    public async Task Drawer_lists_version_1_and_2_files()
+    public async Task Drawer_lists_the_sessions_or_says_why_it_cannot()
     {
-        const string version2 = """
-            { "version": 2, "sessions": [
+        const string version4 = """
+            { "version": 4, "folders": ["home", "work"], "sessions": [
               { "name": "nas", "folder": "home", "host": "nas.lan", "port": 22, "user": "bmr",
                 "auth": "key", "keyPath": "", "terminal": "xterm-256color" },
               { "name": "pi", "folder": "", "host": "192.0.2.4", "port": 2200, "user": "root",
@@ -14306,24 +14310,27 @@ public sealed partial class AcceptanceTests
               { "name": "build", "folder": "work", "host": "build.corp", "port": 22, "user": "ci",
                 "auth": "key", "keyPath": "~/.ssh/ci_key", "terminal": "xterm-direct" } ] }
             """;
-        File.WriteAllText(Path.Combine(_directory, "sessions.json"), version2);
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), version4);
         // Each time it opens, the drawer reads the file as it is then.
         await using (AppDriver app = await StartAsync())
         {
             await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the version 2 rows");
+            await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the rows");
             string[] rows = ["pi", "home", "nas", "work", "build"];
             CollectionAssert.AreEqual(rows, app.DrawerRows().Select(row => row.Current.Name).ToArray());
             await app.HideDrawerAsync();
 
-            // A version 1 file lists and is not changed by opening the drawer.
+            // A file from before the first release is named as one and left as it is.
             const string version1 = """
                 { "version": 1, "sessions": [
                   { "name": "old", "target": "bmr@old.lan:22", "auth": "key", "keyPath": "~/.ssh/id_ed25519" } ] }
                 """;
             File.WriteAllText(app.SessionsPath, version1);
             await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.DrawerSessionRow("old") is not null, Short, "the version 1 row");
+            await AppDriver.WaitAsync(
+                () => app.Text("DrawerMessage").Contains("from a version before the first release", StringComparison.Ordinal),
+                Short,
+                "the version 1 file's sentence");
             Assert.AreEqual(version1, File.ReadAllText(app.SessionsPath));
             await app.HideDrawerAsync();
 
@@ -14372,7 +14379,7 @@ public sealed partial class AcceptanceTests
         // Two with one address: typed below, it opens neither of them.
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[]
             {
                 new { name = "pw", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password" },
@@ -14472,7 +14479,8 @@ public sealed partial class AcceptanceTests
         var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keys };
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
+            folders = new List<string> { "home", "work" },
             sessions = new object[]
             {
                 new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = "", terminal = "xterm" },
@@ -14513,7 +14521,7 @@ public sealed partial class AcceptanceTests
     {
         string existing = JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new[]
             {
                 new { name = "saved", folder = "", host = "saved.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
@@ -14619,7 +14627,8 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
+            folders = new List<string> { "work", "home" },
             sessions = new object[]
             {
                 new { name = "web", folder = "work", host = "web.lan", port = 22, user = "bmr", auth = "key", keyPath = "", terminal = "xterm-256color" },
@@ -15157,7 +15166,7 @@ public sealed partial class AcceptanceTests
     {
         string many = JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = Enumerable.Range(0, 1995).Select(i => new
             {
                 name = $"s{i}",
@@ -15207,7 +15216,7 @@ public sealed partial class AcceptanceTests
     public async Task Closing_the_window_with_an_rdp_tab_exits_promptly()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -15244,7 +15253,7 @@ public sealed partial class AcceptanceTests
     public async Task An_rdp_session_says_the_clipboard_is_shared_and_warns_once()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -15318,7 +15327,7 @@ public sealed partial class AcceptanceTests
         {
             File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
             {
-                version = 3,
+                version = 4,
                 sessions = new object[]
                 {
                     new { name = "fake-rdp", folder = "", host = "127.0.0.1", port, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { }, startup = true },
@@ -15364,7 +15373,7 @@ public sealed partial class AcceptanceTests
     public async Task Rdp_opens_a_saved_session_and_fits_the_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -15433,7 +15442,7 @@ public sealed partial class AcceptanceTests
     public async Task Rdp_a_resize_while_connecting_is_fitted_once_connected()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -15488,7 +15497,7 @@ public sealed partial class AcceptanceTests
     public async Task Rdp_a_server_that_cannot_resize_in_place_reconnects_or_says_so()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -15698,7 +15707,7 @@ public sealed partial class AcceptanceTests
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "folders": ["work"], "sessions": [
               { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
                 "auth": "password", "protocol": "rdp",
                 "rdp": { "clipboard": false, "drives": true, "audio": "off", "keys": "fullScreen" } },
@@ -15792,7 +15801,7 @@ public sealed partial class AcceptanceTests
     public async Task An_rdp_domain_startup_session_connects_without_asking()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp-domain", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "WORKGROUP\\sshtest",
                 "auth": "password", "protocol": "rdp", "startup": true, "rdp": {} } ] }
             """);
@@ -15831,7 +15840,7 @@ public sealed partial class AcceptanceTests
     public async Task Duplicate_tab_of_an_rdp_tab()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -15875,7 +15884,7 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -15956,7 +15965,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
@@ -15994,7 +16003,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = new object[]
             {
                 new
@@ -16060,7 +16069,7 @@ public sealed partial class AcceptanceTests
         File.Delete(Path.Combine(_directory, "keys", "id_ed25519"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "nowhere", "folder": "", "host": "127.0.0.1", "port": 1, "user": "sshtest",
@@ -16086,7 +16095,7 @@ public sealed partial class AcceptanceTests
         TryDelete(Path.Combine(_directory, "keys"));
         AppDriver.DeleteCredentials(app.CredentialPrefix);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "password", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -16116,7 +16125,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "outer", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
@@ -16152,7 +16161,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 3,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "hop", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", terminal = "xterm-256color" },
@@ -16353,7 +16362,7 @@ public sealed partial class AcceptanceTests
             : throw new InvalidOperationException("the fixture host key is not a public key line");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), hostKey);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "slow", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-slow", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -16375,7 +16384,7 @@ public sealed partial class AcceptanceTests
     {
         await using var relay = new TcpRelay(3390);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "127.0.0.1", "port": {{relay.Port}}, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -16436,7 +16445,7 @@ public sealed partial class AcceptanceTests
     public async Task Rdp_a_remote_log_off_closes_the_tab_quietly()
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "xrdp", "folder": "", "host": "{{FixtureHost.Address}}", "port": 3390, "user": "sshtest",
                 "auth": "password", "protocol": "rdp", "rdp": {} } ] }
             """);
@@ -16516,7 +16525,7 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(Path.Combine(_directory, "keys"));
         File.Copy(Out("client_ed25519"), Path.Combine(_directory, "keys", "id_ed25519"));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
-            { "version": 3, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{jumpHost}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "~/.ssh/id_ed25519", "terminal": "xterm-256color" },
               { "name": "xrdp-tunnel", "folder": "", "host": "127.0.0.1", "port": 3390, "user": "sshtest",
@@ -17014,7 +17023,7 @@ public sealed partial class AcceptanceTests
         File.Copy(Out("client_ed25519"), Path.Combine(keyDir, "id_ed25519"), overwrite: true);
         var env = new Dictionary<string, string> { ["SSH_KEY_DIR"] = keyDir };
         string sessionJson = $$"""
-            { "version": 2, "sessions": [
+            { "version": 4, "sessions": [
               { "name": "term", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                 "auth": "key", "keyPath": "", "terminal": "xterm" },
               { "name": "other", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
@@ -17077,7 +17086,7 @@ public sealed partial class AcceptanceTests
 
             // A saved session opened outside the form asks in its terminal.
             File.WriteAllText(app.SessionsPath, $$"""
-                { "version": 2, "sessions": [
+                { "version": 4, "sessions": [
                   { "name": "pw", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
                     "auth": "password", "keyPath": "", "terminal": "xterm-256color" } ] }
                 """);
@@ -17156,7 +17165,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
             sessions = new object[]
             {
                 new { name = "nouser", folder = "", host = FixtureHost.Address, port = 2222, user = "", askUser = true, auth = "password", keyPath = "", terminal = "xterm-256color" },
@@ -17526,7 +17535,8 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         File.WriteAllText(app.SessionsPath, JsonSerializer.Serialize(new
         {
-            version = 2,
+            version = 4,
+            folders = new List<string> { "home" },
             sessions = new object[]
             {
                 new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "bmr", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
@@ -17964,7 +17974,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
-        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Send Command|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|New Window|Settings…|About|Exit",
+        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Send Command|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit",
             string.Join('|', items), "a local tab's menu has no Files, Forwards or Install Public Key");
         await CloseTabMenuAsync(app, menu);
         await term.TypeAsync("exit 3"); await term.EnterAsync();

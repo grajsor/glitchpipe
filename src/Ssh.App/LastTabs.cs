@@ -40,7 +40,8 @@ public sealed record LastTab(string Session, string Target, string Protocol)
             (Session.Length > 0 || (string.Equals(Target, other.Target, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(Protocol, other.Protocol, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(Jump, other.Jump, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(Proxy, other.Proxy, StringComparison.OrdinalIgnoreCase)));
+                string.Equals(Proxy, other.Proxy, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Rdp?.Gateway ?? string.Empty, other.Rdp?.Gateway ?? string.Empty, StringComparison.OrdinalIgnoreCase)));
     }
 
     public static LastTab OfSession(string name) => new(name, string.Empty, "ssh");

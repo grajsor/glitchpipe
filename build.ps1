@@ -380,12 +380,15 @@ Invoke-Phase 'publish' {
     }
 
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
+    $record = Join-Path $publish 'build.txt'
+    Remove-Item $record -ErrorAction SilentlyContinue
+    $buildTime = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
     # It decides which .NET the exe carries (global.json: the newest 11, never a preview).
     Write-Host "SDK $(dotnet --version)"
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
         "-p:EnableCompressionInSingleFile=$($compress.ToString().ToLowerInvariant())" `
-        "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
+        "-p:BuildTime=$buildTime" `
         -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
@@ -394,6 +397,12 @@ Invoke-Phase 'publish' {
 
     $exes = @(Get-ChildItem $publish -Filter *.exe)
     if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
+
+    # What a release was built from, for its page. A release goes on without it.
+    if ($Version) {
+        try { & (Join-Path $PSScriptRoot 'ci\build-record.ps1') -Version $Version -Exe $exes[0].FullName -BuildTime $buildTime -Out $record }
+        catch { Write-Warning "no build record: $($_.Exception.Message)" }
+    }
 
     $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
     $rootBusy = $false

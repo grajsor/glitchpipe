@@ -60,7 +60,7 @@ public partial class SettingsPage : UserControl
         InitializeComponent();
         foreach (ColorScheme scheme in Enum.GetValues<ColorScheme>())
         {
-            _ = ColorSchemeCombo.Items.Add(ColorSchemes.DisplayName(scheme));
+            _ = ColorSchemeCombo.Items.Add(new SchemeChoice(scheme));
         }
 
         foreach (WindowColours colours in Enum.GetValues<WindowColours>())
@@ -164,6 +164,9 @@ public partial class SettingsPage : UserControl
         FormScroll.ScrollToTop();
         Filled(AppSettings.Current);
         LoadStartup();
+        _linksLoaded = LinkRegistration.IsThisExe(LinkRegistration.Exe());
+        LinksCheck.IsChecked = _linksLoaded;
+        ShowLinks();
         RefreshAgentKeyChoices();
         SessionView.ChooseKey(
             AgentKeyField,
@@ -743,6 +746,8 @@ public partial class SettingsPage : UserControl
     private void Defaults_Click(object sender, RoutedEventArgs e)
     {
         FillForm(new AppSettings());
+        LinksCheck.IsChecked = false;
+        ShowLinks();
         ShowMessage("defaults filled · Apply or OK saves them", "Dim");
     }
 
@@ -883,7 +888,7 @@ public partial class SettingsPage : UserControl
         // fails leaves them in force and only keeps the dialog open. The
         // Startup page's order goes to sessions.json even when settings.json
         // was refused: that is another file, and it loaded (F345-1).
-        if (!SaveStartup())
+        if (!SaveStartup() || !SaveLinks())
         {
             return false;
         }
@@ -902,6 +907,56 @@ public partial class SettingsPage : UserControl
     }
 
     private void DefaultDelimiters_Click(object sender, RoutedEventArgs e) => WordDelimitersField.Text = AppSettings.DefaultWordDelimiters;
+
+    // ------------------------------------------------------------ ssh:// links
+
+    /// <summary>What the links box was filled with: only a box that was changed writes.</summary>
+    private bool _linksLoaded;
+
+    /// <summary>
+    /// How it stands with <c>ssh://</c> links (PLAN.md 3.17), beside a box that is as saved: whether Windows opens them
+    /// here, or which other copy has them.
+    /// </summary>
+    internal void ShowLinks()
+    {
+        string? exe = LinkRegistration.Exe();
+        bool here = LinkRegistration.IsThisExe(exe);
+        bool chosen = here && LinkRegistration.IsChosen();
+        LinksState.Visibility = exe is not null && (!here || LinksCheck.IsChecked == true) ? Visibility.Visible : Visibility.Collapsed;
+        LinksMessage.Text = !here ? $"they open {exe}" : chosen ? "Windows opens them here" : "Windows does not open them here yet";
+        LinksMessage.Foreground = (Brush)FindResource(here && !chosen ? "Warn" : "Dim");
+        ChooseLinksButton.Visibility = here && !chosen ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LinksCheck_Click(object sender, RoutedEventArgs e) => ShowLinks();
+
+    private async void ChooseLinks_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await LinkRegistration.OpenWindowsPageAsync().ConfigureAwait(true))
+        {
+            ShowMessage("Windows' page did not open · Windows Settings, Apps, Default apps", "Bad");
+        }
+    }
+
+    /// <summary>Writes or removes the registration when the box was changed; false when the registry refused.</summary>
+    private bool SaveLinks()
+    {
+        bool on = LinksCheck.IsChecked == true;
+        if (on != _linksLoaded)
+        {
+            if ((on ? LinkRegistration.Add() : LinkRegistration.Remove()) is { } refusal)
+            {
+                ShowMessage(refusal, "Bad");
+                SelectPage(ConnectionsPage);
+                return false;
+            }
+
+            _linksLoaded = on;
+        }
+
+        ShowLinks();
+        return true;
+    }
 
     // ------------------------------------------------------------------ startup
 
@@ -1452,7 +1507,7 @@ public partial class SettingsPage : UserControl
     private void ShowHighlightPreview()
     {
         ColorScheme scheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm;
-        (int background, int foreground, _) = ColorSchemes.Palette(scheme);
+        (int background, int foreground, _, _) = ColorSchemes.Palette(scheme);
         (int red, int yellow, int green, int cyan) = KeywordHighlight.Colours(scheme);
         HighlightPreview.Background = Brush(background);
         HighlightRedSwatch.Background = Brush(red);

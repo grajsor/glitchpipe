@@ -47,6 +47,25 @@ public sealed class AllowListTests
         AllowList.Apply(compressed, compression: true);
         AreListed("zlib@openssh.com, none", compressed.CompressionAlgorithms.Keys, "compression when asked for");
 
+        // A session that allows older algorithms: behind the ones above, and no other host key.
+        ConnectionInfo older = NewConnectionInfo();
+        AllowList.Apply(older, older: true);
+        AreListed(
+            string.Join(", ", info.KeyExchangeAlgorithms.Keys) +
+            ", diffie-hellman-group16-sha512, diffie-hellman-group18-sha512, " +
+            "diffie-hellman-group-exchange-sha256, diffie-hellman-group14-sha256",
+            older.KeyExchangeAlgorithms.Keys,
+            "key exchange with older");
+        AreListed(string.Join(", ", info.HostKeyAlgorithms.Keys), older.HostKeyAlgorithms.Keys, "host key with older");
+        AreListed(
+            string.Join(", ", info.Encryptions.Keys) + ", aes256-ctr, aes192-ctr, aes128-ctr",
+            older.Encryptions.Keys,
+            "cipher with older");
+        AreListed(
+            string.Join(", ", info.HmacAlgorithms.Keys) + ", hmac-sha2-512, hmac-sha2-256",
+            older.HmacAlgorithms.Keys,
+            "MAC with older");
+
         AreListed(
             "ssh-ed25519-cert-v01@openssh.com, " +
             "ecdsa-sha2-nistp256-cert-v01@openssh.com, ecdsa-sha2-nistp384-cert-v01@openssh.com, ecdsa-sha2-nistp521-cert-v01@openssh.com, " +

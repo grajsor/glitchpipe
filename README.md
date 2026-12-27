@@ -30,7 +30,7 @@
 </tr>
 <tr>
 <td valign="top"><b>Tabs that move</b><br>Drag one to another window or monitor. It stays connected on the way.</td>
-<td valign="top"><b>Careful with your keys</b><br>Modern cryptography only, post-quantum key exchange, and agent forwarding that lends one key, not all.</td>
+<td valign="top"><b>Careful with your keys</b><br>Modern cryptography by default, post-quantum key exchange, and agent forwarding that lends one key, not all.</td>
 <td valign="top"><b>Just one exe</b><br>No installer and no .NET to install. Updates are signed, and checked before they run.</td>
 </tr>
 </table>
@@ -57,6 +57,7 @@ pane.
 - **Copy with care:** a file is written under a temporary name first, and a copy
   cut off by a dropped connection can pick up where it stopped when you copy it
   again.
+- **As root:** a session can name the command that serves its files, such as `sudo /usr/lib/openssh/sftp-server`.
 - **Drag** files to and from Explorer, or type `sftp` commands underneath.
 
 ### Tabs and windows
@@ -107,13 +108,13 @@ Windows Terminal's renderer draws every character: 24-bit colour, mouse and all.
   before it runs.
 - `Ctrl+Shift+F` finds in the scrollback, `Ctrl`+click opens a web link, and the
   status line shows the server's latency.
-- Five colour schemes, a dark or light window, and your own keys for the app's
-  commands.
+- Six colour schemes, one of them light, for all sessions or one, a dark or light
+  window, and your own keys for the app's commands.
 
 ### Your sessions, one keystroke away
 
 `Shift+Tab` slides out your saved sessions, with folders and a filter; the shell
-does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY, SecureCRT or `.rdp` files
+does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY, KiTTY, SecureCRT, WinSCP or `.rdp` files
 (their saved passwords stay behind). Export some to share with a colleague, or
 your whole profile to move to another PC, encrypted under a passphrase. Saved
 passwords go along unless you untick them.
@@ -174,9 +175,10 @@ GlitchPipe measured in December 2026, the other clients in November 2026.
 
 ## Security
 
-- **Modern cryptography, no fallback.** ML-KEM and sntrup761 post-quantum key
+- **Modern cryptography.** ML-KEM and sntrup761 post-quantum key
   exchange, ed25519, AES-GCM, ChaCha20 and SHA-2 signatures. The whole list is
-  [one short file](src/Ssh.App/AllowList.cs).
+  [one short file](src/Ssh.App/AllowList.cs). A session can be allowed older,
+  unbroken algorithms for an old device; the status line then says so.
 - **Host keys** are shared with OpenSSH's `known_hosts` and checked before you
   log in. A changed key stops the connection, and `@revoked` always wins.
 - **Agent forwarding is off** until you allow it. It then lends only the
@@ -191,9 +193,11 @@ GlitchPipe measured in December 2026, the other clients in November 2026.
   and checked before they run.
 - **No telemetry.** The one call home is the update check, which you can turn off.
 
+Found a fault or a security hole? Write to `gryzor<at>safehex.se`.
+
 ## Get it
 
-Download `Ssh.App-<version>.exe` from
+Download `GlitchPipe-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases/latest)** and run
 it. It needs Windows 10 or 11 (x64). The exe has no Windows code signature, so
 SmartScreen may ask the first time. After that the app offers each new release
@@ -202,11 +206,11 @@ itself.
 <details>
 <summary><b>Check the first download yourself</b></summary>
 
-Each release also has `Ssh.App-<version>.exe.sig`. Put it beside the exe, open
+Each release also has `GlitchPipe-<version>.exe.sig`. Put it beside the exe, open
 PowerShell 7 in that folder and run (with the version filled in):
 
 ```powershell
-$exe = "$PWD\Ssh.App-<version>.exe"
+$exe = "$PWD\GlitchPipe-<version>.exe"
 $key = [Security.Cryptography.ECDsa]::Create()
 $key.ImportSubjectPublicKeyInfo([Convert]::FromBase64String('MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEr8lBjL3H3r6yrklmxkyaoz/vTK8E/tlUXm9THE8xYmEjYRuuK9G9gr9nWaFUvKq9mh9LrAvXbU6VhLiljQ7y/Q=='), [ref]0)
 $key.VerifyData([IO.File]::ReadAllBytes($exe), [Convert]::FromBase64String((Get-Content "$exe.sig")), 'SHA256', 'Rfc3279DerSequence')
@@ -215,7 +219,7 @@ $key.VerifyData([IO.File]::ReadAllBytes($exe), [Convert]::FromBase64String((Get-
 `True`: the release key signed exactly this file. Anything else: don't run it.
 The key is the one in [src/Ssh.App/UpdateKey.cs](src/Ssh.App/UpdateKey.cs).
 
-`Ssh.App-<version>.exe.sha256` only shows that a download arrived whole
+`GlitchPipe-<version>.exe.sha256` only shows that a download arrived whole
 (`Get-FileHash`).
 
 </details>
@@ -252,18 +256,24 @@ cd shh
 | session logs | `Documents\GlitchPipe logs` (a setting) |
 | copies of server files opened in an editor or viewer, and files dropped from a mail or a zip folder | `%LOCALAPPDATA%\ssh\edit` and `view`, deleted when the file tab closes, dropped ones as soon as they are copied; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
 | downloaded updates, crash reports | `%LOCALAPPDATA%\ssh\updates`, `crash-<time>-exe-….txt` (the exception only) |
+| that `ssh://` links may open here, only while that box in Settings is ticked | the registry, `HKEY_CURRENT_USER\Software`: `Classes\GlitchPipe.ssh`, `GlitchPipe\Capabilities` and the value `GlitchPipe` in `RegisteredApplications` |
+| the app itself, unpacked by the first start of each build | `%TEMP%\.net\<the exe's name>` (without `.exe`); a start deletes the ones there that were not used for a day |
+
+**To remove the app,** untick `open ssh:// links with GlitchPipe` in Settings, Connections, and press OK, if you had ticked it (if the exe was moved since, the box is empty: tick it and press Apply first), then close the app, unpin it from the taskbar and delete the exe, `%TEMP%\.net\<the exe's name>`, `%APPDATA%\ssh`, `%LOCALAPPDATA%\ssh`,
+the session logs and, in Credential Manager, the entries that begin with `ssh:`. The app itself writes nothing to the registry but the `ssh://` links' entries, which go when that box is unticked. `%USERPROFILE%\.ssh` stays: OpenSSH uses it too.
 
 </details>
 
 ### Know before you switch
 
-- Servers that only offer old algorithms can't be reached: `ssh-rsa` (SHA-1) or
-  DSA keys, classic Diffie-Hellman key exchange, CBC or CTR ciphers.
+- Servers that only offer broken or SHA-1 algorithms can't be reached: `ssh-rsa`
+  or DSA keys, SHA-1 key exchange, CBC ciphers. AES-CTR and Diffie-Hellman with
+  SHA-2 have to be allowed in the session.
 - No FIDO2 security keys and no SSH host certificates.
 - A server file that is replaced or saved from an editor keeps its owner, group
   and permissions, but not extra access rules (ACLs), so its group may then have
   more access, nor its other names (hard links).
-- Remote Desktop has no RD Gateway and no multi-monitor mode.
+- Remote Desktop has no multi-monitor mode. It can go through an RD Gateway, but that is not yet tried with a real gateway.
 - No telnet, serial or scripting. Windows x64 only.
 
 ## Documentation

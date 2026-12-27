@@ -60,6 +60,12 @@ public static class RdpFileImport
         string alternate = Value("alternate full address");
         string address = Value("full address") is { Length: > 0 } full ? full : alternate;
         (string host, int port) = Split(address, Number(values, "server port") ?? SavedSession.DefaultRdpPort);
+
+        // 1 is always, 2 when the computer is not reached without it; 0, 3 and 4 do not use the one in the file.
+        int? usage = Number(values, "gatewayusagemethod");
+        string gateway = usage is 1 or 2 ? Value("gatewayhostname") : string.Empty;
+        bool through = RdpSettings.TryParseGateway(gateway, out _, out _);
+        int? login = through ? Number(values, "gatewaycredentialssource") : null;
         string user = Value("username");
         string domain = Value("domain");
         if (user.Length > 0 && domain.Length > 0 && user.IndexOfAny(['\\', '@']) < 0)
@@ -100,6 +106,7 @@ public static class RdpFileImport
                     2 => RdpKeys.FullScreen,
                     _ => settings.Keys,
                 },
+                Gateway = through ? gateway : string.Empty,
             },
         };
 
@@ -122,14 +129,20 @@ public static class RdpFileImport
             ("stored password", password),
             ("domain", user.Length == 0 && domain.Length > 0),
             ("alternate address", alternate.Length > 0 && !alternate.Equals(address, StringComparison.OrdinalIgnoreCase)),
-            // 1 is always, 2 when the computer is not reached without it; 0, 3 and 4 do not use the one in the file.
-            ("gateway", Value("gatewayhostname").Length > 0 && Number(values, "gatewayusagemethod") is 1 or 2),
+            ("gateway", gateway.Length > 0 && !through),
+            ("smart card login at the gateway", login == 1),
+            ("web login at the gateway", login == 5),
             ("load balance info", balance.Length > 0),
             ("administrative console", IsOn("administrative session") || IsOn("connect to console")),
             ("RemoteApp", app),
             ("program to start", !app && Value("alternate shell").Length > 0),
             ("several monitors", IsOn("use multimon") || IsOn("span monitors")),
             ("sharing of single drives", drives.Length > 0 && !allDrives));
+        if (through && usage == 2)
+        {
+            notes.Add("the file uses the gateway only when it is needed · here it is always used");
+        }
+
         return new ImportCandidate(session, notes);
     }
 

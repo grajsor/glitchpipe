@@ -168,6 +168,7 @@
                                             <ComboBoxItem Content="user@name" />
                                             <ComboBoxItem Content="name" />
                                             <ComboBoxItem Content="host" />
+                                            <ComboBoxItem Content="name, shell title" />
                                         </ComboBox>
                                     </DockPanel>
                                     <DockPanel Style="{StaticResource FormRow}">
@@ -215,9 +216,10 @@
                                     <DockPanel Style="{StaticResource FormRow}">
                                         <TextBlock Text="terminal colours" Style="{StaticResource FormLabel}" />
                                         <ComboBox x:Name="ColorSchemeCombo"
+                                                  Style="{StaticResource SchemeCombo}"
                                                   Width="{StaticResource ChoiceWidth}"
                                                   HorizontalAlignment="Left"
-                                                  ToolTip="the terminal's ANSI palette; a change repaints every open terminal"
+                                                  ToolTip="the terminal's ANSI palette; a change repaints every open terminal whose session has none of its own"
                                                   SelectionChanged="ColorSchemeCombo_SelectionChanged"
                                                   automation:AutomationProperties.Name="Colour scheme"
                                                   automation:AutomationProperties.AutomationId="ColorSchemeCombo" />
@@ -700,6 +702,32 @@
                                                     automation:AutomationProperties.AutomationId="BrowseWakeProgramButton" />
                                         </Grid>
                                     </DockPanel>
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <!-- PLAN.md 3.17: kept in Windows' registry, not in settings.json. -->
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="ssh:// links">
+                                <StackPanel>
+                                    <CheckBox x:Name="LinksCheck"
+                                              Style="{StaticResource FormCheck}"
+                                              Content="open ssh:// links with GlitchPipe"
+                                              Click="LinksCheck_Click"
+                                              automation:AutomationProperties.AutomationId="LinksCheck" />
+                                    <TextBlock Style="{StaticResource FieldNote}"
+                                               Text="a link shows where it goes and asks before anything connects" />
+                                    <WrapPanel x:Name="LinksState" Margin="144,2,0,4" Visibility="Collapsed">
+                                        <TextBlock x:Name="LinksMessage"
+                                                   Style="{StaticResource FieldNote}"
+                                                   Margin="0,0,8,0"
+                                                   VerticalAlignment="Center"
+                                                   automation:AutomationProperties.AutomationId="LinksMessage" />
+                                        <Button x:Name="ChooseLinksButton"
+                                                Content="Choose in _Windows…"
+                                                Style="{StaticResource Button.Small}"
+                                                VerticalAlignment="Center"
+                                                Click="ChooseLinks_Click"
+                                                automation:AutomationProperties.Name="Choose the app for ssh:// links in Windows"
+                                                automation:AutomationProperties.AutomationId="ChooseLinksButton" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </HeaderedContentControl>
                             <HeaderedContentControl Style="{StaticResource SectionCard}" Header="agent forwarding">

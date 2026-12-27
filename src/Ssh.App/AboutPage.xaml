@@ -46,6 +46,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Grid.Column="0" Text="claenx0rd by"
@@ -105,6 +106,13 @@
             <TextBlock x:Name="AboutSwitches" Grid.Row="7" Grid.Column="1"
                        Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"
                        automation:AutomationProperties.AutomationId="AboutSwitches" />
+
+            <!-- Only while there are fault reports (PLAN.md, When the app fails). -->
+            <TextBlock x:Name="AboutFaultsLabel" Grid.Row="8" Grid.Column="0" Text="reports"
+                       Foreground="{StaticResource Dim}" Margin="0,6,0,0" Visibility="Collapsed" />
+            <TextBlock x:Name="AboutFaults" Grid.Row="8" Grid.Column="1"
+                       Foreground="{StaticResource Fg}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"
+                       automation:AutomationProperties.AutomationId="AboutFaults" />
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">

@@ -41,7 +41,7 @@ $files = @{ SESSIONS = 'sessions.json'; SETTINGS = 'settings.json'; WINDOW = 'wi
     SECURECRT_CONFIG = 'securecrt-none'; CRASH_DIR = 'crash' }
 foreach ($name in $files.Keys) { Set-Item "env:SSH_$name" "$dir\$($files[$name])" }
 $env:SSH_AUTH_SOCK = '\\.\pipe\glitchpipe-shot-no-agent'; $env:SSH_INSTANCE_NAME = 'readme-shot'; $env:SSH_CREDENTIAL_PREFIX = 'readme-shot'
-$env:SSH_PUTTY_SESSIONS = 'Software\GlitchPipeTests\NoPutty-shot'
+$env:SSH_PUTTY_SESSIONS = 'Software\GlitchPipeTests\NoPutty-shot'; $env:SSH_LINK_REGISTRY = 'Software\GlitchPipeTests\NoLinks-shot'
 $env:SSH_UPDATE_VERSION = '261225.2' # any release: a build without one shows its age beside the menu
 
 Add-Type -AssemblyName System.Drawing

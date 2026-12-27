@@ -11,7 +11,8 @@ public sealed record ParsedCommandLine(
     IReadOnlyList<CommandTarget> Targets,
     bool OpenDrawer,
     bool NewConnection,
-    bool AfterUpdate = false);
+    bool AfterUpdate = false,
+    SshLink? Link = null);
 
 /// <summary>The positional command line: saved names win, then <c>[ssh://]user@host[:port]</c>.</summary>
 public static class CommandLine
@@ -21,8 +22,11 @@ public static class CommandLine
     /// <summary>The command line's words for a typed password; the drawer words its own.</summary>
     public const string PasswordRefusal = "a password cannot go on the command line · type it in the tab";
 
-    /// <summary>The words that can be switches: after <c>--</c> every word is a target, whatever a session is called.</summary>
-    public static string[] Switches(IReadOnlyList<string> args) => [.. args.TakeWhile(argument => argument != "--")];
+    /// <summary>
+    /// The words that can be switches: after <c>--</c> every word is a target, whatever a session is called, and after
+    /// <c>--link</c> every word came from a link.
+    /// </summary>
+    public static string[] Switches(IReadOnlyList<string> args) => [.. args.TakeWhile(argument => argument is not ("--" or SshLink.Switch))];
 
     /// <summary>
     /// The start line's targets and switches. With an unknown option nothing on
@@ -56,6 +60,12 @@ public static class CommandLine
             {
                 onlyTargets = true;
                 continue;
+            }
+
+            if (!onlyTargets && argument == SshLink.Switch)
+            {
+                // The rest of the line is what a web page wrote (PLAN.md 3.17): it is the link, never a switch or a target.
+                return new ParsedCommandLine([], OpenDrawer: false, NewConnection: false, afterUpdate, SshLink.Parse([.. args.Skip(i + 1)]));
             }
 
             if (!onlyTargets && argument is "--size" or "--screenshot")

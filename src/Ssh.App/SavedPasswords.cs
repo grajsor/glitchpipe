@@ -249,10 +249,13 @@ public static class SavedPasswords
 
     private const string Via = " via ";
 
+    // A host has no space in it, so no jump host reads as this.
+    private const string ViaGateway = Via + "gateway ";
+
     /// <summary>
     /// The Credential Manager target a session's own password lives under. A remote desktop's (<c>rdp:</c>) ends
-    /// in its jump host, <c> via jump:port</c>, as its line in rdp_known_hosts does (PLAN.md 3.13): the same
-    /// private address behind two jump hosts is two computers. The jump host's address is the one it has in
+    /// in its jump host, <c> via jump:port</c>, as its line in rdp_known_hosts does (PLAN.md 3.13), or in its RD
+    /// Gateway, <c> via gateway gw:port</c>: the same private address behind two of them is two computers. The jump host's address is the one it has in
     /// <paramref name="sessions"/>; for one that is not there its name stands in, after a <c>?</c> no address has.
     /// </summary>
     public static string CredentialTargetOf(SavedSession session, IReadOnlyList<SavedSession> sessions)
@@ -266,7 +269,7 @@ public static class SavedPasswords
 
         if (session.Jump.Length == 0)
         {
-            return session.RdpCredentialTarget;
+            return session.RdpCredentialTarget + (session.Rdp.Gateway.Length > 0 ? ViaGateway + session.Rdp.GatewayAddress : string.Empty);
         }
 
         return session.RdpCredentialTarget + Via + (sessions.FirstOrDefault(other => Same(other.Name, session.Jump)) is { } jump
@@ -274,7 +277,10 @@ public static class SavedPasswords
             : "?" + session.Jump);
     }
 
-    /// <summary>The name without the jump host, which every remote desktop's password had before 2026-12-24; null when there is none in it.</summary>
+    /// <summary>
+    /// The name without the jump host, which every remote desktop's password had before 2026-12-24; null when there is
+    /// none in it. Behind a gateway there never was a shorter one: that name is the computer's here.
+    /// </summary>
     private static string? OlderTargetOf(string target)
     {
         const string rdp = "rdp:";
@@ -287,7 +293,7 @@ public static class SavedPasswords
         int colon = target.IndexOf(':', rdp.Length);
         int host = target.LastIndexOf('@', colon < 0 ? target.Length - 1 : colon);
         int via = host < 0 ? -1 : target.IndexOf(Via, host, StringComparison.Ordinal);
-        return via < 0 ? null : target[..via];
+        return via < 0 || target.AsSpan(via).StartsWith(ViaGateway, StringComparison.Ordinal) ? null : target[..via];
     }
 
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
@@ -449,22 +455,28 @@ public static class SavedPasswords
 
     /// <summary>
     /// Removes the saved password of <paramref name="session"/>'s proxy
-    /// (<c>ssh:proxy:user@host:port</c>) unless a session in
-    /// <paramref name="remaining"/> still uses that proxy and user.
+    /// (<c>ssh:proxy:user@host:port</c>) or RD Gateway (<c>ssh:gateway:…</c>)
+    /// unless a session in <paramref name="remaining"/> still uses that one and user.
     /// </summary>
     public static void ForgetUnusedProxy(SavedSession session, IEnumerable<SavedSession> remaining)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (session.ParsedProxy is not { User.Length: > 0 } proxy)
+        if (WayTargetOf(session) is { } target && !remaining.Any(other => WayTargetOf(other) is { } used && Same(used, target)))
         {
-            return;
+            Delete(target);
         }
+    }
 
-        if (!remaining.Any(other => other.ParsedProxy is { } used &&
-                                    string.Equals(used.CredentialTarget, proxy.CredentialTarget, StringComparison.OrdinalIgnoreCase)))
-        {
-            Delete(proxy.CredentialTarget);
-        }
+    /// <summary>
+    /// The Credential Manager target of what a session goes through and logs in to on the way: its proxy, a remote
+    /// desktop's gateway. Null when there is none, or it has no user of its own.
+    /// </summary>
+    public static string? WayTargetOf(SavedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.ParsedProxy is { User.Length: > 0 } proxy ? proxy.CredentialTarget
+            : session.GatewayCredentialTarget is { Length: > 0 } gateway ? gateway
+            : null;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

@@ -33,6 +33,7 @@ public partial class MainWindow : Window, ITabDragSink
     private static UpdateResult.Ready? _updateReady;
     private static bool _updateDismissed;
     private static bool _updateChecking;
+    private static string? _updateDownloading; // the release the user clicked for in About, while it comes
     private static DispatcherTimer? _updateTimer;
     private static long _updateCountedFrom; // the start's check, or its time with none; then each one the timer made
     private static UpdateResult? _updateResult;
@@ -877,7 +878,10 @@ public partial class MainWindow : Window, ITabDragSink
             strip.Scroller.MaxWidth = forPills;
         }
 
-        double titleWidth = TabStripLayout.TitleWidth(forPills, chrome);
+        double titleWidth = TabStripLayout.TitleWidth(
+            forPills,
+            chrome,
+            AppSettings.Current.TabTitle == TabTitleMode.NameShellTitle ? TabStripLayout.MaxShellTitle : TabStripLayout.MaxTitle);
         if (Math.Abs(GetPillTitleWidth(strip.Container) - titleWidth) > 0.01)
         {
             SetPillTitleWidth(strip.Container, titleWidth);
@@ -1035,7 +1039,7 @@ public partial class MainWindow : Window, ITabDragSink
         bool waits = loaded.Error is not null && recorded.NamesSessions;
         s_toReopen = waits || AnyOpenable(recorded, loaded.Sessions) ? recorded : null;
         s_startWaitsForSessions = loaded.Error is not null;
-        s_skipsStartup = _commandTargets.Count > 0 || StartupCommand is { NewConnection: true } or { OpenDrawer: true };
+        s_skipsStartup = _commandTargets.Count > 0 || StartupCommand is { NewConnection: true } or { OpenDrawer: true } or { Link: not null };
         if (s_skipsStartup)
         {
             await WaitForNoticesAsync();
@@ -1064,7 +1068,11 @@ public partial class MainWindow : Window, ITabDragSink
             else
             {
                 await RestoreBesideAsync([]);
-                if (StartupCommand is { NewConnection: true })
+                if (StartupCommand is { Link: { } link })
+                {
+                    AskAboutLink(link);
+                }
+                else if (StartupCommand is { NewConnection: true })
                 {
                     OpenNewConnection(null);
                 }
@@ -1958,6 +1966,25 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             ParsedCommandLine command = CommandLine.Parse(args, FindSavedSession);
+            if (command.Link is { } link)
+            {
+                if (LinkAskedIn is { } asking)
+                {
+                    // The new link is dropped, and the click shows the card that waits; in front already, that keeps the keyboard.
+                    if (asking.WindowState == WindowState.Minimized || !AppWindows.IsOf(asking, GetForegroundWindow()))
+                    {
+                        asking.BringForward();
+                    }
+                }
+                else
+                {
+                    BringForward();
+                    AskAboutLink(link);
+                }
+
+                return;
+            }
+
             if (command.Targets.Count == 0 || TargetsOpenInThisWindow(command.Targets))
             {
                 BringForward();
@@ -1997,6 +2024,40 @@ public partial class MainWindow : Window, ITabDragSink
         {
             // A handoff the window cannot use is dropped, and the next one is
             // listened for (vetting B-5/T45-7).
+        }
+    }
+
+    /// <summary>The last card about a link, in whichever window it is.</summary>
+    private static Question? s_linkQuestion;
+
+    /// <summary>The window in which a card about a link stands or waits: links that come meanwhile are dropped (PLAN.md 3.17).</summary>
+    private static MainWindow? LinkAskedIn => s_linkQuestion is not { } asked ? null :
+        AppWindows.All.FirstOrDefault(window => ReferenceEquals(window._questions.Current, asked) || window._questions.Waiting.Contains(asked));
+
+    /// <summary>
+    /// Asks before a link opens anything; nothing is looked up or connected before the answer. The app's own question
+    /// (<see cref="QuestionSource.App"/>), so that what is being typed does not answer it.
+    /// </summary>
+    private void AskAboutLink(SshLink link)
+    {
+        SavedSession? session = link.Refusal is null ? link.SessionIn(SavedSessionStore.Shared.Read().Sessions) : null;
+        s_linkQuestion = new Question
+        {
+            Text = link.Refusal ?? link.Question(session),
+            Action = link.Refusal is null ? "Connect" : "OK",
+            ShowCancel = link.Refusal is null,
+            ButtonsBelow = true,
+            AllowOverOverlay = true,
+            Source = QuestionSource.App,
+            OnYes = link.Refusal is null ? Open : null,
+        };
+        _ = Ask(s_linkQuestion);
+
+        void Open()
+        {
+            // The card may have stood for hours: the session it named only while it still is that user, host and port.
+            SavedSession? now = session is null ? null : link.SessionIn(SavedSessionStore.Shared.Read().Sessions);
+            _ = OpenTargetsAsync([new CommandTarget(now?.Name == session?.Name ? now : null, (link.User, link.Host, link.Port), null)]);
         }
     }
 
@@ -2631,6 +2692,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         CloseDrawer();
         _forwardsCard?.Close();
+        _commandList?.Close();
         if (TryGroupOf(view) is not null)
         {
             Layout.SetFront(view);
@@ -4050,6 +4112,16 @@ public partial class MainWindow : Window, ITabDragSink
         RecordTabs();
     }
 
+    /// <summary>The active tab one place to the left or the right in its strip; nothing at its end.</summary>
+    private void MoveActiveTab(int by)
+    {
+        if (_active is not null && TryGroupOf(_active) is { } group)
+        {
+            int at = group.IndexOf(_active);
+            MoveWithinGroup(group, at, at + by);
+        }
+    }
+
     /// <summary>Ctrl+Alt with an arrow: the neighbouring group takes the keyboard.</summary>
     private void FocusGroup(DropSide side)
     {
@@ -4434,7 +4506,7 @@ public partial class MainWindow : Window, ITabDragSink
         MoreRow.Children.Clear();
         QuestionRow.Children.Clear();
         QuestionRow.Children.Add(ConfirmText);
-        if (current.More.Count == 0)
+        if (current.More.Count == 0 && !current.ButtonsBelow)
         {
             // As before: the action and Cancel stand beside the text.
             ConfirmYesButton.Margin = new Thickness(8, 0, 0, 0);
@@ -4590,7 +4662,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private bool QuestionBlocked(Question question) =>
         (!IsEnabled && !question.AllowOverModal) ||
-        (question.Source == QuestionSource.App && !question.WasShown && AnyOverlayHasKeyboard());
+        (question.Source == QuestionSource.App && !question.AllowOverOverlay && !question.WasShown && AnyOverlayHasKeyboard());
 
     /// <summary>
     /// A tab may take the keyboard by itself: no dialog or question has it, no drawer, card, menu or sheet (to WPF
@@ -4598,6 +4670,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     internal bool TabMayTakeKeyboard =>
         !TabsCovered && !QuestionCardOpen &&
+        _commandList is not { IsOpen: true } && // its field gets WPF's focus a moment after it opens
         (Keyboard.FocusedElement is not DependencyObject focused ||
             PresentationSource.FromDependencyObject(focused) is not { } source ||
             ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
@@ -4637,6 +4710,7 @@ public partial class MainWindow : Window, ITabDragSink
     private bool AnyOverlayHasKeyboard() =>
         _drawer.HasKeyboard ||
         _forwardsCard?.HasKeyboard == true ||
+        _commandList?.HasKeyboard == true ||
         _updateCard?.HasKeyboard == true ||
         _importSheet?.HasKeyboard == true ||
         _exportSheet?.HasKeyboard == true;
@@ -5325,6 +5399,7 @@ public partial class MainWindow : Window, ITabDragSink
             Host = target.Target!.Value.Host,
             Port = target.Target!.Value.Port,
             User = target.Target!.Value.User,
+            AskUser = target.Target!.Value.User.Length == 0, // only a link can come without one
             Auth = SavedSessionAuth.Key,
             Terminal = TerminalTypes.Default,
         };
@@ -5489,16 +5564,17 @@ public partial class MainWindow : Window, ITabDragSink
             near: tab);
     }
 
-    /// <summary>The saved sessions changed: every tab of every window takes its session's colour and title from them.</summary>
+    /// <summary>The saved sessions changed: every tab of every window takes its session's colour, title and terminal colours from them.</summary>
     internal static void RefreshColours()
     {
         // One read for every tab: the shared reader hands the drawer's own parse on (H-1).
         SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
         foreach (MainWindow window in AppWindows.All)
         {
-            foreach (SessionView tab in window.Tabs.OfType<SessionView>())
+            foreach (IAppTab tab in window.Tabs)
             {
-                tab.RefreshColour(current);
+                // A file tab can outlive its terminal tab, and shows its session's colours all the same.
+                (tab as SessionView ?? (tab as FileView)?.Terminal)?.RefreshColour(current);
             }
         }
     }
@@ -5897,6 +5973,7 @@ public partial class MainWindow : Window, ITabDragSink
             content.Saved += (before, after) => SettingsChanged(before, after);
             dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
             content.Host = dialog;
+            dialog.Activated += (_, _) => content.ShowLinks(); // back from Windows' page, perhaps
             dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
             content.CloseRequested += dialog.RequestCancel;
             dialog.Cancelled += () => (dialog.Owner as MainWindow)?.CloseSettings(dialog);
@@ -5998,6 +6075,12 @@ public partial class MainWindow : Window, ITabDragSink
         content.CloseRequested += dialog.RequestCancel;
         content.UpdateRequested += () =>
         {
+            if (_updateReady is null && _updateResult is UpdateResult.NotOffered { Kind: NotOfferedKind.Available, Tag: { } tag })
+            {
+                _ = RunUpdateCheckAsync(tag);
+                return;
+            }
+
             CloseAbout(dialog);
             OpenUpdateCard();
         };
@@ -6116,7 +6199,8 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    private static async Task RunUpdateCheckAsync()
+    /// <summary>A check, with its download when a setting allows one or the user clicked for <paramref name="clicked"/>.</summary>
+    private static async Task RunUpdateCheckAsync(string? clicked = null)
     {
         if (_updateChecking)
         {
@@ -6124,18 +6208,23 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _updateChecking = true;
+        _updateDownloading = clicked;
         SetAboutVersionNote(_updateResult, checking: true);
         try
         {
-            ApplyUpdateResult(await UpdateCheck.RunAsync());
+            AppSettings settings = AppSettings.Current;
+            bool download = clicked is not null || settings.CheckForUpdates || settings.UpdatesEvery() != CheckEvery.Never;
+            UpdateResult result = await UpdateCheck.RunAsync(download);
+            ApplyUpdateResult(result is UpdateResult.Failed failed ? failed with { Download = clicked is not null } : result);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            ApplyUpdateResult(new UpdateResult.Failed(ex.Message));
+            ApplyUpdateResult(new UpdateResult.Failed(ex.Message, clicked is not null));
         }
         finally
         {
             _updateChecking = false;
+            _updateDownloading = null;
         }
     }
 
@@ -6286,7 +6375,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private static void SetAboutVersionNote(UpdateResult? result, bool checking)
     {
-        (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking);
+        (string text, VersionNoteKind kind, string? detail) = UpdateCheck.VersionNote(result, checking, _updateDownloading);
         foreach (MainWindow window in AppWindows.All)
         {
             window._aboutContent?.SetVersionNote(text, kind, detail);
@@ -6659,11 +6748,18 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private void TabMenu_Opened(object sender, RoutedEventArgs e)
     {
-        if (sender is not ContextMenu menu)
+        if (sender is ContextMenu menu)
         {
-            return;
+            FillTabMenu(menu);
         }
+    }
 
+    /// <summary>
+    /// What the tab menu shows for its tab, and each greyed item's reason in its tooltip. The list
+    /// of all commands (PLAN.md 7) reads the filled menu without opening it.
+    /// </summary>
+    private void FillTabMenu(ContextMenu menu)
+    {
         TabInfo? info = menu.PlacementTarget is FrameworkElement { DataContext: TabInfo fromPill }
             ? fromPill
             : _active is { } active && _infos.TryGetValue(active, out TabInfo? current) ? current : null;
@@ -6686,6 +6782,7 @@ public partial class MainWindow : Window, ITabDragSink
         SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
         SetTabItemKey(menu, "TabMenuJoin", keys.Text(KeyCommand.JoinAllTabs));
         SetTabItemKey(menu, "TabMenuArrange", keys.Text(KeyCommand.ArrangeTabs));
+        SetTabItemKey(menu, "TabMenuSearchCommands", keys.Text(KeyCommand.SearchCommands));
         SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
@@ -6706,11 +6803,16 @@ public partial class MainWindow : Window, ITabDragSink
         bool files = view is { CanShareShell: true, TerminalShowing: true };
         bool tab = view is not null;
         bool fileTab = info?.View is FileView;
+        string noShell = local ? "the program has ended" : view?.IsConnected == true ? "this account has no shell" : "not connected";
         BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
+        // Join All Tabs joins groups: with one group it is greyed (rule 11).
+        SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, "already together");
+        SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), "nothing to reconnect");
+        SetTabItem(menu, "TabMenuSearchCommands", !QuestionCardOpen, "answer the question first");
         if (fileTab)
         {
-            // A file tab's own menu has only what applies to it (PLAN.md 7.1).
+            // A file tab's own menu has only what applies to it; ≡ also has what acts on the window (PLAN.md 7.1).
             ShowTabItem(menu, "TabMenuCopy", false);
             ShowTabItem(menu, "TabMenuPaste", false);
             ShowTabItem(menu, "TabMenuSelectAll", false);
@@ -6730,16 +6832,17 @@ public partial class MainWindow : Window, ITabDragSink
             ShowTabItem(menu, "TabMenuFullScreen", false);
             ShowTabItem(menu, "TabMenuSendCommand", false);
             ShowTabItem(menu, "TabMenuSendInput", false);
-            ShowTabItem(menu, "TabMenuJoin", false);
-            ShowTabItem(menu, "TabMenuReconnectAll", false);
-            ShowTabItem(menu, "TabMenuArrange", false);
+            ShowTabItem(menu, "TabMenuJoin", menuButton);
+            ShowTabItem(menu, "TabMenuReconnectAll", menuButton);
+            ShowTabItem(menu, "TabMenuArrange", menuButton);
             ShowTabItem(menu, "TabMenuSaveLayout", false);
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuTerminal", false);
-            ShowTabItem(menu, "TabMenuAllTabs", false);
+            ShowTabItem(menu, "TabMenuAllTabs", menuButton);
             ShowTabItem(menu, "TabMenuLayouts", menuButton);
             ShowTabItem(menu, "TabMenuSessions", menuButton);
+            ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
             ShowTabItem(menu, "TabMenuNewWindow", menuButton);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
             ShowTabItem(menu, "TabMenuAbout", menuButton);
@@ -6750,58 +6853,61 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         ShowTabItem(menu, "TabMenuCopy", ssh);
-        SetTabItem(menu, "TabMenuCopy", copy, null);
+        SetTabItem(menu, "TabMenuCopy", copy, "nothing selected");
         ShowTabItem(menu, "TabMenuPaste", ssh);
-        SetTabItem(menu, "TabMenuPaste", paste, null);
+        SetTabItem(menu, "TabMenuPaste", paste, noShell);
         ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
         ShowTabItem(menu, "TabMenuMarkText", ssh && selectAll);
         ShowTabItem(menu, "TabMenuFind", ssh && find);
         ShowTabItem(menu, "TabMenuForwards", sshNoLocal);
-        SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : null);
+        SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : "not connected");
         ShowTabItem(menu, "TabMenuFiles", sshNoLocal);
-        SetTabItem(menu, "TabMenuFiles", files, null);
+        SetTabItem(menu, "TabMenuFiles", files, "not connected");
         ShowTabItem(menu, "TabMenuInstallKey", sshNoLocal);
-        SetTabItem(menu, "TabMenuInstallKey", view?.CanInstallPublicKey == true, null);
+        SetTabItem(menu, "TabMenuInstallKey", view?.CanInstallPublicKey == true, noShell);
         ShowTabItem(menu, "TabMenuSavePassword", view?.OffersToSavePassword == true);
         ShowTabItem(menu, "TabMenuLog", ssh);
-        SetTabItem(menu, "TabMenuLog", canLog, null);
+        SetTabItem(menu, "TabMenuLog", canLog, noShell);
         SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
         ShowTabItem(menu, "TabMenuScrollUp", ssh && reset);
-        SetTabItem(menu, "TabMenuScrollUp", view?.CanScrollHistory == true, null);
+        SetTabItem(menu, "TabMenuScrollUp", view?.CanScrollHistory == true, "a program has the whole screen");
         ShowTabItem(menu, "TabMenuScrollDown", ssh && reset);
-        SetTabItem(menu, "TabMenuScrollDown", view?.CanScrollHistory == true, null);
+        SetTabItem(menu, "TabMenuScrollDown", view?.CanScrollHistory == true, "a program has the whole screen");
         ShowTabItem(menu, "TabMenuReset", ssh && reset);
         ShowTabItem(menu, "TabMenuDuplicate", tab);
         ShowTabItem(menu, "TabMenuReconnect", tab && !local);
-        SetTabItem(menu, "TabMenuReconnect", view?.CanReconnectFromTabMenu == true, null);
+        SetTabItem(menu, "TabMenuReconnect", view?.CanReconnectFromTabMenu == true, view switch
+        {
+            { IsConnecting: true } => "it is connecting",
+            { AsksRdpLogin: true } => "it asks for its login",
+            { IsFormShown: true } => "its form is open",
+            _ => "not now",
+        });
         ShowTabItem(menu, "TabMenuEditSession", tab);
         ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
         ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
-        SetTabItem(menu, "TabMenuSendCommand", sendsInput, null);
-        SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), null);
+        SetTabItem(menu, "TabMenuSendCommand", sendsInput, noShell);
+        SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), "it is connecting");
         ShowTabItem(menu, "TabMenuSendInput", sshNoLocal);
-        SetTabItem(menu, "TabMenuSendInput", sendsInput, null);
-        // Join All Tabs joins groups, so it is there only while there is a tab
-        // and more than one group (rule 11); with one group it is greyed.
+        SetTabItem(menu, "TabMenuSendInput", sendsInput, noShell);
         ShowTabItem(menu, "TabMenuJoin", tab);
-        SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, null);
         ShowTabItem(menu, "TabMenuReconnectAll", tab);
-        SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), null);
         ShowTabItem(menu, "TabMenuArrange", tab);
         SetTabItem(menu, "TabMenuArrange", tab, null);
         // Save Layout… needs a tab whose place and session can be recorded; a
         // file tab's menu above has already hidden it (PLAN.md 4.5).
         ShowTabItem(menu, "TabMenuSaveLayout", tab);
-        SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, null);
+        SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, "no tab can be saved");
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
         ShowTabItem(menu, "TabMenuLeaveOut", sshNoLocal);
-        SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, null);
+        SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, sendsInput ? "not sending to all tabs" : noShell);
         SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
         ShowTabItem(menu, "TabMenuClose", tab);
         ShowTabItem(menu, "TabMenuTerminal", ssh);
         ShowTabItem(menu, "TabMenuAllTabs", tab);
         ShowTabItem(menu, "TabMenuLayouts", tab || menuButton);
         ShowTabItem(menu, "TabMenuSessions", menuButton);
+        ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
         ShowTabItem(menu, "TabMenuNewWindow", menuButton);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
         ShowTabItem(menu, "TabMenuAbout", menuButton);
@@ -6914,13 +7020,13 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    /// <summary>Enables or disables one item, with a reason in its tooltip (a shared tab's Forwards).</summary>
-    private static void SetTabItem(ContextMenu menu, string automationId, bool enabled, string? tooltip)
+    /// <summary>Enables or disables one item; a disabled one has the reason in its tooltip.</summary>
+    private static void SetTabItem(ContextMenu menu, string automationId, bool enabled, string? why)
     {
         if (TabItem(menu, automationId) is MenuItem item)
         {
             item.IsEnabled = enabled;
-            item.ToolTip = tooltip;
+            item.ToolTip = enabled ? null : why;
         }
     }
 
@@ -7078,7 +7184,7 @@ public partial class MainWindow : Window, ITabDragSink
     {
         foreach (MainWindow window in AppWindows.All)
         {
-            if (window.TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => ReferenceEquals(view.Terminal, terminal)) is { } open)
+            if (window.TabInfos.Select(info => info.View).OfType<FileView>().FirstOrDefault(view => view.IsFilesOf(terminal)) is { } open)
             {
                 window.BringForward();
                 window.SelectTab(open);
@@ -7106,6 +7212,21 @@ public partial class MainWindow : Window, ITabDragSink
                 return;
             }
 
+            if (files is null && FilesCommand.IsRefusal(refusal))
+            {
+                // Never the server's own SFTP in its place: those would be the user's files, not root's.
+                _ = holder.Ask(
+                    $"{terminal.TabTitle}: {refusal}",
+                    "Edit Session…",
+                    () =>
+                    {
+                        GoTo(terminal);
+                        terminal.ShowFilesCommand();
+                    },
+                    near: terminal);
+                return;
+            }
+
             if (files is null)
             {
                 holder.AskNotice($"{terminal.TabTitle}: {refusal}", "OK", () => { }, near: terminal);
@@ -7119,6 +7240,16 @@ public partial class MainWindow : Window, ITabDragSink
         finally
         {
             _ = s_filesOpening.Remove(terminal);
+        }
+    }
+
+    /// <summary>Shows a tab in whichever window has it, and gives it the keyboard.</summary>
+    internal static void GoTo(IAppTab tab)
+    {
+        if (AppWindows.Holding(tab) is { } window)
+        {
+            window.BringForward();
+            window.SelectTab(tab);
         }
     }
 
@@ -7352,6 +7483,18 @@ public partial class MainWindow : Window, ITabDragSink
             return true;
         }
 
+        // Not in a form either: the list opens over the tabs, never over what is being asked.
+        if (!inForm && keys.Matches(KeyCommand.SearchCommands, e))
+        {
+            if (!e.IsRepeat)
+            {
+                OpenCommandList();
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         if (keys.Matches(KeyCommand.NextTab, e) || keys.Matches(KeyCommand.PreviousTab, e))
         {
             CycleTab(keys.Matches(KeyCommand.NextTab, e) ? 1 : -1);
@@ -7410,16 +7553,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (_active is not null && (keys.Matches(KeyCommand.MoveTabLeft, e) || keys.Matches(KeyCommand.MoveTabRight, e)))
         {
-            if (TryGroupOf(_active) is { } group)
-            {
-                int at = group.IndexOf(_active);
-                int target = keys.Matches(KeyCommand.MoveTabLeft, e) ? at - 1 : at + 1;
-                if (target >= 0 && target < group.Tabs.Count)
-                {
-                    MoveWithinGroup(group, at, target);
-                }
-            }
-
+            MoveActiveTab(keys.Matches(KeyCommand.MoveTabLeft, e) ? -1 : 1);
             e.Handled = true;
             return true;
         }
@@ -7915,6 +8049,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _forwardsCard?.Close();
+        _commandList?.Close();
         _updateCard?.Close();
         _pendingView?.HideForm();
     }

@@ -20,6 +20,10 @@ namespace Ssh.App;
  - OnFocusReleased = 23 (checked 2026-12-26, the same mstscax.dll): -1, 1, 2 and
    -2 for Ctrl+Alt with the left, right, up and down arrow, on the window's
    thread; only with AllowAxToContainerEvents (RdpControl.Apply).
+ - OnAuthenticationWarningDisplayed = 18 and OnAuthenticationWarningDismissed = 19
+   (checked 2026-12-27, the same mstscax.dll), on the window's thread: around the
+   warning about the computer's certificate, and around Windows' login window for
+   a gateway that refused the login. They do not say which of the two it is.
  - The in/out continue argument is AutoReconnectContinueState, an int enum:
    autoReconnectContinueAutomatic = 0, autoReconnectContinueStop = 1,
    autoReconnectContinueManual = 2. It must not be marshalled as a BOOL:
@@ -91,6 +95,12 @@ public sealed class RdpEvents : IMsTscAxEvents
 
     /// <summary>Ctrl+Alt with an arrow; DISPID 23, with the arrow: -1 left, 1 right, 2 up, -2 down.</summary>
     public event Action<int>? FocusReleased;
+
+    /// <summary>The control is about to ask about a certificate, or for a login; DISPID 18.</summary>
+    public event Action? WarningDisplayed;
+
+    /// <summary>That question is answered; DISPID 19.</summary>
+    public event Action? WarningDismissed;
 
     /// <summary>The control measured the round trip to the remote computer, in ms; DISPID 32.</summary>
     public event Action<int>? RoundTripMeasured;
@@ -185,6 +195,18 @@ public sealed class RdpEvents : IMsTscAxEvents
         Handle(() => FocusReleased?.Invoke(direction));
     }
 
+    void IMsTscAxEvents.OnAuthenticationWarningDisplayed()
+    {
+        RdpTrace.Write("warning-displayed");
+        Handle(() => WarningDisplayed?.Invoke());
+    }
+
+    void IMsTscAxEvents.OnAuthenticationWarningDismissed()
+    {
+        RdpTrace.Write("warning-dismissed");
+        Handle(() => WarningDismissed?.Invoke());
+    }
+
     void IMsTscAxEvents.OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt)
     {
         RdpTrace.Write($"rdp-network quality={qualityLevel} bandwidth={bandwidth} rtt={rtt}");
@@ -238,4 +260,10 @@ internal interface IMsTscAxEvents
 
     [DispId(23)]
     void OnFocusReleased(int direction);
+
+    [DispId(18)]
+    void OnAuthenticationWarningDisplayed();
+
+    [DispId(19)]
+    void OnAuthenticationWarningDismissed();
 }

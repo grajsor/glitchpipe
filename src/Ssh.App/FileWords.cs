@@ -194,6 +194,32 @@ public static class FileWords
     }
 
     /// <summary>
+    /// The line that takes a shell to a server's folder, or null for a folder that no quotes make safe. Nobody knows
+    /// which shell reads it, so it is one that sh, bash, zsh, fish, csh, PowerShell and cmd all read alike: double
+    /// quotes, and in them nothing that any of these acts on (PLAN.md 7.1).
+    /// </summary>
+    public static string? ShellLine(string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+
+        // PowerShell ends a string at the curly double quotes too; a name with U+FFFD is not UTF-8 there, and has another name.
+        const string Refused = "\"$`\\!%\u201C\u201D\u201E\uFFFD";
+        if (!folder.StartsWith('/') || folder.Any(c => char.IsControl(c) || Refused.Contains(c)))
+        {
+            return null;
+        }
+
+        if (folder.Length < 3 || !char.IsAsciiLetter(folder[1]) || folder[2] != ':' || (folder.Length > 3 && folder[3] != '/'))
+        {
+            return $"cd \"{folder}\"";
+        }
+
+        // A Windows server's /C:/…: cd stays on the drive it is on in cmd, pushd does not. PowerShell takes [ ] for a pattern.
+        return folder.AsSpan().IndexOfAny('[', ']') >= 0 ? null
+            : $"pushd \"{folder[1..]}{(folder.Length == 3 ? "/" : string.Empty)}\"";
+    }
+
+    /// <summary>
     /// A character that takes no room or looks like none: two names that differ only in one look alike. Not U+200C and
     /// U+200D, which Persian names and joined emoji need.
     /// </summary>

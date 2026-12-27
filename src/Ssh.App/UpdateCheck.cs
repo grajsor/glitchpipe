@@ -25,6 +25,9 @@ public enum NotOfferedKind
     DevBuild,
     NoKey,
     NoRelease,
+
+    /// <summary>A newer signed release is out and was not downloaded: the user is asked first (PLAN.md Updates).</summary>
+    Available,
     Other,
 }
 
@@ -55,8 +58,8 @@ public abstract record UpdateResult
     /// <summary>Nothing is offered, and <see cref="Reason"/> says why.</summary>
     public sealed record NotOffered(string Reason, NotOfferedKind Kind = NotOfferedKind.Other, string? Tag = null) : UpdateResult;
 
-    /// <summary>The check itself failed (network, disk); <see cref="Message"/> says how.</summary>
-    public sealed record Failed(string Message) : UpdateResult;
+    /// <summary>The check itself failed (network, disk), or the download the user clicked for; <see cref="Message"/> says how.</summary>
+    public sealed record Failed(string Message, bool Download = false) : UpdateResult;
 }
 
 /// <summary>Finds, downloads and verifies a release (PLAN.md Updates).</summary>
@@ -79,7 +82,8 @@ public static class UpdateCheck
     /// <summary>
     /// Picks the release in <paramref name="latestJson"/> when it is a
     /// <c>YYMMDD.N</c> tag newer than <paramref name="current"/> (date, then
-    /// number) with both <c>Ssh.App-&lt;tag&gt;.exe</c> and its <c>.sig</c>.
+    /// number) with both <c>GlitchPipe-&lt;tag&gt;.exe</c> and its <c>.sig</c>, or
+    /// else both under the name before, <c>Ssh.App-&lt;tag&gt;.exe</c>.
     /// </summary>
     public static UpdateOffer Choose(string latestJson, string current)
     {
@@ -112,10 +116,6 @@ public static class UpdateCheck
                 return new UpdateOffer(null, null, null, null, "up to date", NotOfferedKind.UpToDate, tag);
             }
 
-            string? exeName = $"Ssh.App-{tag}.exe";
-            string? sigName = $"Ssh.App-{tag}.exe.sig";
-            string? exeUrl = null;
-            string? sigUrl = null;
             string? pageUrl = null;
             if (root.TryGetProperty("html_url", out JsonElement pageElement) &&
                 pageElement.ValueKind == JsonValueKind.String)
@@ -123,6 +123,7 @@ public static class UpdateCheck
                 pageUrl = pageElement.GetString();
             }
 
+            var urls = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (root.TryGetProperty("assets", out JsonElement assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (JsonElement asset in assets.EnumerateArray())
@@ -136,25 +137,19 @@ public static class UpdateCheck
                         continue;
                     }
 
-                    string? name = nameElement.GetString();
-                    string? url = urlElement.GetString();
-                    if (name == exeName)
-                    {
-                        exeUrl = url;
-                    }
-                    else if (name == sigName)
-                    {
-                        sigUrl = url;
-                    }
+                    urls[nameElement.GetString()!] = urlElement.GetString();
                 }
             }
 
-            if (exeUrl is null || sigUrl is null)
+            foreach (string exeName in new[] { $"GlitchPipe-{tag}.exe", $"Ssh.App-{tag}.exe" })
             {
-                return new UpdateOffer(tag, null, null, null, $"{tag} is not signed", NotOfferedKind.NotSigned);
+                if (urls.TryGetValue(exeName, out string? exeUrl) && urls.TryGetValue(exeName + ".sig", out string? sigUrl))
+                {
+                    return new UpdateOffer(tag, exeUrl, sigUrl, pageUrl, "update available");
+                }
             }
 
-            return new UpdateOffer(tag, exeUrl, sigUrl, pageUrl, "update available");
+            return new UpdateOffer(tag, null, null, null, $"{tag} is not signed", NotOfferedKind.NotSigned);
         }
         catch (JsonException)
         {
@@ -163,22 +158,25 @@ public static class UpdateCheck
     }
 
     /// <summary>The note after the version on About's version row (PLAN.md Updates).</summary>
-    public static (string Text, VersionNoteKind Kind, string? Detail) VersionNote(UpdateResult? result, bool checking)
+    public static (string Text, VersionNoteKind Kind, string? Detail) VersionNote(UpdateResult? result, bool checking, string? downloading = null)
     {
         if (checking)
         {
-            return ("(checking…)", VersionNoteKind.Plain, null);
+            return (downloading is null ? "(checking…)" : $"(downloading {downloading}…)", VersionNoteKind.Plain, null);
         }
 
         return result switch
         {
             UpdateResult.Ready => ("click to update", VersionNoteKind.Link, null),
+            UpdateResult.NotOffered { Kind: NotOfferedKind.Available, Tag: { } tag } =>
+                ($"click to download {tag}", VersionNoteKind.Link, null),
             UpdateResult.NotOffered { Kind: NotOfferedKind.UpToDate } => ("(up to date)", VersionNoteKind.UpToDate, null),
             UpdateResult.NotOffered { Kind: NotOfferedKind.NotSigned, Tag: { } tag } =>
                 ($"(update {tag} not signed yet)", VersionNoteKind.Plain, null),
             UpdateResult.NotOffered { Kind: NotOfferedKind.BadSignature } refused =>
                 ($"(update {refused.Tag} refused: bad signature)", VersionNoteKind.Warning, refused.Reason),
-            UpdateResult.Failed failed => ("(couldn't check for updates)", VersionNoteKind.Plain, failed.Message),
+            UpdateResult.Failed failed =>
+                (failed.Download ? "(download failed)" : "(couldn't check for updates)", VersionNoteKind.Plain, failed.Message),
             _ => ("", VersionNoteKind.Plain, null),
         };
     }
@@ -188,15 +186,16 @@ public static class UpdateCheck
 
     /// <summary>
     /// Checks the latest release, downloads a newer signed one into
-    /// <see cref="UpdatesFolder"/> and verifies it (PLAN.md Updates).
+    /// <see cref="UpdatesFolder"/> and verifies it (PLAN.md Updates). With
+    /// <paramref name="download"/> off it only says that there is one.
     /// </summary>
-    public static async Task<UpdateResult> RunAsync(CancellationToken cancellationToken = default)
+    public static async Task<UpdateResult> RunAsync(bool download = true, CancellationToken cancellationToken = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(OverallLimit);
         try
         {
-            return await RunCoreAsync(limit.Token).ConfigureAwait(false);
+            return await RunCoreAsync(download, limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -204,7 +203,7 @@ public static class UpdateCheck
         }
     }
 
-    private static async Task<UpdateResult> RunCoreAsync(CancellationToken cancellationToken)
+    private static async Task<UpdateResult> RunCoreAsync(bool download, CancellationToken cancellationToken)
     {
         string? overrideUrl = ServerSwitch();
         string buildTag = ReleaseTag();
@@ -242,6 +241,11 @@ public static class UpdateCheck
             }
 
             string tag = offer.Tag;
+            if (!download)
+            {
+                return new UpdateResult.NotOffered($"{tag} is out", NotOfferedKind.Available, tag);
+            }
+
             string signature;
             using (HttpResponseMessage sigResponse = await For(offer.SigUrl)
                 .GetAsync(offer.SigUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
@@ -252,6 +256,7 @@ public static class UpdateCheck
             }
 
             Directory.CreateDirectory(updatesDir);
+            // One name here, whatever the release calls it: copies of every version share this folder (PLAN.md Updates).
             string target = Path.Combine(updatesDir, $"Ssh.App-{tag}.exe");
             string part = target + ".part";
             if (File.Exists(target))

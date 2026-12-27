@@ -106,9 +106,10 @@ public sealed class KnownHosts
     /// non-revoked entries already hold for this host. Used to prefer those
     /// types in negotiation, and to warn when a server presents another one.
     /// The window's thread does not <paramref name="wait"/>: not for a file another program has open, nor for a
-    /// tab that reads it just now (an <see cref="IOException"/>).
+    /// tab that reads it just now (an <see cref="IOException"/>). An RSA key of fewer than
+    /// <paramref name="minRsaBits"/> bits does not count.
     /// </summary>
-    public IReadOnlySet<string> KnownTypes(string host, int port, bool wait = true)
+    public IReadOnlySet<string> KnownTypes(string host, int port, bool wait = true, int minRsaBits = 0)
     {
         string lookup = LookupName(host, port);
         var types = new HashSet<string>(StringComparer.Ordinal);
@@ -123,11 +124,27 @@ public sealed class KnownHosts
             string[] fields = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
             if (fields.Length >= 3 && HostsFieldMatches(fields[0], lookup))
             {
-                _ = types.Add(NormalizeKeyType(fields[1]));
+                string type = NormalizeKeyType(fields[1]);
+                if (type != "ssh-rsa" || !IsShorterRsa(fields[2], minRsaBits))
+                {
+                    _ = types.Add(type);
+                }
             }
         }
 
         return types;
+    }
+
+    private static bool IsShorterRsa(string key, int bits)
+    {
+        try
+        {
+            return bits > 0 && AgentKeyring.RsaBits(Convert.FromBase64String(key)) < bits;
+        }
+        catch (Exception ex) when (ex is FormatException or SshConnectException)
+        {
+            return false; // not to be read: nobody knows its length
+        }
     }
 
     /// <summary>RSA signature names share one known_hosts key type.</summary>

@@ -33,6 +33,24 @@ public partial class AboutPage : UserControl
             AboutSwitches.Visibility = Visibility.Visible;
             AboutSwitchesLabel.Visibility = Visibility.Visible;
         }
+
+        _ = ShowFaultsAsync();
+    }
+
+    /// <summary>The row for the fault reports, if there are any; the folder may be slow, so the window does not wait for it.</summary>
+    private async Task ShowFaultsAsync()
+    {
+        string[] reports = await Task.Run(CrashReport.Faults);
+        if (reports.Length == 0)
+        {
+            return;
+        }
+
+        string count = reports.Length == 1 ? "1 fault report" : $"{reports.Length.ToString(CultureInfo.InvariantCulture)} fault reports";
+        AboutFaults.Inlines.Add(new Run(count + " · "));
+        AboutFaults.Inlines.Add(Link("Open Folder", "AboutFaultsFolder", "Acc", () => ExplorerOpener.SelectFile(reports[^1])));
+        AboutFaults.Visibility = Visibility.Visible;
+        AboutFaultsLabel.Visibility = Visibility.Visible;
     }
 
     /// <summary>The environment's switches that say whom the app trusts: for a server's key, or for an update.</summary>

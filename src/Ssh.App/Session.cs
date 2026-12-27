@@ -159,6 +159,12 @@ public sealed record ConnectOptions
     /// <summary>Offer <c>zlib@openssh.com</c> before <c>none</c>.</summary>
     public bool Compression { get; init; }
 
+    /// <summary>
+    /// Offer the older algorithms too, after the others (PLAN.md 3.4). For the target alone: a jump host has its own
+    /// (<see cref="JumpHost.OlderAlgorithms"/>).
+    /// </summary>
+    public bool OlderAlgorithms { get; init; }
+
     /// <summary>Sent as <c>env</c> requests after <c>COLORTERM</c>; the server decides (AcceptEnv).</summary>
     public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
 
@@ -167,6 +173,9 @@ public sealed record ConnectOptions
 
     /// <summary>Null connects directly. Its password travels in <see cref="AuthRequest.ProxyPassword"/>.</summary>
     public ProxySetting? Proxy { get; init; }
+
+    /// <summary>The command that serves the files (PLAN.md 7.1); empty is the server's own SFTP.</summary>
+    public string FilesCommand { get; init; } = string.Empty;
 
     /// <summary>Null connects directly; else the target is reached through this host (PLAN.md 3.9).</summary>
     public JumpHost? Jump { get; init; }
@@ -193,7 +202,11 @@ public sealed record ConnectOptions
 /// A hop on the way to the target: a saved session's target and the auth it
 /// connects with; <paramref name="Via"/> is the one before it.
 /// </summary>
-public sealed record JumpHost(string Name, string Target, AuthRequest Auth, JumpHost? Via = null);
+public sealed record JumpHost(string Name, string Target, AuthRequest Auth, JumpHost? Via = null)
+{
+    /// <summary>This host's own session allows older algorithms (PLAN.md 3.9), whatever the target's does.</summary>
+    public bool OlderAlgorithms { get; init; }
+}
 
 /// <summary>An unknown host key: the UI decides whether to trust it.</summary>
 public sealed class HostKeyQuestion
@@ -284,6 +297,12 @@ public sealed class SshConnectException : Exception
     /// once a login's <see cref="CutAfterKey"/> repeats itself.
     /// </summary>
     public bool Retryable { get; set; }
+
+    /// <summary>
+    /// The server was refused for its algorithms, and the target's session would reach it if it allowed the older ones.
+    /// False for a jump host: that is another session's choice, which the message names.
+    /// </summary>
+    public bool OlderWouldHelp { get; init; }
 
     /// <summary>The jump host whose own connection failed; null when it was the target's, or the way to a host failed.</summary>
     public JumpHost? Hop { get; init; }
@@ -480,6 +499,29 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public string CipherAlgorithm { get; private set; } = string.Empty;
 
     public string MacAlgorithm { get; private set; } = string.Empty;
+
+    /// <summary>The older algorithms the connection to the target uses (PLAN.md 2.2); empty for most.</summary>
+    public IReadOnlyList<string> OlderAlgorithms { get; private set; } = [];
+
+    /// <summary>The jump hosts whose own connection uses older ones, nearest first.</summary>
+    private readonly List<(string Name, IReadOnlyList<string> Algorithms)> _olderJumps = [];
+
+    /// <summary><c> · older algorithms</c>, <c> · older algorithms to bastion</c>, or empty while none is in use: a status line's warning.</summary>
+    internal string OlderWarning
+    {
+        get
+        {
+            string jumps = string.Join(", ", _olderJumps.Select(jump => jump.Name));
+            return OlderAlgorithms.Count == 0
+                ? jumps.Length == 0 ? string.Empty : $" · older algorithms to {jumps}"
+                : jumps.Length == 0 ? " · older algorithms" : $" · older algorithms, also to {jumps}";
+        }
+    }
+
+    /// <summary>Which they are, for the tooltip: <c> · older: aes256-ctr, hmac-sha2-256</c>.</summary>
+    internal string OlderDetails =>
+        (OlderAlgorithms.Count > 0 ? $" · older: {string.Join(", ", OlderAlgorithms)}" : string.Empty) +
+        string.Concat(_olderJumps.Select(jump => $" · older to {jump.Name}: {string.Join(", ", jump.Algorithms)}"));
 
     public string HostKeyAlgorithm { get; private set; } = string.Empty;
 
@@ -1410,6 +1452,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         TerminalType = terminal;
         _options = options ?? new ConnectOptions();
+        FilesCommand = _options.FilesCommand;
         (string user, string host, int port) = ParseTarget(target);
         Columns = Math.Max(columns, 1);
         Rows = Math.Max(rows, 1);
@@ -1441,6 +1484,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ProxySetting? proxy = _options.Proxy;
         string? proxyPassword = auth.ProxyPassword;
         JumpDisplay = string.Empty;
+        _olderJumps.Clear();
         if (_options.Jump is { } jump)
         {
             _jumpLinks.Clear();
@@ -1459,7 +1503,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         try
         {
             (client, connectionInfo, keyFiles, passphraseUsed, passwordUsed) = await ConnectClientAsync(
-                user, host, port, connectHost, connectPort, auth, knownHosts, AskHostKeyWhileOpen, proxy, proxyPassword, cancellationToken)
+                user, host, port, connectHost, connectPort, auth, _options.OlderAlgorithms, knownHosts, AskHostKeyWhileOpen, proxy, proxyPassword, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -1543,6 +1587,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         KeyExchangeAlgorithm = connectionInfo.CurrentKeyExchangeAlgorithm ?? string.Empty;
         CipherAlgorithm = connectionInfo.CurrentClientEncryption ?? string.Empty;
         MacAlgorithm = connectionInfo.CurrentClientHmacAlgorithm ?? string.Empty;
+        OlderAlgorithms = AllowList.OlderIn(connectionInfo);
         HostKeyAlgorithm = connectionInfo.CurrentHostKeyAlgorithm ?? string.Empty;
         ServerVersion = connectionInfo.ServerVersion ?? string.Empty;
         CompressionAlgorithm = connectionInfo.CurrentClientCompressionAlgorithm ?? string.Empty;
@@ -1652,6 +1697,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             MayForwardAgent = MayForwardAgent,
             _client = client,
             _options = _options,
+            FilesCommand = FilesCommand,
             TerminalType = TerminalType,
             Host = Host,
             Port = Port,
@@ -1664,6 +1710,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             KeyExchangeAlgorithm = KeyExchangeAlgorithm,
             CipherAlgorithm = CipherAlgorithm,
             MacAlgorithm = MacAlgorithm,
+            OlderAlgorithms = OlderAlgorithms,
             HostKeyAlgorithm = HostKeyAlgorithm,
             HostKeyFingerprint = HostKeyFingerprint,
             ServerVersion = ServerVersion,
@@ -1673,6 +1720,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _x11Answered = _x11Answered,
             _x11Cookie = _x11Cookie,
         };
+        shared._olderJumps.AddRange(_olderJumps);
         try
         {
             if (HasShell)
@@ -1713,7 +1761,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// call it off the UI thread. Null with <paramref name="refusal"/> when the
     /// server will not offer files.
     /// </summary>
-    public RemoteFiles? OpenFiles(out string? refusal)
+    public RemoteFiles? OpenFiles(out string? refusal) => OpenFiles(FilesCommand, out refusal);
+
+    /// <summary>The command that serves the files from now on (PLAN.md 7.1): the session's as it connected, or as Save has it since.</summary>
+    internal string FilesCommand { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The same with a given command, for a file tab that opens its files again: with the rights it had. A command
+    /// that fails is a refusal; the server's own SFTP is never asked in its place.
+    /// </summary>
+    internal RemoteFiles? OpenFiles(string command, out string? refusal)
     {
         refusal = null;
         SharedClient? owner = _shared;
@@ -1734,13 +1791,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         SftpClient? browsing = null;
         try
         {
-            browsing = client.OpenSftpClient(client.ConnectionInfo.Timeout);
+            browsing = client.OpenSftpClient(client.ConnectionInfo.Timeout, command.Length > 0 ? command : null);
             browsing.OperationTimeout = TimeSpan.FromSeconds(30);
-            return new RemoteFiles(this, owner, client, browsing);
+            return new RemoteFiles(this, owner, client, browsing, command);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            refusal = DescribeFilesRefusal(ex, client.IsConnected);
+            refusal = (command.Length > 0 && client.IsConnected ? Ssh.App.FilesCommand.Refusal(ex) : null) ?? DescribeFilesRefusal(ex, client.IsConnected);
             DisposeQuietly(browsing);
             owner.Release();
             return null;
@@ -1802,6 +1859,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>What came in place of an answer; also why a file tab opens its channel again (PLAN.md 7.1).</summary>
     internal const string FilesUnreadable = "the server's file transfer (SFTP) sent something else · does a login script print text?";
 
+    /// <summary>SSH.NET's words for an answer it could not read, which are the app's too.</summary>
+    internal const string UnreadableMessage = "the server sent a message that cannot be read";
+
     /// <summary>It worked, and the server ended it; the connection is there.</summary>
     internal const string FilesClosed = "the server closed the file transfer";
 
@@ -1847,7 +1907,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
-        EndsChannel(ex) ? "the server sent a message that cannot be read" : ServerClosed(ex) ?? OneLine(ex.Message);
+        EndsChannel(ex) ? UnreadableMessage : ServerClosed(ex) ?? OneLine(ex.Message);
 
     /// <summary>
     /// An end that came from the server, in the app's words for SSH.NET's: with what the server said when it said
@@ -1884,6 +1944,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>A server's or a proxy's own words, no longer than a status line can take, and never half a character.</summary>
     private static string Cut(string text, int most = 120) =>
         text.Length <= most ? text : text[..(char.IsHighSurrogate(text[most - 1]) ? most - 1 : most)] + "…";
+
+    /// <summary>One line of the server's own for a message: nothing in it is obeyed, and it is no longer than a line can take.</summary>
+    internal static string ServerWords(string line) => Cut(OneLine(line));
 
     /// <summary>
     /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
@@ -2417,6 +2480,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
+    /// <summary>The shortest RSA host key that is taken, ssh's own limit (PLAN.md 2.1).</summary>
+    private const int MinRsaHostKeyBits = 1024;
+
     private void VerifyHostKey(
         HostKeyEventArgs e,
         string host,
@@ -2429,6 +2495,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string fingerprint = "SHA256:" + e.FingerPrintSHA256;
         HostKeyAlgorithm = keyType;
         HostKeyFingerprint = fingerprint;
+
+        string friendly = FriendlyKeyType(keyType);
+        if (friendly == "RSA" && e.KeyLength < MinRsaHostKeyBits)
+        {
+            // Before known_hosts: whoever can work out so short a key passes for the server, also with a key accepted once.
+            e.CanTrust = false;
+            _hostKeyReject = string.Create(
+                CultureInfo.InvariantCulture,
+                $"host key for {display} is RSA {e.KeyLength} bits, too short to be safe (at least {MinRsaHostKeyBits}) · the server needs a new host key");
+            return;
+        }
 
         KnownHosts hosts = KnownHosts.For(knownHostsPath);
         KnownHostsResult result;
@@ -2445,7 +2522,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return;
         }
 
-        string friendly = FriendlyKeyType(keyType);
         switch (result.State)
         {
             case KnownHostsState.Known:
@@ -2565,6 +2641,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         DisposeJump();
         _jumpLinks.Clear();
         _jumpNames.Clear();
+        _olderJumps.Clear();
         Volatile.Write(ref _askHostKey, askHostKey);
         int bound = await ConnectJumpAsync(through, host, port, knownHosts, AskHostKeyWhileOpen, _options.Proxy, through.Auth.ProxyPassword, cancellationToken)
             .ConfigureAwait(false);
@@ -2611,8 +2688,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            (SshClient jumpClient, _, List<PrivateKeyFile> jumpKeys, string? jumpPassphrase, string? jumpPassword) = await ConnectClientAsync(
-                jumpUser, jumpHost, jumpPort, dialHost, dialPort, jump.Auth, knownHosts, askHostKey, dialProxy, proxyPassword, cancellationToken)
+            (SshClient jumpClient, ConnectionInfo jumpInfo, List<PrivateKeyFile> jumpKeys, string? jumpPassphrase, string? jumpPassword) = await ConnectClientAsync(
+                jumpUser, jumpHost, jumpPort, dialHost, dialPort, jump.Auth, jump.OlderAlgorithms, knownHosts, askHostKey, dialProxy, proxyPassword, cancellationToken)
                 .ConfigureAwait(false);
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
@@ -2628,6 +2705,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _jumpClient = jumpClient;
             _jumpKeys = jumpKeys;
             _jumpNames.Add(jump.Name);
+            if (AllowList.OlderIn(jumpInfo) is { Count: > 0 } older)
+            {
+                _olderJumps.Add((jump.Name, older));
+            }
+
             JumpPassphraseUsed?.Dispose();
             JumpPassphraseUsed = Protect(jumpPassphrase);
             JumpPasswordUsed?.Dispose();
@@ -2650,7 +2732,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             string message = ex.KeyPath is { Length: > 0 } encrypted
                 ? $"its key {DisplayKey(encrypted)} is encrypted, and a jump host cannot ask for the passphrase"
-                : ex.Message;
+                : ex.OlderWouldHelp
+                    ? ex.Message.Replace(AllowThem, "allow them in its session", StringComparison.Ordinal)
+                    : ex.Message;
             throw new SshConnectException($"jump host {jump.Name}: {message}", ex)
             {
                 Retryable = ex.Retryable,
@@ -2693,7 +2777,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// One SSH connection with its auth, host-key check and allow-list:
     /// <paramref name="host"/> and <paramref name="port"/> are who it is (for
     /// known_hosts, Kerberos and messages), <paramref name="connectHost"/> and
-    /// <paramref name="connectPort"/> where to dial (a jump host's tunnel).
+    /// <paramref name="connectPort"/> where to dial (a jump host's tunnel);
+    /// <paramref name="older"/> is this server's own session's choice.
     /// </summary>
     private async Task<(SshClient Client, ConnectionInfo Info, List<PrivateKeyFile> Keys, string? PassphraseUsed, string? PasswordUsed)> ConnectClientAsync(
         string user,
@@ -2702,6 +2787,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         string connectHost,
         int connectPort,
         AuthRequest auth,
+        bool older,
         string knownHosts,
         Func<HostKeyQuestion, bool> askHostKey,
         ProxySetting? proxy,
@@ -2856,7 +2942,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             MaxSessions = 100,
             RetryAttempts = 1, // a channel that is refused is not asked for again
         };
-        AllowList.Apply(connectionInfo, _options.Compression);
+        AllowList.Apply(connectionInfo, _options.Compression, older);
         // The known_hosts read is file I/O: off the caller's (UI) thread too
         // (vetting D-5). A cancel here must dispose what the prefix loaded
         // (vetting T67-12).
@@ -2982,6 +3068,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     goodbye is DisconnectReason.ConnectionLost or DisconnectReason.None && ServerClosed(ex) is not null,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
+                OlderWouldHelp = ex is SshConnectionException { ServerOffer: { } offer } &&
+                    AllowList.MissingWithOlder(offer, _options.Compression) is null,
             };
         }
 
@@ -3661,11 +3749,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>
     /// What ssh(1) does: when known_hosts already holds keys for this host,
     /// ask for those types first, so a server that still has them presents one
-    /// we can verify instead of a new type that could only be trusted blindly.
+    /// we can verify instead of a new type that could only be trusted blindly. An RSA
+    /// key too short to be taken is no reason to ask for RSA: the server may have another.
     /// </summary>
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
-        IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port);
+        IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port, MinRsaHostKeyBits);
         if (known.Count == 0)
         {
             return;
@@ -3681,11 +3770,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    private static IReadOnlySet<string> KnownTypesOrEmpty(KnownHosts hosts, string host, int port)
+    private static IReadOnlySet<string> KnownTypesOrEmpty(KnownHosts hosts, string host, int port, int minRsaBits = 0)
     {
         try
         {
-            return hosts.KnownTypes(host, port);
+            return hosts.KnownTypes(host, port, minRsaBits: minRsaBits);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -3765,7 +3854,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     port);
 
             case SshConnectionException connection:
-                return DescribeConnection(connection, host, port);
+                return DescribeConnection(connection, host, port, _options.Compression);
 
             case OperationCanceledException:
                 return "connect cancelled";
@@ -3800,7 +3889,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         return SaysNothing(said) ? text : $"{text} · it said: {Cut(OneLine(said))}";
     }
 
-    private static string DescribeConnection(SshConnectionException ex, string host, int port)
+    /// <summary>What a refusal that the older algorithms would end says to do; a jump host's names its own session.</summary>
+    private const string AllowThem = "allow them in the session";
+
+    private static string DescribeConnection(SshConnectionException ex, string host, int port, bool compression)
     {
         if (ServerClosed(ex) is { } closed)
         {
@@ -3821,10 +3913,22 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             };
             // ext-info-* and kex-strict-* are protocol markers sent in the kex
             // list, not algorithms anyone could pick.
-            string[] offers = [.. match.Groups["offers"].Value
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            static string[] Named(IEnumerable<string> offers) => [.. offers
                 .Where(name => !name.StartsWith("ext-info-", StringComparison.Ordinal) &&
                                !name.StartsWith("kex-strict-", StringComparison.Ordinal))];
+            string[] offers = Named(match.Groups["offers"].Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (ex.ServerOffer is { } all)
+            {
+                if (AllowList.MissingWithOlder(all, compression) is not var (missing, others))
+                {
+                    return $"the server needs older algorithms · {AllowThem} · it offers only {string.Join(',', offers)}";
+                }
+
+                // Not the first kind without a match, when the older ones would only bring the next one up.
+                (kind, offers) = (missing, Named(others.Select(FileWords.Visible)));
+            }
+
             return $"no common {kind}: server offers only {string.Join(',', offers)}{(offers.Any(IsOld) ? " · too old for this app" : string.Empty)}";
         }
 
