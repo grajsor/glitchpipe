@@ -148,6 +148,9 @@ public partial class SettingsPage : UserControl
 
     public event Action? CloseRequested;
 
+    /// <summary>OK closed the page with the links box newly ticked, and Windows does not open them here yet (PLAN.md 3.17).</summary>
+    public event Action? LinksNotChosen;
+
     /// <summary>Fills the page from the saved settings.</summary>
     public void Open(int? page = null)
     {
@@ -710,9 +713,14 @@ public partial class SettingsPage : UserControl
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
+        bool linksBefore = _linksLoaded;
         if (Apply())
         {
             CloseRequested?.Invoke();
+            if (_linksLoaded && !linksBefore && !LinkRegistration.IsChosen())
+            {
+                LinksNotChosen?.Invoke();
+            }
         }
     }
 
@@ -934,7 +942,7 @@ public partial class SettingsPage : UserControl
     {
         if (!await LinkRegistration.OpenWindowsPageAsync().ConfigureAwait(true))
         {
-            ShowMessage("Windows' page did not open · Windows Settings, Apps, Default apps", "Bad");
+            ShowMessage(LinkRegistration.NoWindowsPage, "Bad");
         }
     }
 

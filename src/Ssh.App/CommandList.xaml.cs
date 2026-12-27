@@ -16,13 +16,19 @@ public sealed record CommandRow(string Name, string Path, string Key, string? Wh
 
     public bool Saved { get; init; }
 
+    /// <summary>It is switched on now: its menu item has a tick.</summary>
+    public bool On { get; init; }
+
+    /// <summary>The small words before the key: that it is on, and why it cannot run.</summary>
+    public string Note => !On ? Why ?? string.Empty : Why is null ? "on" : $"on · {Why}";
+
     /// <summary>What else it is found by: the Keyboard page's words for it.</summary>
     public string Label { get; init; } = string.Empty;
 
     public double Shade => Why is null ? 1 : 0.5;
 
     /// <summary>What a screen reader says after the name.</summary>
-    public string About => Path.Length > 0 && Why is not null ? $"{Path} · {Why}" : Why ?? Path;
+    public string About => Path.Length > 0 && Note.Length > 0 ? $"{Path} · {Note}" : Path + Note;
 
     internal bool Has(string word) =>
         Name.Contains(word, StringComparison.CurrentCultureIgnoreCase) || Path.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||

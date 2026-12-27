@@ -250,6 +250,7 @@ public partial class MainWindow : Window, ITabDragSink
         {
             AppWindows.Activated(this);
             UpdateRdpKeyHook();
+            DropLinksQuestionIfUntrue(); // back from Windows' page, perhaps
 
             // What arrived while something else was in front did not get the keyboard, and what asks waited.
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -2040,6 +2041,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private void AskAboutLink(SshLink link)
     {
+        DropLinksQuestionIfUntrue(); // Windows may have been told at this very click: the link does not wait behind it
         SavedSession? session = link.Refusal is null ? link.SessionIn(SavedSessionStore.Shared.Read().Sessions) : null;
         s_linkQuestion = new Question
         {
@@ -5977,6 +5979,7 @@ public partial class MainWindow : Window, ITabDragSink
             dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
             content.CloseRequested += dialog.RequestCancel;
             dialog.Cancelled += () => (dialog.Owner as MainWindow)?.CloseSettings(dialog);
+            content.LinksNotChosen += () => (dialog.Owner as MainWindow)?.AskToChooseLinks();
             _settingsCache = dialog;
             _settingsCachePage = content;
         }
@@ -6046,10 +6049,50 @@ public partial class MainWindow : Window, ITabDragSink
         _settingsDialog = null;
         _settingsContent?.ForgetPassphrase(); // the page is kept: its passphrase is not (review F056)
         _settingsContent = null;
+        DropLinksQuestionIfUntrue(); // before the card can come back
         dialog.HideForm();
         if (WindowState != WindowState.Minimized && IsActive)
         {
             _active?.RefreshFocus();
+        }
+    }
+
+    /// <summary>The last card of <see cref="AskToChooseLinks"/>, in whichever window it is.</summary>
+    private static Question? s_chooseLinksQuestion;
+
+    /// <summary>Settings is closed, and the line and button in it are out of sight: the card says that Windows does not open <c>ssh://</c> links here yet (PLAN.md 3.17).</summary>
+    private void AskToChooseLinks()
+    {
+        s_chooseLinksQuestion = new Question
+        {
+            Text = "Windows does not open ssh:// links with GlitchPipe yet",
+            Action = "Choose in Windows…",
+            ButtonsBelow = true,
+            OnYes = ChooseLinksInWindows,
+        };
+        _ = Ask(s_chooseLinksQuestion);
+    }
+
+    /// <summary>Takes that card away once Windows opens the links here, or this exe is no longer offered for them.</summary>
+    private static void DropLinksQuestionIfUntrue()
+    {
+        if (s_chooseLinksQuestion is not { } asked || (LinkRegistration.IsThisExe(LinkRegistration.Exe()) && !LinkRegistration.IsChosen()))
+        {
+            return;
+        }
+
+        s_chooseLinksQuestion = null;
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window.RemoveQuestion(asked, keepsKeyboard: true);
+        }
+    }
+
+    private async void ChooseLinksInWindows()
+    {
+        if (!await LinkRegistration.OpenWindowsPageAsync().ConfigureAwait(true))
+        {
+            AskNotice(LinkRegistration.NoWindowsPage, "OK", () => { });
         }
     }
 

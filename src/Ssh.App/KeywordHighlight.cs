@@ -31,13 +31,13 @@ public static class KeywordHighlight
         "the quick brown fox jumps over the lazy dog and runs away again";
 
     /// <summary>
-    /// The four lines' colours in a scheme, as 0xRRGGBB: its bright ones, but in
-    /// Solarized Dark the normal ones, as most of its bright ones are greys.
+    /// The four lines' colours in a scheme, as 0xRRGGBB: its bright ones, but the
+    /// normal ones in Solarized Dark, whose bright ones are mostly greys, and in Light, whose bright ones are its darker ones.
     /// </summary>
     public static (int Red, int Yellow, int Green, int Cyan) Colours(ColorScheme scheme)
     {
         int[] colours = ColorSchemes.Palette(scheme).Colors;
-        int first = scheme == ColorScheme.SolarizedDark ? 0 : 8;
+        int first = scheme is ColorScheme.SolarizedDark or ColorScheme.Light ? 0 : 8;
         return (colours[first + 1], colours[first + 3], colours[first + 2], colours[first + 6]);
     }
 

@@ -726,7 +726,7 @@ The `highlight` card is the last card on Terminal, under `logs`: the
 `FormCheck` `HighlightCheck` reads `colour these words in the output`; four
 `FormRow`s (`red`, `yellow`, `green`, `cyan`) put in the 144 px label column a
 10×10 `Border` swatch, corner radius 2, filled with the scheme's bright colour
-(red 9, yellow 11, green 10, cyan 14; in Solarized Dark the normal 1, 3, 2 and 6) and, 6 px after it, the colour's name;
+(red 9, yellow 11, green 10, cyan 14; in Solarized Dark and Light the normal 1, 3, 2 and 6) and, 6 px after it, the colour's name;
 the field is a `TextBox` at `SectionValueWidth` in `Mono`, one line, no wrap;
 the labels and the four fields are greyed while the switch is off (`IsEnabled`
 bound to `HighlightCheck`). The `FieldNote` reads `words split by spaces,
@@ -1119,9 +1119,10 @@ all `Button.Small`, 8 px apart. With extra
 choices (`Question.More`) the action, the extra buttons and `Cancel` share one
 row 8 px under the text, left-aligned and 8 px apart, in that order
 (`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand
-beside the text, but for a link's card, whose buttons are under it too: `Connect` and `Cancel` for `a link wants to connect to {user}@{host}, port {port}` and
+beside the text, but for the two cards about links, whose buttons are under it too: `Choose in Windows…` and `Cancel` for
+`Windows does not open ssh:// links with GlitchPipe yet`, when OK closed Settings (PLAN.md 3.17), and `Connect` and `Cancel` for `a link wants to connect to {user}@{host}, port {port}` and
 `a link wants to open {session} ({user}@{host})`, `OK` for `the link holds a password · not opened` and
-`the link holds more than user, host and port · not opened`. The card
+`the link holds more than user, host and port · not opened` when a link was clicked. The card
 is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
@@ -1366,11 +1367,12 @@ and 6 px below its top, a popup as the forwards card is: the field (6 px from
 the card's edges, empty it shows `search commands` in `Dim` 12 px), a 1 px
 `Line`, then 28 px rows, twelve in sight, and the list scrolls. A row, 10 px from the sides:
 the name (256 wide), the submenu it stands in (`Dim`; `Files` for the file
-tab's commands), the reason (`Dim`, 11 px) and the key (`Dim`), both at the
+tab's commands), the reason or `on` (`Dim`, 11 px) and the key (`Dim`), both at the
 right. The marked row is `RowSel` with its `Dim` words in `SelFg`, a row under
 the pointer `RowHover`; on a greyed row all but the reason is at half strength.
 The reasons are a few lowercase words: `nothing selected`, `not connected`,
-`it is the first`, `press its key`, `in a file tab`. Nothing found: `no command
+`it is the first`, `press its key`, `in a file tab`. A row whose menu item is ticked says `on` in the
+reason's place, `on · not sending to all tabs` when it is greyed too. Nothing found: `no command
 matches “<text>”` in `Dim`.
 
 ---

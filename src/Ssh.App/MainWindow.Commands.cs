@@ -158,6 +158,7 @@ public partial class MainWindow
             rows.Add(new CommandRow(name, path, item.InputGestureText, here ? why : Elsewhere(id), () => Click(item))
             {
                 Here = here,
+                On = here && item.IsChecked, // an item this tab does not have keeps the tick of the last tab that had it
                 Saved = item.Tag is (_, string), // a saved command and its text
             });
         }

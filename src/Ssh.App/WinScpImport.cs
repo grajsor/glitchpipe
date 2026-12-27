@@ -6,7 +6,7 @@ namespace Ssh.App;
 
 /// <summary>
 /// WinSCP's sites (PLAN.md 4.3), from its registry key or its <c>WinSCP.ini</c>. Only read: its passwords, which
-/// are hardly more than scrambled, are neither taken nor decoded, and none of its commands. SFTP and SCP sites become
+/// are hardly more than scrambled, are neither taken nor decoded, and of its commands only the one for the SFTP server. SFTP and SCP sites become
 /// sessions; a tunnel becomes the jump host.
 /// </summary>
 public static class WinScpImport
@@ -180,6 +180,14 @@ public static class WinScpImport
             Proxy = PuttyImport.Proxy(proxy, notes),
         };
 
+        // In an SCP site it is only left over: WinSCP runs no SFTP server there.
+        string server = Value("SftpServer").Equals("Default", StringComparison.OrdinalIgnoreCase) ? string.Empty : Value("SftpServer");
+        bool servesFiles = protocol != 0 && FilesCommand.IsValid(server);
+        if (servesFiles)
+        {
+            session = session with { FilesCommand = server };
+        }
+
         bool tunnelled = IsOn("Tunnel");
         if (tunnelled)
         {
@@ -200,7 +208,7 @@ public static class WinScpImport
                 (Has("TunnelPassword") || Has("TunnelPasswordPlain") || Has("TunnelPassphrase") || Has("TunnelPassphrasePlain"))),
             ("stored proxy password", proxied && (Has("ProxyPassword") || Has("ProxyPasswordEnc"))),
             ("file encryption key", Has("EncryptKey") || Has("EncryptKeyPlain")),
-            ("sftp server command", Has("SftpServer")),
+            ("sftp server command", server.Length > 0 && !servesFiles),
             ("shell", Has("Shell")),
             ("listing command", Has("ListingCommand")),
             ("commands after login", Has("PostLoginCommands")),
