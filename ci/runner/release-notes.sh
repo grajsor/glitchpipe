@@ -18,7 +18,7 @@
 # is used instead of asking the server.
 set -eu
 
-LATEST=https://scm.safehex.se/api/v1/repos/bmr/shh/releases/latest
+LATEST=https://scm.safehex.se/api/v1/repos/bmr/glitchpipe/releases/latest
 
 fail() { echo "error: $*" >&2; exit 1; }
 

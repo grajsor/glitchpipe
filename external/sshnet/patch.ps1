@@ -15,8 +15,8 @@ $Commit = [regex]::Match((Get-Content (Join-Path $PSScriptRoot 'build.ps1') -Raw
 if (-not $Commit) { throw 'no $Commit in external/sshnet/build.ps1' }
 if (-not $From) {
     $origin = "$(git -C $PSScriptRoot remote get-url origin)"
-    if ($origin -notmatch '[/:]shh(\.git)?/?$') { throw "origin ($origin) is not the shh repository: name the clone of sshnet with -From" }
-    $From = $origin -replace 'shh(\.git)?/?$', 'sshnet.git'
+    if ($origin -notmatch '[/:](glitchpipe|shh)(\.git)?/?$') { throw "origin ($origin) is not the glitchpipe repository: name the clone of sshnet with -From" }
+    $From = $origin -replace '(glitchpipe|shh)(\.git)?/?$', 'sshnet.git'
 }
 elseif (Test-Path $From) { $From = (Resolve-Path $From).Path }
 

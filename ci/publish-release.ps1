@@ -17,7 +17,7 @@ param(
     [Parameter(Mandatory)][string]$Tag,
     [Parameter(Mandatory)][string]$Exe,
     [string]$Server = 'https://scm.safehex.se',
-    [string]$Repo = 'bmr/shh'
+    [string]$Repo = 'bmr/glitchpipe'
 )
 
 Set-StrictMode -Version Latest
