@@ -44,8 +44,8 @@ to this file first.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
 - When PuTTY on this PC has a key of that type for the host and port
-  (`HKCU\Software\SimonTatham\PuTTY\SshHostKeys`; `SSH_PUTTY_HOST_KEYS` replaces the key for tests), the unknown key's question says so on a line
-  of its own: `PuTTY on this PC already trusts this key.`, or `PuTTY on this PC has a different
+  (`HKCU\Software\SimonTatham\PuTTY\SshHostKeys`; `SSH_PUTTY_HOST_KEYS` replaces the key for
+  tests), the unknown key's question says so on a line of its own: `PuTTY on this PC already trusts this key.`, or `PuTTY on this PC has a different
   ED25519 key for this host. This is expected only if the server's keys were changed on purpose.` It
   is still the user who answers; nothing is taken over from PuTTY and nothing is written there. A
   store that cannot be read, or an entry that makes no sense, says nothing.
@@ -378,7 +378,7 @@ patch is written to be offered upstream; what upstream takes leaves it.
   also after a refused key, after the user was asked, and for a target typed in
   the drawer or on the command line. When it answers although the login began with a key, the terminal
   says why, so that nobody takes the key for the one that works: `the server refused the key
-  id_ed25519 · using the saved password` (`the keys …, …` for several), and when the server accepted
+  ~/.ssh/id_ed25519 · using the saved password` (`the keys …, …` for several), and when the server accepted
   the key, or one of the agent's, and wants a password as well, `the server also wants a password ·
   using the saved one`. Unless it is the session's own, the user's
   case must match, a jump host's too, and a user with a `:` has none. A jump host's own login
@@ -508,7 +508,7 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   along. No move forgets one that another saved session logs in with (4.1). Switching away
   from password auth forgets it (unless another password session uses that target); as soon as another
   method is picked in the form the state says `the saved password is forgotten on Save`, or `a password is
-  saved for this address` when it stays. The
+  saved for this address` when it stays, and nothing while the form's address is another one too. The
   password row's state says
   `saved · leave empty to use it` with `Forget Saved Password`, which deletes
   the stored password at once (not on Save); `never offered` with `Ask Again`
