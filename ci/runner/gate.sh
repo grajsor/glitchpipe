@@ -261,7 +261,7 @@ publish() {
     # signer has not heard of: its hourly check then signs it.
     echo "sha256 of the exe: $hash"
     tell_signer "$VERSION" "$hash" || echo "the signer does not answer; it is asked again at the end"
-    body="Gated: built and passed the release tests on the build VM. The nightly runs all tests."
+    body="This version passed the release tests before it was published."
     if [ "${MODE:-full}" = build-only ]; then body="Untested: built on the build VM without running the tests (mode $MODE)."; fi
     body=$(printf '%s\n\n%s' "$text" "$body")
     answer=$(forgejo -fsS -H 'Content-Type: application/json' \

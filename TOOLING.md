@@ -1418,8 +1418,10 @@ page, which the app's `What's New` opens, so it is written for someone who uses
 the app. In Git Bash, on `master`:
 1. `sh ci/runner/release-notes.sh draft > artifacts/release-261201.2.md` lists
    every change: each merge into `master` and each commit made there, with its
-   commit in square brackets.
-2. Rewrite each `- ? ` line as what a user notices. One line may take several
+   commit in square brackets, under advice on how to write it (delete that).
+2. Rewrite each `- ? ` line as what a user notices, by the rules and in the
+   steps of [ci/runner/release-text.md](ci/runner/release-text.md): Sonnet writes, a stronger model checks
+   that it is true, a fresh reader asks why anybody should care. One line may take several
    changes (`[1e1e63ee, 5d94a697]`), and a merge that did several things gets
    several lines. What needs an action or can surprise (changed default keys, a
    crash that is fixed) comes first. Changes nobody sees in the app (tests,
@@ -1428,7 +1430,9 @@ the app. In Git Bash, on `master`:
 3. `sh ci/runner/release-notes.sh tag 261201.2 artifacts/release-261201.2.md`
    refuses a text that leaves out a change, a commit that is not built on the
    last release and a number that is not higher than its, then makes the tag.
-4. The user reads the text. Then `git push origin 261201.2`.
+   It also names lines that are long or have words a user may not know: a hint,
+   not a refusal. After a change to the text, `git tag -d` and make it again.
+4. The user reads the text and the list of what was left out. Then `git push origin 261201.2`.
 
 A plain `git tag` has no text: its run fails in its first step, before anything
 is built. A wrong text on a tag that is not released yet: `git tag -d`, make it
@@ -1457,7 +1461,7 @@ elsewhere):
 A gate of a tag whose release already exists says so at publish and stays
 green, so it can also be run afterwards as the tag's test check. That gate is
 the release set only; the release's own text ends with
-`Gated: built and passed the release tests on the build VM. The nightly runs all tests.`
+`This version passed the release tests before it was published.`
 `.\build.ps1 -Version <tag> -Acceptance -Full -Release` publishes from any machine,
 with the tag's text but without that line. The signer signs only what CI tells it of, so sign that release by hand
 with the command it prints ([Publish](#publish)).
