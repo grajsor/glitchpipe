@@ -13,6 +13,9 @@ public partial class MainWindow
     private ImportSheet? _importContent;
     private ExportSheet? _exportContent;
 
+    /// <summary>What the first start found to import and was not imported yet, for this run of the app.</summary>
+    private static IReadOnlyList<ImportOffer> s_importOffers = [];
+
     // -------------------------------------------------- settings, import, export
 
     /// <summary>The first RDP connect with clipboard sharing says what that means.</summary>
@@ -58,9 +61,22 @@ public partial class MainWindow
         sheet.Closed += OnOverlayClosed;
         sheet.Closed += ShowCurrentQuestion;
         sheet.Closed += () => RememberCloseReason(sheet);
-        content.Done += () => FinishSheet(sheet, content.Result);
+        content.Done += () => FinishSheet(sheet, content.Result is { } result ? WithOffersLeft(result, content.Source) : null);
         _importContent = content;
         _importSheet = sheet;
+    }
+
+    /// <summary>After an import its source is offered no more, and the message names what the others still have (PLAN.md 4.3).</summary>
+    private static SheetResult WithOffersLeft(SheetResult result, ImportSource imported)
+    {
+        s_importOffers = [.. s_importOffers.Where(offer => offer.Source != imported)];
+        if (s_importOffers.Count == 0)
+        {
+            return result;
+        }
+
+        string left = $"also found: {string.Join(" · ", s_importOffers.Select(offer => offer.Text))}";
+        return result with { Text = result.Text.Length > 0 ? $"{result.Text}\n{left}" : left };
     }
 
     private void EnsureExport()
@@ -408,7 +424,7 @@ public partial class MainWindow
         {
             CloseDrawer();
             EnsureImport();
-            _importContent!.Start(source ?? ImportSource.SshConfig);
+            _importContent!.Start(source ?? (s_importOffers.Count > 0 ? s_importOffers[0].Source : ImportSource.SshConfig));
             _importSheet!.Open();
         }
         finally

@@ -733,12 +733,12 @@ public static class SessionExchange
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("not an shh export file (it is not valid JSON)", ex);
+            throw new InvalidDataException("not a GlitchPipe export file (it is not valid JSON)", ex);
         }
 
         if (file is null || !string.Equals(file.Format, Format, StringComparison.Ordinal))
         {
-            throw new InvalidDataException("not an shh export file");
+            throw new InvalidDataException("not a GlitchPipe export file");
         }
 
         if (file.Version == 1)

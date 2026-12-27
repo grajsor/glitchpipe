@@ -910,7 +910,7 @@ message                                   [Import 3 Sessions] [Cancel]
 - A sheet (section 4) over the whole content area, not light-dismissed. Its
   rows are in one section card, `import`, which fills the sheet down to the action row (DESIGNGUIDE,
   Cards); the message and the two buttons are under the card.
-- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `shh export file`, `PuTTY`, `KiTTY`,
+- `from` is a `FormRow`: the 336 name combo (`~/.ssh/config`, `GlitchPipe export file`, `PuTTY`, `KiTTY`,
   `SecureCRT`, `WinSCP`, `.rdp files`), `Browse…` 8 after it (for a file
   source, and for `KiTTY`, `SecureCRT` and `WinSCP` to read another place), the path 8 after that, or `3 files in C:\rdp` for several `.rdp` files
   (`3 files` when their folders differ).
@@ -1095,7 +1095,8 @@ Its other states share the row:
 - **Message:** the same frame, 480 wide, with the message page (DESIGNGUIDE.md
   6, The message page): the information icon, a heading and one fact a line, buttons at the
   bottom right. Import's result: title `import`, `imported N session(s)` and
-  what else changed, `OK`. Export's result: title `export`, `exported the
+  what else changed, last what the first start found in other sources
+  (`also found: 2 in ~/.ssh/config`), `OK`. Export's result: title `export`, `exported the
   profile` (or `exported N session(s) with M saved password(s)`), the file's
   name and its parts, `Open Folder` and `OK`. OK, Escape and × close it and
   the drawer opens.
@@ -1380,7 +1381,8 @@ and a folder's colour is the same mark last on its row, after the count, so
 every mark in the drawer is in one column at the rows' right edge. Settings → **Commands** (the seventh page) holds
 the app's `commands` box; the form's Advanced area has the session's own
 `saved commands` card. The import notice reads `<N> sessions found in
-<source> · import them?` with one `Import…` action.
+<source> · import them?`, with more than one source `<N> sessions found in <source> · <N> in <source> ·
+import them?`, the one with the most first, with one `Import…` action.
 
 ### 7.16 Search Commands
 

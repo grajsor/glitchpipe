@@ -88,8 +88,12 @@ public sealed record ImportOutcome(
     internal IReadOnlyList<(PlannedImport Row, string Name)> Rows { get; init; } = [];
 }
 
-/// <summary>The first source at the first start that has something to import, and how many sessions it offers.</summary>
-public sealed record ImportOffer(ImportSource Source, int Count);
+/// <summary>A source that has something to import at the first start, and how many sessions it offers.</summary>
+public sealed record ImportOffer(ImportSource Source, int Count)
+{
+    /// <summary><c>2 in ~/.ssh/config</c>, as the notice and an import's message name it.</summary>
+    public string Text => $"{Count} in {SessionImport.SourceName(Source)}";
+}
 
 public static class SessionImport
 {
@@ -262,7 +266,7 @@ public static class SessionImport
 
     public static string SourceName(ImportSource source) => source switch
     {
-        ImportSource.ShhFile => "shh export file",
+        ImportSource.ShhFile => "GlitchPipe export file",
         ImportSource.PuTTY => "PuTTY",
         ImportSource.KiTTY => "KiTTY",
         ImportSource.SecureCrt => "SecureCRT",
@@ -301,24 +305,25 @@ public static class SessionImport
     /// <summary>The Browse… dialog's filter for a file source.</summary>
     public static string BrowseFilter(ImportSource source) => source switch
     {
-        ImportSource.ShhFile => "shh export (*.json)|*.json|All files|*.*",
+        ImportSource.ShhFile => "GlitchPipe export (*.json)|*.json|All files|*.*",
         ImportSource.WinScp => "WinSCP.ini (*.ini)|*.ini|All files|*.*",
         ImportSource.RdpFiles => "Remote Desktop files (*.rdp)|*.rdp|All files|*.*",
         _ => "All files|*.*",
     };
 
     /// <summary>
-    /// The first start's offer (PLAN.md 4.3): the first of ~/.ssh/config, PuTTY
-    /// and SecureCRT with at least one candidate that can be imported. Pure
-    /// reading; a source that throws counts as nothing.
+    /// The first start's offers (PLAN.md 4.3): every source that needs no picked
+    /// file and has at least one candidate that can be imported, the one with the
+    /// most first. Pure reading; a source that throws counts as nothing.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Design",
         "CA1031:Do not catch general exception types",
-        Justification = "A first start must not fail because one of three external sources did.")]
-    public static ImportOffer? FirstOffer()
+        Justification = "A first start must not fail because an external source did.")]
+    public static IReadOnlyList<ImportOffer> Offers()
     {
-        foreach (ImportSource source in new[] { ImportSource.SshConfig, ImportSource.PuTTY, ImportSource.SecureCrt })
+        List<ImportOffer> offers = [];
+        foreach (ImportSource source in Sources.Where(source => !NeedsPath(source)))
         {
             try
             {
@@ -326,7 +331,7 @@ public static class SessionImport
                 int count = result.Candidates.Count(candidate => candidate.Refusal is null);
                 if (count > 0)
                 {
-                    return new ImportOffer(source, count);
+                    offers.Add(new ImportOffer(source, count));
                 }
             }
             catch (Exception)
@@ -335,7 +340,7 @@ public static class SessionImport
             }
         }
 
-        return null;
+        return [.. offers.OrderByDescending(offer => offer.Count)]; // a stable sort: equals stay in the picker's order
     }
 
     /// <summary>Reads a source, from what Browse… chose if anything. It never writes to it, and nothing in it runs.</summary>

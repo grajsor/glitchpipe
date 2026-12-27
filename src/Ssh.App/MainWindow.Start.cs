@@ -635,8 +635,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The first start with no sessions file offers what one of the three
-    /// sources can import, once (PLAN.md 4.3). Scanned off the window's thread;
+    /// The first start with no sessions file offers what the other programs'
+    /// sessions can bring, once (PLAN.md 4.3). Scanned off the window's thread;
     /// a source that throws counts as nothing.
     /// </summary>
     private void ShowImportOffer()
@@ -647,11 +647,11 @@ public partial class MainWindow
             return;
         }
 
-        _ = Task.Run(SessionImport.FirstOffer).ContinueWith(
+        _ = Task.Run(SessionImport.Offers).ContinueWith(
             task =>
             {
-                ImportOffer? offer = task.Result;
-                if (offer is null)
+                IReadOnlyList<ImportOffer> offers = task.Result;
+                if (offers.Count == 0)
                 {
                     return;
                 }
@@ -664,22 +664,27 @@ public partial class MainWindow
                             return;
                         }
 
-                        try
-                        {
-                            WindowPlacement.Change(current => (current ?? placement ?? NormalPlacement) with { ImportOffered = true });
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                        {
-                            // A notice is not worth failing the start for.
-                        }
-
-                        string sessions = offer.Count == 1 ? "session" : "sessions";
-                        string them = offer.Count == 1 ? "it" : "them";
+                        s_importOffers = offers;
+                        ImportOffer first = offers[0];
+                        string sessions = first.Count == 1 ? "session" : "sessions";
+                        string others = string.Concat(offers.Skip(1).Select(offer => $" · {offer.Text}"));
+                        string them = first.Count == 1 && offers.Count == 1 ? "it" : "them";
                         AskNotice(
-                            $"{offer.Count} {sessions} found in {SessionImport.SourceName(offer.Source)} · import {them}?",
+                            $"{first.Count} {sessions} found in {SessionImport.SourceName(first.Source)}{others} · import {them}?",
                             "Import…",
-                            () => OpenImport(offer.Source),
-                            overModal: true);
+                            () => OpenImport(first.Source),
+                            overModal: true,
+                            onShown: () =>
+                            {
+                                try
+                                {
+                                    WindowPlacement.Change(current => (current ?? placement ?? NormalPlacement) with { ImportOffered = true });
+                                }
+                                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                                {
+                                    // The next start offers it again.
+                                }
+                            });
                     }),
                     System.Windows.Threading.DispatcherPriority.Background);
             },
