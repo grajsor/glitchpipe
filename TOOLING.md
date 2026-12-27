@@ -488,12 +488,54 @@ Run the script directly for the full detail. A newer WindowsDesktop pack only
 reaches the app after a rebuild and republish, since the exe is
 self-contained.
 
+### Changing SSH.NET
+
+Our changes to SSH.NET are commits, one for each purpose, on the branch `fkshh`
+of the repository `sshnet`, beside this one on the same server. The branch starts
+at the release in `external/sshnet/build.ps1` (`$Commit`).
+`external/sshnet/fkshh.patch` is written from it by `external/sshnet/patch.ps1`
+and never edited by hand; the build needs only the patch.
+
+**A change:** in a clone of `sshnet`, on `fkshh`:
+
+1. Commit the change with `git commit --fixup=<the commit it belongs to>`, or
+   as a commit of its own when it has a new purpose. Its message says what it
+   does, what proves it, and when it can go.
+2. Put the new number into `version.json`, a fixup of the last commit, whose
+   message names it too. Then `git rebase -i --autosquash 2026.0.1`.
+3. Here: the same number in `build.ps1` (`$Version`), `Ssh.App.csproj` and
+   PLAN.md, and `external\sshnet\patch.ps1 -From <the clone>`.
+4. When it is merged, tag the branch with the version (`2026.0.1-fkshh.43`) and
+   push both. The branch is rewritten each time, so `git push
+   --force-with-lease`; the tags keep what every version was made of.
+
+**A new release of SSH.NET:** `external\sshnet\patch.ps1 -Try <tag>` says
+beforehand which commits conflict, and `check-updates.ps1` says it at every full
+run for upstream's development branch. Then, in the clone:
+
+```
+git config rerere.enabled true
+git fetch https://github.com/sshnet/SSH.NET.git tag <new>
+git rebase --onto <new> 2026.0.1 fkshh
+```
+
+It stops at each commit that conflicts, and git remembers the answers for the
+next time (`rerere`). The commit says when it can be dropped. Then steps 2 to 4,
+with the new tag's commit in `$Commit` and `<new>-fkshh.1` as the version, and
+the whole suite. The app also reaches SSH.NET internals by reflection
+(`Session.OpenShellWithEnvironment`), which no conflict shows:
+`Shell_advertises_xterm_256color_and_truecolor` must pass.
+
+**Tried on 2026-12-27** on upstream's development branch (`39551916`,
+2026-12-19), not built or tested: 3 of the 13 commits conflict, in
+`ShellStream.cs`, `Session.cs`, `ChannelForwardedTcpip.cs` and
+`ProtocolVersionExchange.cs`, which upstream has moved into `Session.cs`.
+
 ### The SSH.NET patch, change by change
 
-What `external/sshnet/fkshh.patch` changes in SSH.NET, for moving it to a new
-release. Files are under `src/Renci.SshNet/`; **new** marks files that are ours
-alone. "No test" means none was found that would fail without the change: check
-that one by hand. A new patch version adds its row here.
+What each version up to fkshh.42 changed; from then on the commits say it. Files
+are under `src/Renci.SshNet/`; **new** marks files that are ours alone. "No test"
+means none was found that would fail without the change: check that one by hand.
 
 | Version | What it does, and why | Files | Proven by | Drop it when |
 |---|---|---|---|---|
@@ -531,16 +573,6 @@ that one by hand. A new patch version adds its row here.
 | fkshh.39 | in the Diffie-Hellman group exchange a group of another size than asked for (2048 to 8192 bits) is refused before the client's value is sent; when the two sides have nothing in common the exception carries everything the server offered (`SshConnectionException.ServerOffer`); a command may serve the files in place of the `sftp` subsystem, and one that ends or prints text first says so with its own words (`SftpCommandException`) | `KeyExchangeDiffieHellmanGroupExchange`, `Session` (`OnKeyExchangeInitReceived`), `Common/SshConnectionException`, `SubsystemSession`, `SftpClient`, `SshClient`, `Common/SftpCommandException` |
 | fkshh.40 | no change in the code: the package is the same on every machine that packs it | `external/sshnet/build.ps1` |
 | fkshh.42 | fewer waits in a row on a slow line: an OpenSSH server is asked for a folder's names two requests at a time, and no server's close is waited for, so a small folder takes two waits there and not four; `SftpUploadFile.WriteAndCloseAsync` sends a small file's writes, its time and its close together and then takes the answers; a refused time is returned, a refused write or close is thrown | `SftpClient` (`ListDirectoryAsync`, `WriteStreamAsync`), `Sftp/SftpUploadFile` | no test; tried by hand on 2026-12-27 against made-up answers in memory | upstream asks ahead for a folder's names, and has an upload that does not wait before its close |
-
-`version.json` holds the version. The app also reaches SSH.NET internals by
-reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
-`Shell_advertises_xterm_256color_and_truecolor` must pass after an upgrade.
-
-**Tried on 2026-12-22** against upstream's development branch (`39551916`,
-2026-12-19, to be 2026.0.2), applied only, not built or tested: four places
-do not apply, one line each. They are the first line of
-`ChannelForwardedTcpip.cs` (a byte-order mark), a `WaitForKeyExchange` call in
-`Session.cs`, a `Discard` call in `ShellStream.cs`, and `version.json`.
 
 ### The terminal patch's limits
 
@@ -1783,9 +1815,9 @@ forwarding, and keeps what they would need internal.
 `external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.42` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
-[The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A
-change to the patch needs a new version there and in `Ssh.App.csproj`, because
-NuGet caches packages by version. On Windows the Kerberos tokens come from
+[The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change), and
+[Changing SSH.NET](#changing-sshnet) says how it is made. A change needs a new
+version, because NuGet caches packages by version. On Windows the Kerberos tokens come from
 SSPI through `NegotiateAuthentication` (`Kerberos.cs`).
 
 **A head start for the settings.** .NET prepares each JSON type at its first use, which takes far longer than reading

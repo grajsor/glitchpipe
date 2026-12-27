@@ -2,9 +2,10 @@
 # check-updates.ps1 - what has moved since the pins in this repo were chosen.
 #
 # Read-only: it restores the solution (into obj/) and queries the network, and
-# writes nothing else. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
+# writes nothing else but artifacts/sshnet-fork.git. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
 # runtime pack, outdated NuGet packages, a newer stable SSH.NET release than
-# the base in external/sshnet/build.ps1, a newer stable microsoft/terminal
+# the base in external/sshnet/build.ps1, which of our SSH.NET commits conflict
+# with upstream's development branch (not with -Quiet), a newer stable microsoft/terminal
 # release than the one external/terminal is built from, a newer PGO profile for
 # that release's branch than the one it is linked with, a newer release of a
 # package the app ships without naming it (BouncyCastle.Cryptography, through
@@ -222,13 +223,24 @@ try {
     $latest = $stable[-1]
     Note "nuget.org has $latest"
     if ([version]$latest -gt $pinned) {
-        Want "SSH.NET $latest is out: move `$Commit in external\sshnet\build.ps1 to its tag, check fkshh.patch still applies, and bump to $latest-fkshh.1 in the three pins (build.ps1 `$Version, version.json in the patch, Ssh.App.csproj)"
+        Want "SSH.NET $latest is out: external\sshnet\patch.ps1 -Try $latest says what conflicts; the move is in TOOLING.md, 'Changing SSH.NET'"
     } else {
         Ok "$pinned is the latest stable release"
     }
 }
 catch {
     Unknown "could not check SSH.NET: $($_.Exception.Message)"
+}
+if (-not $Quiet) {
+    # What the next release will cost: our commits tried on upstream's development branch.
+    try {
+        $tried = @(& (Join-Path $root 'external\sshnet\patch.ps1') -Try develop)
+        Note $tried[0]
+        if ($tried.Count -eq 1) { Ok 'none of our commits conflicts there' } else { $tried | Select-Object -Skip 1 | ForEach-Object { Note $_ } }
+    }
+    catch {
+        Unknown "could not try our SSH.NET commits on upstream's: $($_.Exception.Message)"
+    }
 }
 
 # --- The terminal control (external/terminal) --------------------------------
