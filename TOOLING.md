@@ -515,6 +515,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.34 | a remote forward's target may be a name: it is looked up at each connection and its addresses are tried until one answers (`HostSocket`), so a name that is not found fails that connection and not the forward, and connections that arrive during a lookup share it; the server is asked for `localhost` by that name; a reply to a global request goes to the request it answers, in the order they were sent, so that two remote forwards which start or stop together do not take each other's; `ForwardedPortRemote.IsRefused` tells the server's refusal from a time-out or a lost connection, and a start whose answer comes after the time limit gives the port back; a forward that did not start no longer reports the connection's end | `ForwardedPortRemote`, `ForwardedPort`, `HostSocket`, `Channels/ChannelForwardedTcpip`, `Channels/IChannelForwardedTcpip`, `Session`, `Messages/Connection/GlobalRequestMessage` | tried by hand on 2026-12-26 against a server on this PC and a real sshd | upstream looks the target up at each connection, and matches its replies to their requests |
 | fkshh.36 | a dynamic forward answers a program whose target is refused with the SOCKS failure, knows SOCKS4a, refuses other commands than CONNECT, and gives on what a target said before the server closed the connection at once; a forwarded connection waits for its target as long as the server tries (a jump tunnel keeps the time limit), and one that is given up before the server has answered is closed when the answer comes; a shell whose server sends more than twice its window ends the connection; a refused session channel says the server's reason; a remote forward that was given up gives its port back after a long key exchange too | `ForwardedPortDynamic`, `ForwardedPortRemote` (`GiveBack`), `Channels/ChannelDirectTcpip`, `Channels/ClientChannel`, `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` | tried by hand on 2026-12-26 against a server on this PC | upstream answers and waits so, and holds a shell to its window |
 | fkshh.37 | a copy on the server that fails says so at once and with its own reason: the files are closed without waiting for the answer, except the target's after a copy that went through; an agent or X11 channel whose local end fails in any way is refused; a program that connects as its forward stops is told that, not of a disposed object; a forwarded connection is closed whatever a callback throws; a Kerberos login ends after 20 answers of the server; the files keep upstream's byte-order marks, so the patch no longer touches their first lines | `SftpClient` (`CopyDataAsync`), `Sftp/SftpUploadFile` (`CopyFromAsync`), `Channels/ChannelStreamForwarding`, `Channels/ChannelDirectTcpip`, `Channels/ForwardedOutput`, `GssapiWithMicAuthenticationMethod` | tried by hand on 2026-12-27 against a server on this PC | upstream has none of these parts without the patch, except the stopped forward |
+| fkshh.38 | the environment variables, agent and X11 forwarding and the shell are asked for together (`ShellStream.RequestShell`), and the answers are taken in the order of the requests; a forwarding's gate opens on its own yes. A request is never sent after the channel's own close, for which OpenSSH ends the whole connection | `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -1754,7 +1755,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.37` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.38` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A
@@ -1765,9 +1766,11 @@ SSPI through `NegotiateAuthentication` (`Kerberos.cs`).
 **Environment variables need SSH.NET's internals.** SSH.NET has no public
 `env` request, and an OpenSSH server only accepts `env` before the shell
 request. `Session.OpenShellWithEnvironment` therefore drives the library's own
-channel through `ShellStream`'s non-public constructor: open, pty, `env`
-(`COLORTERM=truecolor`, then the session's variables), shell. If those
-internals move, it falls back to the public `CreateShellStream`: the shell
+channel through `ShellStream`'s non-public constructor: open, pty, and then
+the patch's `ShellStream.RequestShell`, which sends `env`
+(`COLORTERM=truecolor`, then the session's variables), agent and X11
+forwarding and the shell request together and reads the answers in their
+order. If those internals move, it falls back to the public `CreateShellStream`: the shell
 still opens, but without the variables, without agent and X11 forwarding, and
 without the paced window that lets a slow terminal slow the server.
 

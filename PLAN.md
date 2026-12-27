@@ -311,7 +311,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.37`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.38`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -582,7 +582,7 @@ them shown. Empty or `default` means Settings' value (5).
 |---|---|
 | keepalive | seconds between keepalives, 0 off, up to 3600; default 30; three unanswered are a loss (3.7) |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
-| environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
+| environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides. Once the server has given the terminal, they, agent and X11 forwarding and the shell are asked for together and the answers read afterwards, so on a slow line they cost one round trip in all |
 | commands after login | up to 10 lines of 200 characters, typed into the shell in order, each with Enter, the first 200 ms after its first output (or after 2 s), the others 200 ms apart; again for every new shell of the session |
 | forwards | section 3.5 |
 | proxy | section 3.8 |

@@ -3935,7 +3935,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// nor a ShellStream overload that takes environment variables, and an
     /// OpenSSH server only accepts <c>env</c> while the session is still in the
     /// larval state (before the shell request). This drives ShellStream's own
-    /// channel through the pinned internals: open, pty, env, shell.
+    /// channel through the pinned internals: open and pty; the rest goes together (<c>RequestShell</c>, fkshh).
     /// </summary>
     private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes, Action<ShellStream> made)
     {
@@ -3998,24 +3998,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             {
                 return NoShell();
             }
-
-            object? environment = InvokeChannel(
-                channelType,
-                channel,
-                "SendEnvironmentVariableRequest",
-                "COLORTERM",
-                "truecolor");
-            ColorTermAdvertised = environment is true;
-            var refused = new List<string>();
-            foreach ((string name, string value) in _options.Environment)
-            {
-                if (InvokeChannel(channelType, channel, "SendEnvironmentVariableRequest", name, value) is not true)
-                {
-                    refused.Add(name);
-                }
-            }
-
-            RefusedEnvironment = refused;
 
             // Agent forwarding (PLAN.md 3.10): the server's agent channels get
             // fresh connections to the local agent's pipe; asked before the shell.
@@ -4090,13 +4072,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
                 // Switched off since the login began: not asked for, but a Duplicate may ask later (PLAN.md 3.10).
                 AgentForwardingAsked = MayForwardAgent();
-                AgentForwarded = AgentForwardingAsked &&
-                    (InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true || _shared is { ForwardsAgent: true });
             }
 
             // X11 forwarding (PLAN.md 3.11): a one-time cookie for this
             // connection; each x11 channel must present it (X11GateStream).
             X11Forwarded = false;
+            byte[]? x11Cookie = null;
             if (_options.X11 is { } display)
             {
                 byte[] cookie = _x11Cookie ??= X11GateStream.NewCookie();
@@ -4114,13 +4095,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     _x11Answered = true;
                 }
 
-                X11Forwarded = InvokeChannel(
-                    channelType, channel, "SendX11ForwardingRequest", false, "MIT-MAGIC-COOKIE-1", X11GateStream.Hex(cookie), (uint)display.Screen) is true;
+                x11Cookie = X11GateStream.Hex(cookie);
             }
 
-            bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
+            // One round trip for all of them (PLAN.md 3.4), and only now: a server that gives no terminal is asked for none.
+            KeyValuePair<string, string>[] environment = [new("COLORTERM", "truecolor"), .. _options.Environment];
+            var accepted = shell.RequestShell(environment, AgentForwardingAsked, x11Cookie, (uint)(_options.X11?.Screen ?? 0));
             _shellStartedAt = Stopwatch.GetTimestamp();
-            return started ? shell : NoShell();
+            ColorTermAdvertised = accepted.Environment[0];
+            RefusedEnvironment = [.. environment.Where((_, i) => i > 0 && !accepted.Environment[i]).Select(pair => pair.Key)];
+            AgentForwarded = AgentForwardingAsked && (accepted.Agent || _shared is { ForwardsAgent: true });
+            X11Forwarded = accepted.X11;
+            return accepted.Shell ? shell : NoShell();
         }
         catch when (!shell.CanWrite && client.EndedWith is null && IsLive(client))
         {

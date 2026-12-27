@@ -354,7 +354,7 @@ index 0000000..bed00fc
 +    }
 +}
 diff --git a/src/Renci.SshNet/Channels/Channel.cs b/src/Renci.SshNet/Channels/Channel.cs
-index 36fc69f..c10d300 100644
+index 36fc69f..a842a87 100644
 --- a/src/Renci.SshNet/Channels/Channel.cs
 +++ b/src/Renci.SshNet/Channels/Channel.cs
 @@ -7,6 +7,7 @@
@@ -449,7 +449,23 @@ index 36fc69f..c10d300 100644
              // Signal that SSH_MSG_CHANNEL_CLOSE message was received from server.
              // We need to signal this before invoking Close() as it may very well
              // be blocked waiting for this signal.
-@@ -510,6 +546,57 @@ public void SendEof()
+@@ -489,7 +525,14 @@ protected void SendMessage(Message message)
+                 return;
+             }
+ 
+-            _session.SendMessage(message);
++            // Never after our close, as with the data: OpenSSH ends the whole connection for it.
++            lock (_closeSendLock)
++            {
++                if (!_closeMessageSent)
++                {
++                    _session.SendMessage(message);
++                }
++            }
+         }
+ 
+         /// <summary>
+@@ -510,6 +553,57 @@ public void SendEof()
              }
          }
  
@@ -507,7 +523,7 @@ index 36fc69f..c10d300 100644
          /// <summary>
          /// Waits for the handle to be signaled or for an error to occurs.
          /// </summary>
-@@ -524,6 +611,9 @@ protected void WaitOnHandle(WaitHandle waitHandle)
+@@ -524,6 +618,9 @@ protected void WaitOnHandle(WaitHandle waitHandle)
          /// </summary>
          protected virtual void Close()
          {
@@ -517,7 +533,7 @@ index 36fc69f..c10d300 100644
              /*
               * Synchronize sending SSH_MSG_CHANNEL_EOF and SSH_MSG_CHANNEL_CLOSE to ensure that these messages
               * are sent in that other; when both the client and the server attempt to close the channel at the
-@@ -551,10 +641,13 @@ protected virtual void Close()
+@@ -551,10 +648,13 @@ protected virtual void Close()
                  // and the channel is open and the session is connected
                  if (!_closeMessageSent && IsOpen && IsConnected)
                  {
@@ -533,7 +549,7 @@ index 36fc69f..c10d300 100644
                          // only wait for the channel to be closed by the server if we didn't send a
                          // SSH_MSG_CHANNEL_CLOSE as response to a SSH_MSG_CHANNEL_CLOSE sent by the
                          // server
-@@ -572,6 +665,9 @@ protected virtual void Close()
+@@ -572,6 +672,9 @@ protected virtual void Close()
                      // this also ensures don't raise the Closed event more than once
                      IsOpen = false;
  
@@ -543,7 +559,7 @@ index 36fc69f..c10d300 100644
                      if (_closeMessageReceived)
                      {
                          // raise event signaling that both ends of the channel have been closed
-@@ -652,6 +748,11 @@ private void OnChannelData(object sender, MessageEventArgs<ChannelDataMessage> e
+@@ -652,6 +755,11 @@ private void OnChannelData(object sender, MessageEventArgs<ChannelDataMessage> e
                  {
                      OnData(new ArraySegment<byte>(e.Message.Data, e.Message.Offset, e.Message.Size));
                  }
@@ -555,7 +571,7 @@ index 36fc69f..c10d300 100644
                  catch (Exception ex)
                  {
                      OnChannelException(ex);
-@@ -769,6 +870,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
+@@ -769,6 +877,19 @@ private void OnChannelFailure(object sender, MessageEventArgs<ChannelFailureMess
  
          private void AdjustDataWindow(int count)
          {
@@ -575,7 +591,7 @@ index 36fc69f..c10d300 100644
              LocalWindowSize -= (uint)count;
  
              // Adjust window if window size is too low
-@@ -779,6 +893,82 @@ private void AdjustDataWindow(int count)
+@@ -779,6 +900,82 @@ private void AdjustDataWindow(int count)
              }
          }
  
@@ -658,7 +674,7 @@ index 36fc69f..c10d300 100644
          /// <summary>
          /// Determines the length of data that currently can be sent in a single message.
          /// </summary>
-@@ -792,13 +982,16 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+@@ -792,13 +989,16 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
  
              do
              {
@@ -676,7 +692,7 @@ index 36fc69f..c10d300 100644
                      }
                      else
                      {
-@@ -808,8 +1001,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
+@@ -808,8 +1008,23 @@ private int GetDataLengthThatCanBeSentInMessage(int messageLength)
                      }
                  }
  
@@ -702,7 +718,7 @@ index 36fc69f..c10d300 100644
              }
              while (true);
          }
-@@ -868,6 +1076,9 @@ protected virtual void Dispose(bool disposing)
+@@ -868,6 +1083,9 @@ protected virtual void Dispose(bool disposing)
                  var channelServerWindowAdjustWaitHandle = _channelServerWindowAdjustWaitHandle;
                  if (channelServerWindowAdjustWaitHandle is not null)
                  {
@@ -1419,7 +1435,7 @@ index 1f536ff..eeb1c50 100644
          }
      }
 diff --git a/src/Renci.SshNet/Channels/ChannelSession.cs b/src/Renci.SshNet/Channels/ChannelSession.cs
-index 47442d7..39949c8 100644
+index 47442d7..f2a1ccc 100644
 --- a/src/Renci.SshNet/Channels/ChannelSession.cs
 +++ b/src/Renci.SshNet/Channels/ChannelSession.cs
 @@ -1,6 +1,5 @@
@@ -1429,7 +1445,14 @@ index 47442d7..39949c8 100644
  using System.Threading;
  
  using Renci.SshNet.Common;
-@@ -18,6 +17,9 @@ internal sealed class ChannelSession : ClientChannel, IChannelSession
+@@ -13,11 +12,16 @@ namespace Renci.SshNet.Channels
+     /// </summary>
+     internal sealed class ChannelSession : ClientChannel, IChannelSession
+     {
++        private readonly Lock _togetherLock = new Lock();
++
+         /// <summary>
+         /// Counts failed channel open attempts.
          /// </summary>
          private int _failedOpenAttempts;
  
@@ -1439,18 +1462,21 @@ index 47442d7..39949c8 100644
          /// <summary>
          /// Holds a value indicating whether the session semaphore has been obtained by the current
          /// channel.
-@@ -37,6 +39,10 @@ internal sealed class ChannelSession : ClientChannel, IChannelSession
+@@ -37,6 +41,13 @@ internal sealed class ChannelSession : ClientChannel, IChannelSession
  
          private bool _channelRequestSuccess;
  
-+        // The gate a forwarding request will open when its success reply is
-+        // handled; cleared by OnSuccess/OnFailure or when the send throws.
-+        private string _pendingForwardingGate;
++        // Requests sent together: their answers come in the order of the requests (RFC 4254, section 4).
++        // The array is there while they are waited for; what is not answered yet stands as refused.
++        private RequestInfo[] _together;
++        private bool[] _togetherAccepted;
++        private int _togetherAnswered;
++        private bool _closedByServer;
 +
          /// <summary>
          /// Initializes a new instance of the <see cref="ChannelSession"/> class.
          /// </summary>
-@@ -83,7 +89,7 @@ public void Open()
+@@ -83,7 +94,7 @@ public void Open()
  
              if (!IsOpen)
              {
@@ -1459,7 +1485,7 @@ index 47442d7..39949c8 100644
              }
          }
  
-@@ -109,6 +115,7 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
+@@ -109,6 +120,7 @@ protected override void OnOpenConfirmation(uint remoteChannelNumber, uint initia
          protected override void OnOpenFailure(uint reasonCode, string description, string language)
          {
              _failedOpenAttempts++;
@@ -1467,7 +1493,7 @@ index 47442d7..39949c8 100644
              ReleaseSemaphore();
              _ = _channelOpenResponseWaitHandle.Set();
          }
-@@ -119,6 +126,21 @@ protected override void Close()
+@@ -119,6 +131,26 @@ protected override void Close()
              ReleaseSemaphore();
          }
  
@@ -1476,6 +1502,11 @@ index 47442d7..39949c8 100644
 +        /// </summary>
 +        protected override void OnClose()
 +        {
++            lock (_togetherLock)
++            {
++                _closedByServer = true;
++            }
++
 +            // fkshh.31: closing is an answer too: a request that still waits for one is refused now, not after the timeout.
 +            if (_channelRequestResponse is { } response && !response.WaitOne(0))
 +            {
@@ -1489,78 +1520,103 @@ index 47442d7..39949c8 100644
          /// <summary>
          /// Sends the pseudo terminal request.
          /// </summary>
-@@ -139,6 +161,28 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
+@@ -187,6 +219,83 @@ public bool SendShellRequest()
              return _channelRequestSuccess;
          }
  
 +        /// <summary>
-+        /// Sends the "auth-agent-req@openssh.com" request: forward the client's SSH agent to this session.
++        /// Sends the requests one behind the other without waiting in between, as OpenSSH's client does, and then
++        /// waits for their answers: one round trip for them all.
 +        /// </summary>
++        /// <param name="requests">The requests, each of which wants a reply.</param>
 +        /// <returns>
-+        /// <see langword="true"/> if the server accepted it; otherwise <see langword="false"/>.
++        /// For each request whether the server accepted it. Those it has not answered when it closes the channel are refused.
 +        /// </returns>
-+        public bool SendAgentForwardingRequest()
++        /// <remarks>The time limit runs from the last answer, so it is waited out once, whatever the number of requests.</remarks>
++        public bool[] SendTogether(params RequestInfo[] requests)
 +        {
-+            _pendingForwardingGate = Messages.Connection.AgentChannelOpenInfo.Name;
++            var accepted = new bool[requests.Length];
++            lock (_togetherLock)
++            {
++                _together = requests;
++                _togetherAccepted = accepted;
++                _togetherAnswered = 0;
++            }
++
 +            try
 +            {
-+                _ = _channelRequestResponse.Reset();
-+                SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new AgentForwardingRequestInfo()));
-+                WaitOnHandle(_channelRequestResponse);
-+                return _channelRequestSuccess;
++                foreach (var request in requests)
++                {
++                    SendMessage(new ChannelRequestMessage(RemoteChannelNumber, request));
++                }
++
++                while (true)
++                {
++                    lock (_togetherLock)
++                    {
++                        if (_closedByServer || _togetherAnswered == requests.Length)
++                        {
++                            return accepted;
++                        }
++
++                        _ = _channelRequestResponse.Reset();
++                    }
++
++                    WaitOnHandle(_channelRequestResponse);
++                }
 +            }
 +            finally
 +            {
-+                _pendingForwardingGate = null;
++                lock (_togetherLock)
++                {
++                    _together = null;
++                }
++            }
++        }
++
++        /// <summary>
++        /// Takes an answer for the oldest unanswered one of the requests that were sent together. A forwarding's gate
++        /// opens here, on the receive path, before any later channel-open message is handled.
++        /// </summary>
++        private void AnswerTogether(bool accepted)
++        {
++            lock (_togetherLock)
++            {
++                if (_together is null || _togetherAnswered == _together.Length)
++                {
++                    return;
++                }
++
++                var request = _together[_togetherAnswered];
++                if (accepted && request is AgentForwardingRequestInfo)
++                {
++                    ForwardingGates.Open(Session, Messages.Connection.AgentChannelOpenInfo.Name);
++                }
++                else if (accepted && request is X11ForwardingRequestInfo)
++                {
++                    ForwardingGates.Open(Session, Messages.Connection.X11ChannelOpenInfo.Name);
++                }
++
++                _togetherAccepted[_togetherAnswered++] = accepted;
 +            }
 +        }
 +
          /// <summary>
-         /// Sends the X11 forwarding request.
+         /// Sends the exec request.
          /// </summary>
-@@ -151,10 +195,18 @@ public bool SendPseudoTerminalRequest(string environmentVariable, uint columns,
-         /// </returns>
-         public bool SendX11ForwardingRequest(bool isSingleConnection, string protocol, byte[] cookie, uint screenNumber)
-         {
--            _ = _channelRequestResponse.Reset();
--            SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new X11ForwardingRequestInfo(isSingleConnection, protocol, cookie, screenNumber)));
--            WaitOnHandle(_channelRequestResponse);
--            return _channelRequestSuccess;
-+            _pendingForwardingGate = Messages.Connection.X11ChannelOpenInfo.Name;
-+            try
-+            {
-+                _ = _channelRequestResponse.Reset();
-+                SendMessage(new ChannelRequestMessage(RemoteChannelNumber, new X11ForwardingRequestInfo(isSingleConnection, protocol, cookie, screenNumber)));
-+                WaitOnHandle(_channelRequestResponse);
-+                return _channelRequestSuccess;
-+            }
-+            finally
-+            {
-+                _pendingForwardingGate = null;
-+            }
-         }
- 
-         /// <summary>
-@@ -301,6 +353,14 @@ protected override void OnSuccess()
+@@ -301,6 +410,7 @@ protected override void OnSuccess()
          {
              base.OnSuccess();
  
-+            // Open on the receive path, before the waiting caller is released
-+            // and before any later channel-open message is handled.
-+            if (_pendingForwardingGate is { } gateName)
-+            {
-+                ForwardingGates.Open(Session, gateName);
-+                _pendingForwardingGate = null;
-+            }
-+
++            AnswerTogether(accepted: true);
              _channelRequestSuccess = true;
              _ = _channelRequestResponse?.Set();
          }
-@@ -312,6 +372,7 @@ protected override void OnFailure()
+@@ -312,6 +422,7 @@ protected override void OnFailure()
          {
              base.OnFailure();
  
-+            _pendingForwardingGate = null;
++            AnswerTogether(accepted: false);
              _channelRequestSuccess = false;
              _ = _channelRequestResponse?.Set();
          }
@@ -7011,18 +7067,19 @@ index 947139f..417089e 100644
  #pragma warning restore CA1849 // Call async methods when in an async method
  
 diff --git a/src/Renci.SshNet/ShellStream.cs b/src/Renci.SshNet/ShellStream.cs
-index 2c7c52b..ba1cbae 100644
+index 2c7c52b..e60768e 100644
 --- a/src/Renci.SshNet/ShellStream.cs
 +++ b/src/Renci.SshNet/ShellStream.cs
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,8 @@
  using Renci.SshNet.Abstractions;
  using Renci.SshNet.Channels;
  using Renci.SshNet.Common;
++using Renci.SshNet.Messages.Connection;
 +using Renci.SshNet.Messages.Transport;
  
  namespace Renci.SshNet
  {
-@@ -170,6 +171,45 @@ private ShellStream(ISession session, int bufferSize, bool noTerminal)
+@@ -170,6 +172,85 @@ private ShellStream(ISession session, int bufferSize, bool noTerminal)
              _noTerminal = noTerminal;
          }
  
@@ -7051,6 +7108,46 @@ index 2c7c52b..ba1cbae 100644
 +        }
 +
 +        /// <summary>
++        /// Asks for the environment variables, the forwardings and the shell together (fkshh), so that they
++        /// cost one round trip and not one each. Call once, after the server gave the pseudo-terminal.
++        /// </summary>
++        /// <param name="environment">The variables, sent in this order.</param>
++        /// <param name="forwardAgent">Whether to ask for agent forwarding.</param>
++        /// <param name="x11Cookie">The MIT-MAGIC-COOKIE-1 in hexadecimal digits, or <see langword="null"/> to ask for no X11 forwarding.</param>
++        /// <param name="x11Screen">The X11 screen's number.</param>
++        /// <returns>What the server accepted; <c>Environment</c> has one value for each variable.</returns>
++        /// <exception cref="InvalidOperationException">This shell's channel does not support it.</exception>
++        public (bool Shell, bool[] Environment, bool Agent, bool X11) RequestShell(IReadOnlyCollection<KeyValuePair<string, string>> environment, bool forwardAgent, byte[]? x11Cookie, uint x11Screen)
++        {
++            if (_channel is not ChannelSession channel)
++            {
++                throw new InvalidOperationException("This shell's channel cannot send its requests together.");
++            }
++
++            var requests = new List<RequestInfo>();
++            foreach (var variable in environment)
++            {
++                requests.Add(new EnvironmentVariableRequestInfo(variable.Key, variable.Value));
++            }
++
++            if (forwardAgent)
++            {
++                requests.Add(new AgentForwardingRequestInfo());
++            }
++
++            if (x11Cookie is not null)
++            {
++                requests.Add(new X11ForwardingRequestInfo(isSingleConnection: false, "MIT-MAGIC-COOKIE-1", x11Cookie, x11Screen));
++            }
++
++            requests.Add(new ShellRequestInfo());
++
++            var accepted = channel.SendTogether([.. requests]);
++            var count = environment.Count;
++            return (accepted[^1], accepted[..count], forwardAgent && accepted[count], x11Cookie is not null && accepted[^2]);
++        }
++
++        /// <summary>
 +        /// Drops <paramref name="count"/> bytes from the read buffer and tells the
 +        /// channel the reader has taken them, which reopens a paced window.
 +        /// </summary>
@@ -7068,7 +7165,7 @@ index 2c7c52b..ba1cbae 100644
          /// <summary>
          /// Gets a value indicating whether the current stream supports reading.
          /// </summary>
-@@ -401,7 +441,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
+@@ -401,7 +482,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
  
                          var returnText = GetString(readLength);
  
@@ -7077,7 +7174,7 @@ index 2c7c52b..ba1cbae 100644
  
                          return returnText;
                      }
-@@ -494,7 +534,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
+@@ -494,7 +575,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
                          {
                              var returnText = bufferText.Substring(0, match.Index + match.Length);
  #endif
@@ -7086,7 +7183,7 @@ index 2c7c52b..ba1cbae 100644
  
                              expectAction.Action(returnText);
  
-@@ -670,7 +710,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -670,7 +751,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              // If there is \n before the \r, then return up to the \n
                              var returnText = GetString(indexOfLf);
  
@@ -7095,7 +7192,7 @@ index 2c7c52b..ba1cbae 100644
  
                              return returnText;
                          }
-@@ -679,7 +719,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -679,7 +760,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              // If we have \r\n, then consume both
                              var returnText = GetString(indexOfCr);
  
@@ -7104,7 +7201,7 @@ index 2c7c52b..ba1cbae 100644
  
                              return returnText;
                          }
-@@ -688,7 +728,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -688,7 +769,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              // Return up to the \r
                              var returnText = GetString(indexOfCr);
  
@@ -7113,7 +7210,7 @@ index 2c7c52b..ba1cbae 100644
  
                              return returnText;
                          }
-@@ -702,7 +742,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -702,7 +783,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                          {
                              var returnText = GetString(indexOfLf);
  
@@ -7122,7 +7219,7 @@ index 2c7c52b..ba1cbae 100644
  
                              return returnText;
                          }
-@@ -714,7 +754,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -714,7 +795,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              ? null
                              : GetString(_readBuffer.ActiveLength);
  
@@ -7131,7 +7228,7 @@ index 2c7c52b..ba1cbae 100644
  
                          return lastLine;
                      }
-@@ -764,7 +804,7 @@ public string Read()
+@@ -764,7 +845,7 @@ public string Read()
              {
                  var text = GetString(_readBuffer.ActiveLength);
  
@@ -7140,7 +7237,7 @@ index 2c7c52b..ba1cbae 100644
  
                  return text;
              }
-@@ -799,7 +839,7 @@ private int Read(Span<byte> buffer)
+@@ -799,7 +880,7 @@ private int Read(Span<byte> buffer)
  
                  _readBuffer.ActiveReadOnlySpan.Slice(0, bytesRead).CopyTo(buffer);
  
@@ -7149,7 +7246,7 @@ index 2c7c52b..ba1cbae 100644
  
                  return bytesRead;
              }
-@@ -983,11 +1023,14 @@ protected override void Dispose(bool disposing)
+@@ -983,11 +1064,14 @@ protected override void Dispose(bool disposing)
                  // But we do own _channel
                  _channel.DataReceived -= Channel_DataReceived;
                  _channel.Closed -= Channel_Closed;
@@ -7165,7 +7262,7 @@ index 2c7c52b..ba1cbae 100644
              base.Dispose(disposing);
          }
  
-@@ -1016,6 +1059,17 @@ private void Channel_DataReceived(object? sender, ChannelDataEventArgs e)
+@@ -1016,6 +1100,17 @@ private void Channel_DataReceived(object? sender, ChannelDataEventArgs e)
          {
              lock (_sync)
              {
@@ -7498,14 +7595,14 @@ index 3185cf5..01eaefa 100644
                      throw new SshOperationTimeoutException("Operation has timed out.");
                  default:
 diff --git a/version.json b/version.json
-index 47fd8a1..3dd47c7 100644
+index 47fd8a1..047a175 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.37",
++  "version": "2026.0.1-fkshh.38",
    "assemblyVersion": {
      "precision": "revision"
    },
