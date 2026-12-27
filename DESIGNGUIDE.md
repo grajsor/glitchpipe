@@ -704,7 +704,8 @@ in a menu the letter picks the item, in a dialog Alt and the letter press the bu
   6).
 - Don't use colour alone to distinguish a state.
 - Don't put a literal width or left margin in a view where a class gives it.
-- Don't open a system dialog at all: every question is in the app.
+- Don't ask a question or show a message in a system dialog: both are in the
+  app. File pickers stay the platform's (rule 10).
 - Don't show a password or passphrase in a list, a table or a message.
 - Don't use a content surface's own palette (a terminal's black and ANSI
   colours) or a second accent outside that surface.

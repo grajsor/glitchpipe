@@ -850,9 +850,9 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
 
 /// <summary>
 /// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Version 4
-/// keeps a <c>folders</c> list of its own, so empty folders persist. Versions
-/// 1 to 4 are read and upgraded on the first save, keeping one
+/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. Since
+/// version 4 it keeps a <c>folders</c> list of its own, so empty folders persist. Older
+/// versions are read and upgraded on the first save, keeping one
 /// <c>sessions.v&lt;n&gt;.json</c> backup.
 /// </summary>
 public sealed class SavedSessionStore
@@ -1483,6 +1483,11 @@ public sealed class SavedSessionStore
         if (sessions.Count > MaxSessions)
         {
             throw new InvalidOperationException($"at most {MaxSessions.ToString("N0", CultureInfo.InvariantCulture)} saved sessions are supported");
+        }
+
+        if (_loaded is null)
+        {
+            _ = Load(); // a store that has not read the file yet cannot know that it does not load
         }
 
         if (_loadError is not null && (File.Exists(FilePath) || IsGone()))

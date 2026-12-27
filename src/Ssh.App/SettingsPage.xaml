@@ -568,6 +568,11 @@
                                     </DockPanel>
                                     <TextBlock Style="{StaticResource FieldNote}"
                                                Text="words split by spaces, whole words, case ignored; /…/ is a regex, coloured within a tenth of a second while output streams" />
+                                    <TextBlock x:Name="HighlightWarning"
+                                               Style="{StaticResource FieldWarning}"
+                                               Visibility="Collapsed"
+                                               automation:AutomationProperties.AutomationId="HighlightWarning"
+                                               automation:AutomationProperties.LiveSetting="Polite" />
                                     <Border x:Name="HighlightPreview"
                                             Margin="144,4,0,4"
                                             Width="{StaticResource SectionValueWidth}"

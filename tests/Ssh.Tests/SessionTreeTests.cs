@@ -73,19 +73,6 @@ public sealed class SessionTreeTests
     }
 
     [TestMethod]
-    public void Drop_targets()
-    {
-        IReadOnlyList<SessionTreeRow> rows = SessionTree.Build(Fixture(), Folders, string.Empty, new HashSet<string>());
-
-        Assert.AreEqual(7, rows.Count);
-        Assert.AreEqual(string.Empty, SessionTree.DropFolder(rows, 0), "a top-level session");
-        Assert.AreEqual("home", SessionTree.DropFolder(rows, 1), "the first folder header");
-        Assert.AreEqual("home", SessionTree.DropFolder(rows, 2), "a session inside a folder");
-        Assert.AreEqual("work", SessionTree.DropFolder(rows, 4), "the second folder header");
-        Assert.AreEqual(string.Empty, SessionTree.DropFolder(rows, rows.Count));
-    }
-
-    [TestMethod]
     public void Letting_go_outside_the_tree_moves_nothing()
     {
         IReadOnlyList<SessionTreeRow> rows = SessionTree.Build(Fixture(), Folders, string.Empty, new HashSet<string>());

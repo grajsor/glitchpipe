@@ -347,6 +347,20 @@ internal static class LocalCopy
     }
 
     /// <summary>
+    /// Whether a file made in the folder is at once where the drive keeps its files: so on Windows' own disks and shares.
+    /// Others (rclone, SSHFS, WebDAV) may keep it back, and name themselves as their kind of drive;
+    /// Windows' own WebDAV drives say "FAT", so an old FAT16 disk is not believed either.
+    /// </summary>
+    public static bool ShowsAtOnce(string folder)
+    {
+        using SafeFileHandle handle = CreateFileW(Extended(folder), 0, FileShareReadWriteDelete, IntPtr.Zero, OpenExisting, CreateFileFlagBackupSemantics, IntPtr.Zero);
+        char[] kind = new char[64];
+        return !handle.IsInvalid &&
+            GetVolumeInformationByHandleW(handle, null, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, kind, (uint)kind.Length) &&
+            new string(kind).TrimEnd('\0') is "NTFS" or "ReFS" or "exFAT" or "FAT32";
+    }
+
+    /// <summary>
     /// A file's name as its folder has it: Windows also finds it in another case, or by its short name. Of a link, the
     /// name that was asked for: the other way leads to the file behind it.
     /// </summary>
@@ -526,6 +540,18 @@ internal static class LocalCopy
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out BasicInfo found, int size);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeInformationByHandleW(
+        SafeFileHandle file,
+        [Out] char[]? volume,
+        uint volumeCapacity,
+        IntPtr serialNumber,
+        IntPtr longestName,
+        IntPtr flags,
+        [Out] char[] kind,
+        uint kindCapacity);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandleW(

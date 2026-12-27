@@ -1,6 +1,10 @@
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+// One test at a time: many set variables of this process (SSH_CREDENTIAL_PREFIX above all), and beside another test a password could
+// go under the user's own names in Credential Manager.
+[assembly: DoNotParallelize]
+
 namespace Ssh.Tests;
 
 [TestClass]
@@ -19,6 +23,14 @@ public static class TestSetup
         // No test asks the user's own SSH agent for its keys: one that needs an agent names its own (TestAgent) and puts this back.
         Environment.SetEnvironmentVariable("SSH_AUTH_SOCK", $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}");
         Leftovers.Sweep();
+    }
+
+    /// <summary>Here and not in each class: every test that starts an app passes here.</summary>
+    [GlobalTestInitialize]
+    public static void NameTest(TestContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        AppDriver.CurrentTest = context.TestName;
     }
 
     /// <summary>

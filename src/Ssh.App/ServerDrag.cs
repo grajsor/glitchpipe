@@ -278,14 +278,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 _channel = null;
             }
 
-            try
-            {
-                channel?.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or SshConnectionException or ObjectDisposedException or IOException)
-            {
-                // A dead channel is already gone.
-            }
+            RemoteFiles.LetGo(channel);
         });
 
         Ended?.Invoke();
@@ -431,9 +424,16 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                     return;
                 }
 
-                if (await _files.ResolveLinkAsync(folderPath + "/" + entry.Name, entry, problem => Skip(problem), Channel()).ConfigureAwait(false) is { } link)
+                try
                 {
-                    AddFile(link.Entry, link.Path);
+                    if (await _files.ResolveLinkAsync(_files.Join(folderPath, entry.Name), entry, problem => Skip(problem), Channel()).ConfigureAwait(false) is { } link)
+                    {
+                        AddFile(link.Entry, link.Path);
+                    }
+                }
+                catch (SftpException) when (_files.HasConnection)
+                {
+                    Skip(name, "cannot be read");
                 }
 
                 return;
@@ -447,13 +447,9 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 {
                     children = await _files.ListAsync(childPath, Channel(), CancellationToken.None).ConfigureAwait(false);
                 }
-                catch (SftpPermissionDeniedException)
+                catch (Exception ex) when (ex is SftpException or IOException && _files.HasConnection)
                 {
-                    Skip(name, "cannot be read");
-                    return;
-                }
-                catch (SftpPathNotFoundException)
-                {
+                    // Whatever the server says of one folder, the others go on. An IOException is one with too many names.
                     Skip(name, "cannot be read");
                     return;
                 }

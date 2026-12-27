@@ -55,8 +55,8 @@
     <!-- ===================== 4 typography ===================== -->
     <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
     <!-- The tab pills' title font (PLAN.md 5: tabFont, tabFontWidth); AppSettings.ApplyTabFont replaces both. -->
-    <FontFamily x:Key="TabFont">Bahnschrift, Segoe UI</FontFamily>
-    <FontStretch x:Key="TabFontStretch">Condensed</FontStretch>
+    <FontFamily x:Key="TabFont">Segoe UI</FontFamily>
+    <FontStretch x:Key="TabFontStretch">Normal</FontStretch>
 
     <Style x:Key="Status" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{DynamicResource Mono}" />

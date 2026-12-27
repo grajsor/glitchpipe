@@ -137,7 +137,7 @@ else {
     $start = [Array]::FindLastIndex([string[]]$text, [Predicate[string]] { param($l) $l -match '^phase timings:' })
     if ($start -ge 0) {
         Add '::group::phases'
-        $text[$start..($text.Count - 1)] | ForEach-Object { Add $_ }
+        $text[$start..($text.Count - 1)] | ForEach-Object { Add "  $_" }
         Add '::endgroup::'
     }
 }

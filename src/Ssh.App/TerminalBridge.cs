@@ -111,8 +111,7 @@ public sealed class VtModes
     /// Whether the last cursor style seen since <see cref="ClearCursorToDefault"/>
     /// was DECSCUSR 0 (<c>ESC [ 0 q</c>) or a full reset (<c>ESC c</c>, which
     /// makes the control's cursor blink): a program reset the cursor to the
-    /// terminal's default. <see cref="ClearCursorToDefault"/> starts the check
-    /// for a chunk.
+    /// terminal's default, and the settings' cursor is still to be shown.
     /// </summary>
     public bool CursorToDefault { get; private set; }
 
@@ -122,7 +121,7 @@ public sealed class VtModes
     /// <summary>Between sequences: text the app adds here cannot split one.</summary>
     public bool InGround => _state == State.Ground;
 
-    /// <summary>Starts a new output chunk's cursor-reset check.</summary>
+    /// <summary>The settings' cursor was shown: the reset is answered.</summary>
     public void ClearCursorToDefault() => CursorToDefault = false;
 
     public void Feed(string text)
@@ -838,9 +837,6 @@ public sealed class TerminalBridge : ITerminalConnection
     /// <summary>The output that arrives before a wanted log is open; nothing is added past <see cref="LogPendingCap"/> characters.</summary>
     private StringBuilder? _logPending;
 
-    /// <summary>A cursor reset that came while a sequence was open; sent once it is closed.</summary>
-    private bool _cursorPending;
-
     private const int LogPendingCap = 2 * 1024 * 1024;
 
     /// <summary>
@@ -937,7 +933,6 @@ public sealed class TerminalBridge : ITerminalConnection
 
             Modes.ResetPrintedOnNormalScreen();
             Modes.ResetRang();
-            Modes.ClearCursorToDefault();
             if (text.Length > 0)
             {
                 ShowCore(text);
@@ -952,14 +947,12 @@ public sealed class TerminalBridge : ITerminalConnection
             }
 
             // Only between sequences: a read that ends inside one waits for
-            // the read that ends it (review F104).
-            if ((Modes.CursorToDefault || _cursorPending) && SettingsCursor is { } cursor)
+            // the read that ends it (review F104), unless the program chooses
+            // its own cursor there.
+            if (Modes.CursorToDefault && Modes.InGround && SettingsCursor is { } cursor)
             {
-                _cursorPending = !Modes.InGround;
-                if (!_cursorPending)
-                {
-                    ShowCore(cursor);
-                }
+                ShowCore(cursor);
+                Modes.ClearCursorToDefault();
             }
 
             rang = Modes.Rang;

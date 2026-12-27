@@ -1026,7 +1026,7 @@ public sealed partial class LiveTests
                     var asked = new List<string>();
                     using var edits = new ServerEdits(() => Task.FromResult((files, queue)), "fixture")
                     {
-                        Ask = question =>
+                        Ask = (question, _) =>
                         {
                             asked.Add(question);
                             return Task.FromResult(false);
@@ -3437,12 +3437,33 @@ public sealed partial class LiveTests
 
     private static string Sha(string path) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 
-    /// <summary>Runs one command on the fixture as <c>sshtest</c>, through a client of its own.</summary>
+    private static readonly Lock RemoteGate = new();
+    private static SshClient? s_remote;
+
+    /// <summary>The one connection all <see cref="RemoteRun"/> commands share: a login for each was some 230 a run.</summary>
+    private static SshClient RemoteClient()
+    {
+        lock (RemoteGate)
+        {
+            if (s_remote is not { IsConnected: true })
+            {
+                s_remote?.Dispose();
+                using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
+                s_remote = new SshClient(TestHost, ModernPort, PasswordUser, key);
+                s_remote.Connect();
+            }
+
+            return s_remote;
+        }
+    }
+
+    [ClassCleanup]
+    public static void CloseRemote() => s_remote?.Dispose();
+
+    /// <summary>Runs one command on the fixture as <c>sshtest</c>, beside the connections under test.</summary>
     private static string RemoteRun(string command, bool mayFail = false)
     {
-        using var key = new PrivateKeyFile(KeyPath("client_ed25519"));
-        using var client = new SshClient(TestHost, ModernPort, PasswordUser, key);
-        client.Connect();
+        SshClient client = RemoteClient();
         // CreateCommand, not RunCommand: RunCommand already executes, so a
         // further Execute ran every command twice, the first time with no limit
         // (round 4's vet, V12-9). A command that never ends fails in 60 s

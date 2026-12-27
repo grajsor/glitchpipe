@@ -56,11 +56,13 @@ On the build VM the same build measured 77.5 MB/s plain and 23.8 MB/s colour
 
 The other clients were measured on 2026-11-20 and 2026-11-21 in one sitting
 on the WSL machine with the same files and harness, and have not been re-run
-since. This app's row is the current one above.
+since. This app's row is the current one above, from the comparison of two
+read sizes (under Decisions): a 900×700 window beside a second copy of the
+app, where the others ran alone at 169×33.
 
 | Client | Plain, 96 MB | Colour, 21 MB | CPU, plain | Peak memory |
 |---|---:|---:|---:|---:|
-| **GlitchPipe** | **53.7 MB/s** | **75.0 MB/s** | **about 1.0 s** | **about 280 MB** |
+| **GlitchPipe** | **53.7 MB/s** | **75.0 MB/s** | **0.95–1.52 s** | **about 280 MB** |
 | Windows Terminal 1.25 + `ssh.exe` 9.5 | 52.5 MB/s | 76.1 MB/s | 2.27 s | 327 MB¹ |
 | SecureCRT 9.7.1 | 4.9 MB/s | 8.8 MB/s | 19.34 s | 115 MB |
 | PuTTY 0.85 | 2.1 MB/s | 6.3 MB/s | 41.67 s | 28 MB |
@@ -79,7 +81,7 @@ How to read it:
   frames under a flood. PuTTY, SecureCRT and MobaXterm draw every update,
   which is the 11–28×.
 - **GlitchPipe uses about half Windows Terminal's CPU** for the same plain
-  transfer: it is one process, with no ConPTY parsing the output a second
+  transfer (between 42 and 67 % in the four runs): it is one process, with no ConPTY parsing the output a second
   time, and AES-GCM costs less CPU than OpenSSH's ChaCha20 on this CPU.
 - **Memory is where it loses:** .NET, WPF and the renderer in one process take
   about 280 MB, where PuTTY needs 28.
@@ -88,7 +90,7 @@ Where the CPU goes, for the plain transfer (2026-11-20):
 
 | Job | Windows Terminal + `ssh.exe` | GlitchPipe (one process) |
 |---|---|---|
-| SSH: decrypt, protocol, channel | `ssh.exe` 1.08 s | SSH.NET with AES-GCM, about 0.8 s |
+| SSH: decrypt, protocol, channel | `ssh.exe` 1.08 s | SSH.NET with AES-GCM, at most 0.8 s (measured with the test program around it) |
 | Pseudo-console between SSH and terminal | OpenConsole (ConPTY) 0.38 s | none: output goes straight to the control |
 | Terminal modes for mouse and paste | none (the terminal owns them) | `VtModes`, under 0.01 s (it skips plain text) |
 | UTF-8 decode, VT parse, screen buffer, drawing | WindowsTerminal 0.63 s | the terminal control, the rest |
@@ -126,7 +128,10 @@ alternating, medians, 2026-12-10:
 | 10,000 × 4 KiB | up | direct | 2,356.8 files/s | 763.4 files/s |
 | 10,000 × 4 KiB | up | jump host | 1,938.8 files/s | n/a |
 
-- **Big files** are bandwidth bound; the app is ahead both ways.
+- **Big files:** the app is ahead on downloads. Uploads are about level:
+  `sftp.exe`'s time holds its start and its login, the app's here does not, and
+  each took its own first cipher. The benchmark now counts the login for both
+  and gives both the app's cipher; this table is from before that.
 - **Small files** are round-trip bound. Uploads go six at a time
   (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads are
   8 % behind it in this table, measured before a small download went from two
@@ -167,7 +172,8 @@ Each line is a choice in the code and the figure that made it.
   client in the comparison runs with it.
 - **AES-GCM first where the CPU has AES instructions** (`AllowList.Cipher`).
   SSH.NET reaches the same 51 MB/s with either cipher on this CPU, but AES-GCM
-  needs 0.69 s of CPU for 96 MB against ChaCha20's 1.06 s.
+  needs 0.69 s of CPU for 96 MB against ChaCha20's 1.06 s. The test program's
+  own work is in both figures, so the difference is what counts.
 - **A shell's window is 1 MiB, reopened as the terminal reads** (2026-12-08).
   A slow terminal holds back only its own shell, and Ctrl+C reaches a screen at
   most 1 MiB behind. The server-timed colour figure fell from 91 to 80 MB/s
@@ -221,9 +227,9 @@ TOOLING.md.
   is the peak working set.
 - **File copies:** `Benchmarks.Files_this_app_against_sftp`, with
   `SSH_FIXTURE_REMOTE` set to the container. `sftp.exe` runs
-  `-b <batch> -i <key> -o BatchMode=yes` with the fixture's known_hosts; wall
-  time from the first byte asked to the last file closed, the target cleaned
-  between runs. It prints its table; this file is updated by hand.
+  `-b <batch> -i <key> -c <the app's cipher> -o BatchMode=yes` with the
+  fixture's known_hosts; wall time from the start of the login to the last file
+  closed, for both, the target cleaned between runs. It prints its table; this file is updated by hand.
 
 ## Caveats
 

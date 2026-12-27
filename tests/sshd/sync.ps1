@@ -9,12 +9,13 @@
 param(
     [string]$Remote = $env:SSH_FIXTURE_REMOTE,
     [string]$KeyPath,
-    [string]$KnownHosts,
-    [string]$Destination = '/srv/shh/tests/sshd'
+    [string]$KnownHosts
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+$Destination = '/srv/shh/tests/sshd' # the unit and the tests name it, too
 
 if ([string]::IsNullOrWhiteSpace($Remote)) {
     throw 'sync.ps1: set SSH_FIXTURE_REMOTE=user@host or pass -Remote'

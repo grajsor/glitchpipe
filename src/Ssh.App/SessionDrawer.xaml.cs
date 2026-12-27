@@ -91,12 +91,6 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// The under-the-+ drawer has a 1 px border all round and sizes to its
-    /// list, capped at <paramref name="maxHeight"/> with the list scrolling
-    /// inside; the edge-to-edge one keeps its right line only and stretches
-    /// to its rows (PLAN.md 7).
-    /// </summary>
-    /// <summary>
     /// The under-the-+ drawer has a 1 px border all round; the edge-to-edge one
     /// keeps its right line only (PLAN.md 7). Its height comes from the overlay's
     /// cap (MaxHeight): within it the list's row takes the list's height and
@@ -221,7 +215,7 @@ public partial class SessionDrawer : UserControl
     /// </summary>
     internal static string LaunchLabel(string program, Func<string, bool> onPath)
     {
-        string commandLine = Environment.ExpandEnvironmentVariables(program).Trim();
+        string commandLine = LocalShell.Expand(program);
         if (commandLine.Length == 0)
         {
             commandLine = LocalShell.DefaultProgram(onPath);
@@ -587,10 +581,6 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// The local entry's keys (PLAN.md 3.15): Enter opens it, the edit key
-    /// opens its box, Down goes to the filter.
-    /// </summary>
-    /// <summary>
     /// The launch button and its ▾: Enter launches (▾ opens the list), Alt+Down
     /// opens the list, the edit key opens the program's box, Down returns to the
     /// filter, Left and Right move between the two buttons (PLAN.md 4.2).
@@ -717,7 +707,7 @@ public partial class SessionDrawer : UserControl
     /// <summary>The program the button launches: the setting, or the default shell while it is empty.</summary>
     private static string EffectiveLocalProgram()
     {
-        string commandLine = Environment.ExpandEnvironmentVariables(AppSettings.Current.LocalProgram).Trim();
+        string commandLine = LocalShell.Expand(AppSettings.Current.LocalProgram);
         return commandLine.Length > 0 ? commandLine : LocalShell.DefaultProgram(LocalShell.IsOnPath);
     }
 
@@ -739,12 +729,6 @@ public partial class SessionDrawer : UserControl
         return null;
     }
 
-    /// <summary>
-    /// A folder's chevron was toggled, by a click or by UI Automation's
-    /// TogglePattern (which raises no Click). The rebuilding list sets
-    /// IsChecked from the row too; only a state that differs from the drawer's
-    /// own collapse state acts, so a rebuild never loops.
-    /// </summary>
     // -------------------------------------------------------------- folders
 
     private void DrawerNewFolder_Click(object sender, RoutedEventArgs e)
@@ -1328,6 +1312,13 @@ public partial class SessionDrawer : UserControl
 
         return null;
     }
+
+    /// <summary>
+    /// A folder's chevron was toggled, by a click or by UI Automation's
+    /// TogglePattern (which raises no Click). The rebuilding list sets
+    /// IsChecked from the row too; only a state that differs from the drawer's
+    /// own collapse state acts, so a rebuild never loops.
+    /// </summary>
     private void FolderToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (sender is ToggleButton { Tag: string folder } toggle)
@@ -1710,7 +1701,7 @@ public partial class SessionDrawer : UserControl
 
         try
         {
-            WindowPlacement.Save((WindowPlacement.Load() ?? WindowPlacement.FromWindow(window)) with { ForgetAtStart = json });
+            WindowPlacement.Change(current => (current ?? WindowPlacement.FromWindow(window)) with { ForgetAtStart = json });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

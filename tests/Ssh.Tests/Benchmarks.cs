@@ -123,12 +123,18 @@ public sealed class Benchmarks
         work = Path.Combine(Path.GetTempPath(), "ssh-bench");
         Directory.CreateDirectory(work);
         key = Path.Combine(work, "client_ed25519");
+        string fixtureKey = Path.Combine(RepoRoot, "tests", "sshd", "out", "client_ed25519");
         if (File.Exists(key))
         {
-            return; // made read-only by an earlier run
+            if (File.ReadAllBytes(key).AsSpan().SequenceEqual(File.ReadAllBytes(fixtureKey)))
+            {
+                return; // made read-only by an earlier run
+            }
+
+            File.Delete(key); // another fixture's
         }
 
-        File.Copy(Path.Combine(RepoRoot, "tests", "sshd", "out", "client_ed25519"), key, overwrite: true);
+        File.Copy(fixtureKey, key);
         using Process icacls = Process.Start(new ProcessStartInfo(
             "icacls", $"\"{key}\" /inheritance:r /grant:r \"{Environment.UserName}:R\"")
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
@@ -589,6 +595,8 @@ public sealed class Benchmarks
         bool hadSeed = File.Exists(seed);
         string passwordFile = Path.Combine(work, "putty-password");
         File.WriteAllText(passwordFile, FixturePassword);
+        string hostKey = KnownHosts.Fingerprint(Convert.FromBase64String(
+            File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "out", "host_ed25519.pub")).Split(' ')[1]));
         try
         {
             using (Microsoft.Win32.RegistryKey session = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(root + @"\PuTTY\Sessions\ssh-bench"))
@@ -612,7 +620,7 @@ public sealed class Benchmarks
                     foreach (string arg in new[]
                     {
                         "-load", "ssh-bench", "-ssh", "-P", "2222", "-l", "sshtest", "-pwfile", passwordFile,
-                        "-hostkey", "SHA256:2jqxO1RY3ZVh1k3YkjdiEgEfXak9bocBCJ/wI7vBJmo", "-m", command, "127.0.0.1",
+                        "-hostkey", hostKey, "-m", command, "127.0.0.1",
                     })
                     {
                         info.ArgumentList.Add(arg);
@@ -962,7 +970,7 @@ public sealed class Benchmarks
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, nint wParam, nint lParam);
 
@@ -1184,10 +1192,7 @@ public sealed class Benchmarks
         string host = FixtureHost.Address;
         string outDir = Path.Combine(RepoRoot, "tests", "sshd", "out");
         string privateKey = Path.Combine(work, "copy_ed25519");
-        if (!File.Exists(privateKey))
-        {
-            File.Copy(Path.Combine(outDir, "client_ed25519"), privateKey, overwrite: true);
-        }
+        File.Copy(Path.Combine(outDir, "client_ed25519"), privateKey, overwrite: true);
 
         string knownHosts = Path.Combine(work, "copy_known_hosts");
 
@@ -1316,6 +1321,7 @@ public sealed class Benchmarks
                 ? new ConnectOptions { Jump = new JumpHost("jump", $"{user}@{host}:{port}", new AuthRequest { Kind = AuthKind.Key, KeyPath = privateKey }) }
                 : new ConnectOptions();
             var session = new Session();
+            var watch = Stopwatch.StartNew(); // with the login, which sftp.exe's time has in it, too
             await session.ConnectAsync(
                 $"{user}@{host}:{port}",
                 new AuthRequest { Kind = AuthKind.Key, KeyPath = privateKey },
@@ -1337,7 +1343,6 @@ public sealed class Benchmarks
                         : upload
                             ? new CopyItem(CopyDirection.ToServer, localRoot, new FileEntry("one.bin", FileKind.File, 1073741824, DateTime.UtcNow, false), $"{remoteRoot}/into")
                             : new CopyItem(CopyDirection.ToHere, remoteRoot, new FileEntry("one.bin", FileKind.File, 1073741824, DateTime.UtcNow, false), Path.Combine(localRoot, "back"));
-                    var watch = Stopwatch.StartNew();
                     CopyReport report = await queue.Add([item]).WaitAsync(TimeSpan.FromMinutes(20));
                     watch.Stop();
                     Assert.AreEqual(folder ? 10000 : 1, report.Copied, report.Summary);
@@ -1362,6 +1367,7 @@ public sealed class Benchmarks
             foreach (string argument in new[]
             {
                 "-b", batch, "-i", privateKey, "-P", port.ToString(CultureInfo.InvariantCulture),
+                "-c", AllowList.Cipher[0], // what the app gets from this server
                 "-o", "BatchMode=yes", "-o", $"UserKnownHostsFile={knownHosts}", "-o", "StrictHostKeyChecking=yes",
             })
             {

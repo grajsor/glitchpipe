@@ -311,7 +311,7 @@ forwarding (`SshClient.ForwardAgent` and `ForwardX11`, the
 `auth-agent@openssh.com` and `x11` channels bound to a stream); and the
 channel, window, forward, bcrypt, password and keepalive changes the app relies
 on (the list of patch versions is in TOOLING.md). It ships as package
-`SSH.NET 2026.0.1-fkshh.36`, the only source for SSH.NET (`nuget.config`). The
+`SSH.NET 2026.0.1-fkshh.38`, the only source for SSH.NET (`nuget.config`). The
 patch is written to be offered upstream; what upstream takes leaves it.
 
 ### 2.4 Secrets
@@ -485,7 +485,8 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   for the tab's own session (on an SSH or RDP tab; not on a tab that is still
   making its first connection; a local tab's opens the `local program` box,
   3.15). `Save` there saves and says ` · the font changes now, the rest at the
-  next connect` (a remote desktop has no font: ` · in use at the next connect`); `Connect` or `Save & Connect` asks
+  next connect` (a remote desktop has no font: ` · in use at the next connect`). With the protocol
+  changed the tab stays what it is connected as until then, its menu and its end too; `Connect` or `Save & Connect` asks
   `reconnect <tab> with these settings?` (action `Reconnect`, Cancel the
   default) instead of dropping the live connection. Cancel keeps the form and
   the connection; Reconnect closes the form and connects again in the same tab
@@ -581,7 +582,7 @@ them shown. Empty or `default` means Settings' value (5).
 |---|---|
 | keepalive | seconds between keepalives, 0 off, up to 3600; default 30; three unanswered are a loss (3.7) |
 | compression | `default`, `zlib` (`zlib@openssh.com` after login, as `ssh -C`), `off`; default off |
-| environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides |
+| environment | `NAME=value` per line, at most 32; names `[A-Za-z_][A-Za-z0-9_]*`, values without control characters. Sent as `env` requests after `COLORTERM`; the server's `AcceptEnv` decides. Once the server has given the terminal, they, agent and X11 forwarding and the shell are asked for together and the answers read afterwards, so on a slow line they cost one round trip in all |
 | commands after login | up to 10 lines of 200 characters, typed into the shell in order, each with Enter, the first 200 ms after its first output (or after 2 s), the others 200 ms apart; again for every new shell of the session |
 | forwards | section 3.5 |
 | proxy | section 3.8 |
@@ -767,8 +768,8 @@ terminal is prepared and the layout is restored, so each shell opens at its
 final size; starting each one as soon as its own terminal is ready was measured
 and dropped (the first tab would gain about 1.1 s, the last nothing). The
 active tab (the marked one, else the right-most) has the keyboard whether or
-not it is asking; a tab on its left that is waiting for an answer says `asks`
-on its pill until it is shown. Command-line targets are opened the same way,
+not it is asking; a tab on its left that is waiting for an answer has the `!`
+on its pill until it is shown (7). Command-line targets are opened the same way,
 but their first tab is selected. A background terminal created without that
 preparation fails after 15 s with `terminal could not start`. A tab that needs the
 user (no saved password, a passphrase, an unknown host key, `login as`, an RDP
@@ -913,7 +914,7 @@ refusal should decide (7.1).
   and the tab waits with `Reconnect` and `Edit Session…`. The time is the
   waits and the attempts added up, an attempt counting at most a minute (and
   its `wakeWait`, when it wakes the server first), so
-  time the PC sleeps does not count. The time and the delays start again only once a
+  time the PC sleeps does not count, nor does a wait behind an open form, when nothing is tried. The time and the delays start again only once a
   connection has lasted a minute: one that is lost right after each login goes on
   with them (`reconnecting in 15 s`) and is given up too, with
   `[connection lost: reason · given up after 10 minutes · press r to retry]`. `r` or Reconnect
@@ -1261,8 +1262,8 @@ saves and keeps the warning while connected.
 A jump host whose key is unknown asks in the same dialog, as the `rdp host
 key` page: the SSH terminal's own words, `Accept and Save`/`Cancel` with
 Cancel the default. It also waits until the tab is shown and opens when
-another modal closes; closing the tab declines it and releases the connect
-thread. A declined key ends the tab as `host key for … was not trusted`.
+another modal closes; closing the tab, or the end of its connect, declines it and
+releases the connect thread. A declined key ends the tab as `host key for … was not trusted`.
 
 A jump host whose password is not saved asks in the same dialog too, before
 the RDP logon: title `rdp login`, the target line `jump host <name> ·
@@ -1431,7 +1432,8 @@ without reconnecting the jump); cancelling the target's login closes it.
   the port (5 s, as for SSH): the card's first line is that check's result
   (`connection refused by …`, `timed out connecting to …`, `network unreachable
   for …`). Below it is Windows' text, cut after its numbered list, each item on
-  a line of its own, with each number in white and its `)` in light blue.
+  a line of its own, with each number in white and its `)` in light blue. The app's own
+  reasons (a jump host's, a certificate's) stand as they are.
 - **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
   reports `can-auto-reconnect false` and never fires `LoginComplete`; a
   dropped connection ends at once with reason 2308, with no retry sequence. A
@@ -1696,7 +1698,8 @@ the program, `settings.json`'s `localProgram` (5), and a font of its own
 program and its arguments (`pwsh.exe -NoLogo`, `wsl.exe -d Ubuntu`,
 `"C:\Program Files\Git\bin\bash.exe" -l`); empty means `pwsh.exe` when
 PowerShell 7 is on the path, else `powershell.exe`, else `cmd.exe`. `%VAR%` in
-it is expanded, as Windows Terminal does. The entry's **Edit…** and a local
+it is expanded, as Windows Terminal does; a program whose path gets a blank that
+way (`%ProgramFiles%\Git\bin\bash.exe -l`) is put in quotes. The entry's **Edit…** and a local
 tab's **Edit Session…** open the `local program` box (`program`, then `font`
 with its `size`, as the connection form's font row; Save, Cancel). A running tab
 keeps its program; a new one applies at the next start or restart. The font and
@@ -2002,7 +2005,7 @@ back out the same way when it closes from inside the app (a click outside,
 Escape, the corner, opening a session); it appears and goes at once with
 Windows' animations off, and goes at once when the window moves, resizes,
 minimizes or loses activation. While it slides out it is already closed and
-takes no press (D34). The slide-in starts once the popup has drawn three frames
+takes no press. The slide-in starts once the popup has drawn three frames
 off its edge, so it never starts on a late first frame. A reload that finds the
 same rows (most openings) keeps the tree's list and its built rows instead of a
 new list that WPF builds again row by row. Opening it focuses the filter. Its key toggles it
@@ -2779,7 +2782,7 @@ the jump list and the command line are unaffected.
 
 `Settings…` in the drawer's `⋯` menu closes the drawer and opens the
 **Settings dialog**: the same modal
-window as the connection form (3.1, 10), 164 wider than it — a 152 px category
+window as the connection form (3.1), 164 wider than it — a 152 px category
 list and a 12 px gap, then the form's 144 + 500 grid — with its styles; the
 main window takes no input while it is open. The categories are **Appearance**
 (interface font, terminal font and size, tab title, drawer, colours and their
@@ -2813,9 +2816,9 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both panes (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark and count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search (`fileSearch`, Alt+F7), synchronise (`fileSynchronise`, no key) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the panes (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
 
@@ -2986,7 +2989,7 @@ default on the primary work area, maximised if it was, and a size below 900 × 5
 A rectangle bigger than the work area of the monitor it is mostly on is shrunk
 to fit it (not below 900 × 520) and kept inside it, and the default is shrunk
 the same way on a smaller primary work area (a 1280 × 752 desktop, 1920 × 1200
-at 150%, once opened the window past the screen's bottom). A missing or bad file means the default; `--size` still wins. The test seam is
+at 150%, once opened the window past the screen's bottom). A missing or bad file means the default, and one that another program holds is not written over; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
 The Settings dialog's page, import sheet and export sheet are created on first
@@ -3036,8 +3039,8 @@ the defaults; a bad one, as above.
   Dark, whose bright ones are mostly greys, the normal ones), in every SSH and local tab as output is drawn
   (`FkshhSetKeywords`): whole words, case ignored, or `/…/` ICU regexes,
   coloured within 100 ms while output streams. A regex that needs more than 64 ms
-  for one look at the screen is left out until the keywords change, and the
-  message line says `highlight <colour>: /…/ is too slow and is left out` for one
+  for one look at the screen is left out until the keywords change, and a
+  line under the four fields says `highlight <colour>: /…/ is too slow and is left out` for one
   that is slow on Settings' own sample text (a regex can be slow only on what a
   terminal shows, and is left out there without a word). Drawn by the control, so copy, Log to File and Find see the
   server's text unchanged; a plain hit wins over an overlapping regex hit. Off
@@ -3072,7 +3075,7 @@ the defaults; a bad one, as above.
   shown again. Escape or `×` calls `ClearFind` (no highlight, no
   selection) and gives the terminal the keyboard. Alt+C and Escape work from any
   control in the bar; Enter and Space press a focused button, and Enter,
-  Shift+Enter step the find from the field (D31). The copy and paste keys act on the
+  Shift+Enter step the find from the field. The copy and paste keys act on the
   field while the bar has the keyboard, never on the terminal; in the paste box on
   its text. An empty field clears the
   highlights and the count. The highlights move with the text while a program
@@ -3460,7 +3463,8 @@ the defaults; a bad one, as above.
   `Close Tab` closes one; the pill menu has
   `Close Tab` and `Duplicate Tab` (the same target, auth, key and terminal;
   the original's unlocked key and typed password are reused from memory, never
-  written, so the copy does not ask; RDP asks again). A typed password or
+  written, so the copy does not ask, also not when its first connect failed for
+  the network and it connects again; RDP asks again). A typed password or
   passphrase that a tab keeps for Duplicate and reconnect is held encrypted
   with Windows' `CryptProtectMemory` (this process only) and decrypted only
   for the moment it is used; the plain text is never kept in a string field.
@@ -3477,7 +3481,8 @@ the defaults; a bad one, as above.
   straight to the connect. **On a connected SSH
   tab, Duplicate opens a second shell on the same connection** (no login, no
   jump host crossed again): its status says `shared with <first title>` and
-  the first's `shared with N more`; its `Forwards…` is disabled (`forwards
+  the first's `shared with N more`, and one left alone on the connection says
+  neither; its `Forwards…` is disabled (`forwards
   belong to <first title>`); agent and X11 forwarding carry over: the copy asks
   the server for its own agent and X11 forwarding, and the connection answers
   every forwarded channel once, with the first shell's key and cookie; closing
@@ -3708,7 +3713,7 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
   updated just after a connection starts, once the app is idle, never before
   the tab is ready. Any write of the saved sessions (a rename, a
   delete, an import, Undo, Use Backup) rebuilds the list once the app is idle,
-  so a renamed or deleted session leaves it at once (D29).
+  so a renamed or deleted session leaves it at once.
 - **The window comes first:** at start the window is drawn before anything is
   put in it. The crash notice, the startup tabs (or the drawer or the
   connection dialog) and the jump list's refresh begin after its first
@@ -3777,7 +3782,7 @@ another folder clears them, a new folder starts fresh), the right mouse button m
 Insert does (below) (these and the F keys are the Keyboard page's
 defaults, 5), typing jumps to a name (searching as Windows does, a capital like a small letter; it
 goes there as an arrow would: marks stay, rows picked with Ctrl or Shift do not), Ctrl and Shift select
-as in Explorer, PgUp and PgDn go what the list shows, less a row, with files marked too, and a heading sorts (again reverses). The heading the rows are sorted by has an arrow after its word: `↑` with the smallest, oldest or a first, `↓` the other way (2026-12-26; drawn and picked); a screen reader hears it as `sorted ascending` or `sorted descending`. The mouse's
+as in Explorer, PgUp and PgDn go what the list shows, less a row, with files marked too, and a heading sorts the rows that are shown, also with the connection lost (again reverses). The heading the rows are sorted by has an arrow after its word: `↑` with the smallest, oldest or a first, `↓` the other way (2026-12-26; drawn and picked); a screen reader hears it as `sorted ascending` or `sorted descending`. The mouse's
 back and forward buttons over a pane go back and forward in it (below). A name, owner or group that is cut shows whole in a tooltip. A
 column that is made wider or narrower keeps that width while the tab is open (a double-click on its edge fits it to what the rows need), and `name` takes what
 the others leave, at least 180 px, and has no edge of its own to drag; Ctrl+U takes the widths along. A path field's Enter goes
@@ -3851,7 +3856,7 @@ the other way round from there too. The path field is not on the way: `cd` and `
   another folder or the folder is counted again; the list's order does not change
   by it. While a name is being typed Space belongs to the name.
 - These four keys act only while a list has the keyboard: in a path field and on
-  the command line they type. Of all the keys here, F2 to F8 too, only back and forward repeat
+  the command line they type. So does Delete in a path field, whatever command it is set to for the rows. Of all the keys here, F2 to F8 too, only back and forward repeat
   while they are held.
 - **Swap the panes:** Ctrl+U shows in each pane what the other showed: side,
   folder, rows, sorting, marks, the keyboard's row and the counted sizes. Nothing is
@@ -3943,7 +3948,7 @@ They are kept in `favourites.json` beside `settings.json`: this PC's, and a serv
 `user@host:port`, so two sessions to the same place share them; paths only, never a
 secret. The file is read each time the menu opens and written at once, through `SafeFile`,
 so two windows or two builds see each other's; one that cannot be read is kept as
-`favourites.json.bad`, the menu starts empty and the status says so. It is not in an export (5).
+`favourites.json.bad`, the menu starts empty and the status says so. It is not in an export (4.4).
 
 **Compare the panes:** Shift+F2 compares the two folders shown, by name, size and
 changed time, without opening the folders in them. Both folders are read again first, `comparing…` in the status line meanwhile; when one cannot be read, another folder is opened, the panes are swapped or a row is held meanwhile, nothing is compared. In each list a sign stands before
@@ -4263,7 +4268,9 @@ set, or a rename the server refuses is written in place instead (decided
 before the upload, except the rename). A file that was no link is written in
 place only when the file that was opened is the one that was seen (owner, size
 and time; for a link, the file it led to), else the item fails as `it changed on
-the server`. A server may empty a file when it is opened for writing, or say yes
+the server`. A longer file is cut to the new length first (when the server refuses that, the item fails and the old
+file stays whole), and the new bytes go over the old ones: it is never emptied first, so a file that is the source
+itself under another name (a hard link in another folder, reached through a network drive) keeps its content. A server may empty a file when it is opened for writing, or say yes
 to a new length and keep the old end: the copy then writes on, or says
 `incomplete on the server`, never that nothing happened. A failure there says `incomplete on
 the server`, also when the connection is lost, and for a copy from one folder
@@ -4278,8 +4285,11 @@ the server can also be open on this PC, as a network drive: before a move over
 a file already there, and before one is written in place, a small file is made
 in the folder here and looked for in the server's (`<random>.shh-part`, gone
 again at once). When it is there and the names are the same ignoring case, the
-two are one file and it is skipped `the same file`. When that cannot be told
-(no file can be made here, or the names differ in one folder) a move keeps the
+two are one file and it is skipped `the same file`. A drive that is neither a Windows disk nor a Windows share
+(rclone, SSHFS, WebDAV) can keep a new file back for a while: when the small file is not there, the file here gets
+another name for a moment (`<name>.<random>.shh-part`), and when the server's is gone then, the two are one file. This is asked
+once for two folders. When that cannot be told
+(no file can be made here, the names differ in one folder, or the file here cannot be renamed) a move keeps the
 original and says `copied, but the original is kept: it could be the same
 file`, and before a write in place the two are read and compared as far as they
 are alike: with the same content it is skipped `the same file`. A folder
@@ -4676,7 +4686,7 @@ no more channels on this connection`; a refusal opens no tab and shows
 `<title>: <refusal>` as a notice under the terminal's pill.
 
 **The command line:** under the panes and the progress row, in the app's terminal
-control, black with a `Line` border on top and 8 px inside: a row of `1*`, at
+control, black with a `Line` border on top, 12 px inside at the sides and 8 above and below: a row of `1*`, at
 least 108 px. That border drags (2026-12-23): the panes and the line share the
 height as it is put, neither under its smallest (150 and 108 px), and a window
 that grows or shrinks keeps the shares. A double-click puts it back to `3*` and
@@ -4779,13 +4789,15 @@ or the window closes, the app's exit included: `{ "version": 1, "windows": [ {
 screen opens centred); with none it opens as New Window does, or stays where the
 empty window is. A tab dragged to another window leaves the place as it was. A
 rename takes the place along; an entry whose session is gone is dropped at the
-next write; an unreadable file reads as no places. The file stays on this PC: no
+next write; an unreadable file reads as no places, but one that another program holds is not written over. The file stays on this PC: no
 export or profile holds it. A restored window (3.6) whose only tab is such a
 session counts as its own again; reopened tabs and layouts otherwise put the
 session where they recorded it. The place of a session's own window is never the
 app's: `window.json` gets the place of the first ordinary window, or keeps the
 one it has, and an ordinary window that closes while only such windows stay open
-writes its place then.
+writes its place then. A session's own window that stays open after that tab has closed
+or gone to another window is an ordinary one again; until it is moved or resized, the
+place it stands on still counts as the session's.
 
 **Closing a window and the app.** Closing a window that still has tabs closes
 them, with the app's usual close question (`CloseQuestions.ForWindow`)
@@ -4890,7 +4902,7 @@ Forgejo's releases 30 s after the window is shown (the setting
 `checkForUpdates`, default on), and while it runs every hour, every 12 hours,
 every day (the default), every week or never (`updateInterval`), counted from the
 app's start or the last of these checks. A changed interval counts at once. After one
-of these that failed the next comes within an hour, unless the interval is never or an update is ready.
+of these that failed, or found the newest release not signed yet, the next comes within an hour, unless the interval is never or an update is ready.
 A development build never checks, and an empty key means no network call at
 all. Instead, a development build with a build time (`BuildTime`, set by
 `build.ps1`) shows in every window, where the update pill would be, how long
@@ -4923,6 +4935,7 @@ version must equal the tag too, or it is not offered (`<tag> not offered: the
 signed file is another version`): an old signed release served under a new tag
 is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skipped).
 
+A copy with a test's instance name (`SSH_INSTANCE_NAME`) checks by itself only with an `SSH_UPDATE_URL`: a test never asks Forgejo unasked.
 The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
 or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
 any proxy, which would send even that request to another machine. While a switch is set that says
@@ -5048,7 +5061,7 @@ stay only for what only the window shows:
   (`documentation/BENCHMARKS.md`); GlitchPipe uses less CPU and must stay so.
 
 **Old unpacked copies:** a single-file build unpacks itself into
-`%TEMP%\.net\Ssh.App\<hash>` on its first start (about 176 MB, TOOLING.md
+`%TEMP%\.net\Ssh.App\<hash>` on its first start (about 162 MB, TOOLING.md
 "Publish"), and .NET never deletes the old ones. Each start of the app deletes
 the copies no one has started for a day.
 
@@ -5114,7 +5127,7 @@ same-user code can already read or replace those files. There is no code gate.
 |---|---|
 | An older `sessions.json` (version 1 to 4) is lost by the upgrade | nothing is written on load; the first save keeps it as `sessions.v<n>.json` |
 | Two windows overwrite each other's edits | a named mutex serializes writes and the loser is refused if the file changed since it was loaded |
-| The native terminal draws over a page (airspace) | terminals are hidden while a page is shown |
+| The native terminal draws over a page (airspace) | whatever shows over a terminal is a window of its own (a popup or the modal dialog); the file viewer hides the command line under it |
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |
 | The config import disagrees with OpenSSH, or runs code | tests cross-check `ssh.exe -G`; the parser never starts a process |
 | The patched SSH.NET drifts from upstream | built from a fixed commit; an upgrade rebases the patch and reruns the Kerberos tests |

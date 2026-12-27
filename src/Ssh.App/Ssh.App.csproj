@@ -20,6 +20,19 @@
     <!-- The terminal control ships x64/arm64/x86 native builds; pick one. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
+    <!-- The app is in English: .NET's own texts in 13 other languages stay out of the exe. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!--
+    The app's own symbols are inside Ssh.App.dll, so a crash report names the
+    line; the files in them are named from the repository's root, not with the
+    build machine's folder.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>embedded</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <PathMap>$(MSBuildProjectDirectory)=src/Ssh.App</PathMap>
   </PropertyGroup>
 
   <!--
@@ -49,7 +62,7 @@
 
   <ItemGroup>
     <!-- Upstream 2026.0.1 + external/sshnet/fkshh.patch (Kerberos, agent and X11 forwarding); nuget.config. -->
-    <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.36" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.38" />
   </ItemGroup>
 
   <!-- The Windows Terminal control, built from microsoft/terminal (external/terminal). -->

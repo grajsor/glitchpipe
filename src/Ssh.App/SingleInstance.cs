@@ -37,8 +37,8 @@ public sealed class SingleInstance : IDisposable
         }
         catch (UnauthorizedAccessException)
         {
-            // An elevated copy already made it: this one is not the first, and
-            // it must ask that copy for the handoff (vetting B-5).
+            // An elevated copy already made it: this one is not the first. That
+            // copy's pipe takes nothing from it, and it opens its own window (vetting B-5).
             _mutex = null;
             IsFirst = false;
         }
@@ -85,7 +85,7 @@ public sealed class SingleInstance : IDisposable
     /// to the closing window, PLAN.md Updates).
     /// </summary>
     public static bool HandsOver(bool isFirst, IReadOnlyList<string> args) =>
-        !isFirst && !args.Contains("--after-update", StringComparer.Ordinal);
+        !isFirst && !CommandLine.Switches(args).Contains("--after-update", StringComparer.Ordinal);
 
     /// <summary>
     /// The handoff pipe's name. Pipe names are machine-wide, unlike the
@@ -258,7 +258,7 @@ public sealed class SingleInstance : IDisposable
             }
             catch (JsonException)
             {
-                // A malformed handoff is ignored; the window is still brought forward.
+                // A malformed handoff is ignored; without an answer the other start opens its own window.
             }
         }
     }
@@ -306,8 +306,8 @@ public sealed class SingleInstance : IDisposable
         }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
         {
-            // A handoff the window cannot use is dropped; the window is still
-            // brought forward and the next one is listened for.
+            // A handoff the window cannot use is dropped, and the next one is
+            // listened for.
             return true;
         }
     }

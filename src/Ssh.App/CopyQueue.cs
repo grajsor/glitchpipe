@@ -2544,14 +2544,84 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             return LocalSameFile.Unknown;
         }
 
-        bool? oneFolder = await AskOneFolderAsync(Path.GetDirectoryName(localPath) ?? localPath, _server.Parent(serverPath) ?? "/", batch).ConfigureAwait(false);
+        (string Here, string There) folders = (Path.GetDirectoryName(localPath) ?? localPath, _server.Parent(serverPath) ?? "/");
+        bool? oneFolder = await AskOneFolderAsync(folders.Here, folders.There, batch).ConfigureAwait(false);
         string nameThere = serverPath[(serverPath.LastIndexOf('/') + 1)..];
+        bool oneName = string.Equals(Path.GetFileName(localPath), nameThere, StringComparison.OrdinalIgnoreCase);
+        if (oneFolder == false && !batch.TwoFolders.ContainsKey(folders) && !LocalCopy.ShowsAtOnce(folders.Here))
+        {
+            LocalSameFile same = await AskByRenameAsync(localPath, serverPath).ConfigureAwait(false);
+            if (oneName && same == LocalSameFile.Different)
+            {
+                _ = batch.TwoFolders.TryAdd(folders, true);
+            }
+            else if (oneName && same == LocalSameFile.Same)
+            {
+                // For the next files, and for the folder itself after its move.
+                batch.OneFolder[folders] = new(() => Task.FromResult<bool?>(true));
+            }
+
+            return same;
+        }
+
         return oneFolder switch
         {
             false => LocalSameFile.Different,
-            true when string.Equals(Path.GetFileName(localPath), nameThere, StringComparison.OrdinalIgnoreCase) => LocalSameFile.Same,
+            true when oneName => LocalSameFile.Same,
             _ => LocalSameFile.Unknown,
         };
+    }
+
+    /// <summary>
+    /// The same by another way, for a drive that may keep a new file back until later (rclone and SSHFS with a cache): the
+    /// file here gets another name for a moment, which such a drive passes on at once. When the server's is gone then, it is this one.
+    /// </summary>
+    private async Task<LocalSameFile> AskByRenameAsync(string localPath, string serverPath)
+    {
+        string aside = $"{localPath}.{Guid.NewGuid().ToString("N")[..8]}.shh-part";
+        try
+        {
+            File.Move(localPath, aside);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return LocalSameFile.Unknown;
+        }
+
+        try
+        {
+            // Not as long as a request may take: the file here has its own name back soon.
+            Task<SftpFileAttributes?> asked = Task.Run(() => RemoteAttributesAsync(serverPath));
+            _ = asked.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            return await asked.WaitAsync(StopWait).ConfigureAwait(false) is null ? LocalSameFile.Same : LocalSameFile.Different;
+        }
+        finally
+        {
+            await GiveNameBackAsync(aside, localPath).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task GiveNameBackAsync(string aside, string localPath)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                File.Move(aside, localPath);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A virus scanner, say, looks at the new name first.
+                if (waited.Elapsed >= SafeFile.HeldFileWait)
+                {
+                    throw new IOException($"the file here is now named {Path.GetFileName(aside)}", ex);
+                }
+            }
+
+            await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -4198,9 +4268,6 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         changed < DateTime.UnixEpoch ? DateTime.UnixEpoch : changed > s_lastTime ? s_lastTime : changed;
 
     /// <summary>Writes the rest of a stream into a file on the server, as fast as the connection confirms.</summary>
-    private Task WriteFromAsync(ServerTarget target, Stream source, long offset, IProgress<UploadFileProgressReport> progress) =>
-        WriteFromAsync(target, Paced(source, offset), offset, progress);
-
     private async Task WriteFromAsync(ServerTarget target, PacedStream paced, long offset, IProgress<UploadFileProgressReport> progress)
     {
         Interlocked.Increment(ref _sending);
@@ -4355,13 +4422,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// The in-place path: writes into the file that is there, so its owner and
     /// permissions stay (PLAN.md 7.1), for a link, a folder that cannot take the
     /// part file, an owner the part cannot be given, or a rename the server
-    /// refuses. A stop or a failure leaves it incomplete, and the report says so.
+    /// refuses. A longer file is cut to the new length first, so a server that refuses it leaves the old one whole, and
+    /// the new bytes go over the old ones: written onto itself under another name (a hard link in another folder) a file
+    /// keeps its content. A stop or a failure after the cut or the first byte leaves it incomplete, and the report says so.
     /// Only the file that was seen there is written into (<see cref="OpenSeenAsync"/>).
     /// </summary>
     /// <returns><see langword="false"/> when nothing was written: the two are one file, or the copy was stopped before.</returns>
     private async Task<bool> UploadIntoExistingAsync(string localPath, string destination, string? written, SftpFileAttributes there, string toFolder, FileEntry entry, FileWork work, (long Size, DateTime Changed)? before, Batch batch)
     {
-        // The upload empties the file there before it reads the one here: these must not be one file.
+        // One file under two names has nothing to copy, and a server that empties what is opened would empty it.
         LocalSameFile same = await CheckAcrossSidesAsync(localPath, written, batch).ConfigureAwait(false);
         if (same == LocalSameFile.Same ||
             (same == LocalSameFile.Unknown && await HasSameContentAsync(localPath, destination).ConfigureAwait(false)))
@@ -4375,44 +4444,64 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             return false;
         }
 
-        // Until it is emptied it is what it was, whatever fails.
         using var source = OpenToSend(localPath);
         string named = written ?? destination;
         string real = await RealPathAsync(named, batch).ConfigureAwait(false);
         using ServerTarget file = await OpenSeenAsync(destination, named, written is null ? null : there, real).ConfigureAwait(false);
         bool wasHalf = _continued.IsHalf(real);
         _continued.MarkHalf(real);
+        bool cut = file.Kind == ServerTargetKind.Link || there.Size > source.Length;
+        if (cut)
+        {
+            try
+            {
+                await SetLengthAsync(file, source.Length).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is SftpException or IOException)
+            {
+                // Refused: it is what it was.
+                if (!wasHalf)
+                {
+                    _continued.MarkWhole(real);
+                }
+
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // The connection went: nobody can tell whether it was cut.
+                throw new IncompleteCopyException(ex);
+            }
+        }
+
+        PacedStream paced = Paced(source);
         try
         {
-            await SetLengthAsync(file, 0).ConfigureAwait(false);
+            await WriteFromAsync(file, paced, 0, ProgressFor(entry.Name, toFolder, entry.Size, work)).ConfigureAwait(false);
+            if (_stopped)
+            {
+                throw new OperationCanceledException("the copy was stopped");
+            }
         }
-        catch (Exception ex) when (ex is SftpException or IOException)
+        catch (Exception ex)
         {
+            if (cut || paced.BytesRead > 0)
+            {
+                throw new IncompleteCopyException(ex);
+            }
+
+            // Nothing was sent: it is what it was.
             if (!wasHalf)
             {
                 _continued.MarkWhole(real);
             }
 
+            if (_stopped)
+            {
+                return false;
+            }
+
             throw;
-        }
-        catch (Exception ex)
-        {
-            // The connection went: nobody can tell whether it was emptied.
-            throw new IncompleteCopyException(ex);
-        }
-
-        try
-        {
-            await WriteFromAsync(file, source, 0, ProgressFor(entry.Name, toFolder, entry.Size, work)).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            throw new IncompleteCopyException(ex);
-        }
-
-        if (_stopped)
-        {
-            throw new IncompleteCopyException(new OperationCanceledException("the copy was stopped"));
         }
 
         try
@@ -5484,14 +5573,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         finally
         {
-            try
-            {
-                listing?.Dispose();
-            }
-            catch (Exception ex) when (ex is SshException or ObjectDisposedException or IOException)
-            {
-                // The connection is already gone.
-            }
+            RemoteFiles.LetGo(listing);
         }
     }
 
@@ -5886,6 +5968,9 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         /// <summary>Whether a folder here and one on the server are one, by the two paths.</summary>
         public System.Collections.Concurrent.ConcurrentDictionary<(string Here, string There), Lazy<Task<bool?>>> OneFolder { get; } = new();
+
+        /// <summary>Two folders that a file with another name has shown to be two (<see cref="AskByRenameAsync"/>).</summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<(string Here, string There), bool> TwoFolders { get; } = new();
 
         /// <summary>It has been taken from the queue; one that never was did not even begin.</summary>
         public volatile bool Began;

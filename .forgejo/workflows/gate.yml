@@ -110,8 +110,9 @@ jobs:
         env:
           ID: ${{ steps.plan.outputs.id }}
 
+      # No id: What to run failed, and there is no run to report on.
       - name: Results
-        if: always() && steps.plan.outputs.skip != 'true'
+        if: always() && steps.plan.outputs.id != '' && steps.plan.outputs.skip != 'true'
         run: /usr/local/lib/shh-ci/gate.sh collect
         env:
           ID: ${{ steps.plan.outputs.id }}
@@ -121,7 +122,9 @@ jobs:
           SHA: ${{ steps.plan.outputs.sha }}
 
       - name: Keep the log, test results and screenshots
-        if: always() && steps.plan.outputs.skip != 'true'
+        if: always() && steps.plan.outputs.id != '' && steps.plan.outputs.skip != 'true'
+        # Results has given the verdict: a zip that cannot be stored holds up no release.
+        continue-on-error: true
         uses: https://code.forgejo.org/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5  # v3.2.1
         with:
           name: gate-${{ steps.plan.outputs.id }}

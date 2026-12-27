@@ -41,7 +41,6 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The local program's box, while it is open (PLAN.md 3.15).</summary>
     private ModalDialog? _localProgramDialog;
     private Overlay? _forwardsCard;
-    private ForwardsCard? _forwardsContent;
     private SettingsPage? _settingsContent;
     private static SettingsPage? _settingsCachePage;
     private Overlay? _importSheet;
@@ -71,6 +70,11 @@ public partial class MainWindow : Window, ITabDragSink
     private SessionView? _pendingView;
     private SessionView? _ownTab;
     private bool _ownWindow;
+    private WindowPlacement? _placeOfOwn; // where it stood when it stopped being a session's own
+
+    /// <summary>On a session's place, not the app's: its own window, or one that was and has not been moved since (PLAN.md 7.2).</summary>
+    private bool OnSessionPlace => _ownWindow || (_placeOfOwn is { } place && NormalPlacement.IsAt(place));
+
     private static readonly HashSet<SessionView> s_filesOpening = [];
     private readonly QuestionLine _questions = new();
     private Question? _shownQuestion;
@@ -1376,15 +1380,6 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    /// <summary>
-    /// Builds the window's tabs in the record's order (PLAN.md 3.6): every
-    /// recorded terminal tab where it was, a connect-at-startup session that is
-    /// in the record in its recorded place and one that is not at the end of the
-    /// keyboard group, then the recorded layout, then the keyboard's tab, and
-    /// only then the connects, together. A layout's record (<paramref name="fromLayout"/>)
-    /// adds no startup tabs and opens no launcher; the answer is how many tabs
-    /// it made.
-    /// </summary>
     /// <summary>The connection starts and duplicate waits shared across the windows of one restore (PLAN.md 7.2).</summary>
     internal sealed class RestoreShare
     {
@@ -1406,6 +1401,15 @@ public partial class MainWindow : Window, ITabDragSink
         public Task Go { get; init; } = Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Builds the window's tabs in the record's order (PLAN.md 3.6): every
+    /// recorded terminal tab where it was, a connect-at-startup session that is
+    /// in the record in its recorded place and one that is not at the end of the
+    /// keyboard group, then the recorded layout, then the keyboard's tab, and
+    /// only then the connects, together. A layout's record (<paramref name="fromLayout"/>)
+    /// adds no startup tabs and opens no launcher; the answer is how many tabs
+    /// it made.
+    /// </summary>
     private async Task<int> OpenRecordedTabsAsync(
         LastTabsFile recorded,
         IReadOnlyList<SavedSession> sessions,
@@ -1711,7 +1715,7 @@ public partial class MainWindow : Window, ITabDragSink
         _ = OpenLayoutAsync(layout);
     }
 
-    /// <summary>The file tabs, in the strip's order.</summary>
+    /// <summary>The file tabs, in the order they came to this window.</summary>
     private IEnumerable<FileView> OpenFileViews() => TabInfos.Select(info => info.View).OfType<FileView>();
 
     /// <summary>The layout's Save and Open: each file tab's edits first; one left keeps the layout closed (T67-7).</summary>
@@ -1991,8 +1995,8 @@ public partial class MainWindow : Window, ITabDragSink
         }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
         {
-            // A handoff the window cannot use is dropped; the window is still
-            // brought forward and the next one is listened for (vetting B-5/T45-7).
+            // A handoff the window cannot use is dropped, and the next one is
+            // listened for (vetting B-5/T45-7).
         }
     }
 
@@ -2514,7 +2518,7 @@ public partial class MainWindow : Window, ITabDragSink
         form.ShowForm();
     }
 
-    /// <summary>At most one connection dialog exists in the app.</summary>
+    /// <summary>At most one connection dialog in a window: it is modal to that window alone.</summary>
     internal bool CanOpenDialog(SessionView? view = null)
     {
         if (_pendingView is { IsFormShown: true } pending && !ReferenceEquals(pending, view))
@@ -2770,9 +2774,8 @@ public partial class MainWindow : Window, ITabDragSink
         UpdatePinLook();
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ??
-                (_ownWindow ? WindowPlacement.Centered(SystemParameters.WorkArea) : NormalPlacement);
-            WindowPlacement.Save(placement with { RdpStripPinned = _rdpStripPinned });
+            WindowPlacement.Change(current =>
+                (current ?? (OnSessionPlace ? WindowPlacement.Centered(SystemParameters.WorkArea) : NormalPlacement)) with { RdpStripPinned = _rdpStripPinned });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -3159,14 +3162,14 @@ public partial class MainWindow : Window, ITabDragSink
         SelectTab(group.Tabs[next]);
     }
 
+    /// <summary>The file tab's command line asks to close its own tab.</summary>
+    internal void CloseTabFromView(IAppTab view) => CloseTab(view);
+
     /// <summary>
     /// Closes a tab, asking first when it asks. The last tab is replaced by a
     /// fresh one (<see cref="RemoveTab"/>): only the window's own close quits
     /// the app, as in SecureCRT.
     /// </summary>
-    /// <summary>The file tab's command line asks to close its own tab.</summary>
-    internal void CloseTabFromView(IAppTab view) => CloseTab(view);
-
     private void CloseTab(IAppTab view)
     {
         bool saveEdits = view is FileView { HasUnsentEdits: true };
@@ -3298,11 +3301,7 @@ public partial class MainWindow : Window, ITabDragSink
 
         TabPlace place = DetachTab(view);
         view.DisposeSession();
-        if (view is FileView file)
-        {
-            file.Terminal.RefreshSharedStatus();
-        }
-        else if (view is SessionView terminal)
+        if (view is SessionView terminal)
         {
             TellFilesTerminalClosed(terminal);
         }
@@ -3361,6 +3360,16 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>Its session's tab has gone and the window stays: an ordinary one again (PLAN.md 7.2).</summary>
+    private void EndOwnWindow()
+    {
+        if (_ownWindow)
+        {
+            _placeOfOwn = NormalPlacement;
+            _ownWindow = false;
+        }
+    }
+
     /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
     private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false)
     {
@@ -3378,6 +3387,7 @@ public partial class MainWindow : Window, ITabDragSink
                 return;
             }
 
+            EndOwnWindow();
             ShowEmptyState();
             if (place.HadKeyboard && TabMayTakeKeyboard)
             {
@@ -3385,6 +3395,11 @@ public partial class MainWindow : Window, ITabDragSink
             }
 
             return;
+        }
+
+        if (_ownTab is null)
+        {
+            EndOwnWindow();
         }
 
         // The keyboard goes to the closed tab's group's next front tab, or, the
@@ -3768,18 +3783,18 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>
+    /// A title-bar segment's least width: one pill at its narrowest (about 135
+    /// with its marks and ×), ‹ ›, + and their margins, with room to spare.
+    /// </summary>
+    private const double MinTitleSegment = 260;
+
+    /// <summary>
     /// Puts each top-row segment right over its group's columns, 4 px short of
     /// its right edge, inside the bar's room (after the mark, before the fixed
     /// buttons). A segment the buttons would leave narrower than
     /// <see cref="MinTitleSegment"/> moves left to keep that width, so it can always show a pill;
     /// the segments never overlap (PLAN.md 7).
     /// </summary>
-    /// <summary>
-    /// A title-bar segment's least width: one pill at its narrowest (about 135
-    /// with its marks and ×), ‹ ›, + and their margins, with room to spare.
-    /// </summary>
-    private const double MinTitleSegment = 260;
-
     private static void PlaceTitleSegments(List<(GroupStrip Strip, double Left, double Right)> segments, double usable)
     {
         if (segments.Count == 0)
@@ -4154,7 +4169,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     private void TabMenuExport_Click(object sender, RoutedEventArgs e) => OpenExport();
 
-    /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in strip order; one that waits with its rdp login goes on with that.</summary>
+    /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in the order they came to it; one that waits with its rdp login goes on with that.</summary>
     private IEnumerable<SessionView> ReconnectableTabs() =>
         TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect && !view.AsksRdpLogin);
 
@@ -4344,6 +4359,11 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private bool Enqueue(Question question)
     {
+        if (!AppWindows.All.Contains(this))
+        {
+            return false; // closed: a save that was still running found a conflict, and its card would belong to no window
+        }
+
         if (_questions.Current is null || !QuestionPopup.IsOpen)
         {
             _focusBeforeAsk = Keyboard.FocusedElement;
@@ -5243,7 +5263,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>This window becomes a session's: the app's place is kept in window.json, then it goes to the session's, if it has one.</summary>
     private void MoveToOwnPlace(string session)
     {
-        if (!_ownWindow && AppWindows.All.Count(window => !window._ownWindow) == 1)
+        if (!OnSessionPlace && AppWindows.All.Count(window => !window.OnSessionPlace) == 1)
         {
             SaveWindowFile(this);
         }
@@ -5454,9 +5474,8 @@ public partial class MainWindow : Window, ITabDragSink
         _rdpClipboardNoticed = true;
         try
         {
-            WindowPlacement placement = WindowPlacement.Load() ??
-                (_ownWindow ? WindowPlacement.Centered(SystemParameters.WorkArea) : NormalPlacement);
-            WindowPlacement.Save(placement with { RdpClipboardNoticed = true });
+            WindowPlacement.Change(current =>
+                (current ?? (OnSessionPlace ? WindowPlacement.Centered(SystemParameters.WorkArea) : NormalPlacement)) with { RdpClipboardNoticed = true });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -5541,7 +5560,7 @@ public partial class MainWindow : Window, ITabDragSink
 
             if (placement is not null)
             {
-                WindowPlacement.Save(placement with { ForgetAtStart = null, JumpHostsNamed = true });
+                WindowPlacement.Change(current => (current ?? placement) with { ForgetAtStart = null, JumpHostsNamed = true });
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -5661,8 +5680,7 @@ public partial class MainWindow : Window, ITabDragSink
             _crashNoticed = name;
             try
             {
-                WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
-                WindowPlacement.Save(current.WithCrashTold(name));
+                WindowPlacement.Change(current => (current ?? placement ?? NormalPlacement).WithCrashTold(name));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -5703,8 +5721,7 @@ public partial class MainWindow : Window, ITabDragSink
 
                         try
                         {
-                            WindowPlacement current = WindowPlacement.Load() ?? placement ?? NormalPlacement;
-                            WindowPlacement.Save(current with { ImportOffered = true });
+                            WindowPlacement.Change(current => (current ?? placement ?? NormalPlacement) with { ImportOffered = true });
                         }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
@@ -6034,7 +6051,9 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>30 s after the window shows, when the start checks, then at the chosen interval while it runs (PLAN.md Updates).</summary>
     private static void StartUpdateTimer()
     {
-        if (_updateTimer is not null)
+        // A test's copy asks no server unasked: an answer from Forgejo would download an exe and show the pill in the middle of a test.
+        if (_updateTimer is not null ||
+            (UpdateCheck.ServerSwitch() is null && Environment.GetEnvironmentVariable(SingleInstance.NameVariable) is { Length: > 0 }))
         {
             return;
         }
@@ -6085,9 +6104,10 @@ public partial class MainWindow : Window, ITabDragSink
         };
         if (every is { } interval)
         {
-            if (_updateResult is UpdateResult.Failed && interval > TimeSpan.FromHours(1))
+            if (_updateResult is UpdateResult.Failed or UpdateResult.NotOffered { Kind: NotOfferedKind.NotSigned } &&
+                interval > TimeSpan.FromHours(1))
             {
-                interval = TimeSpan.FromHours(1); // the network may not have been up yet
+                interval = TimeSpan.FromHours(1); // the network may not have been up yet; a release is signed soon after it is out
             }
 
             double left = interval.TotalMilliseconds - (Environment.TickCount64 - _updateCountedFrom);
@@ -6457,12 +6477,10 @@ public partial class MainWindow : Window, ITabDragSink
                 if (ReferenceEquals(_forwardsCard, card))
                 {
                     _forwardsCard = null;
-                    _forwardsContent = null;
                 }
             };
             content.CloseRequested += () => card.Close();
             _forwardsCard = card;
-            _forwardsContent = content;
             card.Open();
             content.Open();
         }
@@ -6607,7 +6625,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The tab menu, as the menu button opens it (the active tab, Settings and About), at a screen point in pixels.</summary>
     private void OpenTabMenuAt(Point screen)
     {
-        if (FindResource("TabMenu") is not ContextMenu menu || menu.IsOpen)
+        if (FindResource("TabMenu") is not ContextMenu menu)
         {
             return;
         }
@@ -6690,7 +6708,6 @@ public partial class MainWindow : Window, ITabDragSink
         bool fileTab = info?.View is FileView;
         BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
-        bool hasTab = info?.View is not null;
         if (fileTab)
         {
             // A file tab's own menu has only what applies to it (PLAN.md 7.1).
@@ -7493,7 +7510,6 @@ public partial class MainWindow : Window, ITabDragSink
         _ = parent.Items.Add(edit);
     }
 
-    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
     private void SendCommandMenu_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: (SessionView view, string text) })
@@ -7502,6 +7518,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
     private void RunMenuCommand(KeyCommand command)
     {
         switch (command)
@@ -7785,10 +7802,6 @@ public partial class MainWindow : Window, ITabDragSink
         QuitAll(false);
     }
 
-    /// <summary>
-    /// Exit, logoff and Restart Now: record and save the app once, then close
-    /// every window without a question (PLAN.md 7.2). Only the first call does it.
-    /// </summary>
     /// <summary>A terminal tab closed (its × or its window's): its file tabs in every window hear it.</summary>
     private static void TellFilesTerminalClosed(SessionView terminal)
     {
@@ -7801,6 +7814,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>
+    /// Exit, logoff and Restart Now: record and save the app once, then close
+    /// every window without a question (PLAN.md 7.2). Only the first call does it.
+    /// </summary>
     internal static void QuitAll(bool sessionEnd)
     {
         if (AppWindows.Quitting)
@@ -7829,7 +7846,7 @@ public partial class MainWindow : Window, ITabDragSink
         JumpListBuilder.FlushPending();
         if (AppWindows.All.Count > 0)
         {
-            MainWindow first = AppWindows.All.FirstOrDefault(window => !window._ownWindow) ?? AppWindows.All[0];
+            MainWindow first = AppWindows.All.FirstOrDefault(window => !window.OnSessionPlace) ?? AppWindows.All[0];
             SaveWindowFile(first);
         }
 
@@ -7845,22 +7862,23 @@ public partial class MainWindow : Window, ITabDragSink
     {
         try
         {
-            WindowPlacement? current = WindowPlacement.Load();
-            WindowPlacement placement = first._ownWindow
-                ? current ?? WindowPlacement.Centered(SystemParameters.WorkArea)
-                : first.NormalPlacement;
-            WindowPlacement.Save((placement with
+            WindowPlacement.Change(current =>
             {
-                // Another build's window may have shown a notice meanwhile.
-                CrashNoticed = current?.CrashNoticed,
-                CrashesNoticed = current?.CrashesNoticed,
-                RdpClipboardNoticed = _rdpClipboardNoticed || current?.RdpClipboardNoticed == true,
-                ForgetAtStart = current?.ForgetAtStart,
-                RdpStripPinned = current?.RdpStripPinned ?? false,
-                ImportOffered = current?.ImportOffered ?? false,
-                FilesLineShare = current?.FilesLineShare ?? 0,
-                JumpHostsNamed = current?.JumpHostsNamed ?? false,
-            }).WithCrashTold(_crashNoticed));
+                WindowPlacement place = first.OnSessionPlace
+                    ? current ?? WindowPlacement.Centered(SystemParameters.WorkArea)
+                    : first.NormalPlacement;
+
+                // All else the file holds stays: another build's window may have written it meanwhile.
+                return ((current ?? place) with
+                {
+                    Left = place.Left,
+                    Top = place.Top,
+                    Width = place.Width,
+                    Height = place.Height,
+                    Maximized = place.Maximized,
+                    RdpClipboardNoticed = _rdpClipboardNoticed || current?.RdpClipboardNoticed == true,
+                }).WithCrashTold(_crashNoticed);
+            });
             if (FocusTracePath is not null)
             {
                 AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-saved {WindowPlacement.FilePath}"));
@@ -7968,8 +7986,8 @@ public partial class MainWindow : Window, ITabDragSink
         }
         LeaveFullScreen();
         RememberOwnPlacement();
-        if (!quitting && !last && !_ownWindow &&
-            AppWindows.All.All(window => ReferenceEquals(window, this) || window._ownWindow))
+        if (!quitting && !last && !OnSessionPlace &&
+            AppWindows.All.All(window => ReferenceEquals(window, this) || window.OnSessionPlace))
         {
             SaveWindowFile(this);
         }

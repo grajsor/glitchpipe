@@ -103,5 +103,6 @@ public partial class LocalProgramPage : UserControl
         ProgramMessage.Text = text;
         ProgramMessage.Foreground = (Brush)FindResource(brush);
         ProgramMessage.Visibility = Visibility.Visible;
+        Live.Announce(ProgramMessage);
     }
 }

@@ -218,7 +218,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(PaneHasKeyboard(app, "RemoteFiles"), "the pane has the keyboard");
 
         // Part 2: The_command_lines_keys
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); }
+        await app.ClosePillAsync(1);
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
@@ -307,7 +307,7 @@ public sealed partial class AcceptanceTests
         }
 
         // Part 3: The_arrows_go_on_from_the_row
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); }
+        await app.ClosePillAsync(1);
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
@@ -468,7 +468,7 @@ public sealed partial class AcceptanceTests
         }
 
         // Part 4: A_server_without_sftp_gets_a_notice
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); }
+        await app.ClosePillAsync(1);
         { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
@@ -1678,15 +1678,26 @@ public sealed partial class AcceptanceTests
             thread.SetApartmentState(ApartmentState.STA);
             thread.IsBackground = true;
             thread.Start();
-            Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(5)), "the drag window is shown");
-            RealInput.BringToForeground(formHandle);
-            await RealInput.DragAsync(AutomationElement.FromHandle(formHandle), Center(app.Get("RemoteFiles")), formHandle, shift: true,
-                afterDrop: () => AppDriver.WaitAsync(() => done.IsSet, TimeSpan.FromSeconds(30), "the source is told the drop is done"));
-            Assert.AreEqual(Forms.DragDropEffects.Copy, told, "the source was told exactly Copy");
-            await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the dropped copy");
-            Assert.IsTrue(File.Exists(dropped), "the source is still here");
-            form!.Invoke(() => form.Close());
-            Assert.IsTrue(done.Wait(TimeSpan.FromSeconds(5)), "the drag returned");
+            try
+            {
+                Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(5)), "the drag window is shown");
+                RealInput.BringToForeground(formHandle);
+                await RealInput.DragAsync(AutomationElement.FromHandle(formHandle), Center(app.Get("RemoteFiles")), formHandle, shift: true,
+                    afterDrop: () => AppDriver.WaitAsync(() => done.IsSet, TimeSpan.FromSeconds(30), "the source is told the drop is done"));
+                Assert.AreEqual(Forms.DragDropEffects.Copy, told, "the source was told exactly Copy");
+                await AppDriver.WaitAsync(() => app.Text("FilesProgress") == "1 copied", TimeSpan.FromSeconds(30), "the dropped copy");
+                Assert.IsTrue(File.Exists(dropped), "the source is still here");
+            }
+            finally
+            {
+                // Topmost over the pane: left there, it takes the clicks of the tests after this one.
+                if (form is { IsHandleCreated: true } shown)
+                {
+                    _ = shown.BeginInvoke(shown.Close);
+                }
+            }
+
+            Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(5)), "the drag returned and its window is closed");
 
             // Out to a real Explorer window: the server's rows are virtual
             // files; the local rows are a FileDrop. It always copies.

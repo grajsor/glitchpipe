@@ -173,40 +173,10 @@ public partial class App : Application, IDisposable
         // in the handoff below is reported (round 2's B-7), not lost.
         DispatcherUnhandledException += (_, args) =>
         {
-            FlushTabsBeforeCrash();
-            ListUnsentEditsBeforeCrash();
-            try
-            {
-                _ = CrashReport.Write(args.Exception);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                // A report that cannot be written must not throw out of a handler.
-                RunMark.Leave();
-            }
-
             args.Handled = true;
-            Environment.Exit(3);
+            ReportAndExit(args.Exception);
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-        {
-            FlushTabsBeforeCrash();
-            ListUnsentEditsBeforeCrash();
-            if (args.ExceptionObject is Exception exception)
-            {
-                try
-                {
-                    _ = CrashReport.Write(exception);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    // A report that cannot be written must not throw out of a handler.
-                    RunMark.Leave();
-                }
-            }
-
-            Environment.Exit(3);
-        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => ReportAndExit(args.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
             // A task's fault is a report, not a crash: the notice at the next
@@ -227,7 +197,8 @@ public partial class App : Application, IDisposable
         // its own: no settings load, no log sweep, no edit-folder walk (B-6,
         // J-5). Only the copy that stays does the work below.
         _instance = new SingleInstance();
-        if (e.Args.Contains("--after-update", StringComparer.Ordinal))
+        string[] switches = CommandLine.Switches(e.Args);
+        if (switches.Contains("--after-update", StringComparer.Ordinal))
         {
             // Restart Now started this copy while the old window closes: wait
             // for it to go rather than hand this start to it (PLAN.md Updates).
@@ -309,15 +280,15 @@ public partial class App : Application, IDisposable
 
         string? screenshot = null;
         (double Width, double Height)? size = null;
-        for (int i = 0; i + 1 < e.Args.Length; i++)
+        for (int i = 0; i + 1 < switches.Length; i++)
         {
-            switch (e.Args[i])
+            switch (switches[i])
             {
                 case "--screenshot":
-                    screenshot = e.Args[++i];
+                    screenshot = switches[++i];
                     break;
                 case "--size":
-                    string[] parts = e.Args[++i].Split('x');
+                    string[] parts = switches[++i].Split('x');
                     if (parts.Length == 2 &&
                         double.TryParse(parts[0], CultureInfo.InvariantCulture, out double w) &&
                         double.TryParse(parts[1], CultureInfo.InvariantCulture, out double h))
@@ -454,6 +425,26 @@ public partial class App : Application, IDisposable
         window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
     }
 
+    /// <summary>The app fails (PLAN.md, When the app fails): whatever a step here throws, the report and the exit still come.</summary>
+    private static void ReportAndExit(Exception? exception)
+    {
+        FlushTabsBeforeCrash();
+        ListUnsentEditsBeforeCrash();
+        if (exception is not null)
+        {
+            try
+            {
+                _ = CrashReport.Write(exception);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            {
+                RunMark.Leave();
+            }
+        }
+
+        Environment.Exit(3);
+    }
+
     /// <summary>
     /// The last tabs.json write runs on a background task; a crash ends the
     /// process before it can finish, so the report and the next start would see
@@ -465,7 +456,7 @@ public partial class App : Application, IDisposable
         {
             LastTabs.Flush();
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
         }
     }

@@ -164,11 +164,10 @@ try {
     } else {
         $raw = (& dotnet list $sln[0].FullName package --outdated 2>&1) -join "`n"
         $outdatedExit = $LASTEXITCODE
-        # SSH.NET and CI.Microsoft.Terminal.Wpf come from external/*/packages,
-        # whose fkshh versions sort below what nuget.org has. Not updates: the
-        # terminal control's own check is below.
+        # SSH.NET comes from external/sshnet/packages, whose fkshh version sorts
+        # below what nuget.org has: not an update.
         $rows = @(($raw -split "`r?`n") | Where-Object {
-            $_ -match '^\s*>\s' -and $_ -notmatch '>\s+(SSH\.NET|CI\.Microsoft\.Terminal\.Wpf)\s'
+            $_ -match '^\s*>\s' -and $_ -notmatch '>\s+SSH\.NET\s'
         })
         if ($outdatedExit -ne 0) {
             Unknown "could not check for package updates (exit $outdatedExit)"
@@ -176,7 +175,7 @@ try {
             $rows | ForEach-Object { Note $_.Trim() }
             Want 'update the NuGet packages listed above (pin exact versions; keep the build warning-free)'
         } else {
-            Ok 'no package updates (SSH.NET and the terminal control are local fkshh builds and are ignored)'
+            Ok 'no package updates (SSH.NET is a local fkshh build and is ignored)'
         }
 
         $vulnerableRaw = (& dotnet list $sln[0].FullName package --vulnerable --include-transitive 2>&1) -join "`n"

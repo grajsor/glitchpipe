@@ -122,7 +122,8 @@ public static class SafeFile
 
     /// <summary>
     /// Serializes a check-then-write for one path across threads and app
-    /// instances. The mutex is per Windows session, as every writer is. A save
+    /// instances in one Windows session. The same user's app in a second session (a remote
+    /// login) is not held back: each file still stays whole, but of two changes at once one can be lost. A save
     /// never waits forever: past <paramref name="timeout"/> (5 s by default) it
     /// gives up with an <see cref="IOException"/> the callers show as one line.
     /// A lock whose owner ended without releasing it is taken over.

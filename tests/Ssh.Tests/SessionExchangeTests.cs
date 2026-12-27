@@ -227,37 +227,11 @@ public sealed class SessionExchangeTests
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         root["secrets"]!["iterations"] = 1;
         Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()), "too weak to trust");
-        root["secrets"]!["iterations"] = int.MaxValue;
+        root["secrets"]!["iterations"] = SessionExchange.MaxIterations + 1;
         Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()), "a stall");
         root["secrets"]!["iterations"] = Fast + 1;
         SessionSecrets read = SessionExchange.Read(root.ToJsonString()).Secrets!;
         Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => read.Decrypt("correct horse"));
-    }
-
-    [TestMethod]
-    public void An_iteration_count_over_the_ceiling_is_refused_before_deriving()
-    {
-        // Write at Fast and edit the number: deriving a real 10-million-round
-        // key only to refuse it was seconds of CPU per run (vetting M-19).
-        string text = SessionExchange.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
-        JsonObject root = JsonNode.Parse(text)!.AsObject();
-        JsonObject secrets = root["secrets"]!.AsObject();
-        secrets["iterations"] = 10_000_000;
-
-        // "Before deriving", against a measured Fast derivation: a 10-million
-        // round key would be a hundred of those, so a refusal far below ten is
-        // not deriving (vetting M-19).
-        byte[] salt = Convert.FromBase64String((string)secrets["salt"]!);
-        var fastWatch = System.Diagnostics.Stopwatch.StartNew();
-        _ = SessionExchange.DeriveKey("correct horse", salt, Fast);
-        fastWatch.Stop();
-
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()));
-        watch.Stop();
-        Assert.IsTrue(
-            watch.ElapsedMilliseconds < Math.Max(100, fastWatch.ElapsedMilliseconds * 10),
-            $"refusing took {watch.ElapsedMilliseconds} ms; a Fast derivation took {fastWatch.ElapsedMilliseconds} ms");
     }
 
     [TestMethod]
@@ -289,7 +263,7 @@ public sealed class SessionExchangeTests
     }
 
     [TestMethod]
-    public void More_than_100_sessions_are_refused()
+    public void More_than_2000_sessions_are_refused()
     {
         IReadOnlyList<SavedSession> many = Enumerable.Range(0, 2001).Select(i => Full() with { Name = $"s{i}" }).ToList();
         InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(

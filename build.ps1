@@ -385,7 +385,6 @@ Invoke-Phase 'publish' {
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true `
         "-p:EnableCompressionInSingleFile=$($compress.ToString().ToLowerInvariant())" `
-        -p:DebugType=None -p:DebugSymbols=false `
         "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
         -o $publish @versionArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
@@ -473,7 +472,9 @@ if ($Acceptance) {
         $filter = if ($Full) { 'TestCategory=Acceptance' } else { 'TestCategory=Acceptance&TestCategory=Release' }
         # These stop and restart the fixture; they run after the overlap, when
         # no live test is connecting. None is in the release set.
-        $restartFilter = 'Name=Five_tabs_and_a_server_going_away|Name=A_lost_connection_retries_then_waits_for_r|Name=The_form_connects_refuses_and_asks|Name=Reconnect_asks_for_the_proxy_password'
+        $restartTests = 'Five_tabs_and_a_server_going_away', 'A_lost_connection_retries_then_waits_for_r',
+            'The_form_connects_refuses_and_asks', 'Reconnect_asks_for_the_proxy_password'
+        $restartFilter = 'Name=' + ($restartTests -join '|Name=')
 
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.
@@ -543,7 +544,7 @@ if ($Acceptance) {
             }
 
             $overlapFilter = if ($Full) {
-                "$filter&Name!=Five_tabs_and_a_server_going_away&Name!=A_lost_connection_retries_then_waits_for_r&Name!=The_form_connects_refuses_and_asks&Name!=Reconnect_asks_for_the_proxy_password"
+                "$filter&Name!=" + ($restartTests -join '&Name!=')
             } else {
                 $filter
             }

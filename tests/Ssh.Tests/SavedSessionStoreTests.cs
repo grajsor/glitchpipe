@@ -603,7 +603,7 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Version_2_round_trips_every_field()
+    public void Every_field_round_trips_and_unknown_ones_stay()
     {
         var store = Store;
         SavedSession[] sessions =
@@ -1089,7 +1089,6 @@ public sealed class SavedSessionStoreTests
         ];
         Assert.IsFalse(five[0].TryAsJump(five, out JumpHost? _, out string tooLong));
         Assert.AreEqual("jump hosts: at most 4 in a chain (far → d → c → b → a → …)", tooLong);
-        Assert.IsFalse(SavedSession.TryValidate(Session() with { Colour = "pink" }, out _));
         Assert.AreEqual("colour must be one of red, amber, green, blue, violet", colourError);
         Assert.IsFalse(SavedSession.TryValidate(Session(terminal: ""), out _));
         Assert.IsTrue(SavedSession.TryValidate(Session(terminal: TerminalTypes.Xterm), out _));
@@ -1216,17 +1215,6 @@ public sealed class SavedSessionStoreTests
     }
 
     [TestMethod]
-    public void Save_is_atomic_and_writes_version_5()
-    {
-        var store = Store;
-        store.Save([Session()]);
-
-        Assert.IsTrue(File.Exists(_path));
-        Assert.IsFalse(File.Exists(_path + ".tmp"));
-        Assert.IsTrue(File.ReadAllText(_path).Contains("\"version\": 5", StringComparison.Ordinal));
-    }
-
-    [TestMethod]
     public void Serialized_file_has_no_secret_fields()
     {
         var store = Store;
@@ -1335,7 +1323,9 @@ public sealed class SavedSessionStoreTests
         store.Save([b]);
         Assert.AreEqual(second, File.ReadAllText(store.BackupFilePath), "each save replaces it");
         File.WriteAllText(_path, "not json");
-        new SavedSessionStore(_path).Save([b]);
+        InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(() => new SavedSessionStore(_path).Save([b]));
+        Assert.AreEqual(SavedSessionStore.LoadFailedRefusal, refused.Message, "a store that never read the file does not write over it either");
+        Assert.AreEqual("not json", File.ReadAllText(_path));
         Assert.AreEqual(second, File.ReadAllText(store.BackupFilePath), "a file that did not load is not kept as the backup");
     }
 

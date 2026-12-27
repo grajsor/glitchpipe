@@ -393,9 +393,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     /// <summary>
     /// Raised on the session's reader thread, in order. A slow handler slows
-    /// the remote down instead of buffering without limit.
+    /// the remote down instead of buffering without limit. The span is valid only
+    /// during the call; keep a copy if you need it.
     /// </summary>
-    /// <summary>The span is valid only during the call; keep a copy if you need it.</summary>
     public event SessionDataHandler? DataReceived;
 
     public event Action<string>? Closed;
@@ -552,7 +552,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public bool AgentForwardedAllKeys { get; private set; }
 
-    public bool AgentForwardedHasKey { get; private set; }
+    /// <summary>The agent holds the session's key, as last looked up for any tab on this connection.</summary>
+    public bool AgentForwardedHasKey => Volatile.Read(ref (_agentCounter ?? this)._agentHasKey);
 
     /// <summary>
     /// Signature requests the server made through this connection's forwarded
@@ -579,6 +580,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             lock (counter._agentUsedGate)
             {
                 counter._agentSignatureUsed -= value;
+            }
+        }
+    }
+
+    /// <summary>Raised off the UI thread when another tab on the connection has let go of it: <see cref="SharedCount"/> is lower.</summary>
+    public event Action? SharedLeft
+    {
+        add
+        {
+            if (_shared is { } shared)
+            {
+                shared.Left += value;
+            }
+        }
+
+        remove
+        {
+            if (_shared is { } shared)
+            {
+                shared.Left -= value;
             }
         }
     }
@@ -611,6 +632,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private readonly object _agentUsedGate = new();
     private Action? _agentSignatureUsed;
     private int _agentSignatures;
+    private bool _agentHasKey;
     private Action<string>? _channelRefused;
     private int _agentRefusalSaid;
     private int _x11RefusalSaid;
@@ -1399,6 +1421,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _writerFailed = false;
         ColorTermAdvertised = false;
         _agentSignatures = 0;
+        _agentHasKey = false;
         _agentRefusalSaid = 0;
         _x11RefusalSaid = 0;
         _agentCounter = null;
@@ -1760,14 +1783,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             string error = command.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
                 ?? $"the command ended with {command.ExitStatus?.ToString(CultureInfo.InvariantCulture) ?? "no status"}";
-            refusal = OneLine(error);
+            refusal = Cut(OneLine(error), MostRefusal);
             return null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             refusal = !client.IsConnected || ex is SshConnectionException or SocketException or ObjectDisposedException
                 ? "the connection is gone"
-                : ex is SshOperationTimeoutException ? "the server did not answer" : OneLine(ex.Message);
+                : ex is SshOperationTimeoutException ? "the server did not answer" : Cut(OneLine(ex.Message), MostRefusal);
             return null;
         }
         finally
@@ -1848,6 +1871,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             : $"{ClosedByServer}: {Cut(OneLine(goodbye.Groups["text"].Value))}";
     }
 
+    /// <summary>What a refused request is told with, Windows' longer sentences included; the server's part of it can be any length.</summary>
+    private const int MostRefusal = 300;
+
     private const string ClosedByServer = "the server closed the connection";
 
     [GeneratedRegex(@"^The connection was closed by the server: (?<text>.*) \(\w+\)\.$", RegexOptions.Singleline)]
@@ -1856,18 +1882,15 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private static bool SaysNothing(string text) => text.All(c => c == '.' || char.IsWhiteSpace(c));
 
     /// <summary>A server's or a proxy's own words, no longer than a status line can take, and never half a character.</summary>
-    private static string Cut(string text)
-    {
-        const int Most = 120;
-        return text.Length <= Most ? text : text[..(char.IsHighSurrogate(text[Most - 1]) ? Most - 1 : Most)] + "…";
-    }
+    private static string Cut(string text, int most = 120) =>
+        text.Length <= most ? text : text[..(char.IsHighSurrogate(text[most - 1]) ? most - 1 : most)] + "…";
 
     /// <summary>
     /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
     /// Who waits for an answer hears of the end a moment before the client says it.
     /// </summary>
     private static string DescribeRefusal(SshClient client, Exception ex) =>
-        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : ServerClosed(ex) ?? OneLine(ex.Message);
+        EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : ServerClosed(ex) ?? Cut(OneLine(ex.Message), MostRefusal);
 
     /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
     private static void DisposeQuietly(IDisposable? client)
@@ -2031,7 +2054,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         RefusedEnvironment = [];
         AgentForwarded = false;
         AgentForwardedAllKeys = false;
-        AgentForwardedHasKey = false;
         X11Forwarded = false;
     }
 
@@ -2122,6 +2144,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // Drop the closure over this tab's view: a closed original otherwise
         // stays reachable through the connection for as long as a copy lives (T-3).
         _agentSignQuestion = null;
+        ShellStarting = null;
+        IsOnScreen = () => false;
+        LoginWaits = null;
         // The same for the host-key question and the login questions, which
         // the connection's handlers and auth methods keep (F12-2).
         Volatile.Write(ref _askHostKey, null);
@@ -2213,7 +2238,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            await cleanup.WaitAsync(CloseWait).ConfigureAwait(false);
+            // Longer than the wait inside it: a reconnect needs the ports that the connection's own end frees.
+            await cleanup.WaitAsync(CloseWait + CloseWait).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -2511,11 +2537,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// What ssh(1) does: when known_hosts already holds keys for this host,
-    /// ask for those types first, so a server that still has them presents one
-    /// we can verify instead of a new type that could only be trusted blindly.
-    /// </summary>
-    /// <summary>
     /// Opens a local forward on <paramref name="through"/> for
     /// <paramref name="host"/>:<paramref name="port"/> and returns its bound
     /// 127.0.0.1 port. The tunnel lives until this Session is disposed; errors
@@ -2596,7 +2617,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)port);
             tunnel.AcceptFilter = LoopbackOwner.IsThisProcess;
             Volatile.Write(ref _tunnelRefusal, null);
-            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, ServerClosed(e.Exception) ?? OneLine(e.Exception.Message));
+            tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, ServerClosed(e.Exception) ?? Cut(OneLine(e.Exception.Message), MostRefusal));
 
             // Recorded as soon as it is logged in: whatever fails next — even
             // AddForwardedPort on a jump host that just closed — the catch's
@@ -3160,14 +3181,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 string[] next = (lastTried ?? keyMethod)?.AllowedAuthentications ?? [];
                 return next.Length == 0 || next.Any(name => methods.Any(method => method.Name == name))
                     ? $"authentication failed: the server accepted {accepted} and refused the next step"
-                    : $"authentication failed: the server accepted {accepted} and also wants {OneLine(string.Join(", ", next))}";
+                    : $"authentication failed: the server accepted {accepted} and also wants {Cut(OneLine(string.Join(", ", next)), MostRefusal)}";
             }
 
             if (taken is not null)
             {
                 string method = keyMethod is null ? "password" : "key";
                 return $"{(noKey is null ? string.Empty : noKey + " · ")}the server does not offer {method} authentication" +
-                    (taken.Length > 0 ? $" · it takes {OneLine(string.Join(", ", taken))}" : string.Empty) +
+                    (taken.Length > 0 ? $" · it takes {Cut(OneLine(string.Join(", ", taken)), MostRefusal)}" : string.Empty) +
                     (noKey == NoDefaultKey && taken.Contains("publickey") ? " · to use your SSH agent's keys, set the session to agent" : string.Empty);
             }
 
@@ -3528,7 +3549,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     private void SetRefused(ForwardRuntime runtime, Exception exception)
     {
-        string reason = OneLine(exception.Message);
+        string reason = Cut(OneLine(exception.Message), MostRefusal);
         lock (_forwardsGate)
         {
             runtime.Status = ForwardStatus.Refused;
@@ -3637,6 +3658,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         "Proxy password is too long",
     ];
 
+    /// <summary>
+    /// What ssh(1) does: when known_hosts already holds keys for this host,
+    /// ask for those types first, so a server that still has them presents one
+    /// we can verify instead of a new type that could only be trusted blindly.
+    /// </summary>
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
         IReadOnlySet<string> known = KnownTypesOrEmpty(KnownHosts.For(knownHostsPath), host, port);
@@ -3909,7 +3935,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// nor a ShellStream overload that takes environment variables, and an
     /// OpenSSH server only accepts <c>env</c> while the session is still in the
     /// larval state (before the shell request). This drives ShellStream's own
-    /// channel through the pinned internals: open, pty, env, shell.
+    /// channel through the pinned internals: open and pty; the rest goes together (<c>RequestShell</c>, fkshh).
     /// </summary>
     private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes, Action<ShellStream> made)
     {
@@ -3973,29 +3999,10 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 return NoShell();
             }
 
-            object? environment = InvokeChannel(
-                channelType,
-                channel,
-                "SendEnvironmentVariableRequest",
-                "COLORTERM",
-                "truecolor");
-            ColorTermAdvertised = environment is true;
-            var refused = new List<string>();
-            foreach ((string name, string value) in _options.Environment)
-            {
-                if (InvokeChannel(channelType, channel, "SendEnvironmentVariableRequest", name, value) is not true)
-                {
-                    refused.Add(name);
-                }
-            }
-
-            RefusedEnvironment = refused;
-
             // Agent forwarding (PLAN.md 3.10): the server's agent channels get
             // fresh connections to the local agent's pipe; asked before the shell.
             AgentForwarded = false;
             AgentForwardedAllKeys = false;
-            AgentForwardedHasKey = false;
             AgentForwardingAsked = false;
             if (_options.ForwardAgent)
             {
@@ -4032,16 +4039,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 else
                 {
                     byte[]? key = AuthenticatedKeyBlob;
-                    bool held = key is not null && SshAgent.KeysFor([key]) is not null;
-                    byte[][] allowed = held ? [key!] : [];
-                    AgentForwardedHasKey = held;
+                    _ = Lent();
                     if (!_agentAnswered)
                     {
                         client.ForwardAgent(() =>
                         {
                             if (!AgentChannels.TryOpen(
                                 () => new ScopedAgentStream(
-                                    allowed,
+                                    Lent(),
                                     request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
                                     CountAgentSignature,
                                     MaySign),
@@ -4055,17 +4060,24 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                         });
                         _agentAnswered = true;
                     }
+
+                    // Looked up for each channel: the key can come to the agent, or leave it, while the connection is up.
+                    byte[][] Lent()
+                    {
+                        bool held = key is not null && SshAgent.KeysFor([key]) is not null;
+                        Volatile.Write(ref (_agentCounter ?? this)._agentHasKey, held);
+                        return held ? [key!] : [];
+                    }
                 }
 
                 // Switched off since the login began: not asked for, but a Duplicate may ask later (PLAN.md 3.10).
                 AgentForwardingAsked = MayForwardAgent();
-                AgentForwarded = AgentForwardingAsked &&
-                    (InvokeChannel(channelType, channel, "SendAgentForwardingRequest") is true || _shared is { ForwardsAgent: true });
             }
 
             // X11 forwarding (PLAN.md 3.11): a one-time cookie for this
             // connection; each x11 channel must present it (X11GateStream).
             X11Forwarded = false;
+            byte[]? x11Cookie = null;
             if (_options.X11 is { } display)
             {
                 byte[] cookie = _x11Cookie ??= X11GateStream.NewCookie();
@@ -4083,13 +4095,18 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     _x11Answered = true;
                 }
 
-                X11Forwarded = InvokeChannel(
-                    channelType, channel, "SendX11ForwardingRequest", false, "MIT-MAGIC-COOKIE-1", X11GateStream.Hex(cookie), (uint)display.Screen) is true;
+                x11Cookie = X11GateStream.Hex(cookie);
             }
 
-            bool started = (bool)InvokeChannel(channelType, channel, "SendShellRequest")!;
+            // One round trip for all of them (PLAN.md 3.4), and only now: a server that gives no terminal is asked for none.
+            KeyValuePair<string, string>[] environment = [new("COLORTERM", "truecolor"), .. _options.Environment];
+            var accepted = shell.RequestShell(environment, AgentForwardingAsked, x11Cookie, (uint)(_options.X11?.Screen ?? 0));
             _shellStartedAt = Stopwatch.GetTimestamp();
-            return started ? shell : NoShell();
+            ColorTermAdvertised = accepted.Environment[0];
+            RefusedEnvironment = [.. environment.Where((_, i) => i > 0 && !accepted.Environment[i]).Select(pair => pair.Key)];
+            AgentForwarded = AgentForwardingAsked && (accepted.Agent || _shared is { ForwardsAgent: true });
+            X11Forwarded = accepted.X11;
+            return accepted.Shell ? shell : NoShell();
         }
         catch when (!shell.CanWrite && client.EndedWith is null && IsLive(client))
         {
@@ -4455,6 +4472,9 @@ internal sealed class SharedClient
 
     public int Count => Volatile.Read(ref _count);
 
+    /// <summary>A user has gone and others are left. Raised on the thread that released.</summary>
+    public event Action? Left;
+
     public void Add() => Interlocked.Increment(ref _count);
 
     /// <summary>
@@ -4484,6 +4504,7 @@ internal sealed class SharedClient
     {
         if (Interlocked.Decrement(ref _count) != 0)
         {
+            Left?.Invoke();
             return false;
         }
 

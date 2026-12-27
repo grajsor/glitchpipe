@@ -20,8 +20,4 @@ public sealed class TabTitlesTests
     [DataRow(TabTitleMode.Name)]
     public void A_tab_without_a_saved_session_shows_the_host(TabTitleMode mode) =>
         Assert.AreEqual("192.168.0.8", TabTitles.For(mode, "bmr", "192.168.0.8", string.Empty));
-
-    [TestMethod]
-    public void Host_needs_no_name() =>
-        Assert.AreEqual("192.168.0.8", TabTitles.For(TabTitleMode.Host, "bmr", "192.168.0.8", string.Empty));
 }

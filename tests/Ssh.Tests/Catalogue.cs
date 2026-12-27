@@ -439,14 +439,25 @@ public sealed class Catalogue
         IntPtr memory = CreateCompatibleDC(screen);
         IntPtr bitmap = CreateCompatibleBitmap(screen, width, height);
         IntPtr old = SelectObject(memory, bitmap);
-        _ = PrintWindow(window, memory, 2);
-        _ = SelectObject(memory, old);
-        BitmapSource source = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-        source.Freeze();
-        _ = DeleteObject(bitmap);
-        _ = DeleteDC(memory);
-        _ = ReleaseDC(IntPtr.Zero, screen);
-        return source;
+        try
+        {
+            if (!PrintWindow(window, memory, 2))
+            {
+                throw new InvalidOperationException($"the window 0x{window:X} gave no picture");
+            }
+
+            _ = SelectObject(memory, old);
+            BitmapSource source = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            return source;
+        }
+        finally
+        {
+            _ = SelectObject(memory, old);
+            _ = DeleteObject(bitmap);
+            _ = DeleteDC(memory);
+            _ = ReleaseDC(IntPtr.Zero, screen);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

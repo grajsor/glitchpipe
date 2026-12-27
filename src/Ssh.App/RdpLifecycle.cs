@@ -24,7 +24,11 @@ public enum RdpPhase
 /// on the message line; <paramref name="Failed"/> picks the red "failed" badge,
 /// otherwise the grey "closed" one.
 /// </summary>
-public readonly record struct RdpEnd(string Message, bool Failed);
+public readonly record struct RdpEnd(string Message, bool Failed)
+{
+    /// <summary>The control ended it, so the message may be Windows' text with its numbered list (<see cref="ReasonText"/>).</summary>
+    public bool FromControl { get; init; }
+}
 
 /// <summary>
 /// The tab's RDP connection state, fed by the control's events and the resize

@@ -650,19 +650,6 @@ public sealed class Overlay
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
-    /// <summary>
-    /// Gives the popup window the Win32 keyboard focus: WPF would otherwise
-    /// move only its own focus, and a native terminal (which had the keyboard)
-    /// would keep the user's keystrokes.
-    /// </summary>
-    private void Activate()
-    {
-        if (_open && PresentationSource.FromVisual(_content) is HwndSource source && source.Handle != IntPtr.Zero)
-        {
-            _ = SetFocus(source.Handle);
-        }
-    }
-
     /// <summary>Escape closes a drawer or card; a field that handled it keeps the overlay open.</summary>
     private void OnContentKeyDown(object sender, KeyEventArgs e)
     {

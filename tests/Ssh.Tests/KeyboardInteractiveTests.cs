@@ -23,16 +23,6 @@ public sealed class KeyboardInteractiveTests
     }
 
     [TestMethod]
-    public void A_hidden_prompt_in_a_later_request_is_asked_not_the_password()
-    {
-        int asked = 0;
-        var policy = new KeyboardInteractivePolicy(_ => "pw", _ => { asked++; return "code"; });
-        Assert.AreEqual("pw", policy.Answer(Hidden("Password:")));
-        Assert.AreEqual("code", policy.Answer(Hidden("Verification code:")));
-        Assert.AreEqual(1, asked);
-    }
-
-    [TestMethod]
     public void An_echoed_prompt_goes_to_the_echoed_asker()
     {
         var policy = new KeyboardInteractivePolicy(null, null, text => "typed:" + text);

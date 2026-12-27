@@ -33,5 +33,5 @@
   <path d="M570,182 H578.5834428383706 Q582.5834428383706,182 582.5834428383706,186 V192 Q582.5834428383706,196 578.5834428383706,196 H570 Z" fill="#9AA4B2"><title>MobaXterm: 5.7 MB/s</title></path>
   <text x="590.5834428383706" y="194" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="13" fill="#6E7781">5.7</text>
   <line x1="570" y1="40" x2="570" y2="204" stroke="#9AA4B2" stroke-width="1"/>
-  <text x="0" y="230" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="11" fill="#6E7781">higher is better · timed on the server (time cat), median of three</text>
+  <text x="0" y="230" font-family="Cascadia Mono, Consolas, 'Courier New', monospace" font-size="11" fill="#6E7781">higher is better · timed on the server (time cat), median of three or four</text>
 </svg>
