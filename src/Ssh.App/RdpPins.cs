@@ -20,6 +20,8 @@ public sealed record RdpServerCertificate(string Fingerprint, string KeyFingerpr
 /// </summary>
 public sealed class RdpPins(string path)
 {
+    private readonly AppFile _file = AppFile.RdpPins.At(path);
+
     /// <summary>Ends the key of a server that chose CredSSP: a version that does not know it takes it for a part of the key.</summary>
     private const string CredSspMark = ",CredSSP";
 
@@ -31,35 +33,24 @@ public sealed class RdpPins(string path)
     /// The file beside <c>sessions.json</c>; <c>SSH_RDP_KNOWN_HOSTS</c> replaces
     /// it, as <c>SSH_KNOWN_HOSTS</c> does for the SSH file.
     /// </summary>
-    public static string DefaultPath =>
-        Environment.GetEnvironmentVariable("SSH_RDP_KNOWN_HOSTS") is { Length: > 0 } overridePath
-            ? overridePath
-            : System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "ssh",
-                "rdp_known_hosts");
+    public static string DefaultPath => AppFile.RdpPins.FilePath;
 
     /// <summary>
     /// The pin for this target seen through this jump host, or null; throws when
     /// the file exists but cannot be read (D4: an unreadable file is never a first connection).
     /// </summary>
-    public RdpServerCertificate? Find(string host, int port, string jumpHost, int jumpPort)
+    /// <param name="wait">How long one that another program has open is waited for; null is a second.</param>
+    public RdpServerCertificate? Find(string host, int port, string jumpHost, int jumpPort, TimeSpan? wait = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
         ArgumentException.ThrowIfNullOrEmpty(jumpHost);
-        try
+        using var lines = new StringReader(Text(wait) ?? string.Empty);
+        while (lines.ReadLine() is { } line)
         {
-            foreach (string line in File.ReadLines(path))
+            if (TryParse(line, out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
             {
-                if (TryParse(line, out Line entry) && entry.Is(host, port, jumpHost, jumpPort))
-                {
-                    return new RdpServerCertificate(entry.Fingerprint, entry.KeyFingerprint, entry.CredSsp);
-                }
+                return new RdpServerCertificate(entry.Fingerprint, entry.KeyFingerprint, entry.CredSsp);
             }
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
         }
 
         return null;
@@ -78,16 +69,9 @@ public sealed class RdpPins(string path)
 
         string line = $"[{host}]:{port} via [{jumpHost}]:{jumpPort} {certificate.Fingerprint} {certificate.KeyFingerprint}{(certificate.CredSsp ? CredSspMark : string.Empty)}";
         line = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(line)); // as the file's other lines are read below
-        string fullPath = System.IO.Path.GetFullPath(path);
-        string? directory = System.IO.Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(directory))
+        using (_file.Lock())
         {
-            Directory.CreateDirectory(directory);
-        }
-
-        using (SafeFile.Lock(fullPath))
-        {
-            string text = File.Exists(fullPath) ? Encoding.Latin1.GetString(File.ReadAllBytes(fullPath)) : string.Empty;
+            string text = Text(exact: Encoding.Latin1) ?? string.Empty;
             string[] lines = text.Length == 0 ? [] : text.Split('\n');
             bool replaced = false;
             for (int i = 0; i < lines.Length; i++)
@@ -112,9 +96,7 @@ public sealed class RdpPins(string path)
                     : text + (text.EndsWith('\n') ? string.Empty : "\n") + line + "\n";
             }
 
-            // The caller holds the per-file lock; SafeFile writes a temp file and
-            // replaces this one, so a crash mid-write cannot leave it short.
-            SafeFile.WriteAllText(fullPath, result, Encoding.Latin1);
+            _file.Write(result, Encoding.Latin1);
         }
     }
 
@@ -124,14 +106,33 @@ public sealed class RdpPins(string path)
         ArgumentException.ThrowIfNullOrEmpty(host);
         ArgumentException.ThrowIfNullOrEmpty(jumpHost);
 
-        string fullPath = System.IO.Path.GetFullPath(path);
-        using (SafeFile.Lock(fullPath))
+        using (_file.Lock())
         {
-            if (File.Exists(fullPath))
+            if (Text(exact: Encoding.Latin1) is { } text)
             {
-                SafeFile.WriteAllText(fullPath, string.Join('\n', Encoding.Latin1.GetString(File.ReadAllBytes(fullPath)).Split('\n')
+                _file.Write(string.Join('\n', text.Split('\n')
                     .Where(line => !(TryParse(Decoded(line), out Line entry) && entry.Is(host, port, jumpHost, jumpPort)))), Encoding.Latin1);
             }
+        }
+    }
+
+    /// <summary>The file's text, null when there is none; one that is there but cannot be read throws.</summary>
+    private string? Text(TimeSpan? wait = null, Encoding? exact = null)
+    {
+        if (_file.Read(wait, exact).Text is { } text)
+        {
+            return text;
+        }
+
+        try
+        {
+            // Before it counts as a first connection: AppFile takes a folder in the file's place for no file, opening it tells.
+            File.OpenRead(_file.FilePath).Dispose();
+            return _file.Read(wait, exact).Text;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
         }
     }
 

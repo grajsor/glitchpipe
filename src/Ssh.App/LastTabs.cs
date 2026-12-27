@@ -216,12 +216,7 @@ public static class LastTabs
     private static LastWindowsFile? _pending;
     private static Task? _writer;
 
-    public static string FilePath =>
-        Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "tabs.json");
-
-    /// <summary>This exe's own record: another copy of the app, a test build say, writes <see cref="FilePath"/> too, but never this one.</summary>
-    private static string OwnPath =>
-        Path.Combine(Path.GetDirectoryName(FilePath)!, $"tabs-{SingleInstance.ThisExe}.json");
+    public static string FilePath => AppFile.Tabs.FilePath;
 
     /// <summary>
     /// The recorded windows: this exe's own record, or <c>tabs.json</c> when there is no own one to read, or when it is newer
@@ -231,32 +226,23 @@ public static class LastTabs
     public static LastWindowsFile ReadAll()
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        (LastWindowsFile own, DateTime ownWritten) = Read(OwnPath, watch);
-        (LastWindowsFile shared, DateTime sharedWritten) = Read(FilePath, watch);
+        (LastWindowsFile own, DateTime ownWritten) = Read(AppFile.OwnTabs, watch);
+        (LastWindowsFile shared, DateTime sharedWritten) = Read(AppFile.Tabs, watch);
         bool ours = shared.Exe is null || string.Equals(shared.Exe, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
         return own.Windows.Count == 0 || (shared.Windows.Count > 0 && ours && sharedWritten > ownWritten) ? shared : own;
     }
 
-    private static (LastWindowsFile File, DateTime Written) Read(string path, System.Diagnostics.Stopwatch watch)
+    /// <param name="watch">Since the first of the records was asked for: both are waited for within one second.</param>
+    private static (LastWindowsFile File, DateTime Written) Read(AppFile file, System.Diagnostics.Stopwatch watch)
     {
-        while (true)
+        try
         {
-            try
-            {
-                // Far more than the app writes: a hundred typed remote desktops take 64 KB.
-                return File.Exists(path) && new FileInfo(path).Length <= 1024 * 1024
-                    ? (Parse(File.ReadAllText(path)), File.GetLastWriteTimeUtc(SafeFile.BehindLink(new FileInfo(path))))
-                    : (LastWindowsFile.Empty, default);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.Elapsed < SafeFile.HeldFileWait)
-            {
-                // A backup or a virus scanner has it for a moment.
-                Thread.Sleep(50);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-            {
-                return (LastWindowsFile.Empty, default);
-            }
+            FileRead read = file.Read(SafeFile.HeldFileWait - watch.Elapsed);
+            return read.Text is { } text ? (Parse(text), read.Stamp.LastWriteTimeUtc) : (LastWindowsFile.Empty, default);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (LastWindowsFile.Empty, default);
         }
     }
 
@@ -271,7 +257,7 @@ public static class LastTabs
             DateTime cutoff = DateTime.UtcNow - age;
             foreach (string path in Directory.EnumerateFiles(Path.GetDirectoryName(FilePath)!, "tabs-exe-*.json"))
             {
-                if (File.GetLastWriteTimeUtc(path) < cutoff && IsGone(Read(path, System.Diagnostics.Stopwatch.StartNew()).File))
+                if (File.GetLastWriteTimeUtc(path) < cutoff && IsGone(Read(AppFile.Tabs.At(path), System.Diagnostics.Stopwatch.StartNew()).File))
                 {
                     RecycleBin.SendAsync(path, IntPtr.Zero).GetAwaiter().GetResult();
                 }
@@ -481,11 +467,11 @@ public static class LastTabs
     {
         ArgumentNullException.ThrowIfNull(file);
         string text = Serialize(file);
-        foreach (string path in (string[])[OwnPath, FilePath])
+        foreach (AppFile record in (AppFile[])[AppFile.OwnTabs, AppFile.Tabs])
         {
             try
             {
-                SafeFile.WriteAllText(path, text);
+                record.Write(text);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

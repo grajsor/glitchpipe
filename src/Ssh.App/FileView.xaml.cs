@@ -2906,7 +2906,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public static string ViewRoot =>
         Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
             ? given
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "view");
+            : Path.Combine(AppFile.LocalFolder, "view");
 
     /// <summary>A server file's copy for the viewer program: as the app wrote it, null when it did not come whole, and when that was.</summary>
     private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks);

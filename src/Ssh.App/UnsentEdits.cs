@@ -19,7 +19,7 @@ public sealed record UnsentEdit(string Host, string ServerPath, string Copy)
 /// </summary>
 public static class UnsentEditStore
 {
-    public static string FilePath => Path.Combine(ServerEdits.Root, "unsent-edits.json");
+    public static string FilePath => AppFile.UnsentEdits.FilePath;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -31,7 +31,10 @@ public static class UnsentEditStore
     private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(2);
 
     /// <summary>The listed edits; an entry with no copy path (a hand-edited or damaged file) is skipped (F6-9).</summary>
-    public static IReadOnlyList<UnsentEdit> Read()
+    public static IReadOnlyList<UnsentEdit> Read() => TryRead() ?? [];
+
+    /// <summary>The same, or null when the list is damaged or another program keeps it open: what is on it is not known then.</summary>
+    internal static IReadOnlyList<UnsentEdit>? TryRead()
     {
         try
         {
@@ -39,30 +42,29 @@ public static class UnsentEditStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return [];
+            return null;
         }
     }
 
     /// <summary>What a start has to tell: not the edits that another copy of the app still has open.</summary>
     public static IReadOnlyList<UnsentEdit> ReadToTell() => [.. Read().Where(edit => !IsHeld(edit))];
 
-    private static List<UnsentEdit> ReadList()
+    /// <summary>Null when it is damaged.</summary>
+    private static List<UnsentEdit>? ReadList(TimeSpan? wait = null)
     {
-        if (!File.Exists(FilePath))
+        if (AppFile.UnsentEdits.Read(wait).Text is not { } text)
         {
             return [];
         }
 
         try
         {
-            List<UnsentEdit?>? read = JsonSerializer.Deserialize<List<UnsentEdit?>>(File.ReadAllText(FilePath), Options);
-            return read is null
-                ? []
-                : [.. read.OfType<UnsentEdit>().Where(edit => !string.IsNullOrEmpty(edit.Copy))];
+            return [.. (JsonSerializer.Deserialize<List<UnsentEdit?>>(text, Options) ?? [])
+                .OfType<UnsentEdit>().Where(edit => !string.IsNullOrEmpty(edit.Copy))];
         }
         catch (JsonException)
         {
-            return [];
+            return null;
         }
     }
 
@@ -184,8 +186,8 @@ public static class UnsentEditStore
         try
         {
             Directory.CreateDirectory(ServerEdits.Root);
-            using IDisposable alone = SafeFile.Lock(FilePath, LockWait);
-            List<UnsentEdit> list = ReadHeldList();
+            using IDisposable alone = AppFile.UnsentEdits.Lock(LockWait);
+            List<UnsentEdit> list = ReadList(SafeFile.HeldFileWait) ?? KeepBadList();
             change(list);
             if (list.Count == 0)
             {
@@ -193,7 +195,7 @@ public static class UnsentEditStore
             }
             else
             {
-                SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(list, Options));
+                AppFile.UnsentEdits.Write(JsonSerializer.Serialize(list, Options));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -202,25 +204,41 @@ public static class UnsentEditStore
         }
     }
 
-    private static List<UnsentEdit> ReadHeldList()
+    /// <summary>
+    /// A damaged list is kept beside the new one, or stays the list. Which copies it named nobody knows: each one here is
+    /// kept for a week from now, as the start would delete the old ones that are on no list.
+    /// </summary>
+    private static List<UnsentEdit> KeepBadList()
     {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (true)
+        if (!AppFile.UnsentEdits.KeepBad())
         {
-            try
-            {
-                return ReadList();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.Elapsed < SafeFile.HeldFileWait)
-            {
-                Thread.Sleep(50);
-            }
+            throw new IOException($"{AppFile.UnsentEdits.Name} could not be kept");
+        }
+
+        foreach (string folder in Directory.EnumerateDirectories(ServerEdits.Root))
+        {
+            KeepForAWeek(folder);
+        }
+
+        return [];
+    }
+
+    /// <summary><see cref="ServerEdits.CleanOld"/> goes by the folder's time.</summary>
+    private static void KeepForAWeek(string folder)
+    {
+        try
+        {
+            Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // A copy that is gone, or a damaged entry: the others still get their week.
         }
     }
 
     /// <summary>
     /// The start tells about them: they leave the list, and each copy is kept for a week from
-    /// now, however long ago it was made (<see cref="ServerEdits.CleanOld"/> goes by its folder's time).
+    /// now, however long ago it was made.
     /// </summary>
     public static void Told(IEnumerable<UnsentEdit> edits)
     {
@@ -229,14 +247,7 @@ public static class UnsentEditStore
         WriteForUser(told);
         foreach (UnsentEdit edit in told)
         {
-            try
-            {
-                Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(edit.Copy)!, DateTime.UtcNow);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                // A copy that is gone, or a damaged entry: the others still get their week.
-            }
+            KeepForAWeek(Path.GetDirectoryName(edit.Copy)!);
         }
 
         Change(list => list.RemoveAll(listed => Array.Exists(told, edit => IsCopy(listed, edit.Copy))));

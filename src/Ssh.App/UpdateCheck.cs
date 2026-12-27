@@ -186,7 +186,7 @@ public static class UpdateCheck
 
     /// <summary>
     /// Checks the latest release, downloads a newer signed one into
-    /// <see cref="UpdatesFolder"/> and verifies it (PLAN.md Updates). With
+    /// <see cref="AppFile.UpdatesFolder"/> and verifies it (PLAN.md Updates). With
     /// <paramref name="download"/> off it only says that there is one.
     /// </summary>
     public static async Task<UpdateResult> RunAsync(bool download = true, CancellationToken cancellationToken = default)
@@ -220,7 +220,7 @@ public static class UpdateCheck
 
         string current = VersionSwitch() ?? buildTag;
         string baseUrl = overrideUrl ?? ForgejoBase;
-        string updatesDir = UpdatesFolder();
+        string updatesDir = AppFile.UpdatesFolder;
         try
         {
             using HttpResponseMessage latest = await For(baseUrl)
@@ -417,17 +417,6 @@ public static class UpdateCheck
         await content.LoadIntoBufferAsync(MaxMetadata, cancellationToken).ConfigureAwait(false);
         return await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// Where downloads go: <c>%LOCALAPPDATA%\ssh\updates</c>, not the roaming
-    /// settings folder (an 80 MB exe must not travel with a roaming profile);
-    /// a test's <c>SSH_SETTINGS</c> folder keeps its own.
-    /// </summary>
-    private static string UpdatesFolder() =>
-        Environment.GetEnvironmentVariable("SSH_SETTINGS") is { Length: > 0 } settings &&
-        Path.GetDirectoryName(settings) is { Length: > 0 } folder
-            ? Path.Combine(folder, "updates")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh", "updates");
 
     /// <summary>The running release's tag (without the header's <c>v</c>), or empty for a dev build.</summary>
     private static string ReleaseTag()

@@ -57,26 +57,6 @@ public static class SafeFile
     internal static readonly TimeSpan HeldFileWait = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Reads a file that is written again with what it held: one that another program has open for a moment is waited
-    /// for, as the replace does, or it would count as empty and be written over.
-    /// </summary>
-    internal static string ReadAllText(string path)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (true)
-        {
-            try
-            {
-                return File.ReadAllText(path);
-            }
-            catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException && watch.Elapsed < HeldFileWait)
-            {
-                Thread.Sleep(50);
-            }
-        }
-    }
-
-    /// <summary>
     /// The atomic replace. Windows refuses it while any other program has the
     /// target open without sharing delete (a virus scanner, a sync or backup
     /// tool, a reader that is slow to close): that passes in moments, so the

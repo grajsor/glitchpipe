@@ -10,17 +10,12 @@ namespace Ssh.App;
 /// </summary>
 internal static class SessionWindows
 {
-    private const int MaxBytes = 256 * 1024;
-
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNameCaseInsensitive = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
     };
-
-    internal static string FilePath =>
-        Path.Combine(Path.GetDirectoryName(AppSettings.FilePath) ?? AppContext.BaseDirectory, "session-windows.json");
 
     internal static WindowPlacement? Find(string session)
     {
@@ -29,11 +24,16 @@ internal static class SessionWindows
             return null;
         }
 
-        SessionWindowEntry? entry = ReadEntries().FirstOrDefault(
-            item => string.Equals(item.Session, session, StringComparison.OrdinalIgnoreCase));
-        return entry is null
-            ? null
-            : new WindowPlacement(entry.Left, entry.Top, entry.Width, entry.Height, entry.Maximized);
+        try
+        {
+            return ReadEntries(TimeSpan.Zero).Find(item => string.Equals(item.Session, session, StringComparison.OrdinalIgnoreCase)) is { } entry
+                ? new WindowPlacement(entry.Left, entry.Top, entry.Width, entry.Height, entry.Maximized)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // held: the window opens without waiting for its place
+        }
     }
 
     internal static void Remember(string session, WindowPlacement placement)
@@ -47,8 +47,8 @@ internal static class SessionWindows
         try
         {
             SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
-            using IDisposable alone = SafeFile.Lock(FilePath);
-            List<SessionWindowEntry> entries = ReadEntries(forWrite: true);
+            using IDisposable alone = AppFile.SessionWindows.Lock();
+            List<SessionWindowEntry> entries = ReadEntries();
             if (loaded.Error is null)
             {
                 entries.RemoveAll(item => !loaded.Sessions.Any(saved =>
@@ -84,8 +84,8 @@ internal static class SessionWindows
         try
         {
             SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
-            using IDisposable alone = SafeFile.Lock(FilePath);
-            List<SessionWindowEntry> entries = ReadEntries(forWrite: true);
+            using IDisposable alone = AppFile.SessionWindows.Lock();
+            List<SessionWindowEntry> entries = ReadEntries();
             bool changed = false;
             for (int index = 0; index < entries.Count; index++)
             {
@@ -121,21 +121,16 @@ internal static class SessionWindows
         }
     }
 
-    /// <param name="forWrite">Written again with what it held: one that another program has open is waited for, and then throws.</param>
-    private static List<SessionWindowEntry> ReadEntries(bool forWrite = false)
+    /// <summary>One that another program holds throws: what is written builds on it.</summary>
+    private static List<SessionWindowEntry> ReadEntries(TimeSpan? wait = null)
     {
         try
         {
-            var file = new FileInfo(FilePath);
-            if (!file.Exists || file.Length > MaxBytes)
-            {
-                return [];
-            }
-
-            SessionWindowFile? document = JsonSerializer.Deserialize<SessionWindowFile>(forWrite ? SafeFile.ReadAllText(file.FullName) : File.ReadAllText(file.FullName), Options);
-            return document?.Windows?.Where(IsValid).ToList() ?? [];
+            return AppFile.SessionWindows.Read(wait).Text is { } text
+                ? JsonSerializer.Deserialize<SessionWindowFile>(text, Options)?.Windows?.Where(IsValid).ToList() ?? []
+                : [];
         }
-        catch (Exception ex) when (ex is JsonException || (!forWrite && ex is IOException or UnauthorizedAccessException))
+        catch (JsonException)
         {
             return [];
         }
@@ -155,7 +150,7 @@ internal static class SessionWindows
         width > 0 && height > 0;
 
     private static void Write(List<SessionWindowEntry> entries) =>
-        SafeFile.WriteAllText(FilePath, JsonSerializer.Serialize(new SessionWindowFile
+        AppFile.SessionWindows.Write(JsonSerializer.Serialize(new SessionWindowFile
         {
             Version = 1,
             Windows = entries,

@@ -434,7 +434,7 @@ public static class SessionExchange
                 throw new InvalidDataException(mismatch);
             }
 
-            if (Encoding.UTF8.GetByteCount(settings.ToJsonString()) > AppSettings.MaxFileBytes)
+            if (!AppFile.Settings.Fits(settings.ToJsonString()))
             {
                 throw new InvalidDataException(tooLarge);
             }

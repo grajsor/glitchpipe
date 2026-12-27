@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Text.Json;
 
 namespace Ssh.App;
@@ -11,9 +10,6 @@ namespace Ssh.App;
 /// </summary>
 public sealed class FavouriteFolders
 {
-    /// <summary>The biggest file read; one larger is taken as unreadable, so none larger is written.</summary>
-    private const int MaxBytes = 256 * 1024;
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -21,24 +17,18 @@ public sealed class FavouriteFolders
         WriteIndented = true,
     };
 
-    private readonly string _path;
+    private readonly AppFile _file;
 
     /// <summary>What the file held when it was last read or written; null before the first time.</summary>
     private FavouritesFile? _known;
 
     public FavouriteFolders(string? path = null)
     {
-        _path = Path.GetFullPath(path ?? FilePath);
+        _file = path is null ? AppFile.Favourites : AppFile.Favourites.At(path);
     }
 
     /// <summary>The one list every window of this app uses.</summary>
     public static FavouriteFolders Shared { get; } = new();
-
-    /// <summary>The path; <c>SSH_FAVOURITES</c> replaces it for tests.</summary>
-    public static string FilePath =>
-        Environment.GetEnvironmentVariable("SSH_FAVOURITES") is { Length: > 0 } path
-            ? path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "favourites.json");
 
     /// <summary>The file was read again, or a folder was added or removed.</summary>
     public event Action? Changed;
@@ -107,7 +97,7 @@ public sealed class FavouriteFolders
         ArgumentException.ThrowIfNullOrEmpty(folder);
 
         // Read and written as one step against another window's.
-        using (SafeFile.Lock(_path))
+        using (_file.Lock())
         {
             FavouritesFile file = ReadFile() ?? KeepBadFile();
             List<string> folders = List(file, server) ?? [];
@@ -132,7 +122,7 @@ public sealed class FavouriteFolders
     private string? Read()
     {
         _known = Empty();
-        string name = Path.GetFileName(_path);
+        string name = _file.Name;
         try
         {
             if (ReadFile() is { } file)
@@ -142,7 +132,7 @@ public sealed class FavouriteFolders
             }
 
             // Again with the lock: another window may just have put a good file there.
-            using (SafeFile.Lock(_path))
+            using (_file.Lock())
             {
                 if (ReadFile() is { } written)
                 {
@@ -162,25 +152,13 @@ public sealed class FavouriteFolders
     }
 
     /// <summary>
-    /// What the file holds; empty when there is none, null when it is too big or no
-    /// favourites. One another program holds is tried for half a second, then it throws:
-    /// it is not bad, and must not be written over.
+    /// What the file holds; empty when there is none, null when it is too big or no favourites. One that another program
+    /// holds throws: it is not bad, and must not be written over.
     /// </summary>
     private FavouritesFile? ReadFile()
     {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                return !File.Exists(_path) ? Empty()
-                    : new FileInfo(_path).Length > MaxBytes ? null
-                    : Parse(File.ReadAllText(_path));
-            }
-            catch (Exception ex) when (attempt < 10 && ex is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(50);
-            }
-        }
+        FileRead read = _file.Read();
+        return read.TooLarge ? null : read.Text is { } text ? Parse(text) : Empty();
     }
 
     private static FavouritesFile? Parse(string text)
@@ -225,11 +203,10 @@ public sealed class FavouriteFolders
         return cleaned;
     }
 
-    /// <summary>The bad file is kept beside the new one, as the other files' are.</summary>
+    /// <summary>The bad file is kept beside the new one; without that copy it is not written over.</summary>
     private FavouritesFile KeepBadFile()
     {
-        File.Copy(_path, _path + ".bad", overwrite: true);
-        return Empty();
+        return _file.KeepBad() ? Empty() : throw new IOException($"it could not be kept as {Path.GetFileName(_file.BadPath)}");
     }
 
     private void Write(FavouritesFile file)
@@ -240,12 +217,12 @@ public sealed class FavouriteFolders
         }
 
         string text = JsonSerializer.Serialize(file, JsonOptions);
-        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
+        if (!_file.Fits(text))
         {
-            throw new IOException($"{Path.GetFileName(_path)} is full · remove one first");
+            throw new IOException($"{_file.Name} is full · remove one first");
         }
 
-        SafeFile.WriteAllText(_path, text);
+        _file.Write(text);
     }
 
     private static FavouritesFile Empty() => new() { Here = [], Servers = [] };

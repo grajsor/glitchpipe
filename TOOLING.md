@@ -1775,6 +1775,14 @@ change to the patch needs a new version there and in `Ssh.App.csproj`, because
 NuGet caches packages by version. On Windows the Kerberos tokens come from
 SSPI through `NegotiateAuthentication` (`Kerberos.cs`).
 
+**A head start for the settings.** .NET prepares each JSON type at its first use, which takes far longer than reading
+the small files. `App`'s static constructor therefore has a pool thread parse two tiny made-up texts with the real
+options (`AppSettings.Warm`, `SavedSessionStore.Warm`) while WPF starts; it reads no file and keeps nothing, and the real
+reads stay where they are. Medians of 14 starts on a workstation with 24 processors, 2026-12-27, without and with it: window
+shown after 758 and 674 ms, startup tabs done after 1,076 and 956 ms. With one processor there was no gain. A
+second start that only hands over spends about 110 ms of processor time on it. Generated JSON code
+(`JsonSerializerContext`) was tried too and gained nothing.
+
 **Environment variables need SSH.NET's internals.** SSH.NET has no public
 `env` request, and an OpenSSH server only accepts `env` before the shell
 request. `Session.OpenShellWithEnvironment` therefore drives the library's own

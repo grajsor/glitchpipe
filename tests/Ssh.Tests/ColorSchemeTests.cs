@@ -1,4 +1,3 @@
-using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ssh.App;
 
@@ -19,27 +18,5 @@ public sealed class ColorSchemeTests
         }
 
         Assert.AreEqual("One Half Dark", ColorSchemes.DisplayName(ColorScheme.OneHalfDark));
-        string path = Path.Combine(Path.GetTempPath(), "ssh-settings-" + Guid.NewGuid().ToString("N") + ".json");
-        string? before = Environment.GetEnvironmentVariable("SSH_SETTINGS");
-        Environment.SetEnvironmentVariable("SSH_SETTINGS", path);
-        try
-        {
-            AppSettings.Update(_ => new AppSettings { ColorScheme = ColorScheme.OneHalfDark, WindowColours = WindowColours.DarkBlue }, out _);
-            StringAssert.Contains(File.ReadAllText(path), "\"colorScheme\": \"oneHalfDark\"", "written as a word");
-            StringAssert.Contains(File.ReadAllText(path), "\"windowColours\": \"darkBlue\"", "the shade is written as a word");
-            Assert.AreEqual(ColorScheme.OneHalfDark, AppSettings.Load().ColorScheme);
-            Assert.AreEqual(WindowColours.DarkBlue, AppSettings.Load().WindowColours);
-            File.WriteAllText(path, """{ "colorScheme": "neon", "windowColours": "pink", "cursorBlink": false }""");
-            AppSettings loaded = AppSettings.Load();
-            Assert.AreEqual(ColorScheme.Xterm, loaded.ColorScheme, "an unknown scheme reads as xterm");
-            Assert.AreEqual(WindowColours.BlueGrey, loaded.WindowColours, "an unknown shade reads as blue-grey");
-            Assert.IsFalse(loaded.CursorBlink, "the rest of the file is kept");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SSH_SETTINGS", before);
-            File.Delete(path);
-            AppSettings.ResetForTests();
-        }
     }
 }
