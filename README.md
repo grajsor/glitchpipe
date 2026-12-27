@@ -87,18 +87,19 @@ window and it joins that one, scrollback and all.
 RDP sessions are tabs too, in Windows' own Remote Desktop control.
 
 - Fitted to the tab at native resolution, or full screen.
-- A session can let `Ctrl+Alt` with an arrow take the keyboard back from the
-  remote desktop. It is off until you tick it.
-- Through an SSH jump host, with no tunnel to set up by hand. GlitchPipe
-  remembers the desktop's certificate key on that route and asks before
-  accepting a different one.
+- **Get back out with the keyboard:** what you type goes to the remote desktop. If
+  you tick it for a session, `Ctrl+Alt` and an arrow bring you back to your other
+  tabs.
+- **Reach a PC behind a server:** pick the SSH server to go through, and the app
+  does the rest. It asks you first if a different PC seems to answer next time.
 - Clipboard, drives, printers, smart cards and sound, chosen per session. The
   status line says when your clipboard or drives are shared.
 - Wake-on-LAN first, for a PC on your network that is asleep.
 
 ### A terminal that helps
 
-Windows Terminal's renderer draws every character: 24-bit colour, mouse and all.
+Programs like `vim`, `htop` and `tmux` look and work as they do in Windows
+Terminal, with full colour and the mouse.
 
 <p align="center">
   <img src="documentation/images/highlight.png" width="900" alt="A service log with errors in red, warnings in yellow, successes in green and addresses in cyan">
@@ -115,14 +116,14 @@ Windows Terminal's renderer draws every character: 24-bit colour, mouse and all.
 
 ### Your sessions, one keystroke away
 
-`Shift+Tab` slides out your saved sessions, with folders and a filter; the shell
-does not get that key unless you rebind it. Bring them along from `~/.ssh/config`, PuTTY, KiTTY, SecureCRT, WinSCP or `.rdp` files
-(their saved passwords stay behind). Export some to share with a colleague, or
+`Shift+Tab` slides out your saved sessions, with folders and a filter. If you need
+that key in the shell, choose another one in Settings. Bring your sessions along
+from `~/.ssh/config`, PuTTY, KiTTY, SecureCRT, WinSCP or `.rdp` files (their saved passwords stay behind). Export some to share with a colleague, or
 your whole profile to move to another PC, encrypted under a passphrase. Saved
 passwords go along unless you untick them.
 
-Before an import, each row says what that session would do, such as run commands
-or forward your agent. Importing the same file again adds nothing, and a session
+Before you import a file from somebody else, you see if a session in it would run
+commands or use your keys. Importing the same file again adds nothing, and a session
 you already have can take the file's settings.
 
 ### And the rest of the day
@@ -165,8 +166,8 @@ you already have can take the file's settings.
   text.
 - **11–28× faster than SecureCRT, PuTTY and MobaXterm** on plain text, and
   8–13× on colour.
-- **0.53 ms** from a keystroke to its parsed echo, with the server on the same
-  PC.
+- **No delay you can feel when typing:** a key's echo is back in the terminal in
+  about half a millisecond, with the server on the same PC.
 - **About 200 MB/s** each way for one big file, ahead of `sftp.exe`. 10,000
   small files upload three times as fast as with it.
 - **The price is memory:** about 280 MB with one busy session, where PuTTY
@@ -187,10 +188,10 @@ GlitchPipe measured in December 2026, the other clients in November 2026.
   session's own key unless you choose otherwise, and can ask before each use.
 - **Passwords** go to Windows Credential Manager. They leave it only in an export
   you make, encrypted. Typed passphrases are never stored.
-- **Jump hosts and X11 are guarded:** other programs on your PC cannot use the
-  local port a jump host tunnel opens, and forwarded X11 needs the session's own
-  cookie.
-- **Pasted text is filtered,** so it can't smuggle in an escape sequence.
+- **Tunnels are yours alone:** other programs on your PC can't slip through a
+  connection you opened by way of a jump host.
+- **Safer pasting:** hidden control characters in text you copied, from a web page
+  for example, are removed.
 - **Updates are signed** with the project's release key on a separate machine,
   and checked before they run.
 - **No telemetry.** The one call home is the update check, which you can turn off.
@@ -272,9 +273,9 @@ the session logs and, in Credential Manager, the entries that begin with `ssh:`.
   or DSA keys, SHA-1 key exchange, CBC ciphers. AES-CTR and Diffie-Hellman with
   SHA-2 have to be allowed in the session.
 - No FIDO2 security keys and no SSH host certificates.
-- A server file that is replaced or saved from an editor keeps its owner, group
-  and permissions, but not extra access rules (ACLs), so its group may then have
-  more access, nor its other names (hard links).
+- If a server file has extra access rules (ACLs) or several names (hard links),
+  replacing or editing it here loses them, and its group may then have more
+  access. Its owner and normal permissions stay.
 - Remote Desktop has no multi-monitor mode. It can go through an RD Gateway, but that is not yet tried with a real gateway.
 - No telnet, serial or scripting. Windows x64 only.
 
