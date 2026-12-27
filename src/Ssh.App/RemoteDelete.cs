@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.ExceptionServices;
 using Renci.SshNet;
 using Renci.SshNet.Sftp;
 
@@ -91,7 +92,21 @@ internal static class RemoteDelete
                     end++;
                 }
 
-                await DeleteFilesAsync(channel, name, children, at, end, gone, failed, answered, stop).ConfigureAwait(false);
+                List<Child> files = children.GetRange(at, end - at);
+                FilesRun run = await DeleteFilesAsync(channel, [.. files.Select(file => file.Path)], null, answered, gone, stop).ConfigureAwait(false);
+                if (run.End is not null)
+                {
+                    ExceptionDispatchInfo.Throw(run.End);
+                }
+
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (run.Failures[i] is { } ex)
+                    {
+                        failed($"{name}/{files[i].Name}", ex);
+                    }
+                }
+
                 at = end;
             }
 
@@ -114,48 +129,45 @@ internal static class RemoteDelete
     }
 
     /// <summary>
-    /// Deletes the plain files <paramref name="from"/> to <paramref name="to"/>
-    /// with up to <see cref="CopyQueue.Lanes"/> workers over one index, then
-    /// reports their failures in order.
+    /// Deletes plain files with up to <see cref="CopyQueue.Lanes"/> workers over one index: each is one round trip, and
+    /// the server's OK says that it is gone. After Stop, or what <paramref name="gone"/> knows, no other is asked for.
     /// </summary>
-    private static async Task DeleteFilesAsync(
+    public static async Task<FilesRun> DeleteFilesAsync(
         SftpClient channel,
-        string folder,
-        List<Child> children,
-        int from,
-        int to,
-        Func<Exception, bool> gone,
-        Action<string, Exception> failed,
+        string[] paths,
+        Action<int>? asks,
         Action? answered,
+        Func<Exception, bool> gone,
         CancellationToken stop)
     {
-        var failures = new Exception?[to - from];
-        int next = from - 1;
-        int quit = 0;
+        var failures = new Exception?[paths.Length];
+        int next = -1;
+        Exception? end = null;
         async Task WorkAsync()
         {
             int i;
-            while (Volatile.Read(ref quit) == 0 && (i = Interlocked.Increment(ref next)) < to)
+            while (Volatile.Read(ref end) is null && (i = Interlocked.Increment(ref next)) < paths.Length)
             {
                 try
                 {
-                    await channel.DeleteFileAsync(children[i].Path, stop).ConfigureAwait(false);
+                    asks?.Invoke(i);
+                    await channel.DeleteFileAsync(paths[i], stop).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException && !gone(ex))
+                catch (Exception ex)
                 {
-                    failures[i - from] = ex;
-                }
-                catch
-                {
-                    Volatile.Write(ref quit, 1);
-                    throw;
+                    failures[i] = ex;
+                    if (ex is OperationCanceledException || gone(ex))
+                    {
+                        _ = Interlocked.CompareExchange(ref end, ex, null);
+                        return;
+                    }
                 }
 
                 answered?.Invoke();
             }
         }
 
-        int workers = Math.Min(CopyQueue.Lanes, to - from);
+        int workers = Math.Min(CopyQueue.Lanes, paths.Length);
         var running = new Task[workers];
         for (int w = 0; w < workers; w++)
         {
@@ -163,14 +175,14 @@ internal static class RemoteDelete
         }
 
         await Task.WhenAll(running).ConfigureAwait(false);
-        for (int i = 0; i < failures.Length; i++)
-        {
-            if (failures[i] is { } ex)
-            {
-                failed($"{folder}/{children[from + i].Name}", ex);
-            }
-        }
+        return new FilesRun(Math.Min(next + 1, paths.Length), failures, end);
     }
+
+    /// <summary>What became of files that were deleted side by side.</summary>
+    /// <param name="Asked">So many, from the first on, were asked for; the others were not touched.</param>
+    /// <param name="Failures">Why each of them did not go, or had no answer; null for one that is gone.</param>
+    /// <param name="End">What ended it before the last one; null when all were answered.</param>
+    internal readonly record struct FilesRun(int Asked, Exception?[] Failures, Exception? End);
 
     private readonly record struct Child(string Path, string Name, bool Folder);
 
