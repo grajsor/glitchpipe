@@ -363,6 +363,8 @@ public partial class MainWindow
         AllStrips().Any(other => !ReferenceEquals(other.Items, strip) && other.Container.IsVisible && Contains(other.Container, screenPoint)) ||
         AppWindows.At(screenPoint) != this;
 
+    void ITabDragSink.Ended() => KeyboardBackToTab();
+
     /// <summary>This window's drop target and its marks (today's Over body, plus the empty window's one group).</summary>
     private bool ShowDropAt(IAppTab tab, Point screenPoint)
     {
