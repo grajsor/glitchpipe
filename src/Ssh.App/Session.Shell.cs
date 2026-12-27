@@ -156,17 +156,13 @@ public sealed partial class Session
                         {
                             bool asks = AsksBeforeAgentSigns();
                             if (!AgentChannels.TryOpen(
-                                // Asking blocks until the user answers: off SSH.NET's receive
-                                // thread, so the connection's other channels keep running.
-                                () => asks
-                                    ? ScopedAgentStream.EveryKey(
-                                        request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
-                                        CountAgentSignature,
-                                        MaySign)
-                                    : new AgentCountStream(SshAgent.OpenPipe(), CountAgentSignature),
+                                () => ScopedAgentStream.EveryKey(
+                                    request => SshAgent.ExchangeAsync(request, TimeSpan.FromSeconds(60)),
+                                    CountAgentSignature,
+                                    MaySign,
+                                    oldRsa: !asks),
                                 out Stream stream,
-                                // A pass-through cannot ask: it ends once the setting is on, and the program's next channel asks.
-                                () => MayForwardAgent() && (asks || !AsksBeforeAgentSigns())))
+                                MayForwardAgent))
                             {
                                 SayRefused(ref _agentRefusalSaid, AgentRefusal);
                             }

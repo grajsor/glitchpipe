@@ -274,8 +274,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private readonly SemaphoreSlim _signTurn = new(1, 1);
 
     /// <summary>
-    /// Whether to ask before each signature, read as each "every key" agent channel
-    /// opens: with it off that channel is a plain pass-through on one pipe, until it is on.
+    /// Whether to ask before each signature. Read as each "every key" agent channel opens, too: with it off
+    /// that channel also signs with SHA-1 for an RSA key.
     /// </summary>
     public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
 

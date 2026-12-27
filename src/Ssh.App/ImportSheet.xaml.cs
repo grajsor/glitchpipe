@@ -164,7 +164,14 @@ public partial class ImportSheet : UserControl
         if (SessionImport.BrowsesFolder(_importSource))
         {
             var folder = new OpenFolderDialog { Title = SessionImport.BrowseTitle(_importSource) };
-            if ((owner is null ? folder.ShowDialog() : folder.ShowDialog(owner)) == true)
+            string before = Environment.CurrentDirectory; // this dialog has no RestoreDirectory
+            bool chose = (owner is null ? folder.ShowDialog() : folder.ShowDialog(owner)) == true;
+            if (Directory.Exists(before))
+            {
+                Environment.CurrentDirectory = before;
+            }
+
+            if (chose)
             {
                 _importPaths = [folder.FolderName];
                 RefreshImport();
@@ -175,6 +182,7 @@ public partial class ImportSheet : UserControl
 
         var dialog = new OpenFileDialog
         {
+            RestoreDirectory = true,
             CheckFileExists = true,
             Filter = SessionImport.BrowseFilter(_importSource),
             Multiselect = SessionImport.BrowsesFiles(_importSource),

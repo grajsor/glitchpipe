@@ -249,12 +249,6 @@ public static class SshAgent
     }
 
     /// <summary>
-    /// A connection to the agent for a forwarded agent channel: the server talks
-    /// to the agent itself through it.
-    /// </summary>
-    public static Stream OpenPipe() => ConnectTrusted();
-
-    /// <summary>
     /// The one way to the agent's pipe: connected, and its owner checked on the
     /// handle that is then used, before a byte is sent. Any account can make a
     /// pipe of this name while no agent runs, and would be given requests and

@@ -1957,21 +1957,22 @@ public sealed partial class LiveTests
                 await WriteAsync(session, "\r");
                 Assert.IsTrue(await output.WaitForAsync("end-49", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(before, agent.Signed.Count, "a program connected before the setting went on got a signature without a question:\n" + output.Text);
-                Assert.AreEqual(2, session.AgentSignatures, "that request ended with its connection");
+                Assert.AreEqual(1, asked, "it is asked about on the channel that was open already");
+                Assert.AreEqual(3, session.AgentSignatures, "and counts");
                 await WriteAsync(session,
                     "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo denied-$((5*5))'; echo after-$((4*4))\r");
                 Assert.IsTrue(await output.WaitForAsync("after-16", TimeSpan.FromSeconds(20)), "a refused signature ends the hop:\n" + output.Text);
                 Assert.IsFalse(output.Text.Contains("denied-25", StringComparison.Ordinal), "the refused hop never ran");
-                Assert.AreEqual(1, asked, "the refusal was asked once");
-                Assert.AreEqual(3, session.AgentSignatures, "a refused signature counts");
+                Assert.AreEqual(2, asked, "the refusal was asked once");
+                Assert.AreEqual(4, session.AgentSignatures, "a refused signature counts");
                 allow = true;
                 await WriteAsync(session,
                     "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo allowed-$((6*7))'\r");
                 Assert.IsTrue(await output.WaitForAsync("allowed-42", TimeSpan.FromSeconds(20)), output.Text);
-                Assert.AreEqual(2, asked, "the allowed signature was asked too");
-                Assert.AreEqual(4, session.AgentSignatures);
+                Assert.AreEqual(3, asked, "the allowed signature was asked too");
+                Assert.AreEqual(5, session.AgentSignatures);
 
                 // Switched off in Settings while connected (PLAN.md 3.10): the server
                 // gets neither the key list nor a signature; switched on again, it does.

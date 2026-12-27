@@ -1774,6 +1774,7 @@ public partial class SettingsPage : UserControl
         string? folder = current.Length > 0 ? Path.GetDirectoryName(current) : null;
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
+            RestoreDirectory = true,
             CheckFileExists = true,
             Filter = "Programs (*.exe)|*.exe|All files|*.*",
         };
@@ -1796,6 +1797,7 @@ public partial class SettingsPage : UserControl
         string? folder = current.Length > 0 ? Path.GetDirectoryName(current) : null;
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
+            RestoreDirectory = true,
             CheckFileExists = true,
             Filter = "Programs (*.exe)|*.exe|All files|*.*",
         };
@@ -1818,6 +1820,7 @@ public partial class SettingsPage : UserControl
         string? folder = current.Length > 0 ? Path.GetDirectoryName(current) : null;
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
+            RestoreDirectory = true,
             CheckFileExists = true,
             Filter = "Programs (*.exe)|*.exe|All files|*.*",
         };

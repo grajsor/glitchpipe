@@ -586,6 +586,7 @@ public partial class ExportSheet : UserControl
         bool isProfile = SessionExchange.IsProfile(parts);
         var dialog = new SaveFileDialog
         {
+            RestoreDirectory = true,
             FileName = isProfile
                 ? $"glitchpipe-profile-{DateTime.Now:yyyy-MM-dd}.json"
                 : $"glitchpipe-sessions-{DateTime.Now:yyyy-MM-dd}.json",

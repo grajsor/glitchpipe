@@ -399,7 +399,7 @@ public sealed class ScopedAgentTests
         Assert.IsFalse(askedByWriter, "the question is asked off the writer's thread");
 
         // Allowed: the request reaches the agent unchanged, any key, and so does
-        // every other request.
+        // a list request.
         allow = true;
         byte[] request = SignRequest(Two);
         stream.Write(request);
@@ -409,6 +409,15 @@ public sealed class ScopedAgentTests
         Assert.AreEqual(2, sent.Count, "both reached the agent");
         Assert.AreSequenceEqual(request.AsSpan(4).ToArray(), sent[0], "the sign request unchanged");
         Assert.AreSequenceEqual(new byte[] { 11 }, sent[1], "the list request unchanged");
+
+        // Nothing else does: a server could empty the user's agent, lock it or put a key of its own in it.
+        foreach (byte type in new byte[] { 17, 18, 19, 20, 21, 22, 23, 25, 26, 27 })
+        {
+            stream.Write(Message(type));
+            Assert.AreSequenceEqual(new byte[] { 5 }, ReadAnswer(stream), $"request {type} is refused");
+        }
+
+        Assert.AreEqual(2, sent.Count, "no request to add, remove or lock reaches the agent");
     }
 
     [TestMethod]
