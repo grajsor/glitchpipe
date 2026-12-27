@@ -78,6 +78,8 @@ public sealed partial class CopyQueue
     /// <summary>
     /// Deletes the marked server files that follow each other from <paramref name="at"/> on, up to <see cref="Lanes"/> at a
     /// time, and then tells of those that failed in their order. The server's OK is enough here: no file is looked for again.
+    /// After Stop those under way still get their answer, as they are done all the same: a server that has none to give
+    /// loses its channel (<see cref="EndHeldAsync"/>).
     /// </summary>
     /// <returns>Where the batch goes on: at the first one that was not asked for.</returns>
     private async Task<int> DeleteServerFilesAsync(int at, Batch batch, CancellationToken stop)
@@ -102,8 +104,9 @@ public sealed partial class CopyQueue
                 paths,
                 i => Report(files[i].Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew()),
                 Moved,
-                ex => IsGone(ex) || IsSilence(ex),
-                stop).ConfigureAwait(false);
+                ex => ex is not SftpException || IsGone(ex), // no answer about the file: the others would have none either
+                stop,
+                CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -111,28 +114,7 @@ public sealed partial class CopyQueue
             run = new(1, [ex], ex);
         }
 
-        Exception? end = run.End;
         bool answered = false;
-        if (end is OperationCanceledException)
-        {
-            // As in DeleteEntryAsync: the last ones asked for may still be under way. One answer is enough for all of them.
-            try
-            {
-                _ = await Channel().GetAttributesAsync(paths[0], CancellationToken.None).ConfigureAwait(false);
-                end = null;
-            }
-            catch (Exception ex)
-            {
-                end = ex is SftpException or OperationCanceledException ? null : ex;
-            }
-
-            if (end is null)
-            {
-                Moved();
-                answered = true;
-            }
-        }
-
         for (int i = 0; i < run.Asked; i++)
         {
             Exception? failure = run.Failures[i];
@@ -146,9 +128,9 @@ public sealed partial class CopyQueue
             {
                 batch.AddDeleted();
             }
-            else if ((failure is OperationCanceledException ? end : failure) is { } why)
+            else
             {
-                batch.Failed.Add(new CopyProblem(files[i].Entry.Name, NameRefused(why, files[i], moved: false) ?? ReasonOf(why)));
+                batch.Failed.Add(new CopyProblem(files[i].Entry.Name, NameRefused(failure, files[i], moved: false) ?? ReasonOf(failure)));
             }
         }
 
@@ -157,7 +139,7 @@ public sealed partial class CopyQueue
             batch.Answered();
         }
 
-        if (end is not null)
+        if (run.End is { } end and not OperationCanceledException)
         {
             _ = GoesOnAfter(end, IsSilence(end), files[0], moved: false, batch);
         }

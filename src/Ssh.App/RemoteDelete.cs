@@ -93,7 +93,7 @@ internal static class RemoteDelete
                 }
 
                 List<Child> files = children.GetRange(at, end - at);
-                FilesRun run = await DeleteFilesAsync(channel, [.. files.Select(file => file.Path)], null, answered, gone, stop).ConfigureAwait(false);
+                FilesRun run = await DeleteFilesAsync(channel, [.. files.Select(file => file.Path)], null, answered, gone, stop, stop).ConfigureAwait(false);
                 if (run.End is not null)
                 {
                     ExceptionDispatchInfo.Throw(run.End);
@@ -130,15 +130,17 @@ internal static class RemoteDelete
 
     /// <summary>
     /// Deletes plain files with up to <see cref="CopyQueue.Lanes"/> workers over one index: each is one round trip, and
-    /// the server's OK says that it is gone. After Stop, or what <paramref name="gone"/> knows, no other is asked for.
+    /// the server's OK says that it is gone. After <paramref name="stop"/>, or a failure that <paramref name="ends"/> it, no
+    /// other is asked for; those under way are given up only with <paramref name="abandon"/>.
     /// </summary>
     public static async Task<FilesRun> DeleteFilesAsync(
         SftpClient channel,
         string[] paths,
         Action<int>? asks,
         Action? answered,
-        Func<Exception, bool> gone,
-        CancellationToken stop)
+        Func<Exception, bool> ends,
+        CancellationToken stop,
+        CancellationToken abandon)
     {
         var failures = new Exception?[paths.Length];
         int next = -1;
@@ -146,17 +148,28 @@ internal static class RemoteDelete
         async Task WorkAsync()
         {
             int i;
-            while (Volatile.Read(ref end) is null && (i = Interlocked.Increment(ref next)) < paths.Length)
+            while (Volatile.Read(ref end) is null)
             {
+                if (stop.IsCancellationRequested)
+                {
+                    _ = Interlocked.CompareExchange(ref end, new OperationCanceledException(stop), null);
+                    return;
+                }
+
+                if ((i = Interlocked.Increment(ref next)) >= paths.Length)
+                {
+                    return;
+                }
+
                 try
                 {
                     asks?.Invoke(i);
-                    await channel.DeleteFileAsync(paths[i], stop).ConfigureAwait(false);
+                    await channel.DeleteFileAsync(paths[i], abandon).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     failures[i] = ex;
-                    if (ex is OperationCanceledException || gone(ex))
+                    if (ex is OperationCanceledException || ends(ex))
                     {
                         _ = Interlocked.CompareExchange(ref end, ex, null);
                         return;
