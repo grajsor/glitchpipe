@@ -36,7 +36,7 @@ was only closing or the test had made its last check: after every test the
 exit code of an app that ended by itself (0 is the right one) and its new
 `crash-*.txt` files are looked at. A `fault-*.txt` is printed only.
 
-The whole suite is 1,161 tests (956 unit and live, 188 acceptance, 17 Windows
+The whole suite is 1,162 tests (957 unit and live, 188 acceptance, 17 Windows
 RDP); `-Full` runs the 188 acceptance ones.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
@@ -240,6 +240,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | Block and box-drawing glyphs reach their cell's edges at 100 %, 125 % and 150 % with whole-pixel shapes, shades carry 0.25/0.5/0.75 opacity, every U+2500–256C/U+2580–2593 shape stays inside its cell | `BlockGlyphsTests.Blocks_and_lines_reach_their_cells_edges` |
 | A sessions file that does not load offers `Use Backup` when the backup loads; the bad file is kept as `sessions.json.bad`, the backup becomes the file, the message says so | `A_bad_sessions_file_offers_its_backup` |
 | Every save keeps the file before it as `sessions.json.bak`, and a file that did not load is never kept as the backup | `SavedSessionStoreTests.Every_save_keeps_the_file_before_it`, `SavedSessionStoreTests.A_backup_replaces_a_file_that_does_not_load` |
+| Switching the settings folder loses nothing: there and back, with settings in both places and either answer, with a failure at each step, with a place that is away; an older version's folder is taken over; a stray `settings.json` beside the exe hides no sessions | `AppFoldersTests.A_switch_of_the_settings_folder_loses_nothing` |
 | What another build wrote stays: a settings save writes only what it changed, and a sessions save keeps the fields it does not know, at the top, on a session and in its `rdp` | `AppSettingsTests.Settings_round_trip_and_a_bad_value_keeps_the_rest`, `SavedSessionStoreTests.Every_field_round_trips_and_unknown_ones_stay` |
 | `sessions.json` is parsed once per path and again only when its size or time changes; every reader that only reads shares the result, while a write through any store is seen at the next read | `SavedSessionStoreTests.Every_field_round_trips_and_unknown_ones_stay` |
 | `auth`, `protocol` and RDP `audio`/`keys` outside their values (a number included) refuse the session; `startupActive` stays on one startup session, the first in startup order | `SessionValidationTests.Enum_values_must_be_named_values`, `SavedSessionStoreTests.Startup_active_is_one_startup_session` |

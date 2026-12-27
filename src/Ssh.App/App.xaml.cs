@@ -237,6 +237,7 @@ public partial class App : Application, IDisposable
         // handoff nobody answered) opens its own window and takes the lock and
         // the pipe once the copy holding them ends.
         _instance.Listen(OnHandoff);
+        AppFolders.Choose(); // before anything reads or writes one of the app's files
         RunMark.Begin(SingleInstance.DefaultName());
         AppDomain.CurrentDomain.ProcessExit += (_, _) => RunMark.End(); // a crash in managed code, which has its report, comes here too
 
@@ -259,6 +260,7 @@ public partial class App : Application, IDisposable
             }
 
             ServerEdits.CleanOld(FileView.ViewRoot, TimeSpan.FromDays(7));
+            OldFolders.Tidy();
         });
 
         AppSettings settings = AppSettings.Load();

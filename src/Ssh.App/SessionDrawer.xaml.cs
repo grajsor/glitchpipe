@@ -1987,20 +1987,18 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        if (_layouts.Contains(name))
-        {
-            AskLayout($"replace the layout {name}?", "Replace", () => WriteLayout(name, record));
-            return;
-        }
-
-        WriteLayout(name, record);
+        WriteLayout(name, record, replace: false);
     }
 
-    private void WriteLayout(string name, LastTabsFile record)
+    private void WriteLayout(string name, LastTabsFile record, bool replace)
     {
         try
         {
-            _layouts.Save(new SavedLayout(name, record));
+            if (!_layouts.Save(new SavedLayout(name, record), replace))
+            {
+                AskLayout($"replace the layout {name}?", "Replace", () => WriteLayout(name, record, replace: true));
+                return;
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {

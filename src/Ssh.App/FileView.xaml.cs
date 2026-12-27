@@ -2902,11 +2902,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ReturnToSearch();
     }
 
-    /// <summary>Where a server file's view copy goes: SSH_VIEW_DIR, else %LOCALAPPDATA%\ssh\view.</summary>
+    /// <summary>Where a server file's view copy goes: SSH_VIEW_DIR, else <c>view</c> in the folder of this PC (PLAN.md 4.7).</summary>
     public static string ViewRoot =>
         Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
             ? given
-            : Path.Combine(AppFile.LocalFolder, "view");
+            : Path.Combine(AppFolders.Local, "view");
 
     /// <summary>A server file's copy for the viewer program: as the app wrote it, null when it did not come whole, and when that was.</summary>
     private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks);

@@ -91,8 +91,11 @@ public sealed class SavedLayouts
         return null;
     }
 
-    /// <summary>Saves a layout, replacing a same-named one, case ignored; a failed write throws.</summary>
-    public void Save(SavedLayout layout)
+    /// <summary>
+    /// Saves a layout, replacing a same-named one, case ignored; a failed write throws. False, and nothing is written, when
+    /// there is one and it may not be replaced: the file may have been held when the user was to be asked.
+    /// </summary>
+    public bool Save(SavedLayout layout, bool replace = true)
     {
         ArgumentNullException.ThrowIfNull(layout);
         if (NameError(layout.Name) is { } error)
@@ -107,6 +110,11 @@ public sealed class SavedLayouts
         int existing = layouts.FindIndex(saved => Same(saved.Name, name));
         if (existing >= 0)
         {
+            if (!replace)
+            {
+                return false;
+            }
+
             layouts[existing] = layout with { Name = name };
         }
         else
@@ -120,6 +128,7 @@ public sealed class SavedLayouts
         }
 
         Write(layouts);
+        return true;
     }
 
     /// <summary>

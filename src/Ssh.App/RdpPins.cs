@@ -20,7 +20,8 @@ public sealed record RdpServerCertificate(string Fingerprint, string KeyFingerpr
 /// </summary>
 public sealed class RdpPins(string path)
 {
-    private readonly AppFile _file = AppFile.RdpPins.At(path);
+    /// <summary>The app's own one follows the settings when they move: a question about a certificate may be open then.</summary>
+    private readonly AppFile _file = path == DefaultPath ? AppFile.RdpPins : AppFile.RdpPins.At(path);
 
     /// <summary>Ends the key of a server that chose CredSSP: a version that does not know it takes it for a part of the key.</summary>
     private const string CredSspMark = ",CredSSP";

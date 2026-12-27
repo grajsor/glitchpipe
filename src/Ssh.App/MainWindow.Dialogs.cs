@@ -88,6 +88,12 @@ public partial class MainWindow
     private void OpenSettings(int? page = null)
     {
         LeaveFullScreen();
+        if (_settingsCache is { IsSuspended: true, Owner: MainWindow asking })
+        {
+            asking.BringForward(); // Settings waits there for the answer to its question
+            return;
+        }
+
         if (_settingsDialog is { } already)
         {
             if (page is int shown)
@@ -144,6 +150,8 @@ public partial class MainWindow
             content.CloseRequested += dialog.RequestCancel;
             dialog.Cancelled += () => (dialog.Owner as MainWindow)?.CloseSettings(dialog);
             content.LinksNotChosen += () => (dialog.Owner as MainWindow)?.AskToChooseLinks();
+            content.Asks += question => (dialog.Owner as MainWindow)?.Ask(question);
+            content.OtherSettingsTaken += () => (dialog.Owner as MainWindow)?.FollowOtherSettings();
             _settingsCache = dialog;
             _settingsCachePage = content;
         }
@@ -202,6 +210,22 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// The settings of the other folder are in use now (PLAN.md 5). <see cref="SettingsChanged"/> has told every window of
+    /// the settings; the sessions, layouts and favourites follow here, and what could not be read is said as at a start.
+    /// </summary>
+    private void FollowOtherSettings()
+    {
+        foreach (MainWindow window in AppWindows.All)
+        {
+            window._drawerContent.Reload();
+        }
+
+        _ = FavouriteFolders.Shared.Reload(); // a list that cannot be read is said where it is opened
+        JumpListBuilder.RequestRefresh();
+        ShowSettingsNotice();
+    }
+
     /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
     private void CloseSettings(ModalDialog dialog)
     {
@@ -212,6 +236,11 @@ public partial class MainWindow
 
         _settingsDialog = null;
         _settingsContent?.ForgetPassphrase(); // the page is kept: its passphrase is not (review F056)
+        if (_settingsContent?.Asked is { } asked)
+        {
+            RemoveQuestion(asked);
+        }
+
         _settingsContent = null;
         DropLinksQuestionIfUntrue(); // before the card can come back
         dialog.HideForm();

@@ -246,23 +246,32 @@ cd shh
 <details>
 <summary><b>Where your data is kept</b></summary>
 
+In the folder `GlitchPipe` beside the exe: carry the exe and that folder together, on a USB stick too, and the settings come along (saved passwords and host keys don't: they stay with Windows).
+Tick `settings follow me to other PCs` in Settings, Startup, and the settings are in `%APPDATA%\GlitchPipe` instead, for a company that
+copies that folder from PC to PC. They are there too when you had the app before it kept them beside the exe, or when it may not write
+beside its exe (settings that somebody put there are then read until you have your own). That page shows the folder in use; when you change the box, the app moves the settings.
+
 | What | Where |
 |---|---|
-| saved sessions, settings, recent targets | `%APPDATA%\ssh\sessions.json`, `settings.json`, `recent.json`, `recent-sessions.json` |
-| the saved sessions before the last change | `%APPDATA%\ssh\sessions.json.bak`; to begin anew, delete both |
-| every window's place, last time's tabs | `%APPDATA%\ssh\window.json`, `tabs.json` and, for each copy of the app, a `tabs-exe-….json` |
-| saved layouts, favourite folders | `%APPDATA%\ssh\layouts.json`, `favourites.json` |
-| sessions' own-window places | `%APPDATA%\ssh\session-windows.json` |
-| pinned RDP certificates | `%APPDATA%\ssh\rdp_known_hosts` |
+| saved sessions, settings, recent targets | the settings folder: `sessions.json`, `settings.json`, `recent.json`, `recent-sessions.json` |
+| the saved sessions before the last change | `sessions.json.bak` in it; to begin anew, delete both |
+| saved layouts, favourite folders, pinned RDP certificates | `layouts.json`, `favourites.json`, `rdp_known_hosts` in it |
+| settings that gave way to others when you changed the box | `GlitchPipe before <date>` beside their folder; delete it when you don't need it |
+| every window's place, last time's tabs | always beside the exe (`%LOCALAPPDATA%\GlitchPipe` where the app may not write there): `window.json`, `session-windows.json`, `tabs.json` and, for each copy of the app, a `tabs-exe-….json` |
 | saved passwords | Windows Credential Manager (`ssh:…`, remote desktops `ssh:rdp:…`, proxies `ssh:proxy:…`) |
 | host keys, keys | `%USERPROFILE%\.ssh\known_hosts`, `%USERPROFILE%\.ssh` |
 | session logs | `Documents\GlitchPipe logs` (a setting) |
-| copies of server files opened in an editor or viewer, and files dropped from a mail or a zip folder | `%LOCALAPPDATA%\ssh\edit` and `view`, deleted when the file tab closes, dropped ones as soon as they are copied; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
-| downloaded updates, crash reports | `%LOCALAPPDATA%\ssh\updates`, `crash-<time>-exe-….txt` (the exception only) |
+| copies of server files opened in an editor or viewer, and files dropped from a mail or a zip folder | `edit` and `view` in the same folder as the windows' places, deleted when the file tab closes, dropped ones as soon as they are copied; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
+| downloaded updates, crash reports | `updates` and `crash-<time>-exe-….txt` in that folder too (the exception only) |
 | that `ssh://` links may open here, only while that box in Settings is ticked | the registry, `HKEY_CURRENT_USER\Software`: `Classes\GlitchPipe.ssh`, `GlitchPipe\Capabilities` and the value `GlitchPipe` in `RegisteredApplications` |
 | the app itself, unpacked by the first start of each build | `%TEMP%\.net\<the exe's name>` (without `.exe`); a start deletes the ones there that were not used for a day |
 
-**To remove the app,** untick `open ssh:// links with GlitchPipe` in Settings, Connections, and press OK, if you had ticked it (if the exe was moved since, the box is empty: tick it and press Apply first), then close the app, unpin it from the taskbar and delete the exe, `%TEMP%\.net\<the exe's name>`, `%APPDATA%\ssh`, `%LOCALAPPDATA%\ssh`,
+**To move the app,** close it and move the exe and the folder `GlitchPipe` beside it together.
+After Windows was installed anew, that folder belongs to your old account and the app does not use it: close the app, rename the folder, make a new `GlitchPipe` beside the exe and copy the files into it (Windows may ask for an administrator).
+On the PC's own drives the app makes that folder for you alone: other users of the PC can't open it, only its administrators. A folder you made or copied yourself, and one on a stick, has the rights of the place it is in.
+
+**To remove the app,** untick `open ssh:// links with GlitchPipe` in Settings, Connections, and press OK, if you had ticked it (if the exe was moved since, the box is empty: tick it and press Apply first), then close the app, unpin it from the taskbar and delete the exe, the folder `GlitchPipe` beside it, `%TEMP%\.net\<the exe's name>` and, where they are there, `%APPDATA%\GlitchPipe`, `%LOCALAPPDATA%\GlitchPipe`, any `GlitchPipe before <date>` and, from before
+the app kept its settings beside the exe, `%APPDATA%\ssh` (by now often only a link to `%APPDATA%\GlitchPipe`) and `%LOCALAPPDATA%\ssh`. Then delete
 the session logs and, in Credential Manager, the entries that begin with `ssh:`. The app itself writes nothing to the registry but the `ssh://` links' entries, which go when that box is unticked. `%USERPROFILE%\.ssh` stays: OpenSSH uses it too.
 
 </details>

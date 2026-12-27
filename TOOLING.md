@@ -215,7 +215,10 @@ publishes the single-file exe, checks the publish folder holds
 exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
 (gitignored), sets it to Medium integrity and prints its size. When that
 `Ssh.App.exe` is running, it stays, and the new build is the one in
-`artifacts\publish`, as the script says. With
+`artifacts\publish`, as the script says. The app makes a folder `GlitchPipe` beside the exe
+that is started (PLAN.md 4.7): here `GlitchPipe\` in the repository root, or in `artifacts\publish`, both
+gitignored. It has that copy's window places, last tabs and downloads, and its settings when it was
+switched to them or there are none in `%APPDATA%`. `git clean -x` deletes it. With
 `-Acceptance` it next starts the fixture (`up.sh`, which leaves alone what
 already runs right), then runs `TerminalNativeTests` first and alone (their native
 terminal windows disturbed the RDP size tests: with them in the background
@@ -326,7 +329,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 ```
 
 - What cleans up `artifacts`: `build.ps1` removes builds put aside there (`look`,
-  `look-*`, `publish-*`) once they are a week old; the SSH.NET and terminal builds
+  `look-*`, `publish-*`) once they are a week old, but not one with settings in its `GlitchPipe` folder; the SSH.NET and terminal builds
   remove their source folders after a successful build (a failed one stays, to look
   into), and the terminal's symbols are kept in `artifacts\terminal-symbols`.
 - `BuildTime` is the publish's UTC time; the About box shows it as local time
@@ -886,6 +889,10 @@ yours is read or written: `SSH_KNOWN_HOSTS`, `SSH_SESSIONS`, `SSH_SETTINGS`,
 when the test's app is disposed), and `SSH_AUTH_SOCK` (its own `TestAgent`
 pipe, or none); `SSH_OPEN_URI` makes a link open append its URI to a file
 instead of launching a browser.
+With `SSH_SETTINGS` and `SSH_SESSIONS` both set, the app looks at none of the real folders, takes none over and
+moves none (PLAN.md 4.7); `tabs.json`, `session-windows.json` and `updates\` are then beside the file of
+`SSH_SETTINGS`. The unit test process never chooses a folder: the choice and the move are tried with made-up ones only
+(`AppFolders.Choose(AppRoots)`; `SettingsMove.AtStep` stops them at any step).
 The clipboard is snapshotted around the tests that use it. A copy test first
 puts a sentinel on the clipboard and waits for text that is neither that
 sentinel nor empty (`WaitCopiedAsync`): the app never copies empty text, so an
@@ -1062,9 +1069,10 @@ code can already read or replace those files.
 | `SSH_FIXTURE_REMOTE=user@host` | run the fixture in the container over ssh instead of WSL |
 | `SSH_TRX` | `1` (or a directory) makes `build.ps1` write TRX for each test phase under `artifacts\faster-suite\trx` (or that directory); the phase table is printed after every run |
 | `SSH_RECONNECT_INTERVAL`, `SSH_RECONNECT_GIVEUP` | for tests, in seconds: replace every retry delay and the give-up time (the settings otherwise: 5, 15, 30, then every 60 s, for 10 minutes) |
-| `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (`%APPDATA%\ssh\recent.json` otherwise) |
-| `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`; it holds the last 20 connected saved sessions, and the names removed in Windows' menu (`%APPDATA%\ssh\recent-sessions.json` otherwise) |
-| `SSH_FAVOURITES` | the path of `favourites.json`, the file tab's favourite folders (`%APPDATA%\ssh\favourites.json` otherwise) |
+| `SSH_FOLDERS=<dir>` | `<dir>\Roaming` stands for `%APPDATA%` and `<dir>\Local` for `%LOCALAPPDATA%` when the app chooses its two folders (PLAN.md 4.7), so the real exe can be tried with made-up ones: the take-over of the old folders, the choice and the move all happen there, and the exe may be in `%TEMP%`. The folder beside the exe is the real one: start a copy in a folder of its own. Leave `SSH_SETTINGS` and `SSH_SESSIONS` unset, and set the others that do not go by these folders (`SSH_KNOWN_HOSTS`, `SSH_AUTH_SOCK`, `SSH_CREDENTIAL_PREFIX`, …). About names it |
+| `SSH_RECENT` | the path of `recent.json`, the connection dialog's recent targets (in the settings folder otherwise) |
+| `SSH_RECENT_SESSIONS` | the path of `recent-sessions.json`; it holds the last 20 connected saved sessions, and the names removed in Windows' menu (in the settings folder otherwise) |
+| `SSH_FAVOURITES` | the path of `favourites.json`, the file tab's favourite folders (in the settings folder otherwise) |
 | `SSH_INSTANCE_NAME` | the single-instance name (otherwise a hash of the exe's path, so each exe file is its own instance): the mutex is `Local\shh-<name>` and the handoff pipe `shh-<session>-<name>`. Such a copy checks for updates by itself only with `SSH_UPDATE_URL` |
 | `SSH_MAX_SHARED_SHELLS` | the most shells one connection may carry in the test seam (unlimited otherwise); `1` forces Duplicate's fallback |
 | `SSH_FILES_HOME` | the local file pane's home folder (`%USERPROFILE%` otherwise); the acceptance tests point it at their own `files` folder |
@@ -1079,8 +1087,8 @@ code can already read or replace those files.
 | `SSH_KEY_TRACE_DIR=<dir>` | each app's key trace as `<dir>\<test>-<n>.txt`, and the driver's `driver-waits.txt` (above) |
 | `SSH_BELL_TRACE=<file>` | appends one line per bell action (`bell <tab> · mark`, `· flash <ms> ms`, `· beep <hz> Hz <ms> ms`, `· taskbar`) per Settings `Play` (`bell settings · play …`) and per taskbar call for a failed save (`attention · taskbar`), and sounds nothing |
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
-| `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`%LOCALAPPDATA%\ssh\edit` otherwise) |
-| `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer, and files dropped from a mail or a zip folder until they are copied (`%LOCALAPPDATA%\ssh\view` otherwise) |
+| `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`edit` in the folder of this PC otherwise) |
+| `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer, and files dropped from a mail or a zip folder until they are copied (`view` in the folder of this PC otherwise) |
 | `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for Forgejo's own address |
 | `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in ones, only with a server on this PC; the signed exe's own version is then not compared with the tag |
 | `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, with an `SSH_UPDATE_URL` on this PC, or on Forgejo in a development build; alone it only hides a dev build's age |
@@ -1088,7 +1096,7 @@ code can already read or replace those files.
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |
 | `SSH_OPEN_FOLDER=<file>` | `Open Folder` appends the path to the file instead of opening Explorer |
-| `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` beside `sessions.json` otherwise) |
+| `SSH_RDP_KNOWN_HOSTS=<file>` | the pinned RDP certificates' file (`rdp_known_hosts` in the settings folder otherwise) |
 | `SSH_WAKE_BROADCAST=<host:port>` | where the wake packet goes (otherwise each connected network's broadcast address, or `255.255.255.255:9` when there is none); not used with a wake program set |
 | `SSH_DRAG_TRACE=<file>` | every posted drag's press, moves, begin and lost capture, with the mouse capture and `Mouse.LeftButton` state |
 
@@ -1291,8 +1299,7 @@ stall trace: their writes show up in a test run's profile, never in a user's.
 ### Hangs
 
 An unhandled exception writes the app's own report,
-`%LOCALAPPDATA%\ssh\crash-<UTC stamp>-exe-<hash of the exe's path>.txt` (`SSH_CRASH_DIR` moves it; PLAN.md
-"When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
+`crash-<UTC stamp>-exe-<hash of the exe's path>.txt` in the folder of this PC (PLAN.md 4.7; `SSH_CRASH_DIR` moves it, "When the app fails"), and is also in Windows' Application log (`.NET Runtime`,
 event 1026). An unobserved task writes `fault-<UTC stamp>.txt` in the same
 folder; the next start's notice reads that copy's `crash-*.txt` only, and the start moves
 both kinds to the Recycle Bin after 30 days. `running-<instance>.txt` there stands while the app runs (process, its start,

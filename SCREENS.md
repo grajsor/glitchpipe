@@ -717,7 +717,9 @@ selection and on the chosen row), then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`; under it the card `updates`:
 the `FormCheck` `check when the app starts`, then `while it runs` with a list at
 `ChoiceWidth` (`every hour`, `every 12 hours`, `every day`, `every week`, `never`)
-and the hint `from scm.safehex.se`), Keyboard and Commands
+and the hint `from scm.safehex.se`; under that the card `settings folder`: the `FormCheck`
+`settings follow me to other PCs (%APPDATA%)` and, under it, a `FieldNote` `now: {folder} · updates and other large files always stay there`,
+`now: {folder} · updates and other large files stay in {folder}`, or, when nothing can be saved beside the exe, `now: {folder} · {why}`, a ticked box greyed), Keyboard and Commands
 (`commands`: the note, the examples and the box; the box is as tall as its
 lines, one line when empty, and grows up to the page's height, then scrolls;
 the card ends under it).
@@ -1123,7 +1125,18 @@ beside the text, but for the two cards about links, whose buttons are under it t
 `Windows does not open ssh:// links with GlitchPipe yet`, when OK closed Settings (PLAN.md 3.17), and `Connect` and `Cancel` for `a link wants to connect to {user}@{host}, port {port}` and
 `a link wants to open {session} ({user}@{host})`, `OK` for `the link holds a password · not opened` and
 `the link holds more than user, host and port · not opened` when a link was clicked. The card
-is the `Card` border (padded 10 px), its text wrapping at 560 px. A tab's
+is the `Card` border (padded 10 px), its text wrapping at 560 px. The question about two settings folders (PLAN.md 5) has a table 8 px under
+its text, a row for each place, 24 px between the columns, the place in `Fg` and the rest in `Dim`, and 8 px under it a `FieldNote`, then the row of buttons:
+
+```
+There are settings in both places · which ones do you want?
+beside the app   changed 27 December 14:02   41 sessions   newer
+in %APPDATA%     changed 19 December 09:30   38 sessions
+the others are kept as a backup, in the folder “GlitchPipe before 2026-12-27”
+[Use the Newer Ones] [Use the Older Ones] [Cancel]
+```
+
+The year is there when it is not this one. A screen reader reads the rows and the note with the question. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
 (clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
@@ -1137,7 +1150,7 @@ is cancelled by a press anywhere but its card and its own pill, or by switching
 to another program), and only one question is
 on screen, the next waiting its turn. Behind a modal dialog (the connection
 form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
-until it closes; an app's question, but for a link's, waits while an overlay is being typed in,
+until it closes (for its own question Settings steps aside, and comes back unless the answer closes it); an app's question, but for a link's, waits while an overlay is being typed in,
 and the card sits above the overlays, but never above another app in front of
 GlitchPipe. For the system double-click time after
 the card appears it ignores mouse presses (its buttons see nothing), and a question

@@ -783,6 +783,7 @@
                                 Click="ConfirmCancel_Click"
                                 automation:AutomationProperties.AutomationId="ConfirmCancelButton" />
                     </StackPanel>
+                    <StackPanel x:Name="QuestionTable" Visibility="Collapsed" />
                     <StackPanel x:Name="MoreRow"
                                 Orientation="Horizontal"
                                 Margin="0,8,0,0"

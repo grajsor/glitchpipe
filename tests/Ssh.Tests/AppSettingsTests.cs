@@ -341,7 +341,7 @@ public sealed class AppSettingsTests
         {
             Environment.SetEnvironmentVariable("SSH_RECENT", null);
             Assert.AreEqual(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh", "recent.json"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlitchPipe", "recent.json"),
                 AppSettings.RecentPath);
 
             string moved = Path.Combine(Path.GetTempPath(), "ssh-recent-" + Guid.NewGuid().ToString("N") + ".json");

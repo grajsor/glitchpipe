@@ -25,12 +25,26 @@ internal sealed class AppFile
     internal static readonly AppFile Favourites = new(() => Place("SSH_FAVOURITES", "favourites.json"), 256 * KiB);
     internal static readonly AppFile Recent = new(() => Place("SSH_RECENT", "recent.json"), 64 * KiB);
     internal static readonly AppFile RecentSessions = new(() => Place("SSH_RECENT_SESSIONS", "recent-sessions.json"), 64 * KiB);
-    internal static readonly AppFile Window = new(() => Place("SSH_WINDOW", "window.json"), 256 * KiB);
-    internal static readonly AppFile SessionWindows = new(() => BesideSettings("session-windows.json"), 256 * KiB);
-    internal static readonly AppFile Tabs = new(() => BesideSettings("tabs.json"), KiB * KiB);
-    internal static readonly AppFile OwnTabs = new(() => BesideSettings($"tabs-{SingleInstance.ThisExe}.json"), KiB * KiB);
+    internal static readonly AppFile Window = new(() => Given("SSH_WINDOW") ?? Path.Combine(AppFolders.Local, "window.json"), 256 * KiB);
+    internal static readonly AppFile SessionWindows = new(() => OnThisPc("session-windows.json"), 256 * KiB);
+    internal static readonly AppFile Tabs = new(() => OnThisPc("tabs.json"), KiB * KiB);
+    internal static readonly AppFile OwnTabs = new(() => OnThisPc($"tabs-{SingleInstance.ThisExe}.json"), KiB * KiB);
     internal static readonly AppFile RdpPins = new(() => Place("SSH_RDP_KNOWN_HOSTS", "rdp_known_hosts"), long.MaxValue);
     internal static readonly AppFile UnsentEdits = new(() => Path.Combine(ServerEdits.Root, "unsent-edits.json"), long.MaxValue);
+
+    /// <summary>Every name in the settings folder, which go along when the settings move (PLAN.md 4.7).</summary>
+    internal static readonly string[] InSettingsFolder =
+    [
+        "sessions.json", "sessions.json.bak", "sessions.json.bad", "sessions.v4.json",
+        "settings.json", "settings.json.bad",
+        "layouts.json", "layouts.json.bad",
+        "favourites.json", "favourites.json.bad",
+        "recent.json", "recent-sessions.json",
+        "rdp_known_hosts",
+    ];
+
+    /// <summary>Those that stay on this PC but were in the settings folder up to 261227.1; each copy of the exe has a <c>tabs-….json</c> as well.</summary>
+    internal static readonly string[] OfThisPc = ["tabs.json", "session-windows.json", "window.json"];
 
     private readonly Func<string> _path;
     private readonly long _most;
@@ -41,16 +55,8 @@ internal sealed class AppFile
         _most = most;
     }
 
-    /// <summary>The settings folder.</summary>
-    internal static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ssh");
-
-    /// <summary>What belongs to this PC: updates, crash reports, copies of server files.</summary>
-    internal static string LocalFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ssh");
-
     /// <summary>Downloads of a new version: an 80 MB exe must not travel with a roaming profile. A test's <c>SSH_SETTINGS</c> folder keeps its own.</summary>
-    internal static string UpdatesFolder => Path.Combine(
-        Environment.GetEnvironmentVariable("SSH_SETTINGS") is { Length: > 0 } settings && Path.GetDirectoryName(settings) is { Length: > 0 } given ? given : LocalFolder,
-        "updates");
+    internal static string UpdatesFolder => OnThisPc("updates");
 
     /// <summary>Looked up at each use, so a test's variable counts at once.</summary>
     internal string FilePath => _path();
@@ -67,14 +73,33 @@ internal sealed class AppFile
         return new AppFile(() => path, _most);
     }
 
-    private static string Place(string variable, string name) =>
-        Environment.GetEnvironmentVariable(variable) is { } given && !string.IsNullOrWhiteSpace(given) ? given : Path.Combine(Folder, name);
+    private static string? Given(string variable) =>
+        Environment.GetEnvironmentVariable(variable) is { } given && !string.IsNullOrWhiteSpace(given) ? given : null;
+
+    private static string Place(string variable, string name) => Given(variable) ?? Path.Combine(AppFolders.Settings, name);
+
+    /// <summary>In the folder of this PC; a test that gives only <c>SSH_SETTINGS</c> finds it beside that file.</summary>
+    private static string OnThisPc(string name) =>
+        Path.Combine(Given("SSH_SETTINGS") is { } settings && Path.GetDirectoryName(settings) is { Length: > 0 } given ? given : AppFolders.Local, name);
 
     private static string BesideSettings(string name) =>
         Path.Combine(Path.GetDirectoryName(Settings.FilePath) ?? AppContext.BaseDirectory, name);
 
     /// <summary>Held from a read to the write of what was made of it (<see cref="SafeFile.Lock"/>). No await inside: the thread that took it lets it go.</summary>
-    internal IDisposable Lock(TimeSpan? timeout = null) => SafeFile.Lock(FilePath, timeout);
+    internal IDisposable Lock(TimeSpan? timeout = null)
+    {
+        while (true)
+        {
+            string path = FilePath;
+            IDisposable held = SafeFile.Lock(path, timeout);
+            if (path == FilePath)
+            {
+                return held;
+            }
+
+            held.Dispose(); // the settings moved while this waited: the file is another one now
+        }
+    }
 
     /// <summary>What the file is like now. Never throws: why a file cannot be reached is the read's to say.</summary>
     internal FileStamp Stamp() => StampOf(Found());

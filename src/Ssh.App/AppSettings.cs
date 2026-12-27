@@ -10,7 +10,7 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// App-wide settings (PLAN.md 5) in <c>%APPDATA%\ssh\settings.json</c>;
+/// App-wide settings (PLAN.md 5) in <c>settings.json</c> in the settings folder (PLAN.md 4.7);
 /// <c>SSH_SETTINGS</c> replaces the path for tests.
 /// </summary>
 public sealed record AppSettings
@@ -462,7 +462,7 @@ public sealed record AppSettings
     /// <summary>
     /// Puts the in-memory settings back to the defaults without touching disk:
     /// a test's cleanup must not read — or write a .bad copy of — the user's
-    /// real %APPDATA%\ssh\settings.json (vetting M-15). It also clears the
+    /// own settings.json (vetting M-15). It also clears the
     /// unreadable-file flag a test may leave, so a later Save is not refused,
     /// and does so under the write lock Save and Update take.
     /// </summary>

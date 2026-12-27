@@ -55,7 +55,7 @@ public partial class AboutPage : UserControl
 
     /// <summary>The environment's switches that say whom the app trusts: for a server's key, or for an update.</summary>
     private static readonly string[] TrustSwitches =
-        ["SSH_KNOWN_HOSTS", "SSH_RDP_KNOWN_HOSTS", "SSH_UPDATE_URL", "SSH_UPDATE_KEY", "SSH_UPDATE_VERSION"];
+        ["SSH_KNOWN_HOSTS", "SSH_RDP_KNOWN_HOSTS", "SSH_FOLDERS", "SSH_UPDATE_URL", "SSH_UPDATE_KEY", "SSH_UPDATE_VERSION"];
 
     private readonly Hyperlink _licences;
 
