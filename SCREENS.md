@@ -537,7 +537,10 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
   when a password is saved and its target is also marked never. The row is
   also shown for a key session whose target has a never mark, and an ssh session
   with another method than password shows `a password is saved for this address` with
-  `Forget Saved Password` when one is. A small
+  `Forget Saved Password` when one is. As soon as a password session with a saved one gets another
+  method in the form the line is `the saved password is forgotten on Save`, or `a password is saved
+  for this address` when another password session keeps it, with the same button; with another address
+  in the form as well there is neither. A small
   button, not a link: the app has no link style.
 - An empty `proxy password` box whose proxy has a saved password holds
   `saved · leave empty to use it`, `Dim` 12 px, as the drawer's empty filter holds its

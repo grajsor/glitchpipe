@@ -470,6 +470,7 @@ public sealed partial class Session
         {
             ForgetRefusedKey();
             passwordTried = true;
+            auth.WhySavedPassword = WhySavedPassword();
 
             // One that nobody was asked for answers once, and once more when the server took it by
             // keyboard-interactive and then wants it by the password method too.
@@ -495,6 +496,18 @@ public sealed partial class Session
             lastPassword = answer;
             return answer;
         }
+
+        // A server that never asked for the key has neither refused nor accepted it.
+        string WhySavedPassword() => keyMethod switch
+        {
+            { KeyAccepted: true } => "the server also wants a password · using the saved one",
+            { AllowedAuthentications: not null } => $"the server refused {OfferedKeys()} · using the saved password",
+            _ => string.Empty,
+        };
+
+        string OfferedKeys() => auth.Kind == AuthKind.Agent
+            ? "every key in the agent"
+            : $"the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
 
         // What the server said no to, which is not always what the login began with.
         string DescribeRefusedLogin(string[]? taken, bool passwordSent)
@@ -529,10 +542,7 @@ public sealed partial class Session
                 bool goesOn = auth.Kind != AuthKind.Agent && takesPassword && (auth.PasswordAfterKeyOnly || left.Contains("password"));
                 wayIn = passwordSent || goesOn ? string.Empty
                     : " · add your public key to ~/.ssh/authorized_keys there" + (takesPassword ? ", or set the session to password" : string.Empty);
-                string key = auth.Kind == AuthKind.Agent
-                    ? "every key in the agent"
-                    : $"the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
-                refused = passwordSent ? $"{key} and {refused}" : key;
+                refused = passwordSent ? $"{OfferedKeys()} and {refused}" : OfferedKeys();
             }
 
             return $"authentication failed: the server refused {refused}{wayIn}";

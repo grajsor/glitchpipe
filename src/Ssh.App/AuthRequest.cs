@@ -58,6 +58,12 @@ public sealed class AuthRequest
     public Func<string?>? SavedPassword { get; set; }
 
     /// <summary>
+    /// Why <see cref="SavedPassword"/> is asked in a login that began with a key, as the terminal says it; empty when no
+    /// key was offered. Set right before the call, on its thread.
+    /// </summary>
+    public string WhySavedPassword { get; set; } = string.Empty;
+
+    /// <summary>
     /// <see cref="AskPassword"/> and <see cref="SavedPassword"/> are only for a server that wants a password after it
     /// accepted the key: a refused key goes back to the connection dialog, which has a field for the password.
     /// </summary>

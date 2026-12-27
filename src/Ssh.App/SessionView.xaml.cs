@@ -412,6 +412,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The session the form was filled with: whose password the state line is about.</summary>
     private SavedSession _passwordStateOf = new();
 
+    /// <summary>A password is saved for the form's password session, and the form shows another method.</summary>
+    private bool _leavesPassword;
+
     /// <summary>The target whose saved password made the app tick <c>save password</c>; empty when it did not.</summary>
     private string _tickedTarget = string.Empty;
     private RdpLoginPage? _rdpLoginPage;
@@ -650,6 +653,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FormFolder.DropDownOpened += (_, _) => ForgetPick(FormFolder);
         TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => RenderFormForwards()));
         UserField.TextChanged += (_, _) => _formFilled = _formFilled with { User = _formLogin.User, AskUser = _formLogin.AskUser };
+        TargetField.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => AddressChanged()));
+        PortField.TextChanged += (_, _) => AddressChanged();
+        UserField.TextChanged += (_, _) => AddressChanged();
+        UserModeCombo.SelectionChanged += (_, _) => AddressChanged();
         AuthCombo.SelectionChanged += (_, _) => MethodIsTheUsers();
         JumpCombo.SelectionChanged += (_, _) => UpdateHostKeyState(); // a certificate is pinned per jump host
         AuthCombo.PreviewKeyDown += (_, e) =>
@@ -693,8 +700,15 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void MethodIsTheUsers() =>
+    private void MethodIsTheUsers()
+    {
         _formFilled = _formFilled with { Auth = _formLogin.Auth, KeyPath = _formLogin.KeyPath };
+        if (!_openingSaved)
+        {
+            UpdatePasswordState(_linkedSession ?? new SavedSession(), resetSaveChoice: false);
+            ApplyAuthVisibility();
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -6221,7 +6235,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             KeepSavedPasswordRules(own, auth, () =>
             {
                 _usedSavedPassword = true;
-                _login.Say("Password: \r\n", own.Lines);
+                _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", own.Lines);
             });
 
             string? AskThePassword(string question, bool serversWords = false)
@@ -8755,6 +8769,39 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             : never ? "never offered" : string.Empty;
         ForgetPasswordButton.Visibility = saved || fallback ? Visibility.Visible : Visibility.Collapsed;
         AskAgainButton.Visibility = never ? Visibility.Visible : Visibility.Collapsed;
+        _leavesPassword = saved && AuthCombo.SelectedIndex != (int)SavedSessionAuth.Password;
+        if (_leavesPassword)
+        {
+            ShowLeftPassword(session);
+        }
+    }
+
+    /// <summary>
+    /// The state of a password session that the form shows with another method: what Save would do with its saved
+    /// password. Nothing once the address is another one too: whether it goes then depends on more (<see cref="SavedPasswords.ForgetLeft"/>).
+    /// </summary>
+    private void ShowLeftPassword(SavedSession session)
+    {
+        SavedSession after = SessionMerge.Merge(session, _formFilled, FormAsItStands(session.Name));
+        bool here = IsItsAddress(session) && IsItsAddress(after); // the form a cancelled edit put back may have another than its session
+        PasswordState.Text = !here ? string.Empty
+            : SavedPasswords.IsUsed(_passwordStateTarget, [.. _savedSessions.Select(item =>
+                string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase) ? after : item)])
+                ? "a password is saved for this address"
+                : "the saved password is forgotten on Save";
+        ForgetPasswordButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
+
+        bool IsItsAddress(SavedSession one) => string.Equals(CredentialTargetOf(one), _passwordStateTarget, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>At every key typed there, so without a look in Credential Manager.</summary>
+    private void AddressChanged()
+    {
+        if (_leavesPassword && !_openingSaved && _linkedSession is { } session)
+        {
+            ShowLeftPassword(session);
+            ApplyAuthVisibility();
+        }
     }
 
     private void ForgetPasswordButton_Click(object sender, RoutedEventArgs e)
