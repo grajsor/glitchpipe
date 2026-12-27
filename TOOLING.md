@@ -332,8 +332,11 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   `look-*`, `publish-*`) once they are a week old, but not one with settings in its `GlitchPipe` folder; the SSH.NET and terminal builds
   remove their source folders after a successful build (a failed one stays, to look
   into), and the terminal's symbols are kept in `artifacts\terminal-symbols`.
-- `BuildTime` is the publish's UTC time; the About box shows it as local time
+- `BuildTime` is the publish's UTC time, and with `-Version` the commit's; the About box shows it as local time
   (`AppVersion.BuildTime`).
+- **A release's exe is the same, byte for byte, wherever it is built** from its commit with the same .NET SDK: `build.ps1 -Version` stamps the
+  commit's time, and the SSH.NET package has no folder's name in its DLL and one fixed time in its zip (`external\sshnet\build.ps1`). The build prints the exe's
+  SHA-256 (`sha256 of the exe: …`).
 - **Not precompiled (ReadyToRun):** rejected. On the build VM's nightly gate a
   precompiled build reached `first-idle` 47–148 ms sooner a launch (12–37 s a
   night), but its publish took about 130 s longer on every gate, so the gate
@@ -355,7 +358,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   compressed, about 162 MiB without compression. Both are worked out, not
   measured: the build of 2026-12-26 (83,785,929 bytes; 178.4 MiB without
   compression) less .NET's texts in 13 other languages, which are no longer in
-  it, plus the app's symbols, which now are. A republish differs by a few hundred
+  it, plus the app's symbols, which now are. Without `-Version` a republish differs by a few hundred
   bytes, because the `BuildTime` stamp is inside the assembly.
 - **Single-file compression:** kept; it makes the exe 56.1 % smaller (measured
   2026-11-29: 187,035,010 bytes plain). The bundle then extracted 470
@@ -529,6 +532,7 @@ that one by hand. A new patch version adds its row here.
 | fkshh.37 | a copy on the server that fails says so at once and with its own reason: the files are closed without waiting for the answer, except the target's after a copy that went through; an agent or X11 channel whose local end fails in any way is refused; a program that connects as its forward stops is told that, not of a disposed object; a forwarded connection is closed whatever a callback throws; a Kerberos login ends after 20 answers of the server; the files keep upstream's byte-order marks, so the patch no longer touches their first lines | `SftpClient` (`CopyDataAsync`), `Sftp/SftpUploadFile` (`CopyFromAsync`), `Channels/ChannelStreamForwarding`, `Channels/ChannelDirectTcpip`, `Channels/ForwardedOutput`, `GssapiWithMicAuthenticationMethod` | tried by hand on 2026-12-27 against a server on this PC | upstream has none of these parts without the patch, except the stopped forward |
 | fkshh.38 | the environment variables, agent and X11 forwarding and the shell are asked for together (`ShellStream.RequestShell`), and the answers are taken in the order of the requests; a forwarding's gate opens on its own yes. A request is never sent after the channel's own close, for which OpenSSH ends the whole connection | `Channels/ChannelSession`, `Channels/Channel`, `ShellStream` |
 | fkshh.39 | in the Diffie-Hellman group exchange a group of another size than asked for (2048 to 8192 bits) is refused before the client's value is sent; when the two sides have nothing in common the exception carries everything the server offered (`SshConnectionException.ServerOffer`); a command may serve the files in place of the `sftp` subsystem, and one that ends or prints text first says so with its own words (`SftpCommandException`) | `KeyExchangeDiffieHellmanGroupExchange`, `Session` (`OnKeyExchangeInitReceived`), `Common/SshConnectionException`, `SubsystemSession`, `SftpClient`, `SshClient`, `Common/SftpCommandException` |
+| fkshh.40 | no change in the code: the package is the same on every machine that packs it | `external/sshnet/build.ps1` |
 
 `version.json` holds the version. The app also reaches SSH.NET internals by
 reflection (`Session.OpenShellWithEnvironment`), which no patch conflict shows:
@@ -1778,7 +1782,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.39` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.40` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change). A

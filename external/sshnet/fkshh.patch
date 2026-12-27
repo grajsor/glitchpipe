@@ -7934,7 +7934,7 @@ index 47fd8a1..526b96f 100644
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.39",
++  "version": "2026.0.1-fkshh.40",
    "assemblyVersion": {
      "precision": "revision"
    },

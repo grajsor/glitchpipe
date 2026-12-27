@@ -51,7 +51,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The publish's UTC time; About shows it as local time (AppVersion.BuildTime). -->
+    <!-- The publish's UTC time, a release's commit's; About shows it as local time (AppVersion.BuildTime). -->
     <AssemblyMetadata Include="BuildTime" Value="$(BuildTime)" Condition="'$(BuildTime)' != ''" />
   </ItemGroup>
 
@@ -62,7 +62,7 @@
 
   <ItemGroup>
     <!-- Upstream 2026.0.1 + external/sshnet/fkshh.patch (Kerberos, agent and X11 forwarding); nuget.config. -->
-    <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.39" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1-fkshh.40" />
   </ItemGroup>
 
   <!-- The Windows Terminal control, built from microsoft/terminal (external/terminal). -->
