@@ -33,10 +33,10 @@ public sealed partial class CopyQueue
             }
         }
 
-        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Expected, item.ExpectedFolder, item.Permissions, item.Seen, askToken).ConfigureAwait(false);
+        await CopyLocalAsync(localPath, entry, item.ToFolder, item.ToName, item.Overwrite, work, ask, batch, item.Expected, item.ExpectedFolder, item.Permissions, item.Seen, item.InNewFolder, askToken).ConfigureAwait(false);
     }
 
-    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, (long Size, DateTime Changed)? expected, string? expectedFolder, string? permissions, SeenThere? seen, CancellationToken askToken)
+    private async Task CopyLocalAsync(string localPath, FileEntry entry, string toFolder, string? toName, bool overwrite, FileWork work, bool ask, Batch batch, (long Size, DateTime Changed)? expected, string? expectedFolder, string? permissions, SeenThere? seen, bool inNewFolder, CancellationToken askToken)
     {
         if (entry.Kind == FileKind.Folder)
         {
@@ -47,16 +47,8 @@ public sealed partial class CopyQueue
 
             string name = toName ?? entry.Name;
             string target = _server.Join(toFolder, name);
-            SftpFileAttributes? existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
-            if (existing is not null)
-            {
-                if (!existing.IsDirectory)
-                {
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                    return;
-                }
-            }
-            else
+            SftpFileAttributes? existing = inNewFolder ? null : await RemoteAttributesAsync(target).ConfigureAwait(false);
+            if (existing is null)
             {
                 if (_stopped)
                 {
@@ -64,12 +56,32 @@ public sealed partial class CopyQueue
                 }
 
                 NoteMade();
-                await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (SftpException ex) when (inNewFolder && ex.StatusCode == StatusCode.Failure)
+                {
+                    // Somebody else was quicker, or two names are one there: then it is one that was there.
+                    existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
+                    if (existing is null)
+                    {
+                        throw;
+                    }
+                }
             }
 
+            if (existing is { IsDirectory: false })
+            {
+                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+                return;
+            }
+
+            // A synchronise looks at every place before it writes there.
+            bool isNew = existing is null && seen is null && _server.IsOpenSsh;
             IReadOnlyList<FileEntry> children = await here.ListAsync(localPath, askToken).ConfigureAwait(false);
             if (!await CopyAllAsync(
-                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask)),
+                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask) { InNewFolder = isNew }),
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
@@ -111,7 +123,9 @@ public sealed partial class CopyQueue
         }
 
         long lookedAt = Environment.TickCount64;
-        SftpFileAttributes? found = await RemoteAttributesAsync(destination).ConfigureAwait(false);
+
+        // A small file is soon sent, and the rename is the check. A big one would be sent in vain.
+        SftpFileAttributes? found = inNewFolder && entry.Size <= SmallFile ? null : await RemoteAttributesAsync(destination).ConfigureAwait(false);
         NoteThere(found is not null);
         if (expectedFolder is not null && found is { IsRegularFile: false })
         {
