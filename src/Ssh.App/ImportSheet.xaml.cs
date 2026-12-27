@@ -62,6 +62,9 @@ public partial class ImportSheet : UserControl
     /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
     public SheetResult? Result { get; private set; }
 
+    /// <summary>The source picked now, or the one <see cref="Result"/> is about.</summary>
+    internal ImportSource Source => _importSource;
+
     /// <summary>The drawer opened the sheet: a fresh preview against the file as it is now.</summary>
     private int _generation;
     private bool _scanning;
@@ -274,8 +277,7 @@ public partial class ImportSheet : UserControl
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
         {
-            // A scan that throws leaves "reading …" and says why, as FirstOffer
-            // does (vetting H-7).
+            // A scan that throws leaves "reading …" and says why (vetting H-7).
             if (generation == _generation)
             {
                 _scanning = false;
