@@ -314,7 +314,8 @@ public static class SessionImport
     /// <summary>
     /// The first start's offers (PLAN.md 4.3): every source that needs no picked
     /// file and has at least one candidate that can be imported, the one with the
-    /// most first. Pure reading; a source that throws counts as nothing.
+    /// most first. Pure reading; a source that throws counts as nothing, and so does one that
+    /// takes longer than <see cref="OfferWait"/>: a folder on a share that is gone holds up none of the others.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Design",
@@ -322,26 +323,24 @@ public static class SessionImport
         Justification = "A first start must not fail because an external source did.")]
     public static IReadOnlyList<ImportOffer> Offers()
     {
-        List<ImportOffer> offers = [];
-        foreach (ImportSource source in Sources.Where(source => !NeedsPath(source)))
+        Task<ImportOffer>[] scans = [.. Sources.Where(source => !NeedsPath(source)).Select(source => Task.Run(() =>
         {
             try
             {
-                ImportResult result = Load(source);
-                int count = result.Candidates.Count(candidate => candidate.Refusal is null);
-                if (count > 0)
-                {
-                    offers.Add(new ImportOffer(source, count));
-                }
+                return new ImportOffer(source, Load(source).Candidates.Count(candidate => candidate.Refusal is null));
             }
             catch (Exception)
             {
-                // A source that throws counts as nothing.
+                return new ImportOffer(source, 0);
             }
-        }
-
-        return [.. offers.OrderByDescending(offer => offer.Count)]; // a stable sort: equals stay in the picker's order
+        }))];
+        _ = Task.WaitAll(scans, OfferWait);
+        return [.. scans.Where(scan => scan.IsCompletedSuccessfully).Select(scan => scan.Result)
+            .Where(offer => offer.Count > 0)
+            .OrderByDescending(offer => offer.Count)]; // a stable sort: equals stay in the picker's order
     }
+
+    private static readonly TimeSpan OfferWait = TimeSpan.FromSeconds(3);
 
     /// <summary>Reads a source, from what Browse… chose if anything. It never writes to it, and nothing in it runs.</summary>
     public static ImportResult Load(ImportSource source, params IReadOnlyList<string> paths)

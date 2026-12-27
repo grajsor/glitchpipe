@@ -223,7 +223,7 @@ A new connection's form opens on `key` when one of the default key files (below)
   when it does not answer the tab ends at once with the connect's own message
   (`connection refused by …`, `timed out connecting to …`) and nothing is
   asked. Not through a jump host or a proxy. A saved password prints the three
-  lines filled in (`Password: ` then a newline, nothing shown) and the login goes on without waiting. A refused
+  lines filled in (`Password: ` then a newline, nothing shown; after a key the reason instead, 2.4) and the login goes on without waiting. A refused
   password prints `Access denied` (a saved one its own words, 2.4) then `Password: ` again, up to three in
   total or the server's own limit; then the tab ends
   `disconnected · login failed` with `Reconnect` and `Edit Session…`. Escape
@@ -2390,7 +2390,8 @@ Every source is only read, never written, and nothing in it is executed.
 On the first start, when there is no sessions file and `window.json` does not
 say `importOffered`, the app looks at `~/.ssh/config`, PuTTY, KiTTY, SecureCRT and WinSCP,
 off the window's thread, and offers every source with a session that can be imported in the
-question line, after the crash and settings notices, the one with the most first:
+question line, after the crash and settings notices, the one with the most first. A source that has not
+answered within 3 s (a folder on a share that is gone) is left out, and an import made before the notice was answered takes it away:
 `14 sessions found in ~/.ssh/config · import them?` (or `1 session found in PuTTY · import it?`),
 with more than one source `80 sessions found in PuTTY · 2 in ~/.ssh/config · import them?`. There is
 no total, as the programs import from each other. The one button `Import…` opens this sheet on the

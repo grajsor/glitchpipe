@@ -669,12 +669,15 @@ public partial class MainWindow
                         string sessions = first.Count == 1 ? "session" : "sessions";
                         string others = string.Concat(offers.Skip(1).Select(offer => $" · {offer.Text}"));
                         string them = first.Count == 1 && offers.Count == 1 ? "it" : "them";
-                        AskNotice(
-                            $"{first.Count} {sessions} found in {SessionImport.SourceName(first.Source)}{others} · import {them}?",
-                            "Import…",
-                            () => OpenImport(first.Source),
-                            overModal: true,
-                            onShown: () =>
+                        var notice = new Question
+                        {
+                            Text = $"{first.Count} {sessions} found in {SessionImport.SourceName(first.Source)}{others} · import {them}?",
+                            Action = "Import…",
+                            ShowCancel = false,
+                            OnYes = () => OpenImport(first.Source),
+                            Source = QuestionSource.App,
+                            AllowOverModal = true,
+                            OnShown = () =>
                             {
                                 try
                                 {
@@ -684,7 +687,10 @@ public partial class MainWindow
                                 {
                                     // The next start offers it again.
                                 }
-                            });
+                            },
+                        };
+                        s_takeBackImportNotice = () => RemoveQuestion(notice);
+                        _ = Ask(notice);
                     }),
                     System.Windows.Threading.DispatcherPriority.Background);
             },

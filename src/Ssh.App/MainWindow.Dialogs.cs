@@ -16,6 +16,9 @@ public partial class MainWindow
     /// <summary>What the first start found to import and was not imported yet, for this run of the app.</summary>
     private static IReadOnlyList<ImportOffer> s_importOffers = [];
 
+    /// <summary>Takes the first start's notice away while it still waits or stands there: an import came before its answer.</summary>
+    private static Action? s_takeBackImportNotice;
+
     // -------------------------------------------------- settings, import, export
 
     /// <summary>The first RDP connect with clipboard sharing says what that means.</summary>
@@ -69,6 +72,8 @@ public partial class MainWindow
     /// <summary>After an import its source is offered no more, and the message names what the others still have (PLAN.md 4.3).</summary>
     private static SheetResult WithOffersLeft(SheetResult result, ImportSource imported)
     {
+        s_takeBackImportNotice?.Invoke();
+        s_takeBackImportNotice = null;
         s_importOffers = [.. s_importOffers.Where(offer => offer.Source != imported)];
         if (s_importOffers.Count == 0)
         {

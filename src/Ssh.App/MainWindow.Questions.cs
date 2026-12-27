@@ -101,7 +101,7 @@ public partial class MainWindow
     }
 
     /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
-    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, bool overModal = false, Action? onShown = null) =>
+    public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, Action? onShown = null) =>
         Enqueue(new Question
         {
             Text = question,
@@ -110,7 +110,6 @@ public partial class MainWindow
             OnYes = onAction,
             Tab = near,
             Source = QuestionSource.App,
-            AllowOverModal = overModal,
             OnShown = onShown,
         });
 
