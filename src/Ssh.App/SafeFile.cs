@@ -143,7 +143,7 @@ public static class SafeFile
 
     private static string MutexName(string path)
     {
-        string full = Path.GetFullPath(path).ToLowerInvariant();
+        string full = AppFolders.AsBefore(Path.GetFullPath(path)).ToLowerInvariant(); // an older version takes the same lock
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(full));
         return $@"Local\fkshh-{Convert.ToHexString(hash.AsSpan(0, 8))}";
     }

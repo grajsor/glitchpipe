@@ -1055,6 +1055,18 @@
                                     </DockPanel>
                                 </StackPanel>
                             </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource SectionCard}" Header="settings folder">
+                                <StackPanel>
+                                    <CheckBox x:Name="FolderCheck"
+                                              Style="{StaticResource FormCheck}"
+                                              Content="settings follow me to other PCs (%APPDATA%)"
+                                              automation:AutomationProperties.HelpText="{Binding Text, ElementName=FolderNow}"
+                                              automation:AutomationProperties.AutomationId="FolderCheck" />
+                                    <TextBlock x:Name="FolderNow"
+                                               Style="{StaticResource FieldNote}"
+                                               automation:AutomationProperties.AutomationId="FolderNow" />
+                                </StackPanel>
+                            </HeaderedContentControl>
                         </StackPanel>
                     </Grid>
 

@@ -6,6 +6,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Ssh.App;
@@ -188,6 +189,7 @@ public partial class MainWindow
         _shownQuestion = current;
         ConfirmText.Text = current.Text;
         AutomationProperties.SetHelpText(ConfirmText, current.Text);
+        ShowQuestionTable(current);
         ConfirmYesButton.Content = current.Action;
         ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
         ConfirmYesButton.IsDefault = !current.ShowCancel || current.ActionIsDefault;
@@ -327,6 +329,51 @@ public partial class MainWindow
             current.WasShown = true;
             current.OnShown?.Invoke();
         }
+    }
+
+    /// <summary>The question's rows and its note, under its text; a screen reader hears them with it.</summary>
+    private void ShowQuestionTable(Question question)
+    {
+        QuestionTable.Children.Clear();
+        QuestionTable.Visibility = question.Rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (question.Rows.Count == 0)
+        {
+            ConfirmText.ClearValue(AutomationProperties.NameProperty);
+            return;
+        }
+
+        AutomationProperties.SetName(ConfirmText, string.Join("\n", [question.Text, .. question.Rows.Select(row => string.Join(", ", row.Where(cell => cell.Length > 0))), question.Note]));
+        var table = new Grid { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        int columns = question.Rows.Max(row => row.Count);
+        for (int column = 0; column < columns; column++)
+        {
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        }
+
+        for (int row = 0; row < question.Rows.Count; row++)
+        {
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int column = 0; column < question.Rows[row].Count; column++)
+            {
+                var cell = new TextBlock
+                {
+                    Text = question.Rows[row][column],
+                    Foreground = (Brush)FindResource(column == 0 ? "Fg" : "Dim"),
+                    Margin = new Thickness(0, 2, column < columns - 1 ? 24 : 0, 2),
+                };
+                Grid.SetRow(cell, row);
+                Grid.SetColumn(cell, column);
+                table.Children.Add(cell);
+            }
+        }
+
+        QuestionTable.Children.Add(table);
+        QuestionTable.Children.Add(new TextBlock
+        {
+            Text = question.Note,
+            Style = (Style)FindResource("FieldNote"),
+            Margin = new Thickness(0, 8, 0, 0),
+        });
     }
 
     /// <summary>Each pill's question state: open for the card's question, waiting for the rest of the line.</summary>

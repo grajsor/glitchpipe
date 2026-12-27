@@ -282,6 +282,7 @@ public partial class MainWindow : Window, ITabDragSink
             AskNotice(failed, "OK", () => { }); // the old version, back after an update: it would look like the new one
         }
 
+        ShowOtherSettingsNotice();
         ShowUnsentEditsNotice();
         ShowSettingsNotice();
         ShowImportOffer();

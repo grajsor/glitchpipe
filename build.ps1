@@ -303,10 +303,12 @@ if ($ReuseBuild -and -not $Version -and $headCommit -and (Test-Path $builtMarker
 if (-not $reuse) { Remove-Item $builtMarker -ErrorAction SilentlyContinue }
 
 # Builds put aside to look at (artifacts\look*, artifacts\publish-*) go after a week.
-# An open one cannot be deleted and stays; artifacts\publish is not one of them.
+# An open one cannot be deleted and stays, and so does one with settings beside its
+# exe (PLAN.md 4.7); artifacts\publish is not one of them.
 Get-ChildItem (Join-Path $PSScriptRoot 'artifacts') -Directory -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match '^(look|look-.+|publish-.+)$' } |
     Where-Object { -not (Get-ChildItem $_.FullName -File -Recurse | Where-Object LastWriteTime -gt (Get-Date).AddDays(-7)) } |
+    Where-Object { (Test-Path "$($_.FullName)\GlitchPipe\sessions.json*", "$($_.FullName)\GlitchPipe\settings.json*") -notcontains $true } |
     ForEach-Object {
         Write-Host "removing the old build $($_.FullName)"
         Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue

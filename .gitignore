@@ -5,6 +5,8 @@ tests/sshd/out/
 .fixture-host/
 *.user
 /Ssh.App.exe
+# The app's own files, beside the exe that is started here (PLAN.md 4.7).
+/GlitchPipe/
 external/sshnet/packages/
 # The terminal control is built once and committed (external/terminal/build.ps1).
 !external/terminal/bin/

@@ -25,7 +25,8 @@ public sealed record WindowPlacement(
     bool ImportOffered = false,
     double FilesLineShare = 0,
     bool JumpHostsNamed = false,
-    IReadOnlyDictionary<string, string>? CrashesNoticed = null)
+    IReadOnlyDictionary<string, string>? CrashesNoticed = null,
+    string? OtherSettingsNoticed = null)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;

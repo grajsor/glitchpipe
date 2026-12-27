@@ -38,11 +38,11 @@ public sealed class ServerEdits(Func<Task<(RemoteFiles Files, CopyQueue Queue)>>
     /// <summary>A save that finds its copy written anew under it starts again this often before it is a failure.</summary>
     private const int MostAttempts = 5;
 
-    /// <summary><c>SSH_EDIT_DIR</c> when set, else <c>%LOCALAPPDATA%\ssh\edit</c>.</summary>
+    /// <summary><c>SSH_EDIT_DIR</c> when set, else <c>edit</c> in the folder of this PC (PLAN.md 4.7).</summary>
     public static string Root =>
         Environment.GetEnvironmentVariable("SSH_EDIT_DIR") is { Length: > 0 } given
             ? given
-            : Path.Combine(AppFile.LocalFolder, "edit");
+            : Path.Combine(AppFolders.Local, "edit");
 
     /// <summary>The tab's files and queue as they are now: a reconnect replaces both.</summary>
     private Task<(RemoteFiles Files, CopyQueue Queue)> CurrentAsync() => current();

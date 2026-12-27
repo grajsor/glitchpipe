@@ -130,7 +130,7 @@ public static class CrashReport
         get
         {
             string? overridden = Environment.GetEnvironmentVariable("SSH_CRASH_DIR");
-            return string.IsNullOrWhiteSpace(overridden) ? AppFile.LocalFolder : overridden;
+            return string.IsNullOrWhiteSpace(overridden) ? AppFolders.Local : overridden;
         }
     }
 
@@ -167,6 +167,40 @@ public static class CrashReport
             $"exception: {exception}\n";
         SafeFile.WriteAllText(path, text);
         return path;
+    }
+
+    /// <summary>
+    /// Another folder's reports come here (PLAN.md 4.7): this copy's own, those that name no copy, and marks and reports so
+    /// old that the start clears them. The others wait for the copy they are of. Never throws.
+    /// </summary>
+    internal static void TakeFrom(string folder)
+    {
+        try
+        {
+            foreach (string path in ReportPatterns.SelectMany(pattern => Directory.GetFiles(folder, pattern)))
+            {
+                try
+                {
+                    string name = Path.GetFileName(path);
+                    bool mark = name.StartsWith("running-", StringComparison.Ordinal);
+                    if ((name.Contains(SingleInstance.ThisExe, StringComparison.Ordinal) || (!mark && !NamesExe(name)) ||
+                            File.GetLastWriteTimeUtc(path) < DateTime.UtcNow - TimeSpan.FromDays(30)) &&
+                        !(mark && RunMark.IsOfRunning(path)))
+                    {
+                        Directory.CreateDirectory(DirectoryPath);
+                        File.Move(path, Path.Combine(DirectoryPath, name), overwrite: true);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Open in another program: the next start.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It is gone, or away.
+        }
     }
 
     /// <summary>The newest crash report that is not another copy's.</summary>

@@ -29,6 +29,14 @@ file. Git has the history.
   can be cut into its steps. Only moves, no change in what the app does.
   `SessionView` is larger than `Session.cs` was and is still to be split.
 
+- **The old folders' take-over goes** (2026-12-27), once no copy of 261227.1 or
+  older is left to update: `OldFolders.cs`, but for its part that fetches crash
+  reports and unsent edits from `%LOCALAPPDATA%\GlitchPipe` (a crash before the
+  folders are known) and the clearing of that folder's `edit` and `view`; the
+  old names in `AppRoots` and `AppFolders` (`AsBefore`: from then on a file's
+  lock has the name of its own path, which a version from before that does not
+  hold); step 3 in PLAN.md 4.7.
+
 ## Questions
 
 None now.

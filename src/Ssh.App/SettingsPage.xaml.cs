@@ -151,6 +151,12 @@ public partial class SettingsPage : UserControl
     /// <summary>OK closed the page with the links box newly ticked, and Windows does not open them here yet (PLAN.md 3.17).</summary>
     public event Action? LinksNotChosen;
 
+    /// <summary>A question for the window's card; the dialog has stepped aside for it.</summary>
+    internal event Action<Question>? Asks;
+
+    /// <summary>The settings that were in the other folder are in use: what is open follows.</summary>
+    internal event Action? OtherSettingsTaken;
+
     /// <summary>Fills the page from the saved settings.</summary>
     public void Open(int? page = null)
     {
@@ -170,6 +176,7 @@ public partial class SettingsPage : UserControl
         _linksLoaded = LinkRegistration.IsThisExe(LinkRegistration.Exe());
         LinksCheck.IsChecked = _linksLoaded;
         ShowLinks();
+        ShowFolder();
         RefreshAgentKeyChoices();
         SessionView.ChooseKey(
             AgentKeyField,
@@ -709,12 +716,15 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private void Apply_Click(object sender, RoutedEventArgs e) => Apply();
+    private void Apply_Click(object sender, RoutedEventArgs e) => Save(closes: false);
 
-    private void Ok_Click(object sender, RoutedEventArgs e)
+    private void Ok_Click(object sender, RoutedEventArgs e) => Save(closes: true);
+
+    /// <param name="keep">The answer, when both folders hold settings.</param>
+    private void Save(bool closes, KeepSettings? keep = null)
     {
         bool linksBefore = _linksLoaded;
-        if (Apply())
+        if (Apply(closes, keep) && closes)
         {
             CloseRequested?.Invoke();
             if (_linksLoaded && !linksBefore && !LinkRegistration.IsChosen())
@@ -760,17 +770,13 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// Writes and applies the form; false means a message is showing and the
-    /// card must stay open (a refused value or a failed sessions write). A
+    /// Writes and applies the form; false means a message is showing or a question
+    /// is asked, and the card must stay open (a refused value or a failed sessions write). A
     /// settings file that could not be opened at start is not rewritten: the
     /// line says so and the result is still true, as the settings apply.
     /// </summary>
-    private bool Apply()
+    private bool Apply(bool closes, KeepSettings? keep)
     {
-        // The settings in force before this save: tabs re-apply only what this
-        // save changed (vetting J-4).
-        AppSettings before = AppSettings.Current;
-
         // A key's problem is said as the page says it, on the Keyboard page.
         if (KeyMap.FirstProblem(ChangedKeys()) is { } keyProblem)
         {
@@ -872,6 +878,15 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
+        // Every value is good, and none is written yet: they go into the settings that are in use after the move.
+        if (!MoveFolder(closes, keep))
+        {
+            return false;
+        }
+
+        // The settings in force before this save: tabs re-apply only what this
+        // save changed (vetting J-4).
+        AppSettings before = AppSettings.Current;
         bool written;
         try
         {
@@ -964,6 +979,129 @@ public partial class SettingsPage : UserControl
 
         ShowLinks();
         return true;
+    }
+
+    // ---------------------------------------------------------- settings folder
+
+    /// <summary>What the folder box was filled with: only a box that was changed moves the settings.</summary>
+    private bool _folderLoaded;
+
+    /// <summary>The question about the two folders, while it waits for its answer.</summary>
+    internal Question? Asked { get; private set; }
+
+    /// <summary>Where the settings are (PLAN.md 5): the box, and the line that says it and why it cannot be otherwise.</summary>
+    private void ShowFolder()
+    {
+        _folderLoaded = AppFolders.Place == SettingsPlace.Roaming;
+        FolderCheck.IsChecked = _folderLoaded;
+        FolderCheck.IsEnabled = !_folderLoaded || AppFolders.WhyNotBesideExe is null;
+        string large = AppFolders.Settings == AppFolders.Local
+            ? "updates and other large files always stay there"
+            : $"updates and other large files stay in {Short(AppFolders.Local)}";
+        FolderNow.Text = $"now: {Short(AppFolders.Settings)} · {AppFolders.WhyNotBesideExe ?? large}";
+
+        static string Short(string path)
+        {
+            foreach ((string name, Environment.SpecialFolder folder) in (ReadOnlySpan<(string, Environment.SpecialFolder)>)
+                [("%APPDATA%", Environment.SpecialFolder.ApplicationData), ("%LOCALAPPDATA%", Environment.SpecialFolder.LocalApplicationData)])
+            {
+                string whole = Environment.GetFolderPath(folder);
+                if (whole.Length > 0 && path.StartsWith(whole + @"\", StringComparison.OrdinalIgnoreCase))
+                {
+                    return name + path[whole.Length..];
+                }
+            }
+
+            return path;
+        }
+    }
+
+    /// <summary>
+    /// Moves the settings when the box was changed. When the other folder holds settings already, the window's card asks
+    /// first, and its answer saves again with <paramref name="keep"/>. False when it asks, or says why nothing moved.
+    /// </summary>
+    private bool MoveFolder(bool closes, KeepSettings? keep)
+    {
+        if (FolderCheck.IsChecked == _folderLoaded)
+        {
+            return true;
+        }
+
+        SettingsPlace place = FolderCheck.IsChecked == true ? SettingsPlace.Roaming : SettingsPlace.BesideExe;
+        if (keep is null && AppFolders.FoundIn(place) is { } there)
+        {
+            AskWhichSettings(place, there, closes);
+            return false;
+        }
+
+        // What is still on its way into the files is written where they are now.
+        LastTabs.Flush();
+        JumpListBuilder.FlushPending();
+        SessionView.FinishForwardWrites();
+        if (AppFolders.MoveTo(place, keep ?? KeepSettings.Mine) is { } refusal)
+        {
+            ShowMessage(refusal, "Bad");
+            ShowPageOf(FolderCheck);
+            FolderCheck.Focus();
+            return false;
+        }
+
+        ShowFolder();
+        if (keep is KeepSettings.Others)
+        {
+            AppSettings before = AppSettings.Current;
+            AppSettings taken = AppSettings.Load();
+            Saved?.Invoke(before, taken);
+            OtherSettingsTaken?.Invoke();
+            RefreshAgentKeyChoices();
+            LoadStartup(); // these sessions' own list: one changed on the page was of the sessions that are put away
+        }
+
+        return true;
+    }
+
+    /// <summary>Both folders hold settings: which ones are used is the user's to say, and Cancel puts the box back.</summary>
+    private void AskWhichSettings(SettingsPlace place, FoundSettings there, bool closes)
+    {
+        FoundSettings here = AppFolders.InUse();
+        bool thereIsNewer = there.ChangedUtc > here.ChangedUtc;
+        (FoundSettings beside, FoundSettings roaming) = place == SettingsPlace.BesideExe ? (there, here) : (here, there);
+        IReadOnlyList<string> Row(string name, FoundSettings found) =>
+        [
+            name,
+            found.ChangedUtc == DateTime.MinValue
+                ? "nothing saved yet"
+                : $"changed {found.ChangedUtc.ToLocalTime().ToString(found.ChangedUtc.ToLocalTime().Year == DateTime.Now.Year ? "d MMMM HH:mm" : "d MMMM yyyy HH:mm", CultureInfo.InvariantCulture)}",
+            found.Sessions switch { null => "sessions cannot be read", 1 => "1 session", { } count => $"{count} sessions" },
+            ReferenceEquals(found, thereIsNewer ? there : here) ? "newer" : string.Empty,
+        ];
+        Asked = new Question
+        {
+            Text = "There are settings in both places · which ones do you want?",
+            Rows = [Row("beside the app", beside), Row("in %APPDATA%", roaming)],
+            Note = $"the others are kept as a backup, in the folder “GlitchPipe before {DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}”",
+            Action = "Use the Newer Ones",
+            OnYes = () => Answered(() => Save(closes, thereIsNewer ? KeepSettings.Others : KeepSettings.Mine)),
+            More = [new QuestionChoice("Use the Older Ones", () => Answered(() => Save(closes, thereIsNewer ? KeepSettings.Mine : KeepSettings.Others)))],
+            OnCancel = () => Answered(() => FolderCheck.IsChecked = _folderLoaded),
+        };
+        ShowMessage(string.Empty, "Dim");
+        Asks?.Invoke(Asked); // while the keyboard is still in the dialog, where it comes back to
+        Host?.SuspendForPrompt();
+
+        void Answered(Action answer)
+        {
+            Asked = null;
+            answer();
+            if (Host is not { IsSuspended: true } dialog)
+            {
+                return; // OK, and it is closed
+            }
+
+            dialog.ResumeAfterPrompt();
+            ShowPageOf(FolderCheck);
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => FolderCheck.Focus());
+        }
     }
 
     // ------------------------------------------------------------------ startup

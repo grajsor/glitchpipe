@@ -29,6 +29,12 @@ public sealed class Question
     /// <summary>The buttons stand under the text also without extra ones.</summary>
     public bool ButtonsBelow { get; init; }
 
+    /// <summary>What is chosen between: a row each under the text, its cells in columns; empty for most questions.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Rows { get; init; } = [];
+
+    /// <summary>A quiet line under the rows.</summary>
+    public string Note { get; init; } = string.Empty;
+
     /// <summary>False for a notice: one action and no Cancel.</summary>
     public bool ShowCancel { get; init; } = true;
 

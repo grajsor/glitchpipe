@@ -838,7 +838,7 @@ that logs in and has none. A tab that waits says `waiting · 8 other tabs are lo
 
 **Reopen the last tabs:** `reopenTabs` (off by default) brings back every
 recorded window and every terminal tab in its place. The app writes
-`tabs.json` beside `settings.json` whenever a tab connects, is linked to a
+`tabs.json` in the folder of this PC (4.7) whenever a tab connects, is linked to a
 session, closes or moves (after the startup tabs have opened, however the app
 started), and when a window or the app closes, with **version 3**:
 `{ "version": 3, "tabs": [...], "layout": {...}, "keyboard": <index>,
@@ -897,8 +897,8 @@ beside the own windows of startup sessions (7.2).
 
 **Each copy of the exe has its own record**, so that a test build beside the daily one neither opens nor overwrites its tabs:
 `tabs-exe-<hash of the exe's path>.json` beside `tabs.json`. Every write puts the same text into both, the own one first; `exe` and
-`pc` say who wrote it. A start reads the own record, and `tabs.json` instead when there is no own one yet or it cannot be read (so a new copy, or
-an exe moved to another folder, begins with the tabs recorded last), or when `tabs.json` is newer and names this same exe
+`pc` say who wrote it. A start reads the own record, and `tabs.json` instead when there is no own one yet or it cannot be read (so an exe with
+another name, or one moved together with its `GlitchPipe` folder, begins with the tabs recorded last), or when `tabs.json` is newer and names this same exe
 or none: an older version writes only that one. A test build of an older version is therefore the exception:
 the tabs it recorded last are what the next start opens, instead of its own. Where this plan says `tabs.json` elsewhere, it means the record read and written like this.
 At a start, an own record goes to the Recycle Bin when its exe is gone from a fixed drive of the PC that wrote it and it was not written
@@ -1929,7 +1929,7 @@ default: `open ssh:// links with GlitchPipe` in Settings, Connections. Any web p
 
 ### 4.1 `sessions.json`
 
-`%APPDATA%\ssh\sessions.json`, version 5. It holds what was typed, never a
+`sessions.json` in the settings folder (4.7), version 5. It holds what was typed, never a
 secret. The file is parsed once and again only when its size or time changes;
 every part of the app (drawer, each tab, the import and export sheets) shares
 that result, and a save hands what it wrote to the others, so nothing reads the
@@ -2881,7 +2881,7 @@ others: a password saved while the sheet is open does not go along.
 | never | `tabs.json`, `tabs-exe-….json`, `window.json`, `session-windows.json` | what was open, and where on this PC's screens; a layout is the portable form |
 | never | `recent.json`, `recent-sessions.json` | history, not choices |
 | never | `favourites.json` | folders of this PC and of servers, one place each |
-| never | `%LOCALAPPDATA%\ssh\updates`, logs, crash reports and `.bad` / `.bak` copies | machine state and history |
+| never | downloaded updates, logs, crash reports and `.bad` / `.bak` copies | machine state and history |
 
 A new setting travels when it is a look or behaviour choice and goes in
 `ProfileLeftOut` when it is a path, a program or per-PC state.
@@ -2953,7 +2953,7 @@ with `tabs`/`layout`/`keyboard` in `tabs.json`'s shape (3.6). At most 50
 layouts — a 51st save says `at most 50 layouts: delete one first` — and the
 file is capped at 256 KB. An unreadable or over-size file reads as no layouts
 and is kept as `layouts.json.bad` before the next save replaces it. While another program holds the file, the menu and the drawer
-do not wait for it and show no layouts. A `null` layout is skipped, and its `tabs` and `layout` read as `tabs.json`'s
+do not wait for it and show no layouts; a save still never replaces a layout of the same name without the question. A `null` layout is skipped, and its `tabs` and `layout` read as `tabs.json`'s
 do. Writes go through `SafeFile`, as every other file does. Layouts change
 nothing else: startup sessions, `reopenTabs`, the crash reopen, `tabs.json`,
 the jump list and the command line are unaffected.
@@ -2965,11 +2965,54 @@ damaged one means, is told where the file is described.
 
 | Rule | |
 |---|---|
-| where | `%APPDATA%\ssh`; what belongs to this PC (updates, crash reports, copies of server files, the list of unsent edits) in `%LOCALAPPDATA%\ssh`. A test's `SSH_…` variable moves a file |
+| where | in one of two folders: that of the settings and that of this PC (4.7). A test's `SSH_…` variable moves a file |
 | reading | a file that another program holds is waited for, up to a second (not again within ten seconds of a wait in vain), and is then an error; one that cannot be reached (a share that is away) is one at once. Neither is ever taken for an empty or a missing one, which a save would write over. A link that leads to nothing is an error too; for `sessions.json` it is a missing file (4.1) |
 | changing | read, changed and written under one lock per file, so that two copies of the app do not lose each other's change (`sessions.json` refuses instead, 4.1) |
 | writing | a new file beside the old one, then swapped: whole or not at all. Never larger than it can be read again |
 | damaged | what the user made by hand or by choice (settings, sessions, layouts, favourites) and the list of unsent edits (7.1) are kept as `<name>.bad` before they are written over; the other lists the app makes itself begin anew |
+
+### 4.7 The two folders
+
+| Folder | Holds | Where |
+|---|---|---|
+| settings | settings, sessions (with their `.bak`, `.bad` and version 4 copies), layouts, favourite folders, recent targets and sessions, remote desktop certificates | `GlitchPipe` beside the exe, or `%APPDATA%\GlitchPipe`, which Windows can take along to other PCs. Never both for one copy of the app |
+| this PC | updates, copies of server files and the list of unsent edits, crash reports and running marks, window places, last tabs | `GlitchPipe` beside the exe; where that cannot be used, `%LOCALAPPDATA%\GlitchPipe` |
+
+**At a start** the settings are looked for before anything is read, and nothing is asked:
+
+1. the folder beside the exe has `sessions.json` or `settings.json`: that one, so a stick on a PC with settings of its own neither asks nor mixes them.
+   When Windows lets this user save nothing there (`Program Files`, a share to read only; a stick is not meant), 2 and 3 go before it: somebody else's few settings would hide the user's own;
+2. else `%APPDATA%\GlitchPipe` has them: that one;
+3. else `%APPDATA%\ssh` has them, the folder up to 261227.1: it is taken over (below);
+4. else one of the three, in the same order, that has other files of the settings only (a favourite folder, a certificate);
+5. else a new user: beside the exe where that can be used, else `%APPDATA%\GlitchPipe`.
+
+A `sessions.json.bak` alone counts as sessions: something took the file away (4.1). A place that is there but cannot be read now (a share or a drive that is
+away, no right to it) is never taken for an empty one: the app stays with it, says that it could not be read, and puts no settings anywhere else. The same goes for `%APPDATA%` when Windows cannot say where it is.
+The exe's folder is the one of the exe itself, also when it is started by a symbolic link.
+
+**The folder beside the exe can be used** when a file can be made in it, tried at each start, and it and each file of the settings in it belong to this user or to Administrators: settings can name
+a program to run, so another user's are not even read. A stick, and a drive that knows no owners, is not asked for one. The user's own are another user's after Windows was installed anew:
+when there are settings in such a folder, or it cannot be read, the start says once `the settings beside the exe are not used · <why>`, with `Open Folder`. It is not used when the exe is in a folder for
+temporary files (opened inside a zip file, say), which is emptied, or in `%APPDATA%` itself. When the app makes the folder on a fixed drive that knows rights, only this user, Windows itself and Administrators can open it, as in `%LOCALAPPDATA%`:
+sessions, certificates and copies of server files are in it, and what is made in a folder like `C:\Tools` can be read and changed by every user of the PC. A folder that is there already, one on a stick and one on a server keep the rights they have. One that has settings but cannot be written to is still read while `%APPDATA%` has none (a list alone in it does not count): the Settings page says why nothing can be saved,
+and the move from it copies the files to `%APPDATA%` and leaves them where they are.
+
+**The move** from one place to the other (`AppFolders.MoveTo`, for the Settings page) copies every file, compares it, and only then takes the old one away. A note in the folder they go to
+(`settings-move.json`) says how far it is. The app can end at any moment: the next start goes back while the note does not say that all are there, and finishes from then on.
+Files that were to go get their names again when the folder they went to is gone, those in `%APPDATA%` only while there are no sessions or settings anywhere else.
+When a file cannot be copied or taken away, all is as it was, and the message says why (`nothing was moved · <reason>`). It is refused while another copy of the app uses either place, or an older version runs (`close the other GlitchPipe first`):
+each copy holds an event of Windows named after its settings folder, and an older version has its running mark. A second login on the same PC is seen; the exe run on another PC from the same share is not, and what it saves after the move starts a new set beside the exe. A file that is a link to elsewhere is not moved; the message names it.
+When the other place has settings already, either those or these stay in use, as the user says. The others go to `GlitchPipe before <yyyy-MM-dd>` beside their place (with a number when there is one): nothing that the user made is deleted.
+
+**An older version's folders** (`OldFolders`, to be taken out in a later version). `%APPDATA%\ssh` is renamed to `%APPDATA%\GlitchPipe`, and a link (a junction) at the old name leads an older version to the same files;
+both lock a file under its old name, so neither loses the other's change. A start makes a missing link again; the move to the exe's folder removes it. Where no link can be made (`%APPDATA%` on a server) or a file is held, nothing is renamed and the old folder
+stays in use; a held one is tried again at the next start. With settings in both, the new folder counts and the old one stays as it is. Window places and last tabs were in it: the first start of each copy of the exe copies them to the folder of this PC, so that an older version keeps its own.
+From `%LOCALAPPDATA%\ssh` come the unsent edits on its list, whose copies stay where they are (they are on both lists until the user was told, as an older version that comes back deletes old copies that are not on its own), this copy's own crash reports and marks and those that name none. What an older version that runs has open stays its own. Once none runs, the old downloads go, copies of server files
+after a week, and the folder when it is empty. The same goes for reports and unsent edits in `%LOCALAPPDATA%\GlitchPipe` when the folder beside the exe is the one of this PC, but the downloads there stay.
+
+With `SSH_SETTINGS` and `SSH_SESSIONS` set (every test) none of this is done and no folder is looked at; with one of them, the folders are looked for but nothing is taken over or moved.
+`SSH_FOLDERS` puts a folder of a trial in the place of `%APPDATA%` and `%LOCALAPPDATA%`, and all of this happens there.
 
 ## 5. Settings
 
@@ -2987,7 +3030,7 @@ which sounds the typed values without saving them — `highlight` and `logs`),
 delays and the give-up time — `wake`, `ssh:// links` (3.17), `agent forwarding` — the master switch
 and the option to ask before each forwarded signature — and `agent keys`
 (3.10)), **Files** (the editor and the viewer), **Startup** (the sessions that
-connect at startup, in their order; reopening the tabs; the update checks), **Keyboard** (every command's key) and
+connect at startup, in their order; reopening the tabs; the update checks; the settings folder), **Keyboard** (every command's key) and
 **Commands** (the saved commands); only the chosen page shows. Each section is
 a card with its name on top (SCREENS.md 7.5). The first open in a run shows
 Appearance; later opens show the page showing when Settings last closed (this
@@ -3088,7 +3131,28 @@ changed (`startupOrder` 1, 2, 3 … on the named sessions; `startupActive` on
 the chosen one; every other session is off with no place, and the file's own
 order is kept). `Cancel`, Escape and × write nothing, and `Defaults` leaves the
 list alone. A sessions file that does not load says why in the list's place and
-writes no sessions. The settings are written to `%APPDATA%\ssh\settings.json`:
+writes no sessions.
+
+**The settings folder**, the last card of the Startup page, has one box, `settings follow me to other PCs (%APPDATA%)`.
+Unticked, the settings are in the folder `GlitchPipe` beside the exe; ticked, in `%APPDATA%\GlitchPipe`, which a company may
+copy from PC to PC. They are never in both for one copy of the app (what belongs to them, and where a start finds them: 4.6, 4.7).
+
+- The line under the box says where they are: `now: <folder> · updates and other large files always stay there`, or
+  `· … stay in <folder>` when they are in `%APPDATA%`. Where they cannot be saved beside the exe, the line says why instead, and the ticked box is greyed. `Defaults` leaves the box alone.
+- Apply or OK with the box changed moves the settings first, once every value on the page is found good, and writes the
+  page's changes after that, so they are in the settings that are then in use. A list or a forward that is still on its way into its
+  file is written before the move. When the move is refused, nothing is moved and nothing on the page is saved: the
+  message line says why, and the box stays as it was set, to try again.
+- When the other folder holds settings already, Settings steps aside and the question card asks: `There are settings in
+  both places · which ones do you want?`, with a row for each place: when they were changed last, how many sessions they
+  hold (or `sessions cannot be read`), `nothing saved yet` for a place in use that has no file yet, and `newer` at the newer ones (at the ones in use when both are as old). `Use the Newer Ones` and `Use the Older
+  Ones` go on with the Apply or OK; the others are kept in the folder `GlitchPipe before <date>` beside theirs. `Cancel`, the default, and Escape bring Settings back with the
+  box as it was and the page's other changes still there. While it is asked, `Settings…` brings the card's window forward.
+- When the other folder's settings are taken, they are in force at once in every window, as those of an imported profile are
+  (4.3): theme, fonts, keys, sessions, layouts and favourites; open tabs stay. Only what was changed on the page goes over
+  them; the startup list does not, as it was made of the sessions that are put away. What of them could not be read is said as at a start (below).
+
+The settings are written to `settings.json` in the settings folder (4.7):
 
 | Setting | Default | Rule |
 |---|---|---|
@@ -3176,7 +3240,7 @@ last until the app closes`; `Apply` stays open to show it and `OK` closes. The
 save offer's Never is kept in memory the same way.
 
 The window's normal bounds and maximized state live in
-`%APPDATA%\ssh\window.json`, not in `settings.json`: they are state, not a
+`window.json` in the folder of this PC (4.7), not in `settings.json`: they are state, not a
 choice. Every kept place is in DIP at the system DPI and every kept size in DIP of the monitor the window is on, so with
 monitors of different scaling it comes back on the same pixels, and as large as before when a scaling was changed meanwhile.
 A maximised window that is minimised counts as maximised. They are written on close through `SafeFile` and read at start; a
@@ -4681,7 +4745,7 @@ planted part link is removed as a link. F5 in the drive list says `a drive
 cannot be copied`.
 
 **Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
-to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `%LOCALAPPDATA%\ssh\edit`), one
+to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `edit` in the folder of this PC, 4.7), one
 folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
 app for the type when that is empty, Notepad when Windows has none; a type
 Windows would run instead (a program, a script, a shortcut, an installer: the
@@ -4763,7 +4827,7 @@ or the window open. It keeps the local copy, lists the edit in
 Before any failure only the save action and `Cancel` are offered. Logoff cannot
 ask: the unsent edits stay, and their list (host, server path, local copy) is
 written to `unsent-edits.json` beside the copies, after any the run already
-listed; the next start says `1 edit was not saved to the server: nginx.conf on web-1` (or `<N> edits
+listed (list and copies that moved together, on a stick with another letter now, find each other); the next start says `1 edit was not saved to the server: nginx.conf on web-1` (or `<N> edits
 were not saved to the server: …`, three of them by name, then `and 4 more`) with `Open Folder`, and deletes the list once the notice was
 on screen; from then each copy is kept for another week, however old it is. The same moment writes `not saved.txt` beside the copies, for the user to read: each edit's place on
 its server and its copy here, earlier ones too while their copies are there. `Open Folder` shows that file, or the copy when there is only one. A crash
@@ -4771,7 +4835,7 @@ lists them the same way before the app ends. A save that failed or was cancelled
 saved, so that a power cut or Task Manager loses nothing; an edit that is listed by a copy of the app that still
 runs is not told by the start of another one, and stays on the list. Edit copies older than a week are
 deleted at start, except those on the list (none at a start that cannot read the list; when a damaged list is replaced, it is kept as `unsent-edits.json.bad`,
-and every copy there is for another week),
+and every copy there is for another week; a start that finds one damaged says `the list of edits that were not saved to the server is damaged · their copies are kept for a week` with `Open Folder`, and does this),
 and closing the tab deletes each copy that still matches the server's file. An
 edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
@@ -4829,7 +4893,7 @@ also for the wrap, and an accent that is a character of its own stands on its le
 are drawn by the app so they reach their cell's edges and NFO art joins. With
 `viewer` set, a file on this PC is handed to it where it is; a server file is
 first copied to `<root>\<8 hex>\<name>` under `SSH_VIEW_DIR`, else
-`%LOCALAPPDATA%\ssh\view` (64 MB or more says
+`view` in the folder of this PC (4.7; 64 MB or more says
 `<name>: 64 MB or more · too big to view in a program` in `Bad`), then handed
 over, and the line says `fetching <name> …` and then `viewing <name> in <program's file name>` (asked for again on the way, it is fetched once); nothing is
 watched and nothing goes back. The file is always an argument to that program
@@ -5069,7 +5133,7 @@ connects, and a full-screen remote desktop stays full screen; is its tab disconn
 window with no tabs, no form and no question becomes the session's window
 instead of staying beside it; otherwise a new window opens, without the launcher.
 Its place (normal bounds and maximised, never full screen) is written to
-`session-windows.json` beside `settings.json` when the tab closes in that window
+`session-windows.json` in the folder of this PC (4.7) when the tab closes in that window
 or the window closes, the app's exit included: `{ "version": 1, "windows": [ {
 "session", "left", "top", "width", "height", "maximized" } ] }`, in the units of
 `window.json`. The next opening uses it, clamped as `window.json`'s is (a place off every
@@ -5210,15 +5274,15 @@ once no copy that old is left to update: one that is left then says `(update <ta
 (TOOLING.md "Publish" has the places). Beside them stands `GlitchPipe-<tag>.build.txt`, for people: what the exe was built from (its commit, the
 .NET SDK and runtimes, the packages, the SSH.NET patch and the terminal control's Microsoft commit). The app does not read it, and a release can be
 without it. The exe is downloaded into
-`%LOCALAPPDATA%\ssh\updates\`, not the roaming settings folder (a test's
-`SSH_SETTINGS` folder holds its own `updates\`), as `Ssh.App-<tag>.exe` whatever its name in the release, so that copies of
-every version share one download and clear up after each other, first as a `.part` file renamed
+`updates\` in the folder of this PC (4.7), never one that Windows takes along to other PCs (a test's
+`SSH_SETTINGS` folder holds its own `updates\`), as `Ssh.App-<tag>.exe` whatever its name in the release, so that copies
+that share that folder share one download and clear up after each other, first as a `.part` file renamed
 when complete, at most 512 MB (a larger answer is refused as it streams);
 the release JSON and the .sig are read only up to 1 MiB each (a larger answer is
 a failed check); a verified file is reused. Once a download is verified, the
 other `Ssh.App-*.exe` and `.part` files in `updates\` are deleted, and when the
 running build is up to date all of them but the latest release's are (another
-build in another folder shares `updates\` and may be about to install it; a
+build can share `updates\` and may be about to install it; a
 file in use stays for the next check). Its signature is checked: ECDSA P-256 over
 the SHA-256 of the exe's bytes (hashed as it is read, never loaded whole), DER
 (`DSASignatureFormat.Rfc3279DerSequence`), base64, with the
@@ -5233,7 +5297,7 @@ A copy with a test's instance name (`SSH_INSTANCE_NAME`) checks by itself only w
 The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
 or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
 any proxy, which would send even that request to another machine. While a switch is set that says
-whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`),
+whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`, `SSH_FOLDERS`),
 About names it in a row of its own, `switches`, in `Warn`: `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`.
 
 A ready update shows a pill `update <tag>` in every window's title bar before
@@ -5368,14 +5432,14 @@ the copies of an exe of that name that no one has started for a day.
 ## When the app fails
 
 An unhandled UI or AppDomain exception writes
-`%LOCALAPPDATA%\ssh\crash-<UTC stamp>-exe-<hash of the exe's path>.txt`: app version, OS, UTC time, exception
+`crash-<UTC stamp>-exe-<hash of the exe's path>.txt` in the folder of this PC (4.7; `%LOCALAPPDATA%\GlitchPipe` when it fails before that is known, and the next start fetches it): app version, OS, UTC time, exception
 type, message and stack (inner exceptions included), **nothing else** — no
 session options, environment, command line or window text. One in the app's own
 code for an event of the remote desktop control counts too: the control would
 swallow it.
 The unsent file edits are listed for the next start (7.1). The app
 then exits with code 3, with no dialog because the UI may be broken. An
-unobserved task writes `%LOCALAPPDATA%\ssh\fault-<UTC stamp>.txt` in the same
+unobserved task writes `fault-<UTC stamp>.txt` in the same
 folder and does not end the app; the next start's notice reads crash reports
 only. While there are any, About has a row for them, `reports`: `2 fault reports ·
 Open Folder` (`1 fault report`), which shows the newest in Explorer.
@@ -5403,7 +5467,7 @@ reports older than 30 days, and marks as old whose program is gone, are moved to
 crash notice has read them; the report it tells of stays until the next start.
 
 **An end without a report.** A crash inside the terminal or the remote desktop control, Task Manager or a power cut ends the app
-before it can write anything. So `%LOCALAPPDATA%\ssh\running-<instance>.txt` stands while the app runs (its process, when it started, how
+before it can write anything. So `running-<instance>.txt` stands in the folder of this PC (4.7) while the app runs (its process, when it started, how
 many runs in a row ended like this) and goes when it ends properly, a Windows logoff included. A start that finds one whose process is gone
 says `the last session ended without closing · 6 tabs were open` with `Reopen 6 Tabs`, or, with `reopenTabs` on, reopens them by itself and
 says nothing. When that run ends without closing as well, the next start asks even with `reopenTabs` on (`the last 2 sessions ended without

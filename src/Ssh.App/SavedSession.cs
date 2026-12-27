@@ -967,7 +967,7 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
 }
 
 /// <summary>
-/// Reads and writes <c>%APPDATA%\ssh\sessions.json</c>. The file is metadata
+/// Reads and writes <c>sessions.json</c> in the settings folder (PLAN.md 4.7). The file is metadata
 /// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. It keeps a
 /// <c>folders</c> list of its own, so empty folders persist. Version 4, the first
 /// release's, is read and upgraded on the first save, keeping one
@@ -1127,7 +1127,8 @@ public sealed class SavedSessionStore
 
     public SavedSessionStore(string? filePath = null)
     {
-        _file = AppFile.Sessions.At(Path.GetFullPath(filePath ?? DefaultPath));
+        // Without a path it follows the settings when they move: the drawer and each tab keep their store.
+        _file = filePath is null ? AppFile.Sessions : AppFile.Sessions.At(Path.GetFullPath(filePath));
     }
 
     /// <summary>The one store every reader of the default file shares (PLAN.md 4.1).</summary>

@@ -445,6 +445,15 @@ public partial class MainWindow
     /// </summary>
     private void ShowUnsentEditsNotice()
     {
+        if (UnsentEditStore.DamagedList() is { } damaged)
+        {
+            AskNotice(
+                "the list of edits that were not saved to the server is damaged · their copies are kept for a week",
+                "Open Folder",
+                () => ExplorerOpener.SelectFile(File.Exists(damaged) ? damaged : damaged + ".bad"),
+                onShown: () => UnsentEditStore.DamagedListTold(damaged));
+        }
+
         IReadOnlyList<UnsentEdit> edits = UnsentEditStore.ReadToTell();
         if (edits.Count == 0)
         {
@@ -675,6 +684,34 @@ public partial class MainWindow
                     System.Windows.Threading.DispatcherPriority.Background);
             },
             TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// The settings beside the exe are another user's (PLAN.md 4.7), as this user's own are after Windows was installed anew:
+    /// the sessions would seem to be gone. Once for each folder.
+    /// </summary>
+    private void ShowOtherSettingsNotice()
+    {
+        if (AppFolders.OfAnotherUser is not { } others || WindowPlacement.Load()?.OtherSettingsNoticed == others)
+        {
+            return;
+        }
+
+        AskNotice(
+            $"the settings beside the exe are not used · {AppFolders.WhyNotBesideExe}",
+            "Open Folder",
+            () => ExplorerOpener.SelectFile(others),
+            onShown: () =>
+            {
+                try
+                {
+                    WindowPlacement.Change(current => (current ?? NormalPlacement) with { OtherSettingsNoticed = others });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The next start says it again.
+                }
+            });
     }
 
     /// <summary>
