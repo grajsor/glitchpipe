@@ -795,8 +795,8 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(before, page.Text(), "Cancel sends nothing");
 
             await page.RunAsync(
-                "stty -icanon -echo min 1; echo ready-$((2+2)); timeout --foreground 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
-            await page.WaitForAsync("ready-4");
+                "stty -icanon -echo min 1; echo raw-$((2+2)); timeout --foreground 30 head -c 2097152 | wc -c | sed 's/^ */got-/'; stty sane");
+            await page.WaitForAsync("raw-4"); // not ready-4: ready-42 above has it, and a paste before stty loses most of itself
             await app.ChordAsync(
                 0x56,
                 ctrl: true,
