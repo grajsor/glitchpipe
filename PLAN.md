@@ -376,7 +376,7 @@ patch is written to be offered upstream; what upstream takes leaves it.
 - A password saved for `user@host[:port]` answers first, without a question and
   only after the host key, wherever an SSH tab would ask for it in its terminal:
   also after a refused key, after the user was asked, and for a target typed in
-  the drawer or on the command line. When it answers although the login began with a key, the terminal
+  the drawer or on the command line. When it answers after a key was tried, the terminal
   says why, so that nobody takes the key for the one that works: `the server refused the key
   ~/.ssh/id_ed25519 · using the saved password` (`the keys …, …` for several), and when the server accepted
   the key, or one of the agent's, and wants a password as well, `the server also wants a password ·
