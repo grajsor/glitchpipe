@@ -20,7 +20,8 @@
 # The exe is self-contained single-file win-x64 (see TOOLING.md "Publish" for why
 # IncludeAllContentForSelfExtract is required on .NET 11 WPF).
 #
-#   .\build.ps1 -Version 261129.1           # stamp a release tag: Product version 261129.1, file version 26.1129.1
+#   .\build.ps1 -Version 261129.1           # stamp a release tag: Product version 261129.1, file version 26.1129.1;
+#                                           # the exe is the same on every machine with this .NET SDK (its SHA-256 is printed)
 #   .\build.ps1 -Acceptance -Full -Version 261129.1 -Release   # and, if green, publish it as a Forgejo release
 #                                                              # (needs FORGEJO_TOKEN; see TOOLING.md "CI")
 [CmdletBinding()]
@@ -89,6 +90,7 @@ if ($Version) {
     $versionArgs = @("-p:InformationalVersion=$Version", "-p:FileVersion=$fileVersion",
         "-p:AssemblyVersion=$fileVersion", '-p:IncludeSourceRevisionInInformationalVersion=false')
 }
+
 if ($Release) {
     if (-not $Version) { throw '-Release needs -Version <YYMMDD.N>' }
     if (-not $env:FORGEJO_TOKEN) { throw '-Release needs FORGEJO_TOKEN (a token that may write releases)' }
@@ -384,7 +386,14 @@ Invoke-Phase 'publish' {
     $publish = Join-Path $PSScriptRoot 'artifacts\publish'
     $record = Join-Path $publish 'build.txt'
     Remove-Item $record -ErrorAction SilentlyContinue
-    $buildTime = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+    # A release has its commit's time, so that it is the same exe wherever it is built.
+    $built = [DateTimeOffset]::UtcNow
+    if ($Version) {
+        $seconds = git show -s --no-show-signature --format=%ct HEAD
+        if ($seconds -notmatch '^\d+$') { throw "the commit's time could not be read: '$seconds'" }
+        $built = [DateTimeOffset]::FromUnixTimeSeconds([long]$seconds)
+    }
+    $buildTime = $built.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
     # It decides which .NET the exe carries (global.json: the newest 11, never a preview).
     Write-Host "SDK $(dotnet --version)"
     dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained true `
@@ -402,6 +411,7 @@ Invoke-Phase 'publish' {
 
     # What a release was built from, for its page. A release goes on without it.
     if ($Version) {
+        Write-Host "sha256 of the exe: $((Get-FileHash -LiteralPath $exes[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant())"
         try { & (Join-Path $PSScriptRoot 'ci\build-record.ps1') -Version $Version -Exe $exes[0].FullName -BuildTime $buildTime -Out $record }
         catch { Write-Warning "no build record: $($_.Exception.Message)" }
     }

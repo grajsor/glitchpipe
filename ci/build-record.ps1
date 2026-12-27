@@ -64,7 +64,7 @@ $terminalPatch = Assert-Form 'terminal patch hash' ([regex]::Match($from, '(?m)^
 
 $lines = @(
     "GlitchPipe $(Assert-Form 'version' $Version '[0-9]{6}\.[0-9]+')"
-    "built $(Assert-Form 'build time' $BuildTime '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z')"
+    "build time $(Assert-Form 'build time' $BuildTime '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z') (the commit's)"
     "sha256 of the exe: $(Assert-Form 'hash' (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash.ToLowerInvariant() $hex64)"
     "commit $commit$changed"
     ''

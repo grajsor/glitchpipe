@@ -9,12 +9,15 @@
 # The cache is purged on the paths that pack, and in CI when it holds another
 # checkout's build of this version; a matching stamp otherwise returns without
 # asking NuGet where its cache is.
+#
+# The package is the same, byte for byte, on every machine and in every folder:
+# a release's exe has it inside, and its checksum.
 [CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Version = '2026.0.1-fkshh.39'
+$Version = '2026.0.1-fkshh.40'
 $Commit = 'eaa52dba9555ca1ce57972557277c46733987dc5'   # tag 2026.0.1
 $packages = Join-Path $PSScriptRoot 'packages'
 $package = Join-Path $packages "SSH.NET.$Version.nupkg"
@@ -99,15 +102,21 @@ try {
     Remove-Item global.json, nuget.config
     # Git versioning off: the version comes from the patched version.json.
     dotnet pack src\Renci.SshNet -c Release -p:TargetFrameworks=net10.0 `
-        -p:NBGV_GitEngine=Disabled -p:PublicRelease=true -o $packages
+        -p:NBGV_GitEngine=Disabled -p:PublicRelease=true `
+        "-p:PathMap=$((Get-Location).Path)=/_/sshnet" -p:ContinuousIntegrationBuild=true -o $packages
     if ($LASTEXITCODE -ne 0) { throw "dotnet pack of SSH.NET failed ($LASTEXITCODE)" }
 }
 finally {
     Pop-Location
 }
-if (-not (Test-Path (Join-Path $packages "SSH.NET.$Version.nupkg"))) {
+if (-not (Test-Path $package)) {
     throw "SSH.NET.$Version.nupkg was not produced; check version.json in fkshh.patch"
 }
+
+# The package is a zip, and only the times in it say when it was packed.
+$zip = [IO.Compression.ZipFile]::Open($package, 'Update')
+try { foreach ($entry in $zip.Entries) { $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero) } }
+finally { $zip.Dispose() }
 Set-Content -LiteralPath $stamp -Value $patchHash -Encoding ascii
 
 # Fetched anew by every build; after a failed one it stays, to look into.
