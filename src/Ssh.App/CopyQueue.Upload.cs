@@ -246,7 +246,7 @@ public sealed partial class CopyQueue
         {
             file = await ContinueUploadAsync(localPath, destination, before, replaced: null, toFolder, entry, work).ConfigureAwait(false) is { } continued
                 ? continued.File
-                : await UploadNewFileAsync(localPath, destination, before, permissions, ProgressFor(entry.Name, toFolder, entry.Size, work), batch).ConfigureAwait(false);
+                : await UploadNewFileAsync(localPath, destination, before, before?.Changed ?? entry.Changed, permissions, ProgressFor(entry.Name, toFolder, entry.Size, work), batch).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -264,7 +264,7 @@ public sealed partial class CopyQueue
         try
         {
             EnsureSourceUnchanged(localPath, before);
-            bool timeKept = await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
+            bool timeKept = file.HasTime || await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
             await EnsureAsSeenAsync(seen, remote: true, destination, askToken).ConfigureAwait(false);
             try
             {
@@ -581,7 +581,7 @@ public sealed partial class CopyQueue
     /// when the connection goes meanwhile. After a refused write there can be a hole that the part's length hides, so
     /// that part is not gone on with (review F093).
     /// </summary>
-    private async Task WritePartAsync(ServerTarget part, Stream source, string destination, CutUpload? upload, ConfirmingProgress progress)
+    private async Task WritePartAsync(ServerTarget part, Stream source, string destination, CutUpload? upload, ConfirmingProgress progress, DateTime? closesWith = null)
     {
         long from = upload?.From ?? 0;
         long confirmed = 0;
@@ -601,7 +601,7 @@ public sealed partial class CopyQueue
                 Interlocked.Exchange(ref confirmed, Math.Max(uploaded, Interlocked.Read(ref confirmed)));
                 Interlocked.Exchange(ref ahead, Math.Max(_pace.Limit + ReadBlock, Interlocked.Read(ref ahead)));
                 progress.Report(uploaded);
-            })).ConfigureAwait(false);
+            }), closesWith).ConfigureAwait(false);
         }
         catch (Exception ex) when (upload is not null && ex is not SftpException && IsGone(ex))
         {
@@ -646,7 +646,8 @@ public sealed partial class CopyQueue
 
     /// <summary>Makes a new file's part, writes the file into it and returns it still open.</summary>
     /// <param name="permissions">Those it gets, before its first byte; null: the server's own.</param>
-    private async Task<ServerTarget> UploadNewFileAsync(string localPath, string destination, (long Size, DateTime Changed)? before, string? permissions, ConfirmingProgress progress, Batch batch)
+    /// <returns>The part. A small one is closed already on a server that does what it is asked in the order it is asked.</returns>
+    private async Task<ServerTarget> UploadNewFileAsync(string localPath, string destination, (long Size, DateTime Changed)? before, DateTime changed, string? permissions, ConfirmingProgress progress, Batch batch)
     {
         using var source = OpenToSend(localPath);
         long madeAt = Environment.TickCount64;
@@ -673,7 +674,8 @@ public sealed partial class CopyQueue
                 }
             }
 
-            await WritePartAsync(file, source, destination, upload, progress).ConfigureAwait(false);
+            bool closes = source.Length <= SmallFile && _server.IsOpenSsh && !_setsByName && file.Open is not null;
+            await WritePartAsync(file, source, destination, upload, progress, closes ? changed : null).ConfigureAwait(false);
             return file;
         }
         catch

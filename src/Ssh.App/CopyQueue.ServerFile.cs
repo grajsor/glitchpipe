@@ -120,6 +120,20 @@ public sealed partial class CopyQueue
         /// <summary>Null once it is closed.</summary>
         public SftpUploadFile? Open { get; private set; } = file;
 
+        /// <summary>It was closed with its last write, and the server took its time then.</summary>
+        public bool HasTime { get; private set; }
+
+        /// <summary>
+        /// Writes the whole of it, sets its time and closes it with one wait for all three. Only when each was answered is it
+        /// closed here; a refused time is no failure, and leaves <see cref="HasTime"/> false.
+        /// </summary>
+        public async Task WriteAndCloseAsync(Stream input, DateTime? changed, IProgress<UploadFileProgressReport> progress)
+        {
+            SftpException? refused = await Open!.WriteAndCloseAsync(input, 0, changed, progress, CancellationToken.None).ConfigureAwait(false);
+            Open = null;
+            HasTime = refused is null;
+        }
+
         /// <summary>Closes it, when it still is open, and throws what the server says to that.</summary>
         public async Task CloseAsync()
         {
@@ -378,7 +392,8 @@ public sealed partial class CopyQueue
         changed < DateTime.UnixEpoch ? DateTime.UnixEpoch : changed > s_lastTime ? s_lastTime : changed;
 
     /// <summary>Writes the rest of a stream into a file on the server, as fast as the connection confirms.</summary>
-    private async Task WriteFromAsync(ServerTarget target, PacedStream paced, long offset, IProgress<UploadFileProgressReport> progress)
+    /// <param name="closesWith">For the whole of a small new file: its changed time, with which it is closed right behind the last byte.</param>
+    private async Task WriteFromAsync(ServerTarget target, PacedStream paced, long offset, IProgress<UploadFileProgressReport> progress, DateTime? closesWith = null)
     {
         Interlocked.Increment(ref _sending);
         if (paced.Share is { } share)
@@ -388,6 +403,13 @@ public sealed partial class CopyQueue
 
         try
         {
+            if (closesWith is { } changed)
+            {
+                Interlocked.Increment(ref _serverRequests);
+                await target.WriteAndCloseAsync(paced, changed == DateTime.MinValue ? null : WithinSftp(changed), progress).ConfigureAwait(false);
+                return;
+            }
+
             await (target.Open is { } open
                 ? open.WriteFromAsync(paced, offset, progress, CancellationToken.None)
                 : Channel().UploadFileAsync(paced, target.Path, canOverride: true, progress, CancellationToken.None)).ConfigureAwait(false);
