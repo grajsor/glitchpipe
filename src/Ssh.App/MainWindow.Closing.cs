@@ -336,6 +336,7 @@ public partial class MainWindow
             {
                 Text = question.Text,
                 Action = question.Action,
+                ActionIsDefault = true,
                 OnYes = () =>
                 {
                     if (AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.UnsentEditCount > 0)))
@@ -523,6 +524,7 @@ public partial class MainWindow
             {
                 Text = question.Text,
                 Action = question.Action,
+                ActionIsDefault = true,
                 // Only edits need an awaited save. Other closes run at once, so their exceptions reach the crash
                 // handler.
                 OnYes = () =>

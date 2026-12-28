@@ -37,7 +37,7 @@ public sealed class Question
     /// <summary>False for a notice: one action and no Cancel.</summary>
     public bool ShowCancel { get; init; } = true;
 
-    /// <summary>Makes the action the default, not Cancel, as when closing a connected tab (PLAN.md 7).</summary>
+    /// <summary>Makes the action the default, not Cancel, as when closing a connected tab, a window or the app (PLAN.md 7).</summary>
     public bool ActionIsDefault { get; init; }
 
     /// <summary>A press outside the card and its pill, or another program coming to the front, cancels it (PLAN.md 7).</summary>

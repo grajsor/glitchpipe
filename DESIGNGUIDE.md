@@ -634,7 +634,7 @@ Keyboard is first-class. Inside content that owns the keyboard (a terminal,
 an editor) every key belongs to it except the app's own keys. The app's keys
 are defaults the user can change, and every place that names a key names the
 current one. Escape closes the topmost thing that is open. Questions are asked
-in the app, never in a system dialog, with Cancel the default.
+in the app, never in a system dialog, with Cancel the default, or the action when the user has just asked to close something.
 
 **Access keys.** A menu's items and a dialog's buttons have a letter, underlined as Windows is set:
 in a menu the letter picks the item, in a dialog Alt and the letter press the button.
@@ -690,7 +690,7 @@ in a menu the letter picks the item, in a dialog Alt and the letter press the bu
   rows, 26 px table headers.
 - Keep buttons neutral; make the action obvious by position and label.
 - Hide what never applies; grey a menu item that can't act now (rule 11).
-- Ask questions in the app, near what they are about, with Cancel the default.
+- Ask questions in the app, near what they are about, with Cancel the default (closing: the action).
 - Test at the smallest window the app allows and at 100/125/150 % DPI.
 
 ### Don't
