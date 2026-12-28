@@ -225,8 +225,10 @@ A new connection's form opens on `key` when one of the default key files (below)
   asked. Not through a jump host or a proxy. A saved password prints the three
   lines filled in (`Password: ` then a newline, nothing shown; after a key the reason instead, 2.4) and the login goes on without waiting. A refused
   password prints `Access denied` (a saved one its own words, 2.4) then `Password: ` again, up to three in
-  total or the server's own limit; then the tab ends
-  `disconnected · login failed` with `Reconnect` and `Edit Session…`. Escape
+  total; then the tab ends
+  `disconnected · login failed` with `Reconnect` and `Edit Session…`. A server that closes the
+  connection before that, at its own limit, has its words shown instead (OpenSSH: `the server closed the
+  connection: Too many authentication failures`). Escape
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The
   asked password is never stored, and a reconnect asks again. A proxy password is
   asked in the terminal before the login lines

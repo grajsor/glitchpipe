@@ -6032,7 +6032,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 (auth.Kind == AuthKind.Password || passwordAsked || ex.Hop is not null) &&
                 ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused)
             {
-                // Three refused passwords (or the server's own limit) end the
+                // Three refused passwords end the
                 // tab, including a refused key's password fallback and a jump
                 // host's refused login, which is named. A question that timed
                 // out or was cancelled, and a step after an accepted one, keep
