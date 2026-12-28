@@ -5,7 +5,7 @@ log:
   level: info
 runner:
   capacity: 1
-  timeout: 115m  # above the workflow's timeout-minutes (110), so the workflow's limit is the one that ends a job
+  timeout: 130m  # above the workflow's timeout-minutes (125), so the workflow's limit is the one that ends a job
   fetch_timeout: 5s
   fetch_interval: 5s
   labels:

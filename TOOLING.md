@@ -1536,9 +1536,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 
    **No job hangs.** The longest a job can take is the 20-minute busy wait,
    1 minute to start, the 80-minute gate wait (up to 20 minutes of it waiting
-   for the fixture lock), and collecting. The workflow's
-   `timeout-minutes: 110` ends anything longer, and the runner's own limit
-   (115 minutes, `ci/runner/config.yml`) sits above it. A run still queued
+   for the fixture lock), collecting, and the copy to GitHub. The workflow's
+   `timeout-minutes: 125` ends anything longer, and the runner's own limit
+   (130 minutes, `ci/runner/config.yml`) sits above it. A run still queued
    because the runner is offline is Forgejo's to time out (its abandoned-job
    timeout, 24 hours by default).
 3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
@@ -1600,6 +1600,16 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    tells the signer the tag and that SHA-256. The token stays on the
    container and never reaches the VM. The fixture's scripts run on the same
    container as root, though, so whoever may have a branch run there is trusted with it.
+7. `github` copies the release to GitHub (next paragraph).
+
+**The copy on GitHub.** `master` and the tags get to `github.com/grajsor/glitchpipe` by Forgejo's push mirror; a release does not, so `ci/runner/github-release.sh <tag>` copies it:
+- It waits up to 5 minutes for the signature and 2 for the tag, which must be the same on both sides. Then it makes a draft with the release's text, sends every file, compares
+  GitHub's SHA-256 of each with its own, and only then publishes. So a release there is never without its signature. The newest `YYMMDD.N` is GitHub's latest.
+- A build record that names another commit than the tag's stays out (261227.2 and before: the history was rewritten since).
+- **It never makes a run red:** what fails is a warning in the run's log, and the release on Forgejo stands. Each nightly, also a red or skipped one, tries again for the newest release and says when
+  `master` differs on the two sides. Until then the app hears from GitHub that the version before is the latest, and does not ask further.
+- By hand, on the CI box as `runner`, with the token in `PUBLIC_RELEASE_TOKEN`: `/usr/local/lib/shh-ci/github-release.sh <tag>`. Exit code 0: it is there; 3: not signed yet; 1: failed. Twice does no harm.
+- **To take a release back,** delete it on both sides, Forgejo first: from there the next nightly would copy it again.
 
 **Changing it.**
 - `ci/runner/*` → on the development machine: `scp ci/runner/*
@@ -1639,6 +1649,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 - `RELEASE_TOKEN` is a Forgejo access token that may write this repository's
   releases. To rotate it, make a new token and replace the secret under
   Settings → Actions → Secrets.
+- `PUBLIC_RELEASE_TOKEN`, a secret in the same place, is a fine-grained GitHub token for `glitchpipe` alone with
+  **Contents: read and write**. It has an end date: from then on each release and nightly warns that GitHub does not take it.
 
 **Focused tests on the VM** (the lean check for a branch, between full
 gates): `ci/vm-probe.ps1`, installed as `<home>\probe.ps1` and run by
