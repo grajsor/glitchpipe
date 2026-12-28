@@ -3,9 +3,8 @@ using System.Windows;
 namespace Ssh.App;
 
 /// <summary>
-/// When the full-screen strip shows (PLAN.md 3.13): three seconds after
-/// entering, again when the pointer rests on the monitor's top edge, one
-/// second after it leaves, and always when pinned.
+/// PLAN.md 3.13: the strip shows 3 s after entering, when the pointer rests on the top edge until 1 s after it leaves,
+/// and always when pinned.
 /// </summary>
 public static class FullScreenStrip
 {
@@ -15,7 +14,7 @@ public static class FullScreenStrip
     public const double Width = 520;
     public const double Height = 28;
 
-    /// <summary>The top two pixel rows of the monitor, its middle third.</summary>
+    /// <summary>The middle third of the top two pixel rows.</summary>
     public static bool InZone(Point point, Rect monitor)
     {
         double third = monitor.Width / 3;
@@ -26,9 +25,8 @@ public static class FullScreenStrip
     }
 
     /// <summary>
-    /// <paramref name="onBarFor"/> is how long the pointer has been in the
-    /// zone or on the shown strip (null: not there). <paramref name="awayFor"/>
-    /// is how long since it left (null: there, or never there).
+    /// <paramref name="onBarFor"/>: time in the zone or on the strip, null when in neither. <paramref name="awayFor"/>:
+    /// time since leaving, null when there or never there.
     /// </summary>
     public static bool Shown(bool wasShown, bool pinned, TimeSpan sinceEntered, TimeSpan? onBarFor, TimeSpan? awayFor)
     {

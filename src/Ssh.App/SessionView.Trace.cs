@@ -5,7 +5,7 @@ using System.Windows.Interop;
 
 namespace Ssh.App;
 
-// The traces the tests and a fault hunt switch on (TOOLING.md, diagnostics).
+// Traces for tests and fault hunting (TOOLING.md, diagnostics).
 public partial class SessionView
 {
     private static void TraceClipboardWrite(int length, string why)
@@ -31,10 +31,9 @@ public partial class SessionView
         Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
 
     /// <summary>
-    /// One line for every mouse message the terminal filter sees when
-    /// <c>SSH_PRESS_TRACE</c> is set: the window class and parent chain that
-    /// produced it, message times, extra info, and whether our own PostPick
-    /// claimed it. It names the producer of a late press (2026-11-28).
+    /// One line for every mouse message the terminal filter sees when <c>SSH_PRESS_TRACE</c> is set: window class and
+    /// parent chain that produced it, message times, extra info, and whether our own PostPick claimed it. It names the
+    /// producer of a late press.
     /// </summary>
     private static void TracePress(MSG msg, bool picked)
     {
@@ -98,10 +97,8 @@ public partial class SessionView
         Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace ? keyTrace : null;
 
     /// <summary>
-    /// One line for each key or char message the terminal filter sees, with the
-    /// app's decision and the control's scroll position before and after it.
-    /// Text is never logged; a char is a code point only when it is a control
-    /// character.
+    /// One line for each key or char message the terminal filter sees, with the decision and the scroll position before
+    /// and after it. Text is never logged, and a char's code only when it is a control character.
     /// </summary>
     private static void TraceTerminalKey(string source, MSG msg, string decision, int before, int after)
     {
@@ -146,7 +143,7 @@ public partial class SessionView
 
     private void TracePaste(string decision, int length)
     {
-        // A paste into a hidden question is a password: not even its length (review F060).
+        // A paste into a hidden question is a password, so not even its length is traced.
         if (KeyTracePath is null || LoginPrompt.HiddenOpen > 0)
         {
             return;

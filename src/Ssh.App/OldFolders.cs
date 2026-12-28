@@ -8,15 +8,18 @@ using Microsoft.Win32.SafeHandles;
 namespace Ssh.App;
 
 /// <summary>
-/// The folders up to 261227.1, <c>%APPDATA%\ssh</c> and <c>%LOCALAPPDATA%\ssh</c>, are taken over (PLAN.md 4.7). The first
-/// one is renamed, and a link at its old name leads an older version to the same files. This goes in a later version (FUTURE.md).
+/// Takes over <c>%APPDATA%\ssh</c> and <c>%LOCALAPPDATA%\ssh</c> from versions up to 261227.1 (PLAN.md 4.7). The first
+/// is renamed, with a link at its old name for older versions. To be removed later (FUTURE.md).
 /// </summary>
 internal static class OldFolders
 {
     /// <summary>Whether the old name is that link.</summary>
     internal static bool IsLink(AppRoots roots) => LeadsTo(roots.OldRoaming, roots.Roaming);
 
-    /// <summary>The settings folder in %APPDATA%, when <paramref name="found"/> is the one that has them: the old one gets its new name if it can.</summary>
+    /// <summary>
+    /// Returns the settings folder in %APPDATA%. <paramref name="found"/> is the folder that has the settings; if it is
+    /// the old one, it gets the new name if it can.
+    /// </summary>
     internal static string TakeOver(AppRoots roots, string found)
     {
         if (!AppFolders.Same(found, roots.OldRoaming))
@@ -29,7 +32,7 @@ internal static class OldFolders
             return found;
         }
 
-        // On a server no link can be made, and one that cannot be read now is left alone.
+        // No link can be made on a server, and a folder that cannot be read now is left alone.
         return IsOnServer(found) || AppFolders.Look(found) == AppFolders.Held.Unknown ? found : Rename(roots);
     }
 
@@ -38,7 +41,7 @@ internal static class OldFolders
         string old = roots.OldRoaming, now = roots.Roaming;
         try
         {
-            // First, so that nothing is renamed where none can be made.
+            // The link is made first, so that nothing is renamed where no link can be made.
             SettingsMove.AtStep?.Invoke("make link");
             MakeLink(LinkToBe(roots), now);
         }
@@ -52,7 +55,7 @@ internal static class OldFolders
         {
             try
             {
-                // An older version that saves waits meanwhile, and then finds the link.
+                // An older version that saves waits for these locks, and then finds the link.
                 string[] names = [.. AppFile.InSettingsFolder, .. AppFile.OfThisPc, .. Directory.EnumerateFiles(old, "tabs-*.json").Select(path => Path.GetFileName(path))];
                 using IDisposable locks = AppFolders.LockAll(names.Distinct(StringComparer.OrdinalIgnoreCase).Select(name => Path.Combine(old, name)), SafeFile.HeldFileWait);
                 if (Directory.Exists(now))
@@ -60,7 +63,7 @@ internal static class OldFolders
                     SettingsMove.AtStep?.Invoke("new folder aside");
                     if (new DirectoryInfo(now).LinkTarget is not null || Directory.EnumerateFileSystemEntries(now).Any())
                     {
-                        Directory.Move(now, AppFolders.NewFolderBefore(now)); // lists only, or it would have been the one; or the user's own link
+                        Directory.Move(now, AppFolders.NewFolderBefore(now)); // it has lists only, or it would have been the one; or it is the user's own link
                     }
                     else
                     {
@@ -87,7 +90,10 @@ internal static class OldFolders
         }
     }
 
-    /// <summary>The link that was made gets the old name. Never throws: without it nothing is lost, and the next start tries again.</summary>
+    /// <summary>
+    /// Gives the link that was made the old name. Never throws: without the link nothing is lost, and the next start
+    /// tries again.
+    /// </summary>
     private static void PlaceLink(AppRoots roots)
     {
         for (int attempt = 0; attempt < 10; attempt++)
@@ -112,7 +118,10 @@ internal static class OldFolders
         }
     }
 
-    /// <summary>What an older version saved between the two renames: the newer file counts, the other one is put aside.</summary>
+    /// <summary>
+    /// For what an older version saved between the two renames. Of two files with one name, the newer counts and the
+    /// other is put aside.
+    /// </summary>
     private static void Gather(AppRoots roots)
     {
         foreach (string late in Directory.GetFiles(roots.OldRoaming))
@@ -132,7 +141,7 @@ internal static class OldFolders
         }
     }
 
-    /// <summary>A start that was ended between the two renames, or a cleaner, can have left the settings without the link.</summary>
+    /// <summary>An interrupted start or a cleaner can leave the settings without the link.</summary>
     internal static void MendLink(AppRoots roots)
     {
         try
@@ -157,12 +166,12 @@ internal static class OldFolders
         }
     }
 
-    /// <summary>The settings left %APPDATA%: an older version begins anew there.</summary>
+    /// <summary>For when the settings leave %APPDATA%: an older version then begins anew there.</summary>
     internal static void DropLink(AppRoots roots) => TryDelete(roots.OldRoaming, roots.Roaming);
 
     private static string LinkToBe(AppRoots roots) => roots.OldRoaming + ".link";
 
-    /// <summary>The link itself; never a folder with something in it.</summary>
+    /// <summary>Deletes the link itself, never a folder with something in it.</summary>
     private static void TryDelete(string link, string target)
     {
         try
@@ -174,13 +183,13 @@ internal static class OldFolders
         }
         catch (Exception ex) when (AppFolders.IsFault(ex))
         {
-            // It leads to where the files are, or to nothing.
+            // A link that stays leads to where the files are, or to nothing.
         }
     }
 
     /// <summary>
-    /// What an earlier start left in another folder of this PC: %LOCALAPPDATA%\ssh, or this version's own there from before
-    /// the exe's folder could be used, or from a crash before the folders were known.
+    /// Takes what an earlier start left in another folder: %LOCALAPPDATA%\ssh, or this version's own there (used before
+    /// the exe's folder could be, or after an early crash).
     /// </summary>
     internal static void TakeLocal(AppRoots roots)
     {
@@ -205,8 +214,8 @@ internal static class OldFolders
     internal static IEnumerable<string> EarlierEdits => s_earlier.Select(folder => Path.Combine(folder, "edit"));
 
     /// <summary>
-    /// Window places and last tabs were with the settings. They are copied, not moved: an older version and the other
-    /// copies of the exe still use them there. window.json is the last: with it here, all are.
+    /// Window places and last tabs are copied, not moved: older versions and other copies of the exe still use them.
+    /// window.json goes last, so its presence means all are here.
     /// </summary>
     private static void CopyOfThisPc()
     {
@@ -247,12 +256,12 @@ internal static class OldFolders
     }
 
     /// <summary>
-    /// Off the window's thread, as it walks folders: old downloads go, copies of server files after a week if they are on
-    /// no list, and the old folder once it is empty. Not while an older version runs: it still uses them.
+    /// Call off the window's thread (walks folders). Removes old downloads, week-old unlisted copies of server files,
+    /// and the old folder once empty, unless an older version still runs.
     /// </summary>
     internal static void Tidy()
     {
-        // While either list cannot be read, any copy may be on it.
+        // If either list cannot be read, any copy may be on it, so nothing is removed.
         if (UnsentEditStore.TryRead() is not { } unsent)
         {
             return;
@@ -275,7 +284,7 @@ internal static class OldFolders
             ServerEdits.CleanOld(views, TimeSpan.FromDays(7));
             if (!old)
             {
-                continue; // this version's, which another copy of the exe may use
+                continue; // this version's folder, which another copy of the exe may use
             }
 
             string updates = Path.Combine(folder, "updates");
@@ -298,7 +307,7 @@ internal static class OldFolders
         }
         catch (Exception ex) when (AppFolders.IsFault(ex))
         {
-            return true; // one writes its file just now
+            return true; // an older version is writing its file just now
         }
     }
 
@@ -310,7 +319,7 @@ internal static class OldFolders
         }
         catch (Exception ex) when (AppFolders.IsFault(ex))
         {
-            // The next start.
+            // Left for the next start.
         }
     }
 
@@ -329,7 +338,7 @@ internal static class OldFolders
         }
     }
 
-    /// <summary>A junction, which needs no rights, where a symbolic link needs an administrator.</summary>
+    /// <summary>Makes a junction, which needs no rights; a symbolic link would need an administrator.</summary>
     internal static void MakeLink(string link, string target)
     {
         _ = Directory.CreateDirectory(link);
@@ -339,7 +348,7 @@ internal static class OldFolders
         byte[] to = Encoding.Unicode.GetBytes($@"\??\{target}");
         byte[] shown = Encoding.Unicode.GetBytes(target);
 
-        // REPARSE_DATA_BUFFER for a mount point: tag, length, then the two names' places, each name with its zero.
+        // REPARSE_DATA_BUFFER for a mount point: tag, length, the two names' places, then each name with its zero.
         byte[] data = new byte[16 + to.Length + 2 + shown.Length + 2];
         BinaryPrimitives.WriteUInt32LittleEndian(data, 0xA0000003);
         BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), (ushort)(data.Length - 8));

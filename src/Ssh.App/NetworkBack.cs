@@ -6,18 +6,18 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// The network is back, or the PC has woken: every SSH tab that waits for its next attempt, or gave up after the
-/// give-up time, tries at once (PLAN.md 3.7). One listener for the app.
+/// When the network returns or the PC wakes, every SSH tab that waits or has given up tries again at once (PLAN.md
+/// 3.7). There is one listener for the app.
 /// </summary>
 internal static class NetworkBack
 {
-    /// <summary>Windows says so for each address that comes or goes: they are looked at once it has been quiet this long.</summary>
+    /// <summary>Windows reports each address that comes or goes: look once it has been quiet this long.</summary>
     private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(2);
 
     private static HashSet<IPAddress> s_had = [];
     private static bool s_woke;
 
-    /// <summary>Called once, on the UI thread; the rest runs there too, but for reading the addresses.</summary>
+    /// <summary>Called once, on the UI thread. All but reading the addresses runs there.</summary>
     public static async void Listen()
     {
         var quiet = new DispatcherTimer { Interval = Quiet };
@@ -45,7 +45,7 @@ internal static class NetworkBack
         s_had = await Task.Run(Addresses);
     }
 
-    /// <summary>The event comes for an address that goes, too: only one that was not there at the last look counts, or a wake.</summary>
+    /// <summary>The event is also raised when an address goes, so only a new address or a wake counts.</summary>
     private static async void Look()
     {
         HashSet<IPAddress> now = await Task.Run(Addresses);
@@ -53,7 +53,7 @@ internal static class NetworkBack
         s_had = now;
         if (now.Count == 0 || !(came || s_woke))
         {
-            return; // after a wake the network may come later: its event does it then
+            return; // after a wake the network may come later, and its event tries then
         }
 
         string why = s_woke ? "the PC was asleep" : "the network is back";
@@ -67,7 +67,7 @@ internal static class NetworkBack
         }
     }
 
-    /// <summary>The addresses that lead somewhere: of adapters that are up, no loopback, none that Windows gave itself for want of one.</summary>
+    /// <summary>The usable addresses: of adapters that are up, without loopback and self-assigned ones.</summary>
     private static HashSet<IPAddress> Addresses()
     {
         try
@@ -84,7 +84,7 @@ internal static class NetworkBack
         }
         catch (NetworkInformationException)
         {
-            return []; // the network is changing just now: its event comes again
+            return []; // the network is changing, and its event will come again
         }
     }
 }

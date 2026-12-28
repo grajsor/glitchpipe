@@ -4,9 +4,8 @@ using System.Windows.Controls;
 namespace Ssh.App;
 
 /// <summary>
-/// The copy or move dialog's page (PLAN.md 7.1). It shows the destination,
-/// filters, existing-file rule, information and title; it never touches a file:
-/// FileView checks the typed path and starts the batch.
+/// The copy or move dialog's page (PLAN.md 7.1). It never touches a file: FileView checks the typed path and starts the
+/// batch.
 /// </summary>
 public partial class CopyDialogPage : UserControl
 {
@@ -98,7 +97,7 @@ public partial class CopyDialogPage : UserControl
 
     public event Action? CancelRequested;
 
-    /// <summary>A path check failed: say why, give the path the keyboard and let the dialog try again.</summary>
+    /// <summary>Shows why a path check failed and lets the dialog try again.</summary>
     public void ShowProblem(string? problem)
     {
         _checking = false;

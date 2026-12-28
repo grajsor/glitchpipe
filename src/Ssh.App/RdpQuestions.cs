@@ -3,7 +3,7 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-/// <summary>What the login page asks. <c>Gateway</c>: the RD Gateway's login, not the computer's.</summary>
+/// <summary><c>Gateway</c>: this asks for the RD Gateway's login, not the computer's.</summary>
 internal sealed record RdpLoginRequest(SavedSession Session, string? Message, bool Save, bool Gateway);
 
 /// <summary>One question of a jump host's login; the connect's thread waits on <c>Done</c>.</summary>
@@ -11,26 +11,25 @@ internal sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualRes
 {
     public string? Key { get; init; }
 
-    /// <summary>The server's own words, for a keyboard-interactive question; null when the password method or a key asks.</summary>
+    /// <summary>The server's keyboard-interactive question; null when the password method or a key asks.</summary>
     public string? Question { get; init; }
     public bool Echoed { get; init; }
 
-    /// <summary>What the server refused before it asks this, in words; null when nothing was.</summary>
+    /// <summary>What the server refused before this question, in words; null when nothing was.</summary>
     public string? Refused { get; init; }
 
-    /// <summary>What the server says above its question.</summary>
     public string Instruction { get; } = Jump.Auth.Instruction;
 
     public string? Answer { get; set; }
 }
 
 /// <summary>
-/// What a remote desktop's tab asks in dialogs of its own, having no terminal to ask in (PLAN.md 3.9, 3.13): its login, and
-/// its jump host's unknown key, passwords, passphrases and codes. A question waits, with <c>asks</c> on the pill, until its
-/// tab may ask and no other dialog holds the window. The connect's thread waits for the jump host's answers; it always gets
-/// one, the first: from the page, from <see cref="JumpDone"/> as the connect ends, from <see cref="Close"/>, or at once when
-/// the question comes too late or the tab has no window; a login also when its server went on without it or asks the next thing.
-/// Everything but <see cref="AskHostKey"/> and <see cref="AskJumpLogin"/> runs on the window's thread.
+/// What a remote desktop's tab asks in dialogs of its own, having no terminal (PLAN.md 3.9, 3.13): its login, and its
+/// jump host's unknown key, passwords, passphrases and codes. A question waits, with <c>asks</c> on the pill, until its
+/// tab may ask and no other dialog holds the window. The connect's thread waits for the jump host's answers; it always
+/// gets one, the first: from the page, from <see cref="JumpDone"/> as the connect ends, from <see cref="Close"/>, or at
+/// once when the question comes too late or the tab has no window; a login also when its server went on without it or
+/// asks the next thing. All but <see cref="AskHostKey"/> and <see cref="AskJumpLogin"/> runs on the window's thread.
 /// </summary>
 internal sealed class RdpQuestions
 {
@@ -65,7 +64,7 @@ internal sealed class RdpQuestions
 
     private Window? Owner => _tab.OwnerWindow ?? Window.GetWindow(_tab);
 
-    /// <summary>The tab may ask now, or its window came forward: what waited for that opens.</summary>
+    /// <summary>Opens what was waiting, once the tab may ask or its window came forward.</summary>
     public void ShowWaiting()
     {
         ShowPendingLogin();
@@ -76,14 +75,14 @@ internal sealed class RdpQuestions
     /// <summary>A connect through a jump host begins: its questions are asked from here on.</summary>
     public void JumpMayAsk() => _jumpMayAsk = true;
 
-    /// <summary>That connect is over, however it went: a question that is still open ends with it.</summary>
+    /// <summary>That connect is over, however it went: open questions end with it.</summary>
     public void JumpDone()
     {
         _jumpMayAsk = false;
         AnswerWhatIsOpen();
     }
 
-    /// <summary>The tab was closed: nothing is asked any more, and a connect's thread that waits goes on.</summary>
+    /// <summary>The tab was closed: nothing is asked any more, and a waiting connect thread goes on.</summary>
     public void Close()
     {
         _pendingLogin = null;
@@ -119,7 +118,6 @@ internal sealed class RdpQuestions
         ShowLogin(request);
     }
 
-    /// <summary>The tab was shown: open the question that waited for it.</summary>
     private void ShowPendingLogin()
     {
         if (_tab.IsClosed || !_tab.MayAsk || _pendingLogin is not { } pending)
@@ -146,9 +144,8 @@ internal sealed class RdpQuestions
             return;
         }
 
-        // Another modal (Settings, the connection form) owns the window: keep
-        // the request and open the dialog when that modal closes, rather than
-        // stacking a second ModalDialog and re-enabling the owner early.
+        // Another modal (Settings, the connection form) owns the window: open this one when it closes, rather than
+        // stack a second ModalDialog and re-enable the owner early.
         if (!owner.IsEnabled)
         {
             _pendingLogin = request;
@@ -172,8 +169,7 @@ internal sealed class RdpQuestions
         _loginDialog = dialog;
         _tab.SetBadge("asks", _tab.WarnBrush);
 
-        // Escape, the caption × and the page's Cancel all end the tab the
-        // same way (the user, 2026-12-02); Edit Session… on the status line
+        // Escape, the caption × and the page's Cancel all end the tab the same way; Edit Session… on the status line
         // still opens the form.
         dialog.Cancelled += () =>
         {
@@ -201,8 +197,8 @@ internal sealed class RdpQuestions
     }
 
     /// <summary>
-    /// The tab lost the keyboard: its login page waits again, so a dialog never
-    /// takes the keyboard from the group being typed in (PLAN.md 7).
+    /// The tab lost the keyboard: the page waits again, so no dialog takes the keyboard from the group being typed in
+    /// (PLAN.md 7).
     /// </summary>
     public void DeferLogin()
     {
@@ -238,11 +234,9 @@ internal sealed class RdpQuestions
     }
 
     /// <summary>
-    /// An RDP tab's jump host asks its unknown key in the tab's own dialog, as
-    /// an SSH tab asks in its terminal (PLAN.md 3.13). Runs on the connect
-    /// thread: the page opens on the UI thread when the tab is shown and no
-    /// other modal is up, and this thread waits for the answer. Closing the
-    /// tab declines and releases it.
+    /// An RDP tab's jump host asks its unknown key in the tab's own dialog, as an SSH tab asks in its terminal (PLAN.md
+    /// 3.13). Runs on the connect thread, which waits for the answer: the page opens on the UI thread once the tab is
+    /// shown and no other modal is up. Closing the tab declines and releases it.
     /// </summary>
     public bool AskHostKey(HostKeyQuestion question, CancellationToken cancel)
     {
@@ -262,7 +256,7 @@ internal sealed class RdpQuestions
     /// <summary>The request reached the UI thread: wait for the tab, then open the page.</summary>
     private void ShowHostKeyWhenReady(HostKeyRequest request, CancellationToken cancel)
     {
-        // A cancelled connect may still come to its question, also when the next one runs.
+        // A cancelled connect may still reach its question, even after the next one started.
         if (_tab.IsClosed || !_jumpMayAsk || cancel.IsCancellationRequested)
         {
             AnswerHostKey(request, accepted: false);
@@ -280,7 +274,6 @@ internal sealed class RdpQuestions
         ShowHostKey(request);
     }
 
-    /// <summary>The tab was shown: open the key page that waited for it.</summary>
     private void ShowPendingHostKey()
     {
         if (_tab.IsClosed || !_tab.MayAsk || _hostKey is not { } request || _hostKeyDialog is not null)
@@ -305,10 +298,8 @@ internal sealed class RdpQuestions
             return;
         }
 
-        // This tab's own connection form steps aside, as it does for a
-        // terminal question; another modal (Settings) owns the window: keep
-        // the request and open the page when that modal closes, rather than
-        // stacking a second ModalDialog and re-enabling the owner early.
+        // This tab's own connection form steps aside, as for a terminal question. Another modal (Settings) owns the
+        // window: open the page when it closes, rather than stack a second ModalDialog and re-enable the owner early.
         _tab.StepOwnFormAsideFor(owner);
         if (!owner.IsEnabled)
         {
@@ -318,8 +309,7 @@ internal sealed class RdpQuestions
         }
 
         _hostKeyWait.Stop();
-        // The SSH tab's terminal words (stage 2); Cancel is the default, as the
-        // native box's No was (PLAN.md 3.13).
+        // The SSH tab's terminal words; Cancel is the default (PLAN.md 3.13).
         HostKeyQuestion question = request.Question;
         string display = Session.DisplayHost(question.Host, question.Port);
         string text = question.OtherKnownTypes.Count == 0
@@ -337,8 +327,7 @@ internal sealed class RdpQuestions
         _hostKeyDialog = dialog;
         _tab.SetBadge("asks", _tab.WarnBrush);
 
-        // Accept, Cancel, Escape and the caption × all close the page; only
-        // Accept trusts the key. A declined key keeps the box's ending.
+        // Accept, Cancel, Escape and the caption × all close the page; only Accept trusts the key.
         dialog.Cancelled += () => AnswerHostKey(request, accepted: false);
         page.Chosen += choice => AnswerHostKey(request, ReferenceEquals(choice, accept));
         dialog.ShowOver();
@@ -346,8 +335,7 @@ internal sealed class RdpQuestions
 
     private void AnswerHostKey(HostKeyRequest request, bool accepted)
     {
-        // A page event can arrive after the tab closed and declined already:
-        // the first answer is the only one.
+        // A page event can arrive after the tab closed and declined: the first answer is the only one.
         if (request.Done.IsSet && !ReferenceEquals(_hostKey, request))
         {
             return;
@@ -476,7 +464,7 @@ internal sealed class RdpQuestions
         dialog.ShowOver();
     }
 
-    /// <summary>The login went on without the answer to the page that is open, which ends as a terminal's question does.</summary>
+    /// <summary>The login went on without the open page's answer: it ends, as a terminal's question does.</summary>
     public void EndObsoleteJumpLogin()
     {
         if (_jumpLogin is { } obsolete)

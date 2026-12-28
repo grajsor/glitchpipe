@@ -131,7 +131,7 @@ public partial class MainWindow
         _stripOnSince = null;
         _stripAwaySince = null;
 
-        // Before the window's ordinary work, not after it as a timer is by default: the key hook takes a late one for a busy app.
+        // Not a timer's lower default priority: the key hook takes a late tick for a busy app.
         _fullScreenTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(100) };
         _fullScreenTimer.Tick += (_, _) => FullScreenTick();
         _fullScreenTimer.Start();
@@ -186,8 +186,8 @@ public partial class MainWindow
             {
                 WindowPlacement.PutMinimized(this, place);
 
-                // Laid out at once as it will come back: the remote desktop would take the size of the whole monitor
-                // less the bars first, and its own only then.
+                // Lay it out at its coming size now, or the remote desktop first takes the whole monitor's size less
+                // the bars.
                 Size back = place.ContentSize();
                 Root.Width = back.Width;
                 Root.Height = back.Height;
@@ -200,9 +200,7 @@ public partial class MainWindow
 
         _fullScreenRestore = null;
 
-        // The other groups come back (the content's size change asks too); the
-        // remote screen follows its surface through the resize debounce, as
-        // before groups.
+        // The other groups come back, and the remote screen follows through the resize debounce.
         RequestStripLayout();
     }
 
@@ -217,10 +215,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Holds the app's low-level key hook for a full-screen RDP tab with
-    /// <c>keys = fullScreen</c> while it is connected and has the keyboard;
-    /// stops it with <paramref name="reason"/> (or the current condition's
-    /// reason) otherwise.
+    /// Holds the low-level key hook while a full-screen RDP tab with <c>keys = fullScreen</c> is connected and has the
+    /// keyboard; else stops it, giving <paramref name="reason"/> or what fails.
     /// </summary>
     private void UpdateRdpKeyHook(string? reason = null)
     {
@@ -298,10 +294,10 @@ public partial class MainWindow
         Rect monitor = MonitorPixels(hwnd);
         if (monitor != _fullScreenMonitor || !WindowPixels(hwnd).Contains(monitor))
         {
-            // Its monitor went, came back or has another size: Windows moves the window and does not fit it.
+            // Its monitor went, came back or changed size: Windows moves the window but does not fit it.
             RdpStripPopup.IsOpen = false;
             CoverMonitor(monitor);
-            CoverMonitor(monitor); // on a monitor with another scaling WPF has resized it meanwhile
+            CoverMonitor(monitor); // again: on another scaling, WPF has resized it meanwhile
         }
 
         if (!IsActive)
@@ -357,10 +353,8 @@ public partial class MainWindow
                 RdpStripPopup.IsOpen = true;
                 RdpStripStatus.Text = _fullScreenView?.FullScreenStatus ?? string.Empty;
 
-                // The strip's first paint can miss the screen (seen on the first
-                // full screen after a split: only the parts that changed later
-                // were drawn, the rest stayed black, VM 2026-12-11): once it is
-                // laid out, its whole window is painted again.
+                // The strip's first paint can miss the screen (only later changes were drawn, the rest stayed black),
+                // so repaint its whole window once laid out.
                 _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RepaintStrip);
             }
         }

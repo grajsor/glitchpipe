@@ -12,17 +12,14 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// The saved sessions that slide out of the header's <c>&gt;_ ssh</c> corner
-/// (PLAN.md 4.2, SCREENS.md 7.6): the folder tree, its filter, the drawer's
-/// own message line and questions, and the folder actions on the saved sessions.
+/// The saved sessions that slide out of the header's <c>&gt;_ ssh</c> corner (PLAN.md 4.2, SCREENS.md 7.6): the folder
+/// tree and its filter, the drawer's own message line and questions, and the folder actions.
 /// </summary>
 public partial class SessionDrawer : UserControl
 {
     /// <summary>
-    /// The drawer's own store: the stamp its writes check is the one its rows
-    /// were read under, so a change outside the app is refused, whoever else
-    /// read the file meanwhile (V19, vetting R126-3). Tabs and the jump list read
-    /// <see cref="SavedSessionStore.Shared"/>.
+    /// The drawer's own store, so its writes check the stamp its rows were read under: an outside change is refused
+    /// even if others have read the file since. Tabs and the jump list read <see cref="SavedSessionStore.Shared"/>.
     /// </summary>
     private readonly SavedSessionStore _store = new();
     private SavedSessionLoadResult? _announcedResult;
@@ -32,12 +29,11 @@ public partial class SessionDrawer : UserControl
     private readonly SessionRowDrag _drag;
     private IReadOnlyList<SavedSession> _sessions = [];
     /// <summary>
-    /// The tree's rows. An unchanged reload keeps this list (PLAN.md 4.2): a new
-    /// one makes WPF build every visible row again, 100–280 ms with 2,000
-    /// sessions on each opening of the drawer (build VM, 2026-12-13).
+    /// The tree's rows, kept on an unchanged reload (PLAN.md 4.2): a new list makes WPF rebuild every visible row,
+    /// 100–280 ms with 2,000 sessions.
     /// </summary>
     private List<SessionTreeRow> _rows = [];
-    /// <summary>The selected row is one the user picked, not one the drawer selected by itself: New Connection takes its folder.</summary>
+    /// <summary>True when the user picked the selected row, not the drawer by itself: New Connection then takes its folder.</summary>
     private bool _picked;
     private string? _error;
     private IReadOnlyList<SavedSession>? _undoSessions;
@@ -85,65 +81,64 @@ public partial class SessionDrawer : UserControl
                 HideLayoutNameField();
             }
         };
-        // The list a right-click, ▾ and Alt+Down open: one menu, filled as it opens.
+        // One menu for right-click, ▾ and Alt+Down, filled as it opens.
         DrawerLaunch.ContextMenu = new ContextMenu();
         RefreshLocalTip();
     }
 
     /// <summary>
-    /// The under-the-+ drawer has a 1 px border all round; the edge-to-edge one
-    /// keeps its right line only (PLAN.md 7). Its height comes from the overlay's
-    /// cap (MaxHeight): within it the list's row takes the list's height and
-    /// scrolls past it, so nothing here measures the drawer (a measure of the
-    /// live drawer came back with its last height and squeezed the list; the
-    /// user, 2026-12-16).
+    /// Under the + the drawer has a border all round, edge-to-edge only at the right (PLAN.md 7). The overlay caps the
+    /// height (MaxHeight) and the list scrolls beyond it. Nothing measures the live drawer: that returned its last
+    /// height and squeezed the list.
     /// </summary>
     public void SetDropDown(bool dropDown) =>
         DrawerRoot.BorderThickness = dropDown ? new Thickness(1) : new Thickness(0, 0, 1, 0);
 
-    /// <summary>The built-in local entry was opened: a new tab runs the local program (PLAN.md 3.15).</summary>
+    /// <summary>A new tab is to run the local program (PLAN.md 3.15).</summary>
     public event Action? LocalOpenRequested;
 
-    /// <summary>A shell picked from the launch button's list: the window saves it as the local program and launches it (PLAN.md 3.15).</summary>
+    /// <summary>A shell was picked in the list: save it as the local program and launch it (PLAN.md 3.15).</summary>
     public event Action<string>? LocalProgramPicked;
 
-    /// <summary>The local entry's Edit…: the window opens the local program's box (PLAN.md 3.15).</summary>
+    /// <summary>Open the local program's box (PLAN.md 3.15).</summary>
     public event Action? LocalEditRequested;
 
-    /// <summary>Open, Open in New Tab and Edit were asked for a session row.</summary>
     public event Action<SavedSession>? OpenRequested;
 
     /// <summary>
-    /// Enter on the filter with no matching session, for a typed
-    /// <c>user@host[:port]</c>: MainWindow opens it as a command-line target
-    /// (PLAN.md 4.2). An <see cref="CommandTarget.Error"/> comes through too.
+    /// Enter on the filter with no matching session, for a typed <c>user@host[:port]</c>: MainWindow opens it as a
+    /// command-line target (PLAN.md 4.2).
     /// </summary>
     public event Action<CommandTarget>? QuickConnectRequested;
 
     public event Action<SavedSession>? OpenInNewTabRequested;
 
-    /// <summary>Open was asked for a saved layout (design 2026-12-11).</summary>
     public event Action<SavedLayout>? LayoutOpenRequested;
 
     public event Action<SavedSession>? EditRequested;
 
-    /// <summary>New Session was asked for, with the picked row's folder or <c>""</c>.</summary>
+    /// <summary>Carries the picked row's folder, or <c>""</c>.</summary>
     public event Action<string>? NewSessionRequested;
 
-    /// <summary>The footer's own actions: the settings card and the two sheets.</summary>
     public event Action? SettingsRequested;
 
     public event Action? ImportRequested;
 
     public event Action? ExportRequested;
 
-    /// <summary>The store has at least one session (the launcher rule, PLAN.md 7), or cannot be read, which only the drawer explains.</summary>
+    /// <summary>
+    /// True with at least one saved session (the launcher rule, PLAN.md 7), or when the store cannot be read, which
+    /// only the drawer explains.
+    /// </summary>
     public bool HasSessionsOrReason => _error is not null || _sessions.Count > 0;
 
-    /// <summary>The saved sessions were read: a start that could not goes on.</summary>
+    /// <summary>The saved sessions were read, so a start that could not read them goes on.</summary>
     public event Action? SessionsRead;
 
-    /// <summary>Reads the store and shows it; the first session is kept selected, or the row that was.</summary>
+    /// <summary>
+    /// Reads the store and shows it. <paramref name="selectFirst"/> selects the first session; without it the selected
+    /// row is kept.
+    /// </summary>
     public void Reload(bool selectFirst = true)
     {
         _drag.Cancel();
@@ -174,10 +169,8 @@ public partial class SessionDrawer : UserControl
             SetMessage($"saved sessions could not be read · {_error}", "Bad");
         }
 
-        // Whatever changed the file (a move, a rename, a delete, a colour):
-        // the open tabs take their colour again. LoadIfChanged hands back the
-        // same read while the file is unchanged, so a drawer open that changed
-        // nothing tells no tab to read it again (vetting H-1).
+        // Any change to the file recolours the open tabs. LoadIfChanged returns the same result while unchanged, so
+        // merely opening the drawer makes no tab read it again.
         if (!ReferenceEquals(result, _announcedResult))
         {
             _announcedResult = result;
@@ -185,14 +178,14 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>The launch button's text, name and tooltip, read from the settings as they are now.</summary>
+    /// <summary>Reads the launch button's text, name and tooltip from the current settings.</summary>
     public void RefreshLocalTip()
     {
         string program = AppSettings.Current.LocalProgram;
         DrawerLaunch.ToolTip = LocalTip(program);
         if (!string.Equals(program, _localLabelFor, StringComparison.Ordinal))
         {
-            // Looking the default shell up on the path reads the disk: once per program, not per refill.
+            // Finding the default shell reads the disk: once per program, not per refill.
             _localLabelFor = program;
             _localLabel = LaunchLabel(program, LocalShell.IsOnPath);
         }
@@ -201,7 +194,7 @@ public partial class SessionDrawer : UserControl
         AutomationProperties.SetName(DrawerLaunch, _localLabel);
     }
 
-    /// <summary>The shells the launch button's list offers, in this order, when Windows finds them (PLAN.md 3.15).</summary>
+    /// <summary>The shells offered, in this order, when installed (PLAN.md 3.15).</summary>
     internal static readonly (string Program, string Title)[] Shells =
     [
         ("pwsh.exe", "PowerShell (pwsh.exe)"),
@@ -210,8 +203,8 @@ public partial class SessionDrawer : UserControl
     ];
 
     /// <summary>
-    /// <c>Launch PowerShell (pwsh.exe)</c> for a listed shell, <c>Launch name</c>
-    /// for any other program; an empty program is the default shell (PLAN.md 4.2).
+    /// <c>Launch PowerShell (pwsh.exe)</c> for a listed shell, <c>Launch name</c> for any other program; an empty
+    /// program is the default shell (PLAN.md 4.2).
     /// </summary>
     internal static string LaunchLabel(string program, Func<string, bool> onPath)
     {
@@ -241,10 +234,10 @@ public partial class SessionDrawer : UserControl
         return trimmed.Length > 0 ? $"local · {trimmed}" : "local · default shell";
     }
 
-    /// <summary>A sheet or an action left a line for the drawer's message line.</summary>
+    /// <summary>Shows a line from a sheet or an action.</summary>
     public void ShowStatus(string message) => SetMessage(message, "Dim");
 
-    /// <summary>Puts the keyboard in the filter, so a new tab works as a launcher.</summary>
+    /// <summary>Lets a new tab work as a launcher.</summary>
     public void FocusFilter() =>
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -254,7 +247,7 @@ public partial class SessionDrawer : UserControl
 
     private string SelectedFolder => DrawerTree.SelectedItem is SessionTreeRow row ? row.Folder : string.Empty;
 
-    /// <summary>The file or a folder's colour changed: open tabs take it (PLAN.md 4.1).</summary>
+    /// <summary>The file or a folder's colour changed; open tabs apply it (PLAN.md 4.1).</summary>
     public event Action? SessionsChanged;
 
     private void ShowRows(bool selectFirst, bool folding = false)
@@ -288,8 +281,8 @@ public partial class SessionDrawer : UserControl
         _picked = picked; // set last: the changes above are none of the user's
         if (selected is not null && (swapped || moved))
         {
-            // Only when the selection or the list changed: it lays the tree out
-            // at once, building any row not built yet.
+            // Only when the selection or the list changed: this lays the tree out at once and builds any row not built
+            // yet.
             DrawerTree.ScrollIntoView(selected);
         }
 
@@ -305,8 +298,7 @@ public partial class SessionDrawer : UserControl
                     : $"no session matches “{filter.Trim()}”";
         }
 
-        // Folding a folder is no reason to end an Undo offer (PLAN.md 4.2, review F036);
-        // every other change to the rows still ends it.
+        // Folding a folder does not end an Undo offer (PLAN.md 4.2); every other change to the rows does.
         if (_error is null && !(folding && _undoOffered && typed?.Error is null))
         {
             // A refused target (a password, a malformed host) says why while it is typed.
@@ -315,10 +307,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// Makes the tree show <paramref name="fresh"/> (PLAN.md 4.2): the same rows
-    /// keep the list the tree has, built as they are; any change gives it a new
-    /// one. True when the list was replaced. (Changing rows one by one in place
-    /// left UI Automation with rows it could not reach, 2026-12-13.)
+    /// Shows <paramref name="fresh"/> (PLAN.md 4.2): the list is kept for the same rows and replaced for any change
+    /// (true). Changing rows in place left UI Automation with unreachable rows.
     /// </summary>
     private bool UpdateRows(List<SessionTreeRow> fresh)
     {
@@ -333,19 +323,15 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// A refused target in the drawer's own words: a password is nothing the
-    /// drawer can take (there is no command line here), and a malformed target
-    /// keeps the parser's message (PLAN.md 4.2).
+    /// A refused target in the drawer's own words: the drawer cannot take a password, as there is no command line here.
+    /// A malformed target keeps the parser's message (PLAN.md 4.2).
     /// </summary>
     private static string DrawerRefusal(string error) =>
         error == CommandLine.PasswordRefusal
             ? "a password cannot be typed here · type it in the tab"
             : error;
 
-    /// <summary>
-    /// The target as the empty line names it: <c>user@host[:port]</c>, the port
-    /// only when it is not 22, and an IPv6 host in brackets.
-    /// </summary>
+    /// <summary>The target as the drawer's "no session matches" line shows it.</summary>
     private static string TargetText((string User, string Host, int Port) target)
     {
         string host = target.Host.Contains(':', StringComparison.Ordinal) ? $"[{target.Host}]" : target.Host;
@@ -354,7 +340,7 @@ public partial class SessionDrawer : UserControl
             : $"{target.User}@{host}:{target.Port}";
     }
 
-    /// <summary>The one saved session whose whole address is typed; null when none has it, or more than one (PLAN.md 4.2).</summary>
+    /// <summary>Null unless exactly one saved session has this whole address (PLAN.md 4.2).</summary>
     private SavedSession? AddressedSession(string typed)
     {
         if (CommandLine.TypedTarget(typed)?.Target is not { } target)
@@ -368,7 +354,6 @@ public partial class SessionDrawer : UserControl
         return same.Count == 1 ? same[0] : null;
     }
 
-    /// <summary>The row of <paramref name="addressed"/>, else the first session's.</summary>
     private SessionTreeRow? FirstSessionRow(SavedSession? addressed) =>
         _rows.FirstOrDefault(row => addressed is not null && ReferenceEquals(row.Session, addressed))
             ?? _rows.FirstOrDefault(row => row.Kind == SessionTreeRowKind.Session);
@@ -410,8 +395,7 @@ public partial class SessionDrawer : UserControl
             }
             else if (CommandLine.TypedTarget(DrawerFilter.Text) is { Error: null } typed)
             {
-                // No matching session, but the text is a target: connect to it.
-                // A refused one stays here with its message (PLAN.md 4.2).
+                // Connect to the typed target. A refused one stays here with its message (PLAN.md 4.2).
                 QuickConnectRequested?.Invoke(typed);
             }
             else if (_layoutRows.Count > 0)
@@ -462,9 +446,8 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerTree_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        // A folder's rename field lives inside its row, so its keys tunnel
-        // through here first: Enter, the arrows and F2 belong to the field.
-        // Taking them toggled the folder instead and the rename never saved.
+        // A folder's rename field lives inside its row, so its keys tunnel through here first. Enter, the arrows and F2
+        // belong to the field: taking them here toggles the folder, and the rename is never saved.
         if (e.OriginalSource is TextBox || DrawerTree.SelectedItem is not SessionTreeRow row)
         {
             return;
@@ -481,9 +464,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        // With Alt held, Windows sends the arrow as a system key: WPF reports
-        // Key.System and the arrow in SystemKey (the user's keyboard,
-        // 2026-12-03; the posted test chord had hidden it).
+        // With Alt held, Windows sends the arrow as a system key: WPF reports Key.System, with the arrow in SystemKey.
         Key pressed = e.Key == Key.System ? e.SystemKey : e.Key;
         if (Keyboard.Modifiers == ModifierKeys.Alt && pressed is Key.Up or Key.Down)
         {
@@ -492,7 +473,7 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        // Delete and edit or rename are the Keyboard page's keys (PLAN.md 5).
+        // The keys for delete and edit or rename are set on the Keyboard page (PLAN.md 5).
         KeyMap keys = AppSettings.Current.KeyMap;
         if (keys.Matches(KeyCommand.DrawerDelete, e) && !folder && row.Session is { } doomed)
         {
@@ -544,7 +525,7 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerTree_SelectionChanged(object sender, SelectionChangedEventArgs e) => _picked = true;
 
-    /// <summary>A press on the row that is selected already changes no selection, but picks it; a folder's arrow does not.</summary>
+    /// <summary>Pressing the already selected row picks it, though no selection changes; a folder's arrow does not.</summary>
     private void DrawerTree_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is DependencyObject source && FindAncestor<ToggleButton>(source) is null &&
@@ -581,9 +562,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// The launch button and its ▾: Enter launches (▾ opens the list), Alt+Down
-    /// opens the list, the edit key opens the program's box, Down returns to the
-    /// filter, Left and Right move between the two buttons (PLAN.md 4.2).
+    /// Enter launches (on ▾: opens the list), Alt+Down opens the list, the edit key opens the program's box, Down goes
+    /// to the filter, Left/Right switch buttons (PLAN.md 4.2).
     /// </summary>
     private void DrawerLaunch_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -638,10 +618,10 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerLaunchMore_Click(object sender, RoutedEventArgs e) => OpenLaunchList();
 
-    /// <summary>The tooltip reads the setting as it opens, so an edit shows at once.</summary>
+    /// <summary>Read as it opens, so an edit shows at once.</summary>
     private void DrawerLaunch_ToolTipOpening(object sender, ToolTipEventArgs e) => RefreshLocalTip();
 
-    /// <summary>A right-click or the menu key on the launch button: the same list ▾ opens, filled now.</summary>
+    /// <summary>A right-click or the menu key gives the same list as ▾.</summary>
     private void DrawerLaunch_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (DrawerLaunch.ContextMenu is { } menu)
@@ -653,7 +633,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>▾ and Alt+Down: the list under the launch button, the keyboard in it.</summary>
+    /// <summary>Opens the list under the button and focuses it.</summary>
     private void OpenLaunchList()
     {
         if (DrawerLaunch.ContextMenu is not { } menu)
@@ -662,7 +642,7 @@ public partial class SessionDrawer : UserControl
         }
 
         FillLaunchList(menu);
-        // Under the whole card and as wide, as the mock-up drew it.
+        // Under the whole card and as wide as the card.
         menu.PlacementTarget = DrawerLaunchCard;
         menu.Placement = PlacementMode.Bottom;
         menu.MinWidth = DrawerLaunchCard.ActualWidth;
@@ -670,9 +650,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// The installed shells, the one the button launches ticked, then Edit…
-    /// (DESIGNGUIDE, Menus: one menu for ▾ and the right-click). A pick is
-    /// saved as the local program and launched.
+    /// The installed shells, the current one ticked, then Edit… (DESIGNGUIDE, Menus: one menu for ▾ and right-click). A
+    /// pick is saved as the local program and launched.
     /// </summary>
     private void FillLaunchList(ContextMenu menu)
     {
@@ -704,7 +683,7 @@ public partial class SessionDrawer : UserControl
         _ = menu.Items.Add(edit);
     }
 
-    /// <summary>The program the button launches: the setting, or the default shell while it is empty.</summary>
+    /// <summary>The setting, or the default shell while it is empty.</summary>
     private static string EffectiveLocalProgram()
     {
         string commandLine = LocalShell.Expand(AppSettings.Current.LocalProgram);
@@ -767,7 +746,7 @@ public partial class SessionDrawer : UserControl
         DrawerNewFolderField.Text = string.Empty;
     }
 
-    /// <summary>Enter in the new-folder field: an empty folder, which persists; an existing name selects it.</summary>
+    /// <summary>Enter creates an empty folder, which persists; an existing name is selected.</summary>
     private void CreateFolder()
     {
         string name = DrawerNewFolderField.Text.Trim();
@@ -961,7 +940,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>Delete Folder: its sessions move to the top level, in one write; no question is asked.</summary>
+    /// <summary>Moves its sessions to the top level in one write, without asking.</summary>
     private void RemoveFolder(string folder)
     {
         IReadOnlyList<SavedSession> before = [.. _sessions];
@@ -1009,7 +988,7 @@ public partial class SessionDrawer : UserControl
         ShowRows(selectFirst: false);
     }
 
-    /// <summary>Alt+Up/Down: one place within the row's group; a filter refuses the move.</summary>
+    /// <summary>Alt+Up/Down moves one place within the group; not while filtering.</summary>
     private void MoveRowByKey(SessionTreeRow row, int delta)
     {
         if (DrawerFilter.Text.Trim().Length > 0)
@@ -1135,9 +1114,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// A session or folder dragged and let go: into a folder's bottom, between
-    /// two rows, or a folder between folders (the place without the moving one,
-    /// then one write and the row follows it).
+    /// A dragged session or folder was let go: into the bottom of a folder, between two rows, or (a folder) between
+    /// folders, where the place is counted without the moving one. One write, and the row follows it.
     /// </summary>
     private void DropRow(SessionTreeRow row, DropSpot spot)
     {
@@ -1181,7 +1159,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>Move To, the keyboard path for a drag: one write, and the row follows the session.</summary>
+    /// <summary>The keyboard's way to drag: one write, and the row follows.</summary>
     private void MoveSession(SavedSession session, string folder)
     {
         EndUndo();
@@ -1211,7 +1189,7 @@ public partial class SessionDrawer : UserControl
         SetMessage(folder.Length == 0 ? $"{session.Name} moved to no folder" : $"{session.Name} moved to {folder}", "Dim");
     }
 
-    /// <summary>Move To's submenu: no folder, then every folder by name; the session's own is disabled.</summary>
+    /// <summary>Move To's submenu: no folder, then every folder; the session's own is disabled.</summary>
     private void RowMenu_Opened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu { PlacementTarget: FrameworkElement { DataContext: SessionTreeRow { Session: { } session } } } menu)
@@ -1227,7 +1205,7 @@ public partial class SessionDrawer : UserControl
 
         if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => (item.Header as string) == "_Colour") is { } colour)
         {
-            // The session's own colour is ticked, not the folder's it may show.
+            // Ticks the session's own colour, not the folder colour it may show.
             foreach (MenuItem choice in colour.Items.OfType<MenuItem>())
             {
                 choice.IsCheckable = true;
@@ -1314,10 +1292,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// A folder's chevron was toggled, by a click or by UI Automation's
-    /// TogglePattern (which raises no Click). The rebuilding list sets
-    /// IsChecked from the row too; only a state that differs from the drawer's
-    /// own collapse state acts, so a rebuild never loops.
+    /// Chevron toggled by click or by UI Automation (which raises no Click). Rebuilds set IsChecked too, so only a
+    /// state differing from the drawer's own acts, and a rebuild never loops.
     /// </summary>
     private void FolderToggle_Changed(object sender, RoutedEventArgs e)
     {
@@ -1367,7 +1343,7 @@ public partial class SessionDrawer : UserControl
         }
 
         EndUndo();
-        CancelQuestion(focusTree: false); // typing goes on in the filter (review F089)
+        CancelQuestion(focusTree: false); // typing goes on in the filter
         _filterTimer.Stop();
         _filterTimer.Start();
     }
@@ -1385,7 +1361,7 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerNewSession_Click(object sender, RoutedEventArgs e) => NewSessionRequested?.Invoke(_picked ? SelectedFolder : string.Empty);
 
-    /// <summary>⋯ opens the same menu a right-click on it does, under the button.</summary>
+    /// <summary>Opens the right-click menu under the button.</summary>
     private void DrawerMore_Click(object sender, RoutedEventArgs e)
     {
         DrawerMoreMenu.PlacementTarget = DrawerMore;
@@ -1433,7 +1409,6 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>A session's favourite mark from its row menu; the session's own field is the source.</summary>
     private void RowFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { Session: { } session })
@@ -1444,7 +1419,7 @@ public partial class SessionDrawer : UserControl
         bool favorite = !session.Favorite;
         if (favorite)
         {
-            // Windows reports a removal only on the next write; collect it before the newer action.
+            // Windows reports removals only at the next write; collect them before this newer action.
             if (JumpListBuilder.Refresh())
             {
                 RecentSessions.Load().Restored(session.Name);
@@ -1462,7 +1437,7 @@ public partial class SessionDrawer : UserControl
         SelectSession(session.Name);
     }
 
-    /// <summary>A session's own colour from its row menu; `none` leaves it to its folder.</summary>
+    /// <summary><c>none</c> leaves the colour to the folder.</summary>
     private void RowColour_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string chosen } || RowOf(sender) is not { Session: { } session })
@@ -1574,7 +1549,7 @@ public partial class SessionDrawer : UserControl
         _ = DrawerTree.Focus();
     }
 
-    /// <summary>One write of the whole list; false shows why in the message line.</summary>
+    /// <summary>Writes the whole list; on false the message line says why.</summary>
     private bool Write(IReadOnlyList<SavedSession> sessions)
     {
         EndUndo();
@@ -1591,8 +1566,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// Says why a write was refused. When the file changed meanwhile the rows are read again first, so that trying again
-    /// works; a file that cannot be read by now keeps the message that says so.
+    /// Says why a write was refused. If the file changed, rows are reread first so a retry works; if it cannot be read
+    /// now, that message stays.
     /// </summary>
     private void ShowRefused(Exception ex, string message)
     {
@@ -1623,15 +1598,14 @@ public partial class SessionDrawer : UserControl
 
     // ------------------------------------------------- message and questions
 
-    /// <summary>Offers Undo beside <paramref name="message"/>; <paramref name="select"/> is what comes back, null for an order.</summary>
+    /// <summary>Offers Undo beside <paramref name="message"/>; <paramref name="select"/> is what comes back, null for a reorder.</summary>
     private void BeginUndo(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, SavedSession? password, string? select, string message, IReadOnlyDictionary<string, string>? colours = null)
     {
         EndUndo();
         _undoSessions = sessions;
         _undoFolders = folders;
-        // A deleted folder's colour is no longer in the store: keep it with the
-        // place it came back to (vetting H-5). The caller that removes a folder
-        // captures the colours before its write; the others' are unchanged.
+        // A deleted folder's colour is gone from the store, so the remover takes the colours before writing and Undo
+        // restores them.
         _undoColours = colours is null
             ? new Dictionary<string, string>(_store.FolderColours, StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase);
@@ -1680,7 +1654,7 @@ public partial class SessionDrawer : UserControl
 
         try
         {
-            // A remote desktop whose jump host was deleted keeps its password, for when it has one again.
+            // A remote desktop keeps its password when its jump host is deleted, for when it gets one again.
             SavedPasswords.FollowJumpHosts(before, _sessions);
             SavedPasswords.ForgetLeft(session, before, _sessions);
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
@@ -1708,7 +1682,10 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>Runs <paramref name="restore"/>; when it cannot, the session stays deleted, so <paramref name="forget"/> drops its saved password.</summary>
+    /// <summary>
+    /// Runs <paramref name="restore"/>; if it fails the session stays deleted, so <paramref name="forget"/> drops its
+    /// password.
+    /// </summary>
     internal static (string Message, string Tone)? RestoreOrForget(Action restore, Action forget)
     {
         try
@@ -1785,8 +1762,8 @@ public partial class SessionDrawer : UserControl
     // -------------------------------------------------------------- layouts
 
     /// <summary>
-    /// Save Layout… was chosen: the name field at the top of the layouts
-    /// section, filled with the suggested name and selected (PLAN.md 4.5).
+    /// Save Layout… was chosen: shows the name field at the top of the layouts section, with the suggested name
+    /// selected (PLAN.md 4.5).
     /// </summary>
     public void StartSaveLayout(LastTabsFile record)
     {
@@ -1801,9 +1778,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// The layouts list above the tree: the saved layouts in name order, the
-    /// ones the filter matches while it has text. It shows while a row shows or
-    /// the name field is open, and hides otherwise (PLAN.md 4.5).
+    /// The layouts list above the tree: the saved layouts in name order, or those the filter matches while it has text.
+    /// It shows while there is a row, the name field or its message line, and is hidden otherwise (PLAN.md 4.5).
     /// </summary>
     private void ShowLayouts()
     {
@@ -1816,7 +1792,7 @@ public partial class SessionDrawer : UserControl
                 continue;
             }
 
-            // A local tab counts too; only a missing one does not (review F079).
+            // A local tab counts too; only a missing one does not.
             List<LastTab> tabs = [.. layout.Tabs.Tabs.Where(tab => tab.Session.Length > 0 || tab.Target.Length > 0 || tab.Protocol == "local")];
             rows.Add(new LayoutRow(layout, tabs.Count.ToString(CultureInfo.InvariantCulture), LayoutTip(tabs)));
         }
@@ -1828,7 +1804,7 @@ public partial class SessionDrawer : UserControl
         DrawerLayoutsSection.Visibility = rows.Count > 0 || field || line ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>The saved layouts, read once per drawer open and after each change (not per filter keystroke).</summary>
+    /// <summary>Read once per opening and after each change, not per filter keystroke.</summary>
     private void LoadLayouts() => _savedLayouts = _layouts.Read();
 
     /// <summary>A message in the layouts' own line, under the name field (PLAN.md 4.5).</summary>
@@ -1843,7 +1819,7 @@ public partial class SessionDrawer : UserControl
         Live.Announce(DrawerLayoutMessage);
     }
 
-    /// <summary>A layout question in that line, with its answer and Cancel, Cancel focused (the default).</summary>
+    /// <summary>Asks in the layouts' line, with Cancel focused as the default.</summary>
     private void AskLayout(string question, string yes, Action onYes)
     {
         SayLayout(question, "Warn");
@@ -1882,7 +1858,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>Cancel: the question goes; a name field that asked keeps its name and the keyboard.</summary>
+    /// <summary>A name field that asked keeps its name and the keyboard.</summary>
     private void CancelLayoutQuestion()
     {
         ClearLayoutLine();
@@ -1949,13 +1925,8 @@ public partial class SessionDrawer : UserControl
 
     private void DrawerLayoutNameField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        // A question takes the keyboard to answer it; the field stays for
-        // Cancel to keep, as the replace question says (PLAN.md 4.5).
-        // A click on a layout row picks that layout (PickLayout), and Save and
-        // Cancel are the field's own: the field stays while the keyboard goes
-        // there, or while the pointer is over them (the press may report no
-        // new focus at all while the drawer's window activates; full gate
-        // 490, 2026-12-11).
+        // The field stays while a question has the keyboard, so Cancel keeps it (PLAN.md 4.5), and while focus or
+        // pointer is on a layout row, Save or Cancel: the press may report no new focus while the window activates.
         bool intoList = e.NewFocus is DependencyObject next &&
             (ReferenceEquals(next, DrawerLayouts) || DrawerLayouts.IsAncestorOf(next) || DrawerLayoutNameRow.IsAncestorOf(next));
         bool pointerThere = DrawerLayouts.IsMouseOver || DrawerLayoutNameRow.IsMouseOver;
@@ -1965,7 +1936,7 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    /// <summary>Enter in the name field: save, rename, or ask before replacing.</summary>
+    /// <summary>Enter saves or renames, asking before it replaces.</summary>
     private void CommitLayoutName()
     {
         string name = DrawerLayoutNameField.Text.Trim();
@@ -2130,10 +2101,8 @@ public partial class SessionDrawer : UserControl
     }
 
     /// <summary>
-    /// A row clicked (or Enter on it) while the name field is open: a save
-    /// takes that layout's name and asks to replace it; a rename keeps its
-    /// field. True when the click was taken here, so the layout does not open
-    /// (PLAN.md 4.5).
+    /// A click or Enter on a row while the name field is open: a save takes its name and asks to replace; a rename
+    /// keeps the field. True means the layout must not open (PLAN.md 4.5).
     /// </summary>
     private bool PickLayout(LayoutRow row)
     {
@@ -2191,7 +2160,7 @@ public partial class SessionDrawer : UserControl
         DrawerMessage.Foreground = (Brush)FindResource("Warn");
         DrawerQuestionYes.Content = yes;
         DrawerQuestion.Visibility = Visibility.Visible;
-        DrawerUndo.Visibility = Visibility.Collapsed; // back after a Cancel: the words have the whole width
+        DrawerUndo.Visibility = Visibility.Collapsed; // back after a Cancel; meanwhile the question has the whole width
         Live.Announce(DrawerMessage);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerQuestionCancel.Focus());
     }

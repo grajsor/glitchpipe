@@ -7,29 +7,28 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The filter: a strip at the bottom of the pane, and the list shows only what fits
-/// (PLAN.md 7.1). What it hides is not in <see cref="_rows"/>, so nothing acts on it.
+/// The filter is a strip at the bottom of the pane (PLAN.md 7.1). Hidden rows are not in <see cref="_rows"/>, so
+/// nothing acts on them.
 /// </summary>
 public partial class FilePane
 {
     private bool _filterOpen;
 
-    /// <summary>What <see cref="_filter"/> was made of.</summary>
     private string _filterText = string.Empty;
     private NameFilter _filter = NameFilter.None;
 
-    /// <summary>The marked rows the filter hides: marks again when they are shown, and no part of the selection until then.</summary>
+    /// <summary>Marked rows the filter hides: not selected, and marks again when shown.</summary>
     private HashSet<FileRow> _resting = [];
 
     /// <summary>
-    /// The keyboard's row while the filter hides it and the list has not had the keyboard
-    /// since: <see cref="_cursor"/> stands in for it, null when nothing fits.
+    /// The keyboard's row while hidden and the list has not had the keyboard since. <see cref="_cursor"/> stands in,
+    /// null when nothing fits.
     /// </summary>
     private FileRow? _hiddenCursor;
 
     /// <summary>
-    /// The row the keyboard is on, <c>..</c> too. While it is elsewhere, on the command line say, no row has the frame: then
-    /// the one selected row, and null for several, as nothing on the screen says which.
+    /// Includes <c>..</c>. When the keyboard is elsewhere no row has the frame: then it is the one selected row, or
+    /// null for several.
     /// </summary>
     internal FileEntry? KeyboardRow =>
         _cursor is not null && List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocusWithin: true } ? _cursor.Entry
@@ -47,7 +46,7 @@ public partial class FilePane
 
     public bool FilterHasKeyboard => FilterField.IsKeyboardFocusWithin;
 
-    /// <summary>Its strip is there, and the next Escape is the strip's.</summary>
+    /// <summary>While the strip is open, the next Escape is for it.</summary>
     internal bool FilterIsOpen => _filterOpen;
 
     /// <summary>Opens the strip, or goes back to its field.</summary>
@@ -61,7 +60,7 @@ public partial class FilePane
         Activated?.Invoke(this);
         if (!_filterOpen)
         {
-            // The strip takes the list's last rows: the keyboard's stays in sight if it was.
+            // The strip covers the last rows; keep the cursor's row in sight.
             bool inSight = CursorInSight;
             _filterOpen = true;
             FilterStrip.Visibility = Visibility.Visible;
@@ -77,7 +76,7 @@ public partial class FilePane
         FilterField.SelectAll();
     }
 
-    /// <summary>A key pressed in the tab; true: it was the filter's.</summary>
+    /// <summary>True when the filter took this key pressed in the tab.</summary>
     internal bool FilterKey(KeyEventArgs e)
     {
         if (!_filterOpen || !(FilterHasKeyboard || List.IsKeyboardFocusWithin))
@@ -87,7 +86,7 @@ public partial class FilePane
 
         if (e.Key == Key.Escape)
         {
-            // Not held on from the press that closed something else: one press does one thing.
+            // A held Escape must not close two things.
             if (!e.IsRepeat)
             {
                 CloseFilter();
@@ -103,7 +102,7 @@ public partial class FilePane
 
         if (!_filter.IsEmpty && List.SelectedItems.Count == 0)
         {
-            // A file that fits has come since: it is reached as the others are while typing.
+            // A fitting file has arrived since: select it, as typing would.
             ReachCursor();
         }
 
@@ -111,7 +110,7 @@ public partial class FilePane
         return true;
     }
 
-    /// <summary>Shows everything again; the list has the keyboard, on the row it was on.</summary>
+    /// <summary>The keyboard goes back to the row it was on.</summary>
     private void CloseFilter()
     {
         Activated?.Invoke(this);
@@ -119,7 +118,6 @@ public partial class FilePane
         FocusKeyboardRow();
     }
 
-    /// <summary>The field was left with nothing in it.</summary>
     private void CloseEmptyFilter()
     {
         if (_filterOpen && _filter.IsEmpty && !FilterHasKeyboard)
@@ -137,7 +135,7 @@ public partial class FilePane
 
     private void FilterField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => LeaveFilter(e);
 
-    /// <summary>From a question or a menu the keyboard may go elsewhere in the tab, and not back to the field it came from.</summary>
+    /// <summary>After a question or menu the keyboard may not return to the field it came from.</summary>
     internal void LeaveFields(KeyboardFocusChangedEventArgs e)
     {
         if (!ReferenceEquals(e.NewFocus, PathField) && !ComesBack(PathField, e))
@@ -160,15 +158,14 @@ public partial class FilePane
 
         if (List.IsMouseOver && (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed))
         {
-            // The list grows when the strip goes, and a row under a held button must
-            // not move away from the pointer: the button's release closes it.
+            // The strip's closing grows the list, which must not move a row under a held button; the release closes it.
             return;
         }
 
         CloseEmptyFilter();
     }
 
-    /// <summary>The strip for rows that come with their filter, or no strip: the caller puts the rows.</summary>
+    /// <summary>An empty text means no strip. The caller puts the rows.</summary>
     private void PutStrip(string text)
     {
         _filterText = text;
@@ -181,10 +178,10 @@ public partial class FilePane
 
     private bool Fits(FileRow row) => !row.IsUp && _filter.Fits(row.Entry.Name, row.Entry.Kind == FileKind.Folder);
 
-    /// <summary>What the list shows of these rows: the same list while nothing is typed.</summary>
+    /// <summary>Returns the same list while nothing is typed.</summary>
     private FileRowList Fitting(FileRowList every) => _filter.IsEmpty ? every : new FileRowList([.. every.Where(Fits)]);
 
-    /// <summary>The field's text has changed, or the strip closed: other rows of the same folder are shown.</summary>
+    /// <summary>Runs after typing in the field or closing the strip.</summary>
     private void ApplyFilter()
     {
         string text = _filterOpen ? FilterField.Text : string.Empty;
@@ -211,7 +208,7 @@ public partial class FilePane
         bool rested = _resting.Count > 0;
         marks.UnionWith(_resting);
 
-        // The tab hears of it once, as in SetMarks.
+        // The tab is told only once, as in SetMarks.
         _syncing = true;
         _painting = true;
         try
@@ -232,7 +229,7 @@ public partial class FilePane
             _cursor = _cursorIndex < 0 ? null : _rows[_cursorIndex];
             if (shown.Count > 0)
             {
-                // One of several marks left alone is still a mark, and so is one that is back.
+                // One mark left of several, or one come back, is still a mark.
                 _marking |= rested || _resting.Count > 0;
                 List.SelectRows(shown);
             }
@@ -283,7 +280,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The list has the keyboard, on its row; on none when it shows none.</summary>
+    /// <summary>Focuses the list itself when it shows no row.</summary>
     private void FocusKeyboardRow()
     {
         if (_cursor is null)
@@ -296,7 +293,6 @@ public partial class FilePane
         List.StartRangeAt(_cursor);
     }
 
-    /// <summary><c>3 of 14</c>, never counting <c>..</c>.</summary>
     private void ShowFilterCount()
     {
         if (!_filterOpen)

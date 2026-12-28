@@ -40,7 +40,7 @@ public static class CloseQuestions
         return ($"{open}, {running} · close all?", "Close All");
     }
 
-    /// <summary>Exit with more than one window open (PLAN.md 7.2): the counts are over all of them.</summary>
+    /// <summary>Exit with several windows open (PLAN.md 7.2): counts cover all.</summary>
     public static (string Text, string Action)? ForExit(int sessions, int copies, int edits, int windows, int editing = 0)
     {
         if (sessions == 0 && copies == 0 && edits == 0 && editing == 0)
@@ -80,7 +80,7 @@ public static class CloseQuestions
             : ($"{text} · stop {(copies == 1 ? "it" : "them")} and exit?", "Exit");
     }
 
-    /// <summary>Opening a saved layout over what is open (PLAN.md 4.5): what to ask, with <c>Open</c>.</summary>
+    /// <summary>What to ask before a saved layout replaces what is open (PLAN.md 4.5); null when nothing is.</summary>
     public static (string Text, string Action)? ForLayout(int sessions, int copies, string layout, int edits = 0, int editing = 0)
     {
         if (sessions == 0 && copies == 0 && edits == 0 && editing == 0)

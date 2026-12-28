@@ -5,13 +5,12 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The file tab's row for saves that failed (PLAN.md 7.1, SCREENS.md 7.13): one
-/// file with its reason, or how many with the list under it. It only shows and
-/// reports clicks; the edits themselves are <see cref="ServerEdits"/>'s.
+/// The file tab's row for failed saves (PLAN.md 7.1, SCREENS.md 7.13): one file and reason, or a count and list. It
+/// only shows and reports clicks; <see cref="ServerEdits"/> owns the edits.
 /// </summary>
 public partial class NotSavedNotice : UserControl
 {
-    /// <summary>A tab narrower than this has no room for Open Folder beside the reason.</summary>
+    /// <summary>A narrower tab has no room for Open Folder beside the reason.</summary>
     private const double FolderFrom = 560;
 
     private IReadOnlyList<FailedSave> _saves = [];
@@ -25,13 +24,11 @@ public partial class NotSavedNotice : UserControl
         Live.ReadWhenShown(ListScroll);
     }
 
-    /// <summary>Try Again was pressed.</summary>
     public event Action? RetryRequested;
 
-    /// <summary>The × was pressed.</summary>
     public event Action? CloseRequested;
 
-    /// <summary>A retry runs, perhaps behind a long copy: Try Again says so and waits; × still hides the row.</summary>
+    /// <summary>True while a retry runs, maybe behind a long copy. Try Again says so and waits; × still hides the row.</summary>
     public bool Busy
     {
         get => _busy;
@@ -42,20 +39,20 @@ public partial class NotSavedNotice : UserControl
             RetryButton.Content = value ? "Trying…" : "Try Again";
             if (value)
             {
-                // The same words after this retry are news again: say them again.
+                // The same words after this retry are news again, so announce them again.
                 Live.Announce(Line, routine: true);
             }
         }
     }
 
-    /// <summary>The open list's greatest height: a third of the panes', which only the file tab knows (SCREENS.md 7.13).</summary>
+    /// <summary>A third of the panes' height, which only the file tab knows (SCREENS.md 7.13).</summary>
     public double ListMaxHeight
     {
         get => ListScroll.MaxHeight;
         set => ListScroll.MaxHeight = value;
     }
 
-    /// <summary>Shows these failures; none takes the row away.</summary>
+    /// <summary>An empty list takes the row away.</summary>
     public void Show(string host, IReadOnlyList<FailedSave> saves)
     {
         ArgumentNullException.ThrowIfNull(host);
@@ -85,9 +82,8 @@ public partial class NotSavedNotice : UserControl
     }
 
     /// <summary>
-    /// The line: what in Bright, the reason in Bad. Coloured by effects over one
-    /// Text and not as three Runs: a TextBlock made of Runs has an empty Text,
-    /// and the announcement reads that.
+    /// <paramref name="what"/> is Bright and <paramref name="reason"/> is Bad. They are coloured with effects over one
+    /// Text, not as three Runs: a TextBlock made of Runs has an empty Text, and the announcement reads Text.
     /// </summary>
     private void Say(string what, string between, string reason)
     {
@@ -109,7 +105,7 @@ public partial class NotSavedNotice : UserControl
     /// <summary>Which buttons are there, for the number of saves, the width and the open list.</summary>
     private void PlaceButtons()
     {
-        // Not laid out yet: as wide; SizeChanged comes before anything is drawn.
+        // Before layout, count it as wide; SizeChanged comes before anything is drawn.
         bool wide = ActualWidth == 0 || ActualWidth >= FolderFrom;
         FolderButton.Visibility = _saves.Count == 1 && wide ? Visibility.Visible : Visibility.Collapsed;
         ShowButton.Visibility = _saves.Count > 1 ? Visibility.Visible : Visibility.Collapsed;

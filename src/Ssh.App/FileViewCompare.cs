@@ -4,28 +4,28 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Comparing the two panes' folders (PLAN.md 7.1).</summary>
+/// <summary>Compares the two panes' folders (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>The least height of the panes' part, as FileView.xaml has it.</summary>
+    /// <summary>The least height of the panes, as in FileView.xaml.</summary>
     private const double LeastPanes = 150;
 
-    /// <summary>One of the rows over the key row, with the gap above it.</summary>
+    /// <summary>The height of one notice row with the gap above it.</summary>
     private const double NoticeHeight = 38;
 
-    /// <summary>The two folders whose signs are shown, whichever pane each is in; null when none are.</summary>
+    /// <summary>The two folders whose signs are shown, in either pane, or null.</summary>
     private (FolderPlace One, FolderPlace Other)? _compared;
 
-    /// <summary>Stops the comparing that still asks this PC's files; null when none does.</summary>
+    /// <summary>Stops a comparison that is still asking this PC's files, or null.</summary>
     private CancellationTokenSource? _comparing;
 
     /// <summary>What the files said since the user asked to compare.</summary>
     private CompareAnswers _answers = new();
 
-    /// <summary>The user asked to compare and has no answer yet: what gets a sign is marked then.</summary>
+    /// <summary>The user has no answer yet, so the signed rows are marked when it comes.</summary>
     private bool _markCompared;
 
-    /// <summary>The user asked to compare, and both folders are being read again first.</summary>
+    /// <summary>The folders are being read again before they are compared.</summary>
     private bool _readingToCompare;
 
     private void InitCompare()
@@ -37,8 +37,8 @@ public partial class FileView
     }
 
     /// <summary>
-    /// Reads both folders again, as nobody tells what changed on the server; then compares the
-    /// folders shown, marks what is missing, newer or different, and says why.
+    /// Reads both folders again, because the server does not report changes. Then it marks what is missing, newer or
+    /// different, and says why.
     /// </summary>
     private async Task CompareAsync()
     {
@@ -62,7 +62,7 @@ public partial class FileView
         {
             await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
 
-            // A copy that ended meanwhile, or Ctrl+R, reads them anew: that is waited for, once.
+            // A copy that ended meanwhile, or Ctrl+R, starts another reload, which is waited for once.
             await Task.WhenAll(LeftPane.NewestReload, RightPane.NewestReload).ConfigureAwait(true);
         }
         finally
@@ -78,7 +78,7 @@ public partial class FileView
             !LeftPane.Shows(left.Local, left.Folder) || !RightPane.Shows(right.Local, right.Folder) ||
             LeftPane.LastFailure is not null || RightPane.LastFailure is not null)
         {
-            // The user has gone on to something else, or a folder could not be read, which the line says.
+            // The user has moved on, or a folder could not be read, which the status line says.
             return;
         }
 
@@ -117,7 +117,7 @@ public partial class FileView
         return left.Is(right.Local, right.Folder) ? "both panes show the same folder" : null;
     }
 
-    /// <summary>A pane has new rows: the signs are worked out anew, or go when it shows another folder.</summary>
+    /// <summary>A pane has new rows, so the signs are worked out again, or end if a folder changed.</summary>
     private void FollowCompare()
     {
         if (_compared is not { } compared)
@@ -130,7 +130,7 @@ public partial class FileView
         {
             if (Compared.Visibility == Visibility.Visible)
             {
-                // A new row keeps the room for its sign until the answer is there: its name would jump.
+                // The room for the sign is kept, so that the names do not jump.
                 foreach (FilePane.FileRow row in LeftPane.EveryRow.Concat(RightPane.EveryRow))
                 {
                     row.Sign ??= PaneSign.None;
@@ -146,15 +146,14 @@ public partial class FileView
     }
 
     /// <summary>
-    /// Works the signs out in the background, as this PC's files are asked one by one, and shows them
-    /// for the rows on screen. New rows do not stop it, or a folder that keeps changing would never
-    /// get its signs: what is new among them is asked in one more turn.
+    /// Works out the signs in the background, as this PC's files are asked one by one. New rows do not stop it, or a
+    /// folder that keeps changing would never get signs. They get one more turn.
     /// </summary>
     private async Task ShowComparedAsync()
     {
         if (_comparing is not null)
         {
-            // The one that runs looks at the rows itself.
+            // The one that is running checks the rows itself.
             return;
         }
 
@@ -186,11 +185,12 @@ public partial class FileView
                     ComparedRows now = RowsNow();
                     if (turn == 1 || !now.Left.Is(rows.Left.Local, rows.Left.Folder))
                     {
-                        // New rows, or the panes were swapped.
+                        // The rows are new, or the panes were swapped.
                         continue;
                     }
 
-                    // The rows change faster than the files answer: until the next turn, a file not asked yet counts as it is listed.
+                    // The rows change faster than the files answer, so until the next turn an unasked file counts as it
+                    // is listed.
                     found = WorkOut(now, real, answers.Known, CancellationToken.None);
                 }
 
@@ -203,7 +203,7 @@ public partial class FileView
         }
         catch (OperationCanceledException)
         {
-            // Another folder, the ×, a new compare or a closed tab.
+            // Another folder, the ×, a new compare or a closed tab cancelled it.
         }
         finally
         {
@@ -220,18 +220,21 @@ public partial class FileView
         _comparing = null;
     }
 
-    /// <summary>What the panes show at one moment.</summary>
+    /// <summary>A snapshot of what both panes show.</summary>
     private sealed record ComparedRows(
         IFileSide LeftSide, FolderPlace Left, object LeftRows, List<FileEntry> LeftEntries, IFileSide RightSide, FolderPlace Right, object RightRows, List<FileEntry> RightEntries)
     {
-        /// <summary>False once a pane has new rows, or the other one's.</summary>
+        /// <summary>False once either pane has new rows or they were swapped.</summary>
         public bool AreIn(FilePane left, FilePane right) => ReferenceEquals(LeftRows, left.EveryRow) && ReferenceEquals(RightRows, right.EveryRow);
     }
 
     private ComparedRows RowsNow() => new(
         LeftPane.Side, PlaceOf(LeftPane), LeftPane.EveryRow, LeftPane.Entries, RightPane.Side, PlaceOf(RightPane), RightPane.EveryRow, RightPane.Entries);
 
-    /// <summary>A server's folder with every link in its path followed, as a half file is remembered; asked only while there is one.</summary>
+    /// <summary>
+    /// Follows every link in a server folder's path, as half files are remembered that way. It is asked only while
+    /// there is one.
+    /// </summary>
     private async Task<string> RealFolderAsync(IFileSide side, string folder, CancellationToken stop)
     {
         if (side is not RemoteFiles files || !_continued.HasHalf)
@@ -274,7 +277,7 @@ public partial class FileView
         RightPane.ShowSigns(found.Right);
         Compared.Show(found.Counts);
 
-        // A copy into the folder has it read again every 2 s: said once it is over.
+        // A copy into the folder reads it again every 2 s, so this is announced once the copy is over.
         bool first = _markCompared;
         _markCompared = false;
         if (first || !_copying)
@@ -282,7 +285,7 @@ public partial class FileView
             Compared.Announce(onlyNews: !first);
         }
 
-        // A row under a mouse button is being marked or dragged by the user right now, and an open row menu is for what is marked.
+        // The marks are not changed while the user holds a mouse button or has a row menu open.
         if (first && !LeftPane.KeepsRows && !RightPane.KeepsRows)
         {
             LeftPane.MarkSigned();
@@ -290,7 +293,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>The signs and the row go; the marks stay.</summary>
+    /// <summary>The signs and the row go away, but the marks stay.</summary>
     private void EndCompare()
     {
         bool hadKeyboard = Compared.IsKeyboardFocusWithin;
@@ -306,10 +309,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>
-    /// Three rows over the key row would leave the smallest panes nothing but their
-    /// headings: with all three the panes' part is at least one row higher.
-    /// </summary>
+    /// <summary>With all three notices the panes get one more row, or they would show only headings.</summary>
     private void KeepPanesInSight()
     {
         double least = LeastPanes + (Notices.Children.OfType<UIElement>().All(row => row.Visibility == Visibility.Visible) ? NoticeHeight : 0);

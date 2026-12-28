@@ -1,23 +1,22 @@
 namespace Ssh.App;
 
-/// <summary>Who caused a question: the user's own action, or the app on its own.</summary>
+/// <summary>Who caused a question.</summary>
 public enum QuestionSource
 {
-    /// <summary>A close, a paste or another action the user just took: opens at once.</summary>
+    /// <summary>A close, a paste or another action the user just took, so it opens at once.</summary>
     User,
 
-    /// <summary>A notice or a network key: waits at the back.</summary>
+    /// <summary>A notice or a network key that the app raises on its own, so it waits at the back.</summary>
     App,
 }
 
-/// <summary>One of a question's extra buttons, between its action and Cancel.</summary>
-/// <param name="Answers">False: the question stays on screen after it.</param>
+/// <summary>An extra button, before Cancel.</summary>
+/// <param name="Answers">False keeps the question on screen.</param>
 public sealed record QuestionChoice(string Label, Action Run, bool Answers = true);
 
-/// <summary>One question the app wants answered, and what its answer runs.</summary>
 public sealed class Question
 {
-    /// <summary>The question itself, e.g. <c>close db-2?</c>.</summary>
+    /// <summary>E.g. <c>close db-2?</c>.</summary>
     public required string Text { get; init; }
 
     /// <summary>The action button's word: <c>Close</c>, <c>Paste</c>, <c>OK</c>.</summary>
@@ -26,10 +25,10 @@ public sealed class Question
     /// <summary>Extra buttons under the text, before Cancel; empty for most questions.</summary>
     public IReadOnlyList<QuestionChoice> More { get; init; } = [];
 
-    /// <summary>The buttons stand under the text also without extra ones.</summary>
+    /// <summary>Puts the buttons under the text also without extra ones.</summary>
     public bool ButtonsBelow { get; init; }
 
-    /// <summary>What is chosen between: a row each under the text, its cells in columns; empty for most questions.</summary>
+    /// <summary>The choices under the text, one row each, with cells in columns.</summary>
     public IReadOnlyList<IReadOnlyList<string>> Rows { get; init; } = [];
 
     /// <summary>A quiet line under the rows.</summary>
@@ -38,16 +37,15 @@ public sealed class Question
     /// <summary>False for a notice: one action and no Cancel.</summary>
     public bool ShowCancel { get; init; } = true;
 
-    /// <summary>The action, not Cancel, is the default: closing a connected tab (PLAN.md 7).</summary>
+    /// <summary>Makes the action the default, not Cancel, as when closing a connected tab (PLAN.md 7).</summary>
     public bool ActionIsDefault { get; init; }
 
-    /// <summary>A press anywhere but the card and its own pill, or another program in front, cancels it (PLAN.md 7).</summary>
+    /// <summary>A press outside the card and its pill, or another program coming to the front, cancels it (PLAN.md 7).</summary>
     public bool CancelOnClickAway { get; init; }
 
-    /// <summary>The tab (a SessionView) it is about; null for the window's own.</summary>
+    /// <summary>The SessionView it is about; null for the window's own.</summary>
     public object? Tab { get; init; }
 
-    /// <summary>Whether the user or the app caused it; decides where it joins the line.</summary>
     public QuestionSource Source { get; init; }
 
     /// <summary>Runs when the action is taken; null for a notice.</summary>
@@ -59,46 +57,40 @@ public sealed class Question
     /// <summary>Runs once, the first time the card shows this question.</summary>
     public Action? OnShown { get; init; }
 
-    /// <summary>True once the card has shown it.</summary>
     public bool WasShown { get; set; }
 
-    /// <summary>A notice that only says something: its one button is OK, and that runs nothing.</summary>
+    /// <summary>A notice whose only button is OK, which runs nothing.</summary>
     public bool OnlySays => !ShowCancel && Action == "OK";
 
     /// <summary>
-    /// Shows even while a modal dialog has the window disabled: the question a
-    /// user's action inside that dialog caused (the reconnect question).
+    /// Shows also while a modal dialog has disabled the window, for the reconnect question that an action in that
+    /// dialog causes.
     /// </summary>
     public bool AllowOverModal { get; init; }
 
-    /// <summary>The app's own question, but shown also while a drawer, card or sheet has the keyboard: the window came forward for it.</summary>
+    /// <summary>Shows the app's question also while a drawer, card or sheet has the keyboard, as the window came forward for it.</summary>
     public bool AllowOverOverlay { get; init; }
 }
 
 /// <summary>
-/// The questions in order (spec "One at a time"): <see cref="Current"/> is on
-/// screen; <see cref="Waiting"/> is what follows it. The user's questions go
-/// in front, the app's at the back, and the same tab and text is asked once.
+/// The questions in order. The user's go in front and the app's at the back, and the same text for the same tab is
+/// asked once.
 /// </summary>
 public sealed class QuestionLine
 {
     private readonly List<Question> _waiting = [];
 
-    /// <summary>The question on screen, or null when there is none.</summary>
     public Question? Current { get; private set; }
 
-    /// <summary>The questions after it, in the order they will open.</summary>
     public IReadOnlyList<Question> Waiting => _waiting;
 
-    /// <summary>After every change of <see cref="Current"/> or <see cref="Waiting"/>.</summary>
     public event Action? Changed;
 
     /// <summary>
-    /// Joins the line. A user's question opens at once and pushes the one on
-    /// screen back to the front; an app's question waits at the back. False
-    /// when the same tab and text is already asked or waiting. One that the
-    /// user asks again gives way to the new one, on screen or not: what its
-    /// button does may have changed since (the text of a paste).
+    /// Joins the line. A user's question opens at once and pushes the one on screen back to the front; an app's
+    /// question waits at the back. False when the same tab and text is already asked or waiting, unless the user asks:
+    /// then the new one replaces the old, on screen or not, since what its button does may have changed (the text of a
+    /// paste).
     /// </summary>
     public bool Add(Question question)
     {
@@ -132,7 +124,7 @@ public sealed class QuestionLine
         return true;
     }
 
-    /// <summary>Removes <see cref="Current"/> and opens the first waiting one; returns what was on screen.</summary>
+    /// <summary>Removes <see cref="Current"/>, opens the first waiting one and returns what was on screen.</summary>
     public Question? Finish()
     {
         Question? finished = Current;
@@ -179,8 +171,8 @@ public sealed class QuestionLine
     }
 
     /// <summary>
-    /// Removes the current and waiting questions about <paramref name="tab"/>,
-    /// in order. Runs no callback: the caller cancels each returned question.
+    /// Removes the questions about <paramref name="tab"/>. It runs no callback, so the caller cancels each returned
+    /// question.
     /// </summary>
     public IReadOnlyList<Question> RemoveTab(object tab)
     {
@@ -191,8 +183,7 @@ public sealed class QuestionLine
             removed.Add(Current!);
         }
 
-        // The waiting ones go before the next is chosen, so a second question
-        // of the same tab never takes the screen.
+        // The waiting ones go before the next is chosen, so a second question of the same tab never takes the screen.
         for (int index = 0; index < _waiting.Count;)
         {
             if (ReferenceEquals(_waiting[index].Tab, tab))

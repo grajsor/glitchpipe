@@ -5,7 +5,7 @@ using System.Runtime.InteropServices.ComTypes;
 
 namespace Ssh.App;
 
-/// <summary>This PC's rows as Windows' FileDrop, for ole32's drag (PLAN.md 7.1).</summary>
+/// <summary>The local pane's files as Windows' FileDrop (PLAN.md 7.1).</summary>
 [ComVisible(true)]
 internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject, IDataObjectAsyncCapability
 {
@@ -82,13 +82,13 @@ internal sealed class LocalDrag : StandardOleMarshalObject, IDataObject, IDataOb
 
     void IDataObjectAsyncCapability.EndOperation(int hr, IntPtr border, uint effects) => _inOperation = false;
 
-    /// <summary>The CF_HDROP payload: the DROPFILES header and the double-ended wide paths.</summary>
+    /// <summary>A DROPFILES header, then double-null-terminated wide paths.</summary>
     private IntPtr DropFiles()
     {
         int chars = _paths.Sum(path => path.Length + 1) + 1;
         int size = 20 + (chars * 2);
         IntPtr handle = Marshal.AllocHGlobal(size);
-        RtlZeroMemory(handle, (nuint)size); // one clear, not a byte at a time (vetting G-9)
+        RtlZeroMemory(handle, (nuint)size);
 
         Marshal.WriteInt32(handle, 0, 20); // pFiles
         Marshal.WriteInt32(handle, 16, 1); // fWide

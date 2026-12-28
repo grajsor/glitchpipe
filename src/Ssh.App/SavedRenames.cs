@@ -12,17 +12,20 @@ public sealed class SavedRenames : List<SavedRename>, IEquatable<SavedRenames>
     public const int Most = 50;
     public const int MaxName = 40;
 
-    /// <summary>What a field takes, as long as a file name can be.</summary>
+    /// <summary>The longest a field may be: as long as a file name can be.</summary>
     public const int MaxField = 255;
 
-    /// <summary>All of them together: settings.json is not read above 256 KB, and a character can take six bytes there.</summary>
+    /// <summary>
+    /// The limit for all of them together: settings.json is not read above 256 KB, and a character can take six bytes
+    /// there.
+    /// </summary>
     private const int MaxCharacters = 16_000;
 
     public SavedRenames()
     {
     }
 
-    /// <summary>What breaks the rules is left out, so nothing here ever keeps settings.json from being read.</summary>
+    /// <summary>Entries that break the rules are left out, so nothing here ever keeps settings.json from being read.</summary>
     public SavedRenames(IEnumerable<SavedRename> renames)
     {
         ArgumentNullException.ThrowIfNull(renames);
@@ -41,7 +44,10 @@ public sealed class SavedRenames : List<SavedRename>, IEquatable<SavedRenames>
         Sort((left, right) => string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>These with one more, in place of one of the same name; null and the reason when it cannot be.</summary>
+    /// <summary>
+    /// A copy with this one added, in place of one of the same name; null and <paramref name="problem"/> when it cannot
+    /// be.
+    /// </summary>
     public SavedRenames? With(SavedRename rename, out string problem)
     {
         ArgumentNullException.ThrowIfNull(rename);
@@ -81,10 +87,7 @@ public sealed class SavedRenames : List<SavedRename>, IEquatable<SavedRenames>
         [fields.Name, fields.Ending, fields.Start, fields.Step, fields.Digits, fields.Search, fields.Replace];
 }
 
-/// <summary>
-/// Reads what can be read of <c>renames</c> from whatever is there and leaves out the
-/// rest, so the other settings still load.
-/// </summary>
+/// <summary>Keeps what it can read of <c>renames</c>, so the other settings still load.</summary>
 internal sealed class SavedRenamesConverter : JsonConverter<SavedRenames>
 {
     public override bool HandleNull => true;

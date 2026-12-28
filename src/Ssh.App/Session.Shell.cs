@@ -8,19 +8,16 @@ using Renci.SshNet.Messages.Connection;
 
 namespace Ssh.App;
 
-// Opening the server's shell: the terminal, the environment, and asking for
-// agent and X11 forwarding.
+// Opening the server's shell, with environment, agent and X11 forwarding.
 public sealed partial class Session
 {
     /// <summary>
-    /// A shell channel's receive window: the server may send this much before the
-    /// terminal has read it, and it is reopened only as the terminal reads
-    /// (fkshh.14). A slow terminal therefore holds back only its own shell; the
-    /// connection's other channels keep running.
+    /// The server may send this much before the terminal reads it. The window reopens only as the terminal reads, so a
+    /// slow terminal holds back only its own shell.
     /// </summary>
     private const uint ReceiveWindow = 1024 * 1024;
 
-    /// <summary>The account's shell; null when the server refuses it a terminal or a shell, and the connection is there (PLAN.md 3.16).</summary>
+    /// <summary>Null when the server refuses a terminal or a shell but stays connected (PLAN.md 3.16).</summary>
     private ShellStream? OpenShell(SshClient client)
     {
         IDictionary<TerminalModes, uint> modes = new Dictionary<TerminalModes, uint>
@@ -31,8 +28,8 @@ public sealed partial class Session
 
         try
         {
-            // On a thread of its own: when the server closes the channel between two requests, SSH.NET waits out its
-            // time limit for an answer that cannot come. Looked at twice: one that came before the close still counts.
+            // This runs on its own thread: if the server closes the channel between two requests, SSH.NET waits out its
+            // time limit. "Closed" is checked twice, so an answer from before the close still counts.
             ShellStream? asked = null;
             Task<ShellStream?> opening = Task.Factory.StartNew(
                 () => OpenShellWithEnvironment(client, modes, made => asked = made),
@@ -43,7 +40,7 @@ public sealed partial class Session
             {
                 if (closed)
                 {
-                    // What it still throws at its time limit is no news to anyone.
+                    // Its later timeout error does not matter.
                     _ = opening.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
                     WithoutShell();
                     return null;
@@ -56,9 +53,8 @@ public sealed partial class Session
         }
         catch (MissingMemberException)
         {
-            // SSH.NET 2026.0.1 has no public way to send an `env` channel
-            // request. If the pinned internals ever move, fall back to the
-            // public path: the shell still opens, only the environment is missing.
+            // SSH.NET 2026.0.1 has no public way to send an `env` request. If the internals ever move, the public path
+            // still opens the shell, without the environment.
             ColorTermAdvertised = false;
             RefusedEnvironment = [.. _options.Environment.Select(pair => pair.Key)];
             return client.CreateShellStream(
@@ -73,11 +69,9 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// SSH.NET exposes neither <c>ChannelSession.SendEnvironmentVariableRequest</c>
-    /// nor a ShellStream overload that takes environment variables, and an
-    /// OpenSSH server only accepts <c>env</c> while the session is still in the
-    /// larval state (before the shell request). This drives ShellStream's own
-    /// channel through the pinned internals: open and pty; the rest goes together (<c>RequestShell</c>, fkshh).
+    /// SSH.NET has no public way to send <c>env</c> requests, and OpenSSH takes them only before the shell request. So
+    /// this drives ShellStream's channel through pinned internals: open and pty, then the rest together
+    /// (<c>RequestShell</c>, fkshh).
     /// </summary>
     private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes, Action<ShellStream> made)
     {
@@ -108,8 +102,6 @@ public sealed partial class Session
         made(shell);
         try
         {
-            // The window opens only as the terminal reads (fkshh.14), so a slow
-            // terminal holds back this shell instead of the whole connection.
             shell.PaceReceiveWindow(ReceiveWindow);
 
             FieldInfo? channelField = typeof(ShellStream).GetField(
@@ -141,8 +133,8 @@ public sealed partial class Session
                 return NoShell();
             }
 
-            // Agent forwarding (PLAN.md 3.10): the server's agent channels get
-            // fresh connections to the local agent's pipe; asked before the shell.
+            // Agent forwarding (PLAN.md 3.10): each agent channel from the server gets a new connection to the local
+            // agent's pipe. Ask for it before the shell.
             AgentForwarded = false;
             AgentForwardedAllKeys = false;
             AgentForwardingAsked = false;
@@ -199,7 +191,7 @@ public sealed partial class Session
                         _agentAnswered = true;
                     }
 
-                    // Looked up for each channel: the key can come to the agent, or leave it, while the connection is up.
+                    // Looked up for each channel, as the key can join or leave the agent while connected.
                     byte[][] Lent()
                     {
                         bool held = key is not null && SshAgent.KeysFor([key]) is not null;
@@ -208,12 +200,12 @@ public sealed partial class Session
                     }
                 }
 
-                // Switched off since the login began: not asked for, but a Duplicate may ask later (PLAN.md 3.10).
+                // If switched off during the login it is not asked for, but a Duplicate may ask later (PLAN.md 3.10).
                 AgentForwardingAsked = MayForwardAgent();
             }
 
-            // X11 forwarding (PLAN.md 3.11): a one-time cookie for this
-            // connection; each x11 channel must present it (X11GateStream).
+            // X11 forwarding (PLAN.md 3.11): each x11 channel must present this connection's one-time cookie
+            // (X11GateStream).
             X11Forwarded = false;
             byte[]? x11Cookie = null;
             if (_options.X11 is { } display)
@@ -236,7 +228,8 @@ public sealed partial class Session
                 x11Cookie = X11GateStream.Hex(cookie);
             }
 
-            // One round trip for all of them (PLAN.md 3.4), and only now: a server that gives no terminal is asked for none.
+            // All requests go in one round trip (PLAN.md 3.4), only now, as a server without a terminal is asked for
+            // nothing.
             KeyValuePair<string, string>[] environment = [new("COLORTERM", "truecolor"), .. _options.Environment];
             var accepted = shell.RequestShell(environment, AgentForwardingAsked, x11Cookie, (uint)(_options.X11?.Screen ?? 0));
             _shellStartedAt = Stopwatch.GetTimestamp();
@@ -261,7 +254,7 @@ public sealed partial class Session
             throw;
         }
 
-        // Its channel is closed: a server that allows one for each connection has it for Files.
+        // Closing the channel frees it for Files on a server that allows only one.
         ShellStream? NoShell()
         {
             shell.Dispose();
@@ -276,8 +269,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// The server says how the shell ended, on SSH.NET's receive thread and before it closes the shell's channel. One that
-    /// failed right after its start, with nothing sent to it, is an account without a shell (PLAN.md 3.16).
+    /// Comes on SSH.NET's receive thread before the channel closes. A failure right after the start, with nothing sent,
+    /// means the account has no shell (PLAN.md 3.16).
     /// </summary>
     private void OnShellRequest(object? sender, EventArgs e)
     {

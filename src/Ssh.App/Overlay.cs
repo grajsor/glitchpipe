@@ -23,16 +23,14 @@ public enum OverlayKind
 }
 
 /// <summary>
-/// A popup over the window's content area (PLAN.md 4.2). The terminal and the
-/// remote desktop are native windows WPF cannot draw over, so the session
-/// drawer, the settings card and the import/export sheets are top-level popup
-/// windows placed over the area: opening one never resizes a session.
+/// A popup over the content area (PLAN.md 4.2). WPF cannot draw over the native terminal and RDP windows, so drawer,
+/// settings card and sheets are top-level windows, and opening one never resizes a session.
 /// </summary>
 public sealed class Overlay
 {
     private static readonly Duration SlideDuration = new(TimeSpan.FromMilliseconds(150));
 
-    /// <summary>Frames the popup draws, off its edge, before the slide-in's clock starts.</summary>
+    /// <summary>Frames drawn off the edge before the slide starts.</summary>
     private const int SettleFrames = 3;
 
     private readonly Window _window;
@@ -44,7 +42,7 @@ public sealed class Overlay
     private bool _sheetGone;
     private IntPtr _popupHandle;
 
-    /// <summary>The popup window <see cref="StayAboveMain"/> has run for in this opening (vetting C-5, R126-5).</summary>
+    /// <summary><see cref="StayAboveMain"/> has run for this popup window in this opening.</summary>
     private IntPtr _fixedUpHandle;
     private bool _open;
     private bool _hiddenWhileMinimized;
@@ -86,9 +84,8 @@ public sealed class Overlay
             _sheetWindow.PreviewGotKeyboardFocus += (_, e) => _ = AppWindows.HoldFocus(_sheetWindow, e);
             _sheetWindow.Closing += (_, e) =>
             {
-                // Alt+F4 is its Cancel, as in a dialog. The one window is shown again and again: closed, the
-                // next restore of the main window would end the app. When the main window closes, this one
-                // closes with it whatever it says here.
+                // Alt+F4 cancels. Never close this reused window: the next restore would end the app. It still closes
+                // with the main window.
                 e.Cancel = true;
                 _ = window.Dispatcher.BeginInvoke(() =>
                 {
@@ -106,8 +103,7 @@ public sealed class Overlay
                 PlacementTarget = area,
                 Placement = PlacementMode.Relative,
                 AllowsTransparency = true,
-                // Closing is ours (below): a drawer or card closes on a press
-                // outside it, keeping the click itself.
+                // We close it on an outside press, and the click still acts.
                 StaysOpen = true,
                 Child = content,
             };
@@ -123,8 +119,8 @@ public sealed class Overlay
     public bool IsOpen => _open;
 
     /// <summary>
-    /// The letters of the buttons in a dialog, a sheet or a card work with Alt only, and once per press (PLAN.md 7).
-    /// WPF would also take a letter without Alt that no field wanted, and press again while the keys are held.
+    /// Dialog, sheet and card button letters need Alt and act once per press (PLAN.md 7). WPF would also take an unused
+    /// letter without Alt, and repeat while held.
     /// </summary>
     internal static void LettersOnlyWithAlt(UIElement content)
     {
@@ -132,13 +128,10 @@ public sealed class Overlay
         content.PreviewKeyDown += (_, e) => e.Handled |= e.Key == Key.System && e.SystemKey is >= Key.A and <= Key.Z && FileView.IsHeld(e);
     }
 
-    /// <summary>A sheet's window comes forward.</summary>
+    /// <summary>Only a sheet comes forward.</summary>
     public void ComeForward() => _ = _sheetWindow?.Activate();
 
-    /// <summary>
-    /// True while this overlay is open and has the keyboard: WPF's focus is in it (a popup takes no Win32 focus,
-    /// the main window keeps that), or its window or a child of it has the Win32 focus.
-    /// </summary>
+    /// <summary>True when open and WPF's focus is in it (a popup takes no Win32 focus), or the Win32 focus is in its window.</summary>
     public bool HasKeyboard
     {
         get
@@ -161,11 +154,8 @@ public sealed class Overlay
     }
 
     /// <summary>
-    /// Why the overlay last closed: <c>explicit</c>, <c>Escape</c>, a press in
-    /// the window or the terminal (with its message and handle), the window
-    /// moving, resizing, minimizing or being deactivated. The app puts it on
-    /// the drawer button's HelpText so a test's timeout can say what closed a
-    /// card or drawer.
+    /// Why it last closed: <c>explicit</c>, <c>Escape</c>, a press (with message and handle), or the window moving,
+    /// resizing, minimizing or deactivating. Put on the drawer button's HelpText for test timeouts.
     /// </summary>
     public string LastCloseReason { get; private set; } = string.Empty;
 
@@ -175,24 +165,15 @@ public sealed class Overlay
     /// <summary>Alt+F4 in a sheet: its content cancels, as with Escape.</summary>
     public event Action? CancelRequested;
 
-    /// <summary>
-    /// Elements whose presses do not light-dismiss a drawer or card: the header
-    /// button that toggles the drawer closes it itself, so its own press must
-    /// not close and reopen it.
-    /// </summary>
+    /// <summary>Presses here do not dismiss: the drawer's button closes it itself, and would otherwise reopen it.</summary>
     public Func<DependencyObject, bool>? KeepOpenOn { get; set; }
 
-    /// <summary>
-    /// A card's left edge in the area, when it is not the area's left edge:
-    /// the update card sits under the title bar's update pill (PLAN.md Updates).
-    /// </summary>
+    /// <summary>For a card not at the area's left edge: the update card under the update pill (PLAN.md Updates).</summary>
     public Func<double>? CardLeft { get; set; }
 
     /// <summary>
-    /// Where a drawer opens in the area's coordinates, whether it slides, and
-    /// whether it sizes to its content up to the bounds: the keyboard tab
-    /// group's rectangle, under its <c>+</c>, or full height (PLAN.md 7,
-    /// drawerPlacement). Unset keeps the area's left edge and height.
+    /// A drawer's bounds in the area, whether it slides and fits its content: under the keyboard group's <c>+</c>, or
+    /// full height (PLAN.md 7, drawerPlacement). Unset: left edge, full height.
     /// </summary>
     public Func<(Rect Bounds, bool Slides, bool FitsContent)>? DrawerPlace { get; init; }
 
@@ -200,10 +181,8 @@ public sealed class Overlay
     public Func<KeyEventArgs, bool>? Shortcuts { get; set; }
 
     /// <summary>
-    /// Gives the popup window the Win32 keyboard after its content has taken
-    /// WPF's focus. WPF alone moves only its own focus, and a native terminal
-    /// that had the keyboard would keep the user's keystrokes; a popup is a
-    /// window of its own. Deferred, so the content is laid out and focused.
+    /// WPF moves only its own focus, so a native terminal would keep the keystrokes. Deferred until the content is laid
+    /// out and focused.
     /// </summary>
     public void TakeKeyboard() =>
         _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -226,9 +205,7 @@ public sealed class Overlay
         _generation++; // a slide-out still running hides nothing now
         if (_popup is { IsOpen: true })
         {
-            // Reopened while it still slides out: drop that slide and start
-            // from the edge, so the slide-in never begins from a half-gone
-            // popup (it used to land in the middle of the window).
+            // Still sliding out: restart from the edge, or it lands mid-window.
             _content.RenderTransform = Transform.Identity;
             _popup.IsOpen = false;
         }
@@ -258,13 +235,8 @@ public sealed class Overlay
 
         if (_kind == OverlayKind.Drawer && _drawerSlides && SystemParameters.ClientAreaAnimation)
         {
-            // Off its edge until the popup window exists and has drawn: the
-            // slide's clock starts on its first frame, so when the new popup's
-            // first frames came late (made, laid out, focused, drawn as a
-            // layered window), it jumped part of its 150 ms and slid in chopped
-            // (the user, 2026-12-10 and 2026-12-13; the slide out, on a window
-            // already drawn, was always smooth). It now waits for the frames
-            // that draw the popup, and starts on a steady one.
+            // Wait off-edge until the new popup has drawn: the slide's clock starts on its first frame, so late first
+            // frames made it jump and look chopped.
             var slide = new TranslateTransform(-_content.Width, 0);
             _content.RenderTransform = slide;
             int generation = _generation;
@@ -294,30 +266,23 @@ public sealed class Overlay
             _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => CompositionTarget.Rendering += OnFrame);
         }
 
-        // A press already queued when the overlay opened belongs to what was
-        // clicked before it (a terminal double-click); it must not close it.
-        // Win32's GetTickCount, not Environment.TickCount: MSG.time is the
-        // former, and .NET 11's TickCount leaves suspended time out (measured
-        // on WSL 2026-11-28: 278 894 664 against the message's 475 286 437).
+        // A press queued before opening (a terminal double-click) must not close it. GetTickCount matches MSG.time;
+        // .NET 11's TickCount leaves out suspended time.
         _openedAt = GetTickCount();
         TraceOverlay($"opened {_kind}");
     }
 
-    /// <summary>Whether a posted message was made before this opening finished.</summary>
+    /// <summary>Whether the message predates this opening.</summary>
     private bool PressedBeforeOpen(int messageTime) =>
         messageTime != 0 && unchecked((int)((uint)messageTime - _openedAt)) < 0;
 
-    /// <summary>
-    /// Closes the overlay. A drawer slides out the way it came, over 150 ms
-    /// (at once with Windows' animations off); it is closed from the first
-    /// moment, only still visible while it slides.
-    /// </summary>
+    /// <summary>A drawer slides out over 150 ms (at once when animations are off) but counts as closed immediately.</summary>
     public void Close() => Close(slide: true, reason: "explicit");
 
-    /// <summary>The window moved, resized, minimized or lost activation: gone at once, no slide over another app.</summary>
+    /// <summary>Closes at once, so nothing slides over another app.</summary>
     private void CloseNow(string reason) => Close(slide: false, reason: reason);
 
-    /// <summary>A press or Escape closes a drawer or card with a slide when it is a drawer.</summary>
+    /// <summary>A press or Escape.</summary>
     private void Close(string reason) => Close(slide: true, reason: reason);
 
     private void Close(bool slide, string reason)
@@ -329,7 +294,7 @@ public sealed class Overlay
 
         LastCloseReason = reason;
         _open = false;
-        _content.IsHitTestVisible = false; // a drawer sliding out is still on screen: it takes no press (D34)
+        _content.IsHitTestVisible = false; // no presses while it slides out
         _hiddenWhileMinimized = false;
         _content.LayoutUpdated -= OnPopupLayout;
         _popupHandle = IntPtr.Zero;
@@ -382,7 +347,7 @@ public sealed class Overlay
         Closed?.Invoke();
     }
 
-    /// <summary>The drawer is the area's left edge and height, 300 wide; a sheet covers the area; a card keeps its size.</summary>
+    /// <summary>Without DrawerPlace a drawer is 300 wide at the left; a sheet covers the area; a card keeps its size.</summary>
     private void Place()
     {
         switch (_kind)
@@ -438,10 +403,7 @@ public sealed class Overlay
         Reposition();
     }
 
-    /// <summary>
-    /// Owned by the window once that has been shown: WPF refuses an owner that
-    /// never was (nightly 786), so the owner is set as the sheet shows.
-    /// </summary>
+    /// <summary>WPF refuses an owner never shown, so set it at showing.</summary>
     private void ShowSheet(Window sheet)
     {
         if (sheet.Owner is null && new WindowInteropHelper(_window).Handle != IntPtr.Zero)
@@ -453,8 +415,8 @@ public sealed class Overlay
     }
 
     /// <summary>
-    /// Windows shows again at a restore what it hid at the minimise (WM_SHOWWINDOW, SW_PARENTOPENING), also a sheet
-    /// that ended meanwhile. One that is closed stays closed.
+    /// A restore reshows what the minimise hid (WM_SHOWWINDOW, SW_PARENTOPENING), even a sheet closed meanwhile; block
+    /// that.
     /// </summary>
     private IntPtr StayClosedAtRestore(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -465,7 +427,7 @@ public sealed class Overlay
 
     private Point AreaTopLeft()
     {
-        // An area not on screen (its window never shown) has no screen point.
+        // A never-shown window has no screen point.
         if (PresentationSource.FromVisual(_area) is null)
         {
             return default;
@@ -477,7 +439,7 @@ public sealed class Overlay
             : physical;
     }
 
-    /// <summary>Makes the popup place itself again after the window or the area moved.</summary>
+    /// <summary>After the window or area moved.</summary>
     private void Reposition()
     {
         if (_kind == OverlayKind.Sheet)
@@ -524,10 +486,7 @@ public sealed class Overlay
 
         if (handle == _fixedUpHandle)
         {
-            // The handle did not change: the popup is above the main window
-            // already, so every layout pass does not need the Win32 calls
-            // (vetting C-5). A press may have filled _popupHandle before the
-            // first layout, so this has its own field (vetting R126-5).
+            // Already above the main window. Its own field, as a press may set _popupHandle before the first layout.
             return;
         }
 
@@ -537,14 +496,8 @@ public sealed class Overlay
     }
 
     /// <summary>
-    /// A WPF Popup is a topmost window by design, so a system dialog opened
-    /// from the overlay (Save As, Browse…) would open beneath it. The overlay
-    /// is placed just above the main window instead, in the normal z-order: a
-    /// dialog owned by the main window and activated later stays above it,
-    /// while the drawer and cards stay above the terminal and the form. Clearing
-    /// only the topmost style would put the popup behind the main window
-    /// (found on the WSL machine, 2026-11-28, when a drawer press landed on the
-    /// window underneath).
+    /// A Popup is topmost, which would hide system dialogs (Save As, Browse) under it. So place it just above the main
+    /// window, keeping dialogs above and the terminal below. Only clearing topmost would put it behind the main window.
     /// </summary>
     private static void StayAboveMain(IntPtr hwnd, IntPtr main)
     {
@@ -554,9 +507,7 @@ public sealed class Overlay
             _ = SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style & ~WsExTopmost));
         }
 
-        // Owned by the main window, like the system dialogs it opens: an owned
-        // window stays above its owner, and the dialog, activated later, above
-        // this one. Without the owner the popup falls behind the main window.
+        // Without this owner it falls behind the main window; a later dialog with the same owner stays above.
         _ = SetWindowLongPtr(hwnd, GwlpHwndParent, main);
         _ = SetWindowPos(hwnd, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
         if (OverlayTraceOn)
@@ -565,10 +516,7 @@ public sealed class Overlay
         }
     }
 
-    /// <summary>
-    /// Places a popup just above the app's other windows without moving the app
-    /// itself: another app in front stays in front of both.
-    /// </summary>
+    /// <summary>Above the app's windows without moving the app; another app in front stays there.</summary>
     internal static void PlaceAboveApp(IntPtr popup, IntPtr main)
     {
         const uint flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder;
@@ -588,15 +536,15 @@ public sealed class Overlay
         IntPtr above = GetWindow(highest, GwHwndPrev);
         if (above != popup)
         {
-            // Nothing above, or only a window that is always on top: the first place below those.
+            // Above nothing, or only topmost windows: go just below those.
             bool first = above == IntPtr.Zero || (GetWindowLongPtr(above, GwlExStyle).ToInt64() & WsExTopmost) != 0;
             _ = SetWindowPos(popup, first ? IntPtr.Zero : above, 0, 0, 0, 0, flags);
         }
     }
 
     /// <summary>
-    /// Runs <paramref name="instead"/> when Windows closes a popup's own window (Alt+F4 with the keyboard in it, or a close
-    /// sent to it). WPF's <see cref="Popup"/> takes no notice of one: its window would go, and the popup still count as open.
+    /// WPF ignores Windows closing a popup's window (Alt+F4, a sent close): it would vanish yet count as open. This
+    /// runs <paramref name="instead"/>.
     /// </summary>
     internal static void OnWindowsClose(Popup popup, Action instead)
     {
@@ -696,7 +644,7 @@ public sealed class Overlay
     private static readonly string? OverlayTracePath =
         Environment.GetEnvironmentVariable("SSH_PRESS_TRACE") is { Length: > 0 } path ? path : null;
 
-    /// <summary>Tracing is on: a hot path checks this before building its line (vetting C-5).</summary>
+    /// <summary>Checked by hot paths before building a line.</summary>
     private static bool OverlayTraceOn => OverlayTracePath is not null;
 
     private static void TraceOverlay(string what)
@@ -719,11 +667,8 @@ public sealed class Overlay
     }
 
     /// <summary>
-    /// A press on a native window of the app (the terminal, the remote desktop)
-    /// is outside the overlay too, and WPF never sees those messages; this
-    /// filter does. The window's own WPF content is handled by
-    /// <see cref="OnWindowPress"/>, which can tell a press on the drawer's own
-    /// button apart.
+    /// WPF never sees presses on native windows (terminal, RDP), so this filter does. WPF content goes to
+    /// <see cref="OnWindowPress"/>, which knows the drawer's button.
     /// </summary>
     private void OnThreadMessage(ref MSG msg, ref bool handled)
     {
@@ -748,17 +693,13 @@ public sealed class Overlay
             _popupHandle = PresentationSource.FromVisual(_content) is HwndSource source ? source.Handle : IntPtr.Zero;
         }
 
-        // Only the main window's native children (the terminal) are outside.
-        // The app's other top-level windows are its own popups: a row menu, a
-        // drop-down, its submenus. A press there belongs to the overlay; it
-        // used to close the drawer under its own menu (losing Delete's
-        // question) and the settings card under its own drop-down.
+        // Only native children (the terminal) are outside. Other top-level windows are the overlay's menus and
+        // drop-downs; closing on them lost Delete's question.
         IntPtr main = new WindowInteropHelper(_window).Handle;
         if (msg.hwnd == main && KeepOpenOn is null)
         {
-            // WPF's input provider can ignore a posted press when the real
-            // pointer is elsewhere; the thread filter still sees it, and a card
-            // closes on the press either way (the click itself still acts).
+            // WPF may ignore a posted press when the real pointer is elsewhere; this filter still sees it and closes,
+            // and the click acts.
             Close($"press in the window ({PressName(msg.message)} hwnd 0x{msg.hwnd:X})");
             return;
         }
@@ -770,15 +711,9 @@ public sealed class Overlay
     }
 
     /// <summary>
-    /// A real press anywhere on the desktop, while a drawer or card is open.
-    /// The thread filter above sees only the presses this thread's queue
-    /// gets; the remote desktop's input window (IHWindowClass) runs on the
-    /// control's own thread, so a click on the remote desktop never reached it
-    /// and left the drawer open (the user, 2026-12-10). A press on a native
-    /// child of the main window, whichever thread owns it, is outside the
-    /// overlay. The window's own WPF content stays with <see cref="OnWindowPress"/>
-    /// (it knows the drawer's button), and the app's popups are top-level
-    /// windows, not children. The press is never swallowed; it still acts.
+    /// Catches real presses the thread filter misses: the RDP input window (IHWindowClass) runs on its own thread.
+    /// Native children of the main window are outside; WPF content stays with <see cref="OnWindowPress"/>, and popups
+    /// are not children. The press still acts.
     /// </summary>
     private IntPtr OnMouseHook(int code, IntPtr wParam, IntPtr lParam)
     {

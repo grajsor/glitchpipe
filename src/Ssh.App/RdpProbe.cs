@@ -8,30 +8,24 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Ssh.App;
 
-/// <summary>How far the probe came with an RDP server.</summary>
 public enum RdpProbeAnswer
 {
-    /// <summary>Nothing came back: no connection, a closed one, or silence for ten seconds.</summary>
+    /// <summary>Nothing came back: there was no connection, it was closed, or it was silent for 10 s.</summary>
     None,
-
-    /// <summary>It answered, and has no TLS.</summary>
     NoTls,
 
     /// <summary>It answered, but its certificate could not be read.</summary>
     Unreadable,
-
-    /// <summary>Its certificate was read.</summary>
     Certificate,
 }
 
-/// <summary>What the probe saw; <paramref name="CredSsp"/>: the server chose it, for a client that offers TLS as well.</summary>
+/// <paramref name="CredSsp"/>: the server chose CredSSP, although the client offered TLS as well.
 public sealed record RdpProbeResult(RdpProbeAnswer Answer, bool CredSsp = false, RdpServerCertificate? Certificate = null);
 
 /// <summary>
-/// Reads the RDP server's certificate through the tab's local tunnel port:
-/// TPKT and an X.224 connection request asking for TLS, then the TLS handshake
-/// the negotiation response selects (PLAN.md 3.13). It never throws for a server's
-/// or the network's doing: the answer says how far it came.
+/// Reads the RDP server's certificate through the tab's local tunnel port: TPKT and an X.224 connection request asking
+/// for TLS, then the TLS handshake the reply selects (PLAN.md 3.13). It never throws for the server's or the network's
+/// fault: the answer says how far it came.
 /// </summary>
 public static class RdpProbe
 {
@@ -45,8 +39,8 @@ public static class RdpProbe
     ];
 
     /// <summary>
-    /// What the target answers, with its certificate when it presents one.
-    /// The probe's connection is closed before this returns.
+    /// The target's answer, with its certificate if it presents one. The probe's connection is closed before this
+    /// returns.
     /// </summary>
     public static async Task<RdpProbeResult> ReadAsync(int localPort, string host, CancellationToken cancel)
     {
@@ -111,8 +105,9 @@ public static class RdpProbe
                 {
                     TargetHost = host,
 
-                    // The chain is built before the callback, and is not used: without this Windows asks an
-                    // address in the certificate for the CA's, and neither the deadline nor a cancel ends that wait.
+                    // The chain is built before the callback and not used. Without this Windows fetches the CA's
+                    // certificate from an address in the certificate, and neither the deadline nor a cancel ends that
+                    // wait.
                     CertificateChainPolicy = new X509ChainPolicy
                     {
                         DisableCertificateDownloads = true,
@@ -143,8 +138,8 @@ public static class RdpProbe
     }
 
     /// <summary>
-    /// The bytes that stand for the certificate's key, and for no other: a renewed certificate is known by them. An RSA
-    /// key's own bytes are all of it; another kind's leave out the curve, which its whole record has.
+    /// The bytes that stand for the certificate's key, and no other: a renewed certificate is known by them. An RSA
+    /// key's public bytes are complete; other kinds' lack the curve, which the whole record has.
     /// </summary>
     private static byte[] WholeKey(X509Certificate2 certificate) =>
         certificate.GetKeyAlgorithm() == "1.2.840.113549.1.1.1" ? certificate.GetPublicKey() : certificate.PublicKey.ExportSubjectPublicKeyInfo();

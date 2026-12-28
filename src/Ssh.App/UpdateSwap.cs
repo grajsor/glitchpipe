@@ -10,32 +10,33 @@ namespace Ssh.App;
 /// <summary>Replaces the running exe with a verified download and restarts (PLAN.md Updates).</summary>
 public static class UpdateSwap
 {
-    /// <summary>How long a step is tried while another program, such as a virus scanner, holds one of the files.</summary>
+    /// <summary>A step is retried this long while another program, such as a virus scanner, holds a file.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     /// <summary>The first start unpacks about 180 MB, on a slow disk too; a new copy that has said nothing by then is ended.</summary>
     private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(10);
 
-    /// <summary>How long the old copy, its windows closed, waits for the new one's window, and tries to put itself back.</summary>
+    /// <summary>
+    /// After its windows are closed, how long the old copy waits for the new one's window; also how long it then tries
+    /// to put itself back.
+    /// </summary>
     private static readonly TimeSpan ShownLimit = TimeSpan.FromMinutes(2);
 
-    /// <summary>Says to the old exe, started again, why the update did not take.</summary>
+    /// <summary>Tells the old exe, started again, why the update did not take.</summary>
     private const string FailedVariable = "SSH_UPDATE_FAILED";
 
-    /// <summary>The exe whose old copy could not be put back; the next install begins with it.</summary>
+    /// <summary>The exe whose old copy could not be put back; the next install begins with that.</summary>
     private static string? _notPutBack;
 
-    /// <summary>Held until this copy ends: the old one may look for them only after they were set.</summary>
+    /// <summary>Held until this copy ends, because the old copy may look for these events only after they were set.</summary>
     private static readonly List<EventWaitHandle> Said = [];
 
     /// <summary>The new copy that <see cref="Apply"/> started, for <see cref="SeeItUp"/>.</summary>
     private static (Process Process, string Tag, string Exe)? _new;
 
     /// <summary>
-    /// Installs <paramref name="newExe"/> with <see cref="Install"/>, starts
-    /// it with <c>--after-update</c> and returns once it says that it runs
-    /// (<see cref="SayRunning"/>). When it does not start, ends before that or
-    /// stays silent, the old exe is put back.
+    /// Installs (<see cref="Install"/>), starts the new exe with <c>--after-update</c> and returns once it says it runs
+    /// (<see cref="SayRunning"/>). If it does not start, ends first or stays silent, the old exe is put back.
     /// </summary>
     public static void Apply(string tag, string currentExe, string newExe, string signatureBase64, IReadOnlyList<string> publicKeys)
     {
@@ -65,7 +66,8 @@ public static class UpdateSwap
             WorkingDirectory = Path.GetDirectoryName(exe) ?? Environment.CurrentDirectory,
         };
         start.ArgumentList.Add("--after-update");
-        // A tab's environment, not this copy's own: a value that Windows has changed since would count there as set only for the app (PLAN.md 3.15).
+        // Use a tab's environment, not this copy's own: in the new copy, a value that Windows has changed since would
+        // count as set only for the app (PLAN.md 3.15).
         if (LocalShell.TabEnvironment([]) is { } variables)
         {
             start.Environment.Clear();
@@ -83,10 +85,10 @@ public static class UpdateSwap
         return Process.Start(start);
     }
 
-    /// <summary>The new copy, as it waits for the old one to go: it runs, so the old one may close its windows.</summary>
+    /// <summary>For the new copy, as it waits for the old one to go: it says it runs, so the old one may close its windows.</summary>
     public static void SayRunning() => Say(RunningName(Environment.ProcessId));
 
-    /// <summary>The new copy, its first window drawn: the old one may end.</summary>
+    /// <summary>For the new copy, once its first window is drawn: the old one may end.</summary>
     public static void SayShown() => Say(ShownName(Environment.ProcessId));
 
     private static void Say(string name)
@@ -103,7 +105,10 @@ public static class UpdateSwap
         }
     }
 
-    /// <summary>Why the last update did not take, when this copy is the old one started again; asked once, so that no program a tab starts inherits it.</summary>
+    /// <summary>
+    /// Why the last update did not take, when this copy is the old one started again. Asked once, so that no program a
+    /// tab starts inherits it.
+    /// </summary>
     public static string? TakeFailure()
     {
         string? failed = Environment.GetEnvironmentVariable(FailedVariable);
@@ -112,9 +117,8 @@ public static class UpdateSwap
     }
 
     /// <summary>
-    /// The old copy's last step, its windows closed and its lock released: it
-    /// ends once the new copy's window is up. When that one ends first, or has
-    /// no window by then, the old exe is put back and started again.
+    /// The old copy's last step, after its windows are closed and its lock released: it ends once the new copy's window
+    /// is up. If the new copy ends first, or has no window in time, the old exe is put back and started again.
     /// </summary>
     public static void SeeItUp()
     {
@@ -146,7 +150,7 @@ public static class UpdateSwap
                 }
             }
 
-            // At a logoff Windows ended it: the new version stays.
+            // At a logoff it is Windows that ended the new copy, so the new version stays.
             if (failed is not null && GetSystemMetrics(SmShuttingDown) == 0 && PutBack(started.Exe + ".old", started.Exe, ShownLimit))
             {
                 Start(started.Exe, $"{failed} · this is the version you had")?.Dispose();
@@ -158,7 +162,7 @@ public static class UpdateSwap
             or Win32Exception
             or WaitHandleCannotBeOpenedException)
         {
-            // This copy is going either way, and has no window left to say it in.
+            // This copy is ending either way and has no window left to say it in.
         }
     }
 
@@ -215,12 +219,10 @@ public static class UpdateSwap
     }
 
     /// <summary>
-    /// Copies <paramref name="newExe"/> to <c>&lt;exe&gt;.new</c>, hashing exactly
-    /// the bytes it writes, and verifies that hash against the signature; only
-    /// then moves <paramref name="currentExe"/> to <c>&lt;exe&gt;.old</c> (replacing
-    /// an older one) and <c>&lt;exe&gt;.new</c> to its name. Until those renames
-    /// <paramref name="currentExe"/> is untouched; any failure deletes <c>.new</c>.
-    /// An old exe that an earlier try could not put back is put back first.
+    /// Copies <paramref name="newExe"/> to <c>&lt;exe&gt;.new</c>, hashing exactly the bytes written, and verifies that
+    /// hash against the signature. Only then are <paramref name="currentExe"/> renamed to <c>.old</c> (replacing an
+    /// older one) and <c>.new</c> to its name. Until then <paramref name="currentExe"/> is untouched; any failure
+    /// deletes <c>.new</c>. An old exe that an earlier try could not put back is restored first.
     /// </summary>
     internal static void Install(string currentExe, string newExe, string signatureBase64, params IReadOnlyList<string> publicKeys)
     {
@@ -236,7 +238,7 @@ public static class UpdateSwap
         try
         {
             byte[] hash;
-            // Made anew: a file already there would keep the rights that whoever put it there gave it.
+            // Create it anew: an existing file would keep the rights its creator gave it.
             File.Delete(copy);
             using (FileStream source = new(newExe, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (FileStream target = new(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -315,7 +317,7 @@ public static class UpdateSwap
         }
     }
 
-    /// <summary>Puts the old exe back after a failed step; how that went, for the card.</summary>
+    /// <summary>Puts the old exe back after a failed step and says, for the card, how that went.</summary>
     private static string AfterPutBack(string currentExe) =>
         PutBack(currentExe + ".old", currentExe) ? "the app is as it was" : RenameItBack(currentExe + ".old");
 
@@ -336,7 +338,10 @@ public static class UpdateSwap
         }
     }
 
-    /// <summary>Tries for <see cref="Patience"/>, or as long as is said, while the file is held; a file that is not there is not waited for.</summary>
+    /// <summary>
+    /// Retries while a file is held, for <see cref="Patience"/> or for <paramref name="patience"/> when given. A
+    /// missing file is not waited for.
+    /// </summary>
     private static void Patiently(Action step, TimeSpan? patience = null)
     {
         var clock = Stopwatch.StartNew();

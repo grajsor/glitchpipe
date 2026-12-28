@@ -9,11 +9,7 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The rename window's page (PLAN.md 7.1): the fields, the files with their new names,
-/// and the saved fields. It has the names worked out while something is typed; FileView
-/// renames.
-/// </summary>
+/// <summary>The rename window's page (PLAN.md 7.1). It works out the new names while the user types; FileView renames.</summary>
 public partial class RenamePage : UserControl
 {
     private const string UntilRight = "nothing is renamed until it is put right";
@@ -27,19 +23,19 @@ public partial class RenamePage : UserControl
     /// <summary>What the list shows.</summary>
     private NewNames? _names;
 
-    /// <summary>The names are being worked out for what the fields say now; null when the list shows them.</summary>
+    /// <summary>Not null while the names for what the fields say now are being worked out.</summary>
     private CancellationTokenSource? _working;
 
     /// <summary>Enter was pressed before the names were there.</summary>
     private bool _startWhenReady;
 
-    /// <summary>The page itself fills the fields, not the user.</summary>
+    /// <summary>True while the page itself, not the user, fills the fields.</summary>
     private bool _filling = true;
 
-    /// <summary>It renames, or gives names back.</summary>
+    /// <summary>True while it renames or gives names back.</summary>
     private bool _running;
 
-    /// <summary>The list says what became of the names: nothing is renamed again before something is changed.</summary>
+    /// <summary>True while the list says what became of the names: nothing is renamed again until something is changed.</summary>
     private bool _settled;
 
     /// <summary>What had the keyboard when the renaming began.</summary>
@@ -48,13 +44,13 @@ public partial class RenamePage : UserControl
     /// <summary>The saved fields as the list has them, behind its <c>none</c>.</summary>
     private SavedRenames _saved = [];
 
-    /// <summary>The field for a name stands in the place of the saved ones.</summary>
+    /// <summary>True while the field for a name stands in the place of the saved ones.</summary>
     private bool _saving;
 
     /// <param name="folder">The folder shown, for the title.</param>
     /// <param name="files">The files to rename, in the pane's order.</param>
     /// <param name="names">Every name in the folder.</param>
-    /// <param name="local">This PC's folder.</param>
+    /// <param name="local">True for a folder on this PC.</param>
     internal RenamePage(string folder, IReadOnlyList<FileEntry> files, IReadOnlyCollection<string> names, bool local)
     {
         InitializeComponent();
@@ -112,7 +108,7 @@ public partial class RenamePage : UserControl
         }
     }
 
-    /// <summary>The files as they are known now, by the names they have.</summary>
+    /// <summary>The files with the names they have now.</summary>
     internal List<FileEntry> FilesNow => [.. _rows.Select(row => row.File)];
 
     private RenameFields ReadFields() => new()
@@ -133,7 +129,7 @@ public partial class RenamePage : UserControl
 
     private bool CanRename => !_running && !_settled && _working is null && _names is { CanRename: true };
 
-    /// <summary>It starts to rename: until <see cref="End"/> the fields wait, and the button stops it.</summary>
+    /// <summary>The fields wait until <see cref="End"/>; the button stops the renaming.</summary>
     internal void Begin()
     {
         _running = true;
@@ -159,12 +155,13 @@ public partial class RenamePage : UserControl
         return _names is { CanRename: true };
     }
 
-    /// <summary>What became of the names: the list has those the files have now.</summary>
+    /// <summary>Takes what became of the names, so that the list has the names the files have now.</summary>
     internal void Take(IReadOnlyList<Renaming> all)
     {
         _settled = true;
 
-        // Read again only before the next time. An undo can start from another name than the row's (ToUndo): that one is gone too.
+        // The folder is read again only before the next time. An undo can start from another name than the row's
+        // (ToUndo), and that one is gone too.
         _folder = [.. _folder.Except(all.Select(one => one.From)).Except(all.Select(one => _rows[one.File].File.Name)), .. all.Select(one => one.Now)];
         var tried = all.ToDictionary(one => one.File);
         for (int i = 0; i < _rows.Count; i++)
@@ -173,7 +170,10 @@ public partial class RenamePage : UserControl
         }
     }
 
-    /// <summary>It is over. A line says what came of it, wrong from a place on; none: the names cannot be given, and the list says why.</summary>
+    /// <summary>
+    /// The renaming is over. <paramref name="line"/> says what came of it and is shown as wrong from character
+    /// <paramref name="good"/> on. Null: the names cannot be given, and the list says why.
+    /// </summary>
     internal void End(string? line, int good, bool canUndo)
     {
         _running = false;
@@ -215,7 +215,7 @@ public partial class RenamePage : UserControl
         return true;
     }
 
-    /// <summary>The window closes: nothing is worked out any more.</summary>
+    /// <summary>For when the window closes: no more names are worked out.</summary>
     internal void StopWorking()
     {
         _startWhenReady = false;
@@ -241,7 +241,7 @@ public partial class RenamePage : UserControl
         Changed();
     }
 
-    /// <summary>Something in the window says something else now.</summary>
+    /// <summary>For any change of what the window's fields say.</summary>
     private void Changed()
     {
         if (!_filling)
@@ -252,10 +252,10 @@ public partial class RenamePage : UserControl
         }
     }
 
-    /// <summary>What was begun last: the next one starts when it has ended.</summary>
+    /// <summary>The work begun last; the next one starts when it has ended.</summary>
     private Task _begun = Task.CompletedTask;
 
-    /// <summary>In the background, as there may be thousands; what was begun for an older text comes to nothing.</summary>
+    /// <summary>Runs in the background, as there may be thousands of files. What was begun for an older text comes to nothing.</summary>
     private async Task WorkOutAsync()
     {
         _ = _working?.CancelAsync();
@@ -267,8 +267,8 @@ public partial class RenamePage : UserControl
         NewNames names;
         Task before = _begun;
 
-        // One at a time: a slow expression can only be stopped between two names, and each letter typed would keep one
-        // more core busy. Without the token here, or one that never starts would let the next one pass the one that runs.
+        // One at a time: a slow expression can only be stopped between names, so each letter would busy one more core.
+        // No token to Task.Run: a task that never starts would let the next pass the running one.
         Task<NewNames> begun = Task.Run(async () =>
         {
             await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -354,7 +354,7 @@ public partial class RenamePage : UserControl
         ShowLine(line, 0, 0);
     }
 
-    /// <summary>The part that is wrong in its colour by an effect and not by Runs: made of those the Text is empty, and the announcement reads that.</summary>
+    /// <summary>Colour by effect: Runs would leave Text empty, which the announcement reads.</summary>
     private void ShowLine(string line, int from, int count)
     {
         CountText.Text = line;
@@ -364,14 +364,14 @@ public partial class RenamePage : UserControl
 
     private static string Number(int number) => number.ToString("N0", CultureInfo.InvariantCulture);
 
-    /// <summary>Not for every key, only when something came of a press; also when it is what was said last.</summary>
+    /// <summary>Called when a press had a result, not for every key. The line is said even if it was said last.</summary>
     private void AnnounceLine()
     {
         Live.Announce(CountText, routine: true);
         Live.Announce(CountText);
     }
 
-    /// <summary>Only once the names are worked out: it would go off and on with every letter typed.</summary>
+    /// <summary>Set only once the names are worked out, or the button would go off and on with every letter typed.</summary>
     private void ShowButton() => RenameButton.IsEnabled = _running || CanRename;
 
     private void Start()
@@ -397,7 +397,7 @@ public partial class RenamePage : UserControl
         }
     }
 
-    /// <summary>Puts a code where the caret was; the numbers of a part are selected, to type others over them.</summary>
+    /// <summary>Puts a code where the caret was. The numbers of a part are selected, to type others over them.</summary>
     private static void PutCode(TextBox field, RoutedEventArgs e)
     {
         if (e.OriginalSource is not Button { Tag: string code })
@@ -420,7 +420,7 @@ public partial class RenamePage : UserControl
         }
     }
 
-    /// <summary>The list of the saved ones, on the one of this name; the fields stay as they are.</summary>
+    /// <summary>Fills the list of saved ones and selects the one with this name; the fields stay as they are.</summary>
     private void ShowSaved(string name)
     {
         bool filling = _filling;
@@ -479,7 +479,10 @@ public partial class RenamePage : UserControl
         ShowSaveProblem(said);
     }
 
-    /// <summary>Into settings.json, on top of what another window saved meanwhile. What there is to say comes back.</summary>
+    /// <summary>
+    /// Writes into settings.json, on top of what another window saved meanwhile. <paramref name="said"/> gets what
+    /// there is to say.
+    /// </summary>
     private static bool Write(Func<SavedRenames, SavedRenames> change, out string said)
     {
         try
@@ -507,7 +510,7 @@ public partial class RenamePage : UserControl
     {
         if (e.Key == Key.Enter && e.IsRepeat)
         {
-            // Held on a button it would rename and stop in turn, or save and rename.
+            // Held on a button, Enter would rename and stop in turn, or save and rename.
             e.Handled = true;
         }
     }
@@ -590,7 +593,8 @@ public partial class RenamePage : UserControl
 
     private void SaveField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        // Its own menu, for a paste, another program, or the button that saves: the name is still wanted.
+        // The name is still wanted when the focus goes to the field's own menu (for a paste), to another program or to
+        // the button that saves.
         if (_saving && e.NewFocus is not (null or MenuBase or MenuItem) && !ReferenceEquals(e.NewFocus, SaveButton))
         {
             EndSaving();
@@ -613,7 +617,7 @@ public partial class RenamePage : UserControl
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
-    /// <summary>A file: its name now, in the pane's own words, and the one it gets.</summary>
+    /// <summary>A file with its name now, in the pane's own words, and the name it gets.</summary>
     internal sealed class RenameRow(FileEntry file, bool local, Brush accent) : INotifyPropertyChanged
     {
         private FilePane.FileRow _row = new(file, up: false, local, DateTime.Now);
@@ -634,10 +638,10 @@ public partial class RenamePage : UserControl
 
         public string SizeText => _row.SizeText;
 
-        /// <summary>The whole time, as the codes read it.</summary>
+        /// <summary>The full time, as the codes read it.</summary>
         public string? ChangedText => _row.ChangedFull;
 
-        /// <summary>The new names have the accent colour here, so a folder's has none of its own.</summary>
+        /// <summary>Always false: the accent colour marks the new names here, so a folder's name gets no colour of its own.</summary>
         public bool IsFolder { get; }
 
         public bool Faint => _new is { Stays: true };
@@ -649,7 +653,7 @@ public partial class RenamePage : UserControl
         public TextEffectCollection NewParts =>
             [.. _parts.Select(part => new TextEffect(null, accent, null, part.From, part.Count))];
 
-        /// <summary>The new name; null: none can be worked out.</summary>
+        /// <summary>Null when no new name can be worked out.</summary>
         public void Show(NewName? name)
         {
             _new = name;
@@ -658,7 +662,8 @@ public partial class RenamePage : UserControl
             Problem = FileWords.Visible(name?.Problem ?? string.Empty);
             if (name is not null)
             {
-                // Each part made visible by itself: a line break in a name is four characters then.
+                // Each part is made visible by itself, so the positions stay right: a line break in a name is then four
+                // characters.
                 var shown = new System.Text.StringBuilder();
                 int at = 0;
                 foreach ((int from, int count) in name.New)

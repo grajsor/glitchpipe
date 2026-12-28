@@ -5,7 +5,6 @@ using System.Text.RegularExpressions;
 
 namespace Ssh.App;
 
-/// <summary>What the rename window does with the letters of a new name (PLAN.md 7.1).</summary>
 public enum RenameLetters
 {
     Unchanged,
@@ -16,8 +15,8 @@ public enum RenameLetters
 }
 
 /// <summary>
-/// What the rename window's fields say (PLAN.md 7.1), at first as they are here. The
-/// numbers are the text typed, so that what is saved comes back as it was.
+/// The rename window's fields and defaults (PLAN.md 7.1). Numbers are kept as typed, so what is saved comes back
+/// unchanged.
 /// </summary>
 public sealed record RenameFields
 {
@@ -46,7 +45,6 @@ public sealed record RenameFields
     public RenameLetters Letters { get; init; }
 }
 
-/// <summary>The part of the rename window a problem belongs to.</summary>
 internal enum RenamePart
 {
     Name,
@@ -55,22 +53,22 @@ internal enum RenamePart
     Search,
 }
 
-/// <summary>Why no name can be worked out; the detail is the regular expression's own reason.</summary>
+/// <summary><c>Detail</c> is the reason the regular expression gives.</summary>
 internal sealed record RenameProblem(RenamePart Part, string Text, string Detail = "");
 
-/// <summary>One file's new name, which parts of it are new, and why it cannot be used; empty when it can.</summary>
+/// <summary><c>New</c> marks the changed parts. <c>Problem</c> is empty if the name can be used.</summary>
 internal sealed record NewName(string Text, IReadOnlyList<(int From, int Count)> New, bool Stays, string Problem);
 
 /// <summary>
-/// Works out the new names of the rename window (PLAN.md 7.1): the codes, search and
-/// replace, the letters, and then whether the folder can take them. It renames nothing.
+/// Works out the new names (codes, search and replace, letter case) and checks that the folder can take them. It
+/// renames nothing (PLAN.md 7.1).
 /// </summary>
 internal sealed class NewNames
 {
-    /// <summary>What a name that is taken says; the window counts these apart.</summary>
+    /// <summary>The window counts these separately.</summary>
     public const string Taken = "is there already";
 
-    /// <summary>For all the names together: an expression can take longer than anyone waits.</summary>
+    /// <summary>For all the names together, because a regular expression can run very long.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
 
     private const int MostDigits = 10;
@@ -84,7 +82,7 @@ internal sealed class NewNames
         AllWrongAreTaken = names.All(name => name.Problem is "" or Taken);
     }
 
-    /// <summary>In the order of the files; none when there is a <see cref="Problem"/>.</summary>
+    /// <summary>In the files' order; empty if there is a <see cref="Problem"/>.</summary>
     public IReadOnlyList<NewName> Names { get; }
 
     public RenameProblem? Problem { get; }
@@ -97,14 +95,13 @@ internal sealed class NewNames
 
     public bool AllWrongAreTaken { get; }
 
-    /// <summary>There is something to rename and nothing against it.</summary>
     public bool CanRename => Problem is null && Wrong == 0 && Changing > 0;
 
-    /// <param name="files">The files to rename, in the pane's order.</param>
+    /// <param name="files">In pane order.</param>
     /// <param name="folder">Every name in the folder.</param>
-    /// <param name="fields">What the window says.</param>
-    /// <param name="local">This PC's folder: its names ignore case, and Windows must hold them.</param>
-    /// <param name="stop">Something else was typed meanwhile.</param>
+    /// <param name="fields">The window's input.</param>
+    /// <param name="local">This PC: names ignore case and must be valid in Windows.</param>
+    /// <param name="stop">Newer input arrived.</param>
     public static NewNames WorkOut(
         IReadOnlyList<FileEntry> files,
         IReadOnlyCollection<string> folder,
@@ -155,7 +152,7 @@ internal sealed class NewNames
         }
         catch (ArgumentException ex) when (searcher is not null)
         {
-            // The $ of what takes its place, which is only read at the first find.
+            // A bad $ in the replacement is only found at the first match.
             return new NewNames([], new RenameProblem(RenamePart.Search, "cannot replace with that", ex.Message));
         }
 
@@ -163,8 +160,8 @@ internal sealed class NewNames
     }
 
     /// <summary>
-    /// Where a code goes that is put in at this place: behind the code the place is in,
-    /// such as one whose numbers are still selected.
+    /// Gives the place to insert a code without splitting one: behind the code that <paramref name="at"/> is in, such
+    /// as one with selected numbers.
     /// </summary>
     public static int PlaceForCode(string text, int at)
     {
@@ -240,7 +237,7 @@ internal sealed class NewNames
         return made;
     }
 
-    /// <summary>The characters from one to another as a reader counts them: one with an accent of its own, or an emoji, is never cut.</summary>
+    /// <summary>Counts characters as a reader does, so an accented letter or an emoji is never cut.</summary>
     private static string Characters(string text, int from, int to)
     {
         if (from == 1 && to == int.MaxValue)
@@ -254,7 +251,7 @@ internal sealed class NewNames
             : text[starts[from - 1]..(to >= starts.Length ? text.Length : starts[to])];
     }
 
-    /// <summary>Empty for a file whose server gives it no time: no date is made up.</summary>
+    /// <summary>Empty if the server gives the file no time, because no date is made up.</summary>
     private static string DateText(DateTime? changed, string code)
     {
         if (changed is not { } time)
@@ -283,7 +280,7 @@ internal sealed class NewNames
         return text.ToString();
     }
 
-    /// <summary>The dot before the ending: the last one, unless it is the first character or nothing follows it; -1 for none, as for a folder.</summary>
+    /// <summary>Gives the last dot, unless it is the first character or the last. It is -1 if there is none, or for a folder.</summary>
     private static int EndingDot(string name, bool isFolder)
     {
         int dot = name.LastIndexOf('.');
@@ -299,7 +296,7 @@ internal sealed class NewNames
         bool any = false;
         for (int i = 0; i < text.Length;)
         {
-            // Half a character, which a name can hold, stays as it is.
+            // A half character, which a name can hold, stays as it is.
             if (!Rune.TryGetRuneAt(text, i, out Rune rune))
             {
                 changed.Add(text.AsSpan(i, 1), made.IsNew(i));
@@ -307,7 +304,7 @@ internal sealed class NewNames
                 continue;
             }
 
-            // The s of "don't" and the t of "1st" start no word, nor does what follows an accent.
+            // The s in "don't" and the t in "1st" start no word, and nor does a letter after an accent.
             bool letter = Rune.IsLetterOrDigit(rune) || rune.Value is '\'' or '\u2019' ||
                 Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark;
             bool starts = !inWord && Rune.IsLetterOrDigit(rune) && (ending < 0 || i < ending);
@@ -328,7 +325,7 @@ internal sealed class NewNames
         return changed;
     }
 
-    /// <summary>What is wrong with each name, if anything: the side, the file itself, the other new names, then the folder.</summary>
+    /// <summary>Checks the rules of the side, the file itself, the other new names and then the folder.</summary>
     private static NewName[] Check(IReadOnlyList<FileEntry> files, List<Draft> texts, IReadOnlyCollection<string> folder, bool local)
     {
         StringComparer sameName = local ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -368,7 +365,10 @@ internal sealed class NewNames
         return names;
     }
 
-    /// <summary>An expression's <c>.</c> can cut an emoji in two, and a server would get another name than the one shown.</summary>
+    /// <summary>
+    /// A regular expression's <c>.</c> can cut an emoji in two, and the server would then get another name than the one
+    /// shown.
+    /// </summary>
     private static bool HasHalf(string name)
     {
         for (int i = 0; i < name.Length; i++)
@@ -450,7 +450,7 @@ internal sealed class NewNames
         }
     }
 
-    /// <summary>Behind the <c>]</c> of the code that starts here; the end of the text when it has none.</summary>
+    /// <summary>Gives the place behind the code's <c>]</c>, or the end of the text if it has none.</summary>
     private static int CodeEnd(string text, int at)
     {
         ReadOnlySpan<char> rest = text.AsSpan(at);
@@ -463,7 +463,7 @@ internal sealed class NewNames
         return close < 0 ? text.Length : close + 1;
     }
 
-    /// <summary>What stands between the brackets; null when it is no code.</summary>
+    /// <summary>Returns null if the text between the brackets is not a code.</summary>
     private static Part? ReadCode(string code)
     {
         if (code == "C")
@@ -509,10 +509,9 @@ internal sealed class NewNames
         Date,
     }
 
-    /// <summary>A piece of <c>new name</c> or <c>ending</c>: a code, or the text between two.</summary>
+    /// <summary>A piece of the new name or ending: a code, or the text between two codes.</summary>
     private sealed record Part(PartKind Kind, string Text, int From = 1, int To = int.MaxValue);
 
-    /// <summary>What the codes read of one file.</summary>
     private sealed class Source
     {
         public Source(FileEntry file, string number)
@@ -536,7 +535,7 @@ internal sealed class NewNames
         public DateTime? Changed { get; }
     }
 
-    /// <summary>A name on its way, which knows of each character whether the old name had it.</summary>
+    /// <summary>It remembers for each character whether it is new.</summary>
     private sealed class Draft
     {
         private readonly StringBuilder _text = new();
@@ -586,7 +585,7 @@ internal sealed class NewNames
         }
     }
 
-    /// <summary>Search and replace, for all the names with one patience.</summary>
+    /// <summary>One time limit covers all the names.</summary>
     private sealed class Searcher
     {
         private readonly RenameFields _fields;
@@ -660,7 +659,7 @@ internal sealed class NewNames
             CheckPatience();
         }
 
-        /// <summary>The expression's own limit is for one match only.</summary>
+        /// <summary>The expression's own time limit covers only one match.</summary>
         private void CheckPatience()
         {
             if (_spent.Elapsed > _patience)

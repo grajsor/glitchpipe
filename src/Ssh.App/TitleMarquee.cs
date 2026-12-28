@@ -1,11 +1,6 @@
 namespace Ssh.App;
 
-/// <summary>
-/// Where a truncated tab title is in its hover scroll (PLAN.md 7): out
-/// at <see cref="Speed"/>, a pause at the end, back, a pause at the start, and
-/// around again. <see cref="OffsetAt"/> starts counting after
-/// <see cref="Delay"/>, which the caller waits for on hover.
-/// </summary>
+/// <summary>The hover scroll (PLAN.md 7): out, pause, back, pause, repeat. The caller waits <see cref="Delay"/> first.</summary>
 public static class TitleMarquee
 {
     /// <summary>The leftward speed, in DIP per second.</summary>
@@ -17,11 +12,7 @@ public static class TitleMarquee
     /// <summary>How long the pointer rests on the pill before the title moves.</summary>
     public static readonly TimeSpan Delay = TimeSpan.FromSeconds(0.7);
 
-    /// <summary>
-    /// The leftward shift in DIP for a title that overflows its box by
-    /// <paramref name="overflow"/>, <paramref name="sinceStart"/> after the
-    /// delay ended. A title that fits stays at 0.
-    /// </summary>
+    /// <summary>The leftward shift in DIP; 0 for a title that fits.</summary>
     public static double OffsetAt(TimeSpan sinceStart, double overflow)
     {
         if (overflow <= 0 || sinceStart <= TimeSpan.Zero)

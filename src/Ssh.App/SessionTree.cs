@@ -3,13 +3,13 @@ namespace Ssh.App;
 /// <summary>What a dragged session is over when it is let go.</summary>
 public enum DropArea
 {
-    /// <summary>Outside the drawer's tree: the footer, the terminal, another window.</summary>
+    /// <summary>Footer, terminal or another window.</summary>
     Outside,
 
-    /// <summary>The tree: a row, or the empty space below the rows.</summary>
+    /// <summary>A row, or the space below the rows.</summary>
     Tree,
 
-    /// <summary>The "no folder" bar shown during a drag.</summary>
+    /// <summary>Shown only during a drag.</summary>
     NoFolderBar,
 }
 
@@ -20,9 +20,8 @@ public enum SessionTreeRowKind
 }
 
 /// <summary>
-/// One row of the drawer's tree. A folder row carries its name, the sessions
-/// shown under it and whether they show; a session row its session and folder
-/// (<c>""</c> for no folder).
+/// One tree row. A folder row has its name, its shown session count and whether they show; a session row has its
+/// session and folder (<c>""</c> none).
 /// </summary>
 public sealed record SessionTreeRow(
     SessionTreeRowKind Kind,
@@ -39,8 +38,8 @@ public sealed record SessionTreeRow(
     public string RowName => Session?.Name ?? Folder;
 
     /// <summary>
-    /// The row's tooltip: its whole name, which may be cut on the row, and under a session's its target, without
-    /// a user where one is asked for.
+    /// The tooltip: the whole name, which the row may cut, and for a session its target below, without a user where one
+    /// is asked for.
     /// </summary>
     public string Tip
     {
@@ -57,7 +56,10 @@ public sealed record SessionTreeRow(
         }
     }
 
-    /// <summary>What a screen reader says after the name: <c>folder, 5 sessions, closed</c> or <c>in work, favourite, connects at startup</c>.</summary>
+    /// <summary>
+    /// Read by a screen reader after the name: <c>folder, 5 sessions, closed</c> or <c>in work, favourite, connects at
+    /// startup</c>.
+    /// </summary>
     public string Help => Session is null
         ? $"folder, {(Count == 1 ? "1 session" : $"{Count} sessions")}, {(Expanded ? "open" : "closed")}"
         : string.Join(", ", new[]
@@ -81,11 +83,9 @@ public enum DropKind
 }
 
 /// <summary>
-/// Where a dragged row goes. <c>Into</c>: the bottom of <c>Folder</c> ("" = no
-/// folder); <c>Index</c> and <c>Line</c> are -1. <c>Between</c>: <c>Index</c>
-/// is the place without the moving row (what MoveTo and MoveFolder take);
-/// <c>Line</c> is the row the line is drawn above, <c>rows.Count</c> = below
-/// the last row. <c>None</c>: nothing.
+/// Where a dragged row goes. <c>Into</c>: the bottom of <c>Folder</c> ("" = no folder), with <c>Index</c> and
+/// <c>Line</c> -1. <c>Between</c>: <c>Index</c> is the place counted without the moving row (what MoveTo and MoveFolder
+/// take), and the line is drawn above row <c>Line</c> (<c>rows.Count</c> = below the last). <c>None</c>: nowhere.
 /// </summary>
 public readonly record struct DropSpot(DropKind Kind, string Folder, int Index, int Line)
 {
@@ -93,10 +93,8 @@ public readonly record struct DropSpot(DropKind Kind, string Folder, int Index, 
 }
 
 /// <summary>
-/// The drawer's rows from the saved sessions, the folders, the filter and the
-/// collapsed folders. Sessions without a folder come first, then folders by
-/// name; a filter shows only matching sessions, and the one whose whole address
-/// it is, under always-open folders and hides empty ones.
+/// The rows: sessions without a folder, then the folders in their order. A filter shows matches and the session whose
+/// whole address is typed, with folders open and empty ones hidden.
 /// </summary>
 public static class SessionTree
 {
@@ -149,9 +147,8 @@ public static class SessionTree
     }
 
     /// <summary>
-    /// The same rows with each session marked as the first or last of its
-    /// card: the run of session rows between two folder headers, or before
-    /// the first. Look only; Build's rows are left as they are.
+    /// Marks each session as first or last of its card (a run of session rows between folder headers), for looks only.
+    /// Build's rows are not changed.
     /// </summary>
     public static IReadOnlyList<SessionTreeRow> WithCards(IReadOnlyList<SessionTreeRow> rows)
     {
@@ -175,11 +172,8 @@ public static class SessionTree
     }
 
     /// <summary>
-    /// Where a dragged session from <paramref name="from"/> goes when let go:
-    /// on the "no folder" bar, out of its folder; on a row of the tree, that
-    /// row's folder; anywhere else, including the
-    /// empty space below the rows, it stays where it was, so a slip never
-    /// moves a session.
+    /// Where a session from <paramref name="from"/> goes: the "no folder" bar takes it out, a row puts it in that row's
+    /// folder. Elsewhere, below the rows too, it stays, so a slip moves nothing.
     /// </summary>
     public static string DropTarget(IReadOnlyList<SessionTreeRow> rows, int index, DropArea area, string from)
     {
@@ -193,10 +187,9 @@ public static class SessionTree
     }
 
     /// <summary>
-    /// What a dragged session means at a row: into another folder's header, or
-    /// between the rows of the folder under the pointer. <paramref name="index"/>
-    /// is the row under the pointer (-1 none), <paramref name="fraction"/> how
-    /// far down it the pointer is. A drop that changes nothing is None.
+    /// A dragged session over a row: into a folder header, or between rows of the folder there.
+    /// <paramref name="index"/> is the row (-1 none), <paramref name="fraction"/> how far down it the pointer is. No
+    /// change is None.
     /// </summary>
     public static DropSpot SessionDrop(
         IReadOnlyList<SessionTreeRow> rows, int index, double fraction, DropArea area, SavedSession moving)
@@ -268,10 +261,8 @@ public static class SessionTree
     }
 
     /// <summary>
-    /// What a dragged folder means at a row: before or after the folder under
-    /// the pointer, by which half of that folder's shown rows it is on. A
-    /// session without a folder means before the first folder. A drop that
-    /// changes nothing is None.
+    /// A dragged folder over a row: before or after that folder, by which half of its shown rows has the pointer. A
+    /// session without a folder means before the first folder. No change is None.
     /// </summary>
     public static DropSpot FolderDrop(
         IReadOnlyList<SessionTreeRow> rows, int index, double fraction, DropArea area, string moving)
@@ -369,8 +360,8 @@ public static class SessionTree
         filter is null || SavedSession.MatchesFilter(session, filter);
 
     /// <summary>
-    /// The declared folders in their own order, then any a session names but
-    /// the list lacks (first spelling kept), so a session is never hidden.
+    /// The declared folders in their own order, then any a session names that the list lacks (first spelling kept), so
+    /// no session is hidden.
     /// </summary>
     private static List<string> KnownFolders(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders)
     {

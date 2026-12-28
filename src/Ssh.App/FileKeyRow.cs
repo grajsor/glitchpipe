@@ -4,10 +4,9 @@ using System.Windows.Controls;
 namespace Ssh.App;
 
 /// <summary>
-/// The file tab's key row (SCREENS.md 7.13): its buttons fill the row's width and
-/// follow it. They are equally wide while every text fits that; else each has its
-/// own width and an equal share of what is left. When not even their own widths
-/// fit, they go on as few rows as they need, spread evenly.
+/// The file tab's key row (SCREENS.md 7.13). Its buttons fill the width, equally wide if every text fits that; else
+/// each has its own width and an equal share of the rest. If even those do not fit, they wrap to as few rows as needed,
+/// spread evenly.
 /// </summary>
 public sealed class FileKeyRow : Panel
 {
@@ -57,7 +56,7 @@ public sealed class FileKeyRow : Panel
 
     private static double OwnWidth(UIElement[] row) => row.Sum(button => button.DesiredSize.Width) + (Gap * (row.Length - 1));
 
-    /// <summary>The fewest rows that hold the buttons at their own widths, about as many in each; else one button a row.</summary>
+    /// <summary>The fewest rows that hold the buttons at their own widths, evenly filled; else one button a row.</summary>
     private IEnumerable<UIElement[]> Rows(double width)
     {
         UIElement[] buttons = [.. InternalChildren.Cast<UIElement>().Where(button => button.Visibility != Visibility.Collapsed)];

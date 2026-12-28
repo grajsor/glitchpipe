@@ -5,7 +5,7 @@ namespace Ssh.App;
 /// <summary>What the command line does with a key (PLAN.md 7.1).</summary>
 public enum ConsoleAction
 {
-    /// <summary>Not the command line's: typed text, or the window's shortcut.</summary>
+    /// <summary>Typed text, or the window's shortcut.</summary>
     None,
     Complete,
     Enter,
@@ -19,7 +19,7 @@ public enum ConsoleAction
 /// <summary>The command line's keys, in one table that a test can read.</summary>
 public static class ConsoleKeys
 {
-    /// <summary>The file commands the command line hands to the panes.</summary>
+    /// <summary>The command line hands these to the panes.</summary>
     private static readonly KeyCommand[] PaneCommands =
     [
         KeyCommand.FileRename,
@@ -47,10 +47,9 @@ public static class ConsoleKeys
     ];
 
     /// <summary>
-    /// The action for a key, with the file command for <see cref="ConsoleAction.PaneKey"/>.
-    /// Paste and the moves between panes and line come first, as the Keyboard
-    /// page has them (PLAN.md 5); then the line's own fixed keys (Tab
-    /// completes, Enter, the edit keys); then the file commands.
+    /// The action for a key, with the file command for <see cref="ConsoleAction.PaneKey"/>. Order matters: Paste and
+    /// the moves between panes and line first, as the Keyboard page has them (PLAN.md 5), then the line's own fixed
+    /// keys, then the file commands.
     /// </summary>
     public static (ConsoleAction Action, KeyCommand? Command) For(int virtualKey, ModifierKeys modifiers, KeyMap keys)
     {

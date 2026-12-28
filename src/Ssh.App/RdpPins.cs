@@ -6,24 +6,22 @@ using System.Text.RegularExpressions;
 namespace Ssh.App;
 
 /// <summary>
-/// An RDP server's certificate as the pin file keeps it: the certificate's own
-/// SHA-256 and the SHA-256 of its public key, both with their prefixes, and
-/// whether the server that presented it chose CredSSP.
+/// An RDP certificate as the pin file keeps it: SHA-256 of the certificate and of its public key, both with their
+/// prefixes, and whether the server chose CredSSP.
 /// </summary>
 public sealed record RdpServerCertificate(string Fingerprint, string KeyFingerprint, bool CredSsp = false);
 
 /// <summary>
-/// The RDP certificates the app trusts, one line per target and jump host in
-/// <c>rdp_known_hosts</c> (PLAN.md 3.13). A line that does not parse is kept and
-/// never matches. Writes hold the same per-file lock as <see cref="KnownHosts"/>
-/// and re-read the file under it, so two windows cannot lose each other's pins.
+/// Trusted RDP certificates in <c>rdp_known_hosts</c>, one line per target and jump host (PLAN.md 3.13). An unparsable
+/// line is kept and never matches. Writes take the same per-file lock as <see cref="KnownHosts"/> and re-read under it,
+/// so two windows cannot lose each other's pins.
 /// </summary>
 public sealed class RdpPins(string path)
 {
-    /// <summary>The app's own one follows the settings when they move: a question about a certificate may be open then.</summary>
+    /// <summary>The app's own file follows the settings when they move: a certificate question may be open then.</summary>
     private readonly AppFile _file = path == DefaultPath ? AppFile.RdpPins : AppFile.RdpPins.At(path);
 
-    /// <summary>Ends the key of a server that chose CredSSP: a version that does not know it takes it for a part of the key.</summary>
+    /// <summary>Ends the key of a CredSSP server; a version that does not know it reads it as part of the key.</summary>
     private const string CredSspMark = ",CredSSP";
 
     private static readonly Regex Entry = new(
@@ -37,10 +35,10 @@ public sealed class RdpPins(string path)
     public static string DefaultPath => AppFile.RdpPins.FilePath;
 
     /// <summary>
-    /// The pin for this target seen through this jump host, or null; throws when
-    /// the file exists but cannot be read (D4: an unreadable file is never a first connection).
+    /// The pin for this target through this jump host, or null. Throws when the file exists but cannot be read: an
+    /// unreadable file is never a first connection.
     /// </summary>
-    /// <param name="wait">How long one that another program has open is waited for; null is a second.</param>
+    /// <param name="wait">How long to wait for a file another program has open; null is a second.</param>
     public RdpServerCertificate? Find(string host, int port, string jumpHost, int jumpPort, TimeSpan? wait = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
@@ -101,7 +99,7 @@ public sealed class RdpPins(string path)
         }
     }
 
-    /// <summary>This target's pin through this jump host goes, every line of it; all others stay byte for byte.</summary>
+    /// <summary>Removes every line of this target's pin through this jump host; all others stay byte for byte.</summary>
     public void Remove(string host, int port, string jumpHost, int jumpPort)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
@@ -117,7 +115,7 @@ public sealed class RdpPins(string path)
         }
     }
 
-    /// <summary>The file's text, null when there is none; one that is there but cannot be read throws.</summary>
+    /// <summary>Null when there is no file; a file that is there but cannot be read throws.</summary>
     private string? Text(TimeSpan? wait = null, Encoding? exact = null)
     {
         if (_file.Read(wait, exact).Text is { } text)
@@ -138,8 +136,8 @@ public sealed class RdpPins(string path)
     }
 
     /// <summary>
-    /// A line of the file read as Latin-1, which keeps every byte, as the
-    /// UTF-8 it is, without its line end and the mark a file may start with.
+    /// A line read as Latin-1 (which keeps every byte), decoded as the UTF-8 it is, without its line end or the file's
+    /// byte-order mark.
     /// </summary>
     private static string Decoded(string raw) =>
         Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(raw)).TrimStart('\uFEFF').TrimEnd('\r');

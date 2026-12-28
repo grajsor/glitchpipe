@@ -11,10 +11,13 @@ public interface IAppTab : INotifyPropertyChanged
 
     string TabTitle { get; }
 
-    /// <summary>What the pill shows: <see cref="TabTitle"/>, and after it the shell's title where Settings ask for it. Questions and status lines never use it: a server wrote part of it.</summary>
+    /// <summary>
+    /// What the pill shows: <see cref="TabTitle"/>, plus the shell's title if Settings ask for it. Never use it in
+    /// questions or status lines: a server wrote part of it.
+    /// </summary>
     string PillTitle { get; }
 
-    /// <summary>The pill's tooltip, while it shows a shell's title: the name, the address and the whole title; else null.</summary>
+    /// <summary>The pill's tooltip while it shows a shell's title: name, address and whole title. Else null.</summary>
     string? PillTip { get; }
 
     string TabAutomationName { get; }
@@ -38,16 +41,13 @@ public interface IAppTab : INotifyPropertyChanged
 
     bool ShowsQuestionMark { get; }
 
-    /// <summary>The tab asks (a question waits for it): the pill shows a Warn "!" instead of a badge (PLAN.md 7).</summary>
+    /// <summary>A question waits for this tab: the pill shows a Warn "!" instead of a badge (PLAN.md 7).</summary>
     bool ShowsAsksMark { get; }
 
     /// <summary>An edit's save failed and waits for the user: a Bad "!" in the same place (PLAN.md 7.1).</summary>
     bool ShowsFailedMark { get; }
 
-    /// <summary>
-    /// The status marks the pill binds. Each tab must expose them publicly:
-    /// WPF shows a mark whose property the tab lacks.
-    /// </summary>
+    /// <summary>The pill binds these marks. Every tab must have them all, public: WPF shows a mark whose property is missing.</summary>
     bool ShowsBellMark { get; }
 
     bool ShowsActivityMarkNow { get; }
@@ -79,7 +79,7 @@ public interface IAppTab : INotifyPropertyChanged
     /// <summary>The tab moved to another window (PLAN.md 7.2): re-point what it cached about its window.</summary>
     void MovedTo(Window window);
 
-    /// <summary>Settings were saved: <paramref name="before"/> is what was in force, <paramref name="after"/> what is now.</summary>
+    /// <summary>Settings were saved: <paramref name="before"/> holds the old ones, <paramref name="after"/> the new ones.</summary>
     void SettingsChanged(AppSettings before, AppSettings after);
 
     void DisposeSession();

@@ -6,8 +6,8 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// What a SecureCRT session's key depends on outside its own file: the global
-/// key (<c>SSH2.ini</c>), how <c>${VDS_…}</c> paths expand, and which files exist.
+/// What a SecureCRT session's key depends on outside its file: the global key (<c>SSH2.ini</c>), how <c>${VDS_…}</c>
+/// paths expand, and which files exist.
 /// </summary>
 public sealed record SecureCrtContext(
     string GlobalIdentity,
@@ -16,10 +16,9 @@ public sealed record SecureCrtContext(
     bool HasDefaultKeys);
 
 /// <summary>
-/// SecureCRT's sessions (PLAN.md 4.3): <c>Config\Sessions\**\*.ini</c>, the
-/// folder the session's directory. Only read; its stored passwords are not
-/// imported. <see cref="Parse(string, string, SecureCrtContext)"/> maps one
-/// file (SSH2 or RDP), <see cref="SettleNames"/> what lies between them.
+/// SecureCRT's sessions (PLAN.md 4.3): <c>Config\Sessions\**\*.ini</c>, the directory being the folder. Read only;
+/// stored passwords are not imported. <see cref="Parse(string, string, SecureCrtContext)"/> maps one file (SSH2 or
+/// RDP), <see cref="SettleNames"/> what lies between files.
 /// </summary>
 public static class SecureCrtImport
 {
@@ -81,8 +80,8 @@ public static class SecureCrtImport
     }
 
     /// <summary>
-    /// Every file under a folder of sessions, in the order of the paths, to <paramref name="take"/>: its path in the
-    /// folder and its text, or why it could not be read. True when a file or a folder was passed over or not read.
+    /// Gives <paramref name="take"/> every file, in path order: relative path and text, or why it could not be read.
+    /// True when a file or folder was skipped or unread.
     /// </summary>
     internal static bool ReadFiles(
         string sessions,
@@ -99,7 +98,7 @@ public static class SecureCrtImport
             AttributesToSkip = FileAttributes.ReparsePoint,
         };
 
-        // The enumeration passes over a folder it cannot list without a word.
+        // The enumeration silently skips a folder it cannot list.
         bool skipped = Directory.EnumerateDirectories(sessions, "*", options).Prepend(sessions).Any(CannotList);
         foreach (string file in Directory.EnumerateFiles(sessions, pattern, options)
                      .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
@@ -135,11 +134,9 @@ public static class SecureCrtImport
     }
 
     /// <summary>
-    /// SecureCRT's names are unique in their folder only, the app's
-    /// everywhere: a repeated one gets its number here, where the paths still
-    /// say which session a jump host is. The wrong one would reach another
-    /// machine (review F034), so a jump host is never matched by its name
-    /// alone. A refused row is not saved and takes no name.
+    /// SecureCRT names are unique only per folder, the app's everywhere, so repeats get a number here, while paths
+    /// still identify jump hosts. A jump host is never matched by name alone: the wrong one reaches another machine. A
+    /// refused row takes no name.
     /// </summary>
     private static void SettleNames(List<ImportCandidate> candidates, List<(string Own, string Jump)> paths)
     {
@@ -193,7 +190,7 @@ public static class SecureCrtImport
             }
             else
             {
-                continue; // no row has the name: the plan looks for a saved one and says so
+                continue; // no row has the name: the import plan looks for a saved one and says so
             }
 
             candidates[i] = candidate with
@@ -227,11 +224,11 @@ public static class SecureCrtImport
                         name.StartsWith("Default_", StringComparison.OrdinalIgnoreCase)));
     }
 
-    /// <summary>One session file, by its path under <c>Sessions</c> (<c>060\db.ini</c>).</summary>
+    /// <summary>Parses one session file; the path is relative to <c>Sessions</c> (<c>060\db.ini</c>).</summary>
     public static ImportCandidate Parse(string relativePath, string text, SecureCrtContext context) =>
         Parse(relativePath, text, context, out _);
 
-    /// <summary>The same, and the whole path of its jump host's session; the candidate's <c>Jump</c> is only that one's name.</summary>
+    /// <summary>Also gives the whole path of the jump host's session; the candidate's <c>Jump</c> holds only its name.</summary>
     private static ImportCandidate Parse(string relativePath, string text, SecureCrtContext context, out string jumpPath)
     {
         ArgumentNullException.ThrowIfNull(relativePath);
@@ -297,9 +294,8 @@ public static class SecureCrtImport
     }
 
     /// <summary>
-    /// SecureCRT's RDP sessions (PLAN.md 3.13): its RDP settings, no key or
-    /// terminal. It has no RDP port setting, so the port is the <c>:port</c> in
-    /// <c>Hostname</c> or mstsc's 3389.
+    /// SecureCRT's RDP sessions (PLAN.md 3.13): RDP settings, but no key or terminal. SecureCRT has no RDP port
+    /// setting, so the port is the <c>:port</c> in <c>Hostname</c>, or mstsc's 3389.
     /// </summary>
     private static ImportCandidate ParseRdp(
         string name,
@@ -375,10 +371,9 @@ public static class SecureCrtImport
     }
 
     /// <summary>
-    /// The first method of <c>SSH2 Authentications V2</c> decides; without
-    /// the list, a key when the session has one. A key file that is not on
-    /// this machine falls back to the default keys, else a password: a
-    /// session that cannot find its key file cannot connect at all.
+    /// The first method of <c>SSH2 Authentications V2</c> decides; without the list, a key if there is one. A key file
+    /// missing here falls back to the default keys, else to a password: a session with a missing key file cannot
+    /// connect at all.
     /// </summary>
     private static SavedSession WithAuth(SavedSession session, Dictionary<string, string> values, SecureCrtContext context, List<string> notes)
     {
@@ -407,7 +402,7 @@ public static class SecureCrtImport
                     switch (PathKinds.Of(keyPath))
                     {
                         case PathKind.Network:
-                            // The preview plan notes it; nothing here opens it.
+                            // Nothing here opens a network path; the preview plan notes it.
                             return session with { Auth = SavedSessionAuth.Key, KeyPath = keyPath };
 
                         case PathKind.Device:
@@ -442,7 +437,7 @@ public static class SecureCrtImport
         }
     }
 
-    /// <summary><c>${NAME}</c> expanded; an unknown one is noted and leaves no path.</summary>
+    /// <summary>Expands <c>${NAME}</c>. An unknown name is noted and gives an empty path.</summary>
     private static string ExpandPath(string raw, SecureCrtContext context, List<string> notes)
     {
         string path = raw.Trim();
@@ -488,7 +483,7 @@ public static class SecureCrtImport
     private static string Folder(string relativePath, List<string> notes) =>
         FolderOf(Path.GetDirectoryName(relativePath) ?? string.Empty, notes);
 
-    /// <summary>A source's folder as the app has it: with <c>/</c>, and of one that is too long the last part, with a note.</summary>
+    /// <summary>The folder with <c>/</c>. If it is too long, only its last part is kept, with a note.</summary>
     internal static string FolderOf(string directory, List<string> notes)
     {
         string folder = directory.Replace('\\', '/');
@@ -503,7 +498,10 @@ public static class SecureCrtImport
         return last;
     }
 
-    /// <summary><c>Session:060\bastion</c> goes through another session, the app's jump host: its path, <c>060\bastion</c>.</summary>
+    /// <summary>
+    /// <c>Session:060\bastion</c> goes through another session, the app's jump host. Returns that session's path,
+    /// <c>060\bastion</c>.
+    /// </summary>
     private static string JumpPath(string firewall, List<string> notes)
     {
         string value = firewall.Trim();
@@ -542,9 +540,8 @@ public static class SecureCrtImport
     }
 
     /// <summary>
-    /// SecureCRT's path variables. <c>VDS_SSH_DATA_PATH</c> is taken as the
-    /// VanDyke folder above Config (where SecureCRT keeps generated keys by
-    /// default); anything else is an environment variable or unknown.
+    /// SecureCRT's path variables. <c>VDS_SSH_DATA_PATH</c> is assumed to be the VanDyke folder above Config, where
+    /// SecureCRT keeps generated keys by default. Other names are environment variables, or unknown.
     /// </summary>
     private static string? ExpandVariable(string name, string config) => name switch
     {
@@ -553,7 +550,7 @@ public static class SecureCrtImport
         _ => System.Environment.GetEnvironmentVariable(name),
     };
 
-    /// <summary><c>S:"Key"=text</c> and <c>D:"Key"=0000hex</c> lines; continuation lines (of <c>Z:</c> tables) are skipped.</summary>
+    /// <summary>Reads <c>S:"Key"=text</c> and <c>D:"Key"=0000hex</c> lines; skips the continuation lines of <c>Z:</c> tables.</summary>
     private static Dictionary<string, string> ReadValues(string text)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

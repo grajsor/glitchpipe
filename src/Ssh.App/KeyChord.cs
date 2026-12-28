@@ -5,11 +5,9 @@ using System.Windows.Input;
 namespace Ssh.App;
 
 /// <summary>
-/// A key with its modifiers, written as Windows Terminal writes one:
-/// <c>Ctrl+Alt+Shift+Key</c> (PLAN.md 5). <see cref="Key.None"/> with
-/// modifiers is the modifiers alone (<c>go to tab 1–9</c>'s key, <c>Alt</c>);
-/// without them it is <see cref="None"/>, a command with no key (<c>none</c>).
-/// What a command may use is <see cref="KeyMap.Problem"/>'s.
+/// A key with modifiers, written as Windows Terminal does: <c>Ctrl+Alt+Shift+Key</c> (PLAN.md 5).
+/// <see cref="Key.None"/> with modifiers is the modifiers alone (go to tab's <c>Alt</c>); without, it is
+/// <see cref="None"/>, no key. <see cref="KeyMap.Problem"/> says what a command may use.
 /// </summary>
 public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
 {
@@ -19,7 +17,6 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
     /// <summary>No key: the command is not on the keyboard (written <c>none</c>).</summary>
     public static KeyChord None { get; } = new(ModifierKeys.None, Key.None);
 
-    /// <summary>True for <see cref="None"/>.</summary>
     public bool IsNone => Key == Key.None && Modifiers == ModifierKeys.None;
 
     /// <summary>Reads <c>Ctrl+Shift+O</c>, modifiers alone (<c>Alt</c>) or <c>none</c>; false for anything else.</summary>
@@ -82,7 +79,7 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
     public bool Matches(int virtualKey, ModifierKeys modifiers) =>
         Key != Key.None && KeyInterop.KeyFromVirtualKey(virtualKey) == Key && (modifiers & Used) == Modifiers;
 
-    /// <summary>The chord a key press makes, for a Settings field; null for a modifier alone.</summary>
+    /// <summary>A press as a chord, for a Settings field; null for a modifier alone.</summary>
     public static KeyChord? From(KeyEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -93,9 +90,8 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
     }
 
     /// <summary>
-    /// What a chord with Ctrl+Alt, which is AltGr to Windows, types on this
-    /// thread's keyboard layout, a dead key's sign too; null for nothing or
-    /// without Ctrl+Alt.
+    /// Ctrl+Alt is AltGr to Windows. Returns what such a chord types on this thread's keyboard layout, a dead key's
+    /// sign too; null when it types nothing or has no Ctrl+Alt.
     /// </summary>
     public string? AltGrText()
     {
@@ -120,7 +116,7 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
     private const int VkControl = 0x11;
     private const int VkMenu = 0x12;
 
-    /// <summary>ToUnicodeEx leaves the keyboard's state alone: a dead key typed before still waits for its letter.</summary>
+    /// <summary>A ToUnicodeEx flag that leaves the keyboard's state alone, so a dead key typed before still waits for its letter.</summary>
     private const uint KeepState = 4;
 
     [DllImport("user32.dll")]
@@ -168,10 +164,7 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
         return string.Join('+', parts);
     }
 
-    /// <summary>
-    /// As the app shows it: a number pad's sign as it is printed on the key, <c>Num +</c>.
-    /// <see cref="ToString"/> is what settings.json has.
-    /// </summary>
+    /// <summary>As shown in the app (<c>Num +</c>); settings.json has <see cref="ToString"/>.</summary>
     public string Shown => Key switch
     {
         Key.Add => WithSign('+'),
@@ -192,9 +185,8 @@ public sealed record KeyChord(ModifierKeys Modifiers, Key Key)
     };
 
     /// <summary>
-    /// A digit is <c>1</c>, not <c>D1</c>; the main row's plus and minus are
-    /// <c>Plus</c> and <c>Minus</c>; Backspace is <c>Backspace</c>; every other
-    /// key is WPF's own name.
+    /// WPF's key names, except <c>1</c> (not <c>D1</c>), the main row's <c>Plus</c> and <c>Minus</c>, and
+    /// <c>Backspace</c>.
     /// </summary>
     private static string NameOf(Key key) => key switch
     {

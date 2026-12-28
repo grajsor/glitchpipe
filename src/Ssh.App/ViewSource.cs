@@ -12,31 +12,27 @@ public interface IViewSource : IDisposable
 {
     string Name { get; }
 
-    /// <summary>As it was at the open, or when it was last asked for.</summary>
+    /// <summary>The length as of the open or the last time it was asked.</summary>
     long Length { get; }
 
-    /// <summary>Asks how long the file is now: a log grows, and one that is rotated in place gets short.</summary>
+    /// <summary>The length now: a log grows, and one rotated in place shrinks.</summary>
     Task<long> LengthNowAsync(CancellationToken cancellationToken);
 
     Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// A second stream of the file, for one search: <see cref="ReadAsync"/> does
-    /// one read at a time, and scrolling must not wait for a search. May wait
-    /// for the server; the caller disposes it, before this source.
-    /// </summary>
+    /// <summary>A second stream, so scrolling need not wait for a search. May wait for the server. Dispose it before this source.</summary>
     Stream OpenForFind();
 }
 
 /// <summary>
-/// What a file held when it was opened whose size is given as 0, as for all those under <c>/proc</c>: each read of one makes
-/// it anew, so its parts would not fit together either.
+/// Holds a file whose size is given as 0 (all of <c>/proc</c>): each read makes it anew, so parts would not fit
+/// together.
 /// </summary>
 internal sealed class HeldViewSource : IViewSource
 {
     private const int Most = 16 * 1024 * 1024;
 
-    /// <summary>One that never ends, as a log of the kernel's does, shows what came until then.</summary>
+    /// <summary>A file that never ends, such as a kernel log, shows what came in this time.</summary>
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(10);
 
     private readonly byte[] _held;
@@ -51,7 +47,7 @@ internal sealed class HeldViewSource : IViewSource
     /// <summary>False: there was more than is held, or it did not end in time.</summary>
     public bool IsWhole { get; }
 
-    /// <summary>The source itself when it has a size, or when there is nothing in it; it waits on the file, not for the window's thread.</summary>
+    /// <summary>Returns the source itself if it has a size or is empty. Never waits for the window's thread.</summary>
     public static async Task<IViewSource> IfSizelessAsync(IViewSource source)
     {
         if (source.Length > 0)
@@ -120,7 +116,7 @@ public sealed class LocalViewSource : IViewSource
     private LocalViewSource(string path)
     {
         _path = path;
-        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared, bufferSize: 0); // what it holds may be written anew
+        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, Shared, bufferSize: 0); // no buffer, as the file may be written anew
         Length = _stream.Length;
     }
 
@@ -130,7 +126,7 @@ public sealed class LocalViewSource : IViewSource
 
     public string Name => Path.GetFileName(_path);
 
-    /// <summary>Kept: the stream asks Windows each time, and the window's thread reads this.</summary>
+    /// <summary>Stored: the stream would ask Windows on every UI-thread read.</summary>
     public long Length { get; private set; }
 
     public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.Run(() => Length = _stream.Length, cancellationToken);
@@ -141,7 +137,7 @@ public sealed class LocalViewSource : IViewSource
         return _stream.ReadAsync(buffer, cancellationToken).AsTask();
     }
 
-    /// <summary>The file that is open, not its path again: a log rotated since then has another file there.</summary>
+    /// <summary>The open file, not its path: a rotated log has another file there.</summary>
     public Stream OpenForFind()
     {
         SafeFileHandle same = ReOpenFile(_stream.SafeFileHandle, GenericRead, Shared, 0);
@@ -150,7 +146,7 @@ public sealed class LocalViewSource : IViewSource
             return new FileStream(same, FileAccess.Read);
         }
 
-        // A file system that cannot do that: what is at the path.
+        // Some file systems cannot do that. Then open what is at the path.
         same.Dispose();
         return new FileStream(_path, FileMode.Open, FileAccess.Read, Shared);
     }
@@ -173,8 +169,8 @@ public sealed class RemoteViewSource : IViewSource
     private readonly string _path;
 
     /// <summary>
-    /// SSH.NET keeps what it has read ahead, the file's end or a refusal too, until it is to read elsewhere: the
-    /// file may have grown since then, or may be read now.
+    /// SSH.NET keeps its read-ahead, even an end or a refusal, until a read elsewhere. Set to ask anew, as the file may
+    /// have changed.
     /// </summary>
     private bool _askAnew;
     private int _readsOn;
@@ -205,7 +201,7 @@ public sealed class RemoteViewSource : IViewSource
 
     public long Length { get; private set; }
 
-    /// <summary>Of the file that is open: a log rotated since then has another one at its path.</summary>
+    /// <summary>Of the open file, not what is at its path now.</summary>
     public Task<long> LengthNowAsync(CancellationToken cancellationToken) => Task.Run(
         () =>
         {
@@ -221,7 +217,7 @@ public sealed class RemoteViewSource : IViewSource
         },
         cancellationToken);
 
-    /// <summary>Off the caller's thread: SSH.NET sends before it first waits, and a server that takes nothing holds the sender.</summary>
+    /// <summary>Off the caller's thread: SSH.NET sends before first awaiting, and a stuck server blocks the sender.</summary>
     public Task<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken cancellationToken) => Task.Run(async () =>
     {
         try
@@ -238,8 +234,7 @@ public sealed class RemoteViewSource : IViewSource
                 _readsOn = 0;
             }
 
-            // The viewer needs the window around the top row, not the hundred
-            // reads SSH.NET fetches past it on every seek (vetting G-12); a copy reads on and on.
+            // SSH.NET would fetch a hundred reads ahead on every seek; only a copy reads that far.
             _stream.MaxReadAhead = ++_readsOn > 8 ? 16 : 4;
             return await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
@@ -252,9 +247,8 @@ public sealed class RemoteViewSource : IViewSource
     }, cancellationToken);
 
     /// <summary>
-    /// On the same channel, with SSH.NET's own read-ahead: a search reads on and
-    /// on. SFTP can open only the path again, and a log rotated since then has
-    /// another file there: one shorter than the viewer's is not searched.
+    /// Same channel, with full read-ahead. SFTP can only reopen the path, so a file now shorter than ours (rotated) is
+    /// not searched.
     /// </summary>
     public Stream OpenForFind()
     {
@@ -270,8 +264,7 @@ public sealed class RemoteViewSource : IViewSource
 
     public void Dispose()
     {
-        // The channel first: it ends whatever still waits on it, the file's own close too. One that throws
-        // on a dying connection still lets the other go (vetting R45-11).
+        // Channel first: it ends anything waiting on it. A throw from one still disposes the other.
         try
         {
             _channel.Dispose();

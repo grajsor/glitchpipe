@@ -2,17 +2,13 @@ using System.IO;
 
 namespace Ssh.App;
 
-/// <summary>
-/// <c>SSH_DRAG_TRACE=&lt;file&gt;</c>: one line per step of a posted drag, with
-/// the capture and <c>Mouse.LeftButton</c> state each handler sees. It names
-/// why a posted drag never starts (2026-11-28).
-/// </summary>
+/// <summary><c>SSH_DRAG_TRACE=&lt;file&gt;</c>: logs each step of a posted drag, to show why one never starts.</summary>
 internal static class DragTrace
 {
     private static readonly string? TracePath =
         Environment.GetEnvironmentVariable("SSH_DRAG_TRACE") is { Length: > 0 } path ? path : null;
 
-    /// <summary>Tracing is on: a hot path checks this before building its line (vetting C-5).</summary>
+    /// <summary>A hot path checks this before building a line.</summary>
     public static bool On => TracePath is not null;
 
     public static void Write(string what)

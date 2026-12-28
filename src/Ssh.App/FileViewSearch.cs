@@ -4,31 +4,31 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Searching for files in a pane's folder (PLAN.md 7.1).</summary>
+/// <summary>Searches for files in a pane's folder (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>The window while it is shown; its page stays for the next time.</summary>
+    /// <summary>The search window while it is shown. Its page is kept for the next time.</summary>
     private ModalDialog? _searchDialog;
     private SearchPage? _searchPage;
 
-    /// <summary>The pane the window was opened for last.</summary>
+    /// <summary>The pane that the window was last opened for.</summary>
     private FilePane? _searchPane;
 
-    /// <summary>The folder the page shows after <c>in</c>.</summary>
+    /// <summary>The folder that the page shows after <c>in</c>.</summary>
     private (bool Local, string Folder) _searchIn;
 
-    /// <summary>A search was started in <see cref="_searchIn"/>: what it found is worth keeping.</summary>
+    /// <summary>A search was started in <see cref="_searchIn"/>, so its results are worth keeping.</summary>
     private bool _searched;
 
-    /// <summary>The search that runs; one that was stopped is no longer here, whatever it still finds.</summary>
+    /// <summary>The running search. A stopped one is removed at once, even if it is still finding.</summary>
     private SearchRun? _searchRun;
 
-    /// <summary>The window made room for the viewer, and comes back when that closes.</summary>
+    /// <summary>The window closed to make room for the viewer and comes back after it.</summary>
     private bool _searchAfterViewer;
 
     private sealed record SearchRun(FileSearch Search, CancellationTokenSource Stop, DispatcherTimer Timer);
 
-    /// <summary>Opens the search window for the pane's folder, as it was when the pane is still in the folder searched.</summary>
+    /// <summary>Keeps the earlier results if the pane is still inside the searched folder.</summary>
     private void OpenSearch(FilePane pane)
     {
         bool local = pane.Side is LocalFiles;
@@ -82,10 +82,10 @@ public partial class FileView
         dialog.ShowOver();
     }
 
-    /// <summary>The same folder, or one at any depth in it.</summary>
+    /// <summary>True for the folder itself or any folder inside it.</summary>
     internal static bool IsInFolder(bool local, string folder, string top)
     {
-        // With its separator: /etc is not in /et. The roots have theirs already.
+        // The separator is added so that /etc is not counted as inside /et. The roots already have one.
         char separator = local ? '\\' : '/';
         return (folder.TrimEnd(separator) + separator).StartsWith(
             top.TrimEnd(separator) + separator,
@@ -112,7 +112,7 @@ public partial class FileView
             inside,
             ex => !local && IsServerGone(files, ex));
 
-        // Asked for ten times a second and not told of each file: 200,000 of them would hold the window.
+        // Results are asked for ten times a second; an update per file would freeze the window at 200,000.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         var run = new SearchRun(search, new CancellationTokenSource(), timer);
         timer.Tick += (_, _) => ShowFound(page, run);
@@ -132,7 +132,7 @@ public partial class FileView
         }
         catch (Exception ex)
         {
-            // Nobody awaits this task: nothing may escape it.
+            // Nobody awaits this task, so nothing may escape it.
             string reason = files is { HasConnection: false } ? "connection lost"
                 : ex is SshOperationTimeoutException ? "the server did not answer"
                 : files is not null && IsServerGone(files, ex) ? "connection lost"
@@ -146,14 +146,14 @@ public partial class FileView
         }
     }
 
-    /// <summary>Stops the search that runs, if any; what it found so far stays. Null: a new one takes its place.</summary>
+    /// <summary>Keeps what was found so far. A null <paramref name="why"/> means a new search takes its place.</summary>
     private void StopSearch(string? why)
     {
         if (_searchRun is { } run && _searchPage is { } page)
         {
             EndSearch(page, run, why);
 
-            // Not Cancel: the work would go on, and close its channel, on this thread.
+            // Not Cancel, because the work would go on, and close its channel, on this thread.
             _ = run.Stop.CancelAsync();
         }
     }
@@ -198,7 +198,7 @@ public partial class FileView
         dialog?.CloseForm();
     }
 
-    /// <summary>The tab closes: its window goes, the search stops and nothing is kept.</summary>
+    /// <summary>The tab is closing, so the window closes, the search stops and nothing is kept.</summary>
     private void DropSearch()
     {
         CloseSearch(focus: false);
@@ -207,7 +207,7 @@ public partial class FileView
         _searchPage = null;
     }
 
-    /// <summary>Closes the window and shows the file's folder in the pane, on that file.</summary>
+    /// <summary>Closes the window and selects the file in its folder in the pane.</summary>
     private async Task GoToFoundAsync(FoundFile found)
     {
         if (_searchDialog is null || _searchPane is not { } pane)
@@ -227,7 +227,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>F3 on a found file. What goes wrong is said in the window, which stays open then.</summary>
+    /// <summary>F3 on a found file. A problem is shown in the window, which then stays open.</summary>
     private async Task ViewFoundAsync(FoundFile found)
     {
         if (_viewerOpen || _viewerOpening || _searchDialog is not { } dialog || _searchPage is not { } page || _searchPane is not { } pane)
@@ -250,7 +250,7 @@ public partial class FileView
 
         if (found.Local && FileNames.WindowsProblem(found.Entry.Name) is { } problem)
         {
-            // Such a path leads to another file.
+            // Such a path would open another file.
             Say($"{found.Entry.Name}: {problem}", "Bad");
             return;
         }
@@ -258,7 +258,7 @@ public partial class FileView
         await ViewAsync(pane, found.Local ? _local : _files, found.Folder, found.Entry, Say, Wanted).ConfigureAwait(true);
     }
 
-    /// <summary>The viewer opens in the tab, under the window: that makes room, and a search goes on.</summary>
+    /// <summary>The window makes room for the viewer, and the search goes on.</summary>
     private void LeaveSearchForViewer()
     {
         if (_searchDialog is not null)

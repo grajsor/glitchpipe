@@ -19,19 +19,18 @@ public static class CommandLine
 {
     public const int MaxTargets = 16;
 
-    /// <summary>The command line's words for a typed password; the drawer words its own.</summary>
+    /// <summary>The command line's refusal of a password; the drawer words its own.</summary>
     public const string PasswordRefusal = "a password cannot go on the command line · type it in the tab";
 
     /// <summary>
-    /// The words that can be switches: after <c>--</c> every word is a target, whatever a session is called, and after
-    /// <c>--link</c> every word came from a link.
+    /// After <c>--</c> every word is a target, whatever a session is called; after <c>--link</c> every word came from a
+    /// link.
     /// </summary>
     public static string[] Switches(IReadOnlyList<string> args) => [.. args.TakeWhile(argument => argument is not ("--" or SshLink.Switch))];
 
     /// <summary>
-    /// The start line's targets and switches. With an unknown option nothing on
-    /// it is opened: a word that belongs to the option would be taken for a
-    /// target, and a target could be another machine than was meant.
+    /// With an unknown option nothing is opened: a word that belongs to it could be taken for a target, maybe another
+    /// machine than meant.
     /// </summary>
     public static ParsedCommandLine Parse(
         IReadOnlyList<string> args, Func<string, SavedSession?> findSaved)
@@ -51,11 +50,10 @@ public static class CommandLine
             string argument = args[i];
             if (string.IsNullOrWhiteSpace(argument))
             {
-                continue; // a shortcut's or a script's variable that is empty
+                continue; // an empty variable in a shortcut or script
             }
 
-            // After `--` every word is a target: the jump list passes a session
-            // named `--x` that way (review F076).
+            // The jump list passes a session named `--x` after `--`.
             if (!onlyTargets && argument == "--")
             {
                 onlyTargets = true;
@@ -128,7 +126,7 @@ public static class CommandLine
                 continue;
             }
 
-            // No '@': not a target at all, and the command line still says why.
+            // No '@', so it is not a target, but the command line still says why.
             try
             {
                 (string user, string host, int port) = Session.ParseTarget(argument);
@@ -145,17 +143,15 @@ public static class CommandLine
             : new ParsedCommandLine([Error(UnknownOption(unknown))], OpenDrawer: false, NewConnection: false, afterUpdate);
     }
 
-    /// <summary>What is wrong, and for <c>-p</c>, as ssh and PuTTY take a port (<c>-p2222</c> too), how to write it here.</summary>
+    /// <summary>For <c>-p</c>, which ssh and PuTTY take as the port (also <c>-p2222</c>), it shows how to write the port here.</summary>
     private static string UnknownOption(string option) =>
         option.StartsWith("-p", StringComparison.OrdinalIgnoreCase) && option.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0
             ? $"unknown option {option} · the port goes behind the host: bob@host:2222"
             : $"unknown option {option}";
 
     /// <summary>
-    /// One typed <c>[ssh://]user@host[:port]</c>, the positional rule both the
-    /// command line and the drawer's filter use: <c>null</c> when the text has
-    /// no <c>@</c> (it is not a target at all), the error for a password or a
-    /// malformed target (PLAN.md 4.2, 7).
+    /// The rule shared by the command line and the drawer's filter. <c>null</c> without <c>@</c> (not a target); an
+    /// error for a password or a malformed target (PLAN.md 4.2, 7).
     /// </summary>
     public static CommandTarget? TypedTarget(string text)
     {

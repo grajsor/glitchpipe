@@ -16,8 +16,8 @@ public partial class App : Application, IDisposable
     private SingleInstance? _instance;
 
     /// <summary>
-    /// The first JSON text of each kind costs a tenth of a second in all, however small it is: that goes to another thread
-    /// while this one starts WPF. No file is read, since a second start hands over without reading any (B-6).
+    /// The first JSON text of each kind costs a tenth of a second, so another thread pays it while WPF starts. No file
+    /// is read: a second start hands over without reading any.
     /// </summary>
     static App() => _ = Task.Run(() =>
     {
@@ -28,17 +28,17 @@ public partial class App : Application, IDisposable
         }
         catch (Exception)
         {
-            // Only a head start: the real reads do without it and say what is wrong.
+            // Only a head start: the real reads report what is wrong.
         }
     });
 
-    /// <summary>The window a handed-over second start opens its arguments in.</summary>
+    /// <summary>Handed-over second starts open in this window.</summary>
     private MainWindow? _window;
 
     /// <summary>The test seam's poll for its theme file (WindowsLook.SeamPath); null without the seam.</summary>
     private DispatcherTimer? _themePoll;
 
-    /// <summary>Handoffs that arrived before the window existed.</summary>
+    /// <summary>Handoffs from before the window existed.</summary>
     private readonly List<string[]> _pendingHandoffs = [];
 
     private bool OnHandoff(string[] args)
@@ -54,8 +54,8 @@ public partial class App : Application, IDisposable
             }
         }
 
-        // The window activated last (PLAN.md 7.2), resolved on the UI thread when it runs.
-        // With no window registered the app is closing: the other start opens its own.
+        // The window activated last (PLAN.md 7.2). With none registered the app is closing, and the other start opens
+        // its own.
         return Dispatcher.Invoke(() =>
         {
             MainWindow? last = AppWindows.Last;
@@ -68,9 +68,8 @@ public partial class App : Application, IDisposable
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 
     /// <summary>
-    /// Windows is ending the session (logoff, restart): close as a confirmed
-    /// close does, so the close question asks nothing, tabs are recorded, the
-    /// window is saved and every tab is disposed (B-1).
+    /// Windows is ending the session (logoff, restart). This closes like a confirmed close: nothing is asked, tabs and
+    /// window are saved, and every tab is disposed.
     /// </summary>
     private static void EndWithSession()
     {
@@ -83,7 +82,7 @@ public partial class App : Application, IDisposable
         Current.Shutdown();
     }
 
-    /// <summary>Only when <see cref="WaitForSessionEnd"/> found no window to hear it on: WPF's own way, at the question already.</summary>
+    /// <summary>Only when <see cref="WaitForSessionEnd"/> found no window: WPF's own way, which already acts on the question.</summary>
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
@@ -91,12 +90,12 @@ public partial class App : Application, IDisposable
     }
 
     /// <summary>
-    /// WPF ends the app when Windows only asks whether the session may end, and another program can still stop it. Its
-    /// hidden window, which hears the question, answers yes here, and the app ends when Windows says that the session does.
+    /// WPF would end the app when Windows only asks to end the session, which another program can still stop. So WPF's
+    /// hidden window answers yes here, and the app ends when the session does.
     /// </summary>
     private static void WaitForSessionEnd()
     {
-        // After ordinary programs (0x280): an editor's last save of a server file is still seen.
+        // The app is told after ordinary programs (0x280), so an editor's last save of a server file is still seen.
         _ = SetProcessShutdownParameters(0x200, 0);
         _ = EnumThreadWindows(
             GetCurrentThreadId(),
@@ -163,12 +162,9 @@ public partial class App : Application, IDisposable
     internal const int MinWorkerThreads = 64;
 
     /// <summary>
-    /// Lets many connections start at once (PLAN.md 3.6). An SSH connect blocks
-    /// a pool thread and each connection needs more for its reads; past the
-    /// default minimum (one per core) .NET adds threads only slowly, so ten
-    /// startup sessions took 2.7 s where one takes 0.4 s (0.8 s with this,
-    /// measured on the build VM, 2026-12-13). Threads are still made only when
-    /// needed; the minimum only removes the wait before each new one.
+    /// Lets many connections start at once (PLAN.md 3.6). An SSH connect blocks a pool thread and needs more for its
+    /// reads. Above the default minimum (one per core) .NET adds threads slowly: ten startup sessions took 2.7 s where
+    /// one takes 0.4 s (0.8 s with this, on the build VM). Threads are still made only when needed.
     /// </summary>
     private static void RaiseThreadPoolMinimum()
     {
@@ -186,8 +182,7 @@ public partial class App : Application, IDisposable
         WaitForSessionEnd();
         base.OnStartup(e);
 
-        // The handlers go in before anything else that could fault, so a fault
-        // in the handoff below is reported (round 2's B-7), not lost.
+        // First, so that a fault in the handoff below is reported too.
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
@@ -196,30 +191,26 @@ public partial class App : Application, IDisposable
         AppDomain.CurrentDomain.UnhandledException += (_, args) => ReportAndExit(args.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
-            // A task's fault is a report, not a crash: the notice at the next
-            // start reads crash reports only (vetting B-7).
+            // A task's fault is reported but is no crash: the next start's notice reads crash reports only.
             try
             {
                 _ = CrashReport.WriteFault(args.Exception);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                // A report that cannot be written must not throw out of a handler.
+                // A report that cannot be written must not throw out of the handler.
             }
 
             args.SetObserved();
         };
 
-        // A second start hands its arguments over before any housekeeping of
-        // its own: no settings load, no log sweep, no edit-folder walk (B-6,
-        // J-5). Only the copy that stays does the work below.
+        // A second start hands over before it does any housekeeping of its own.
         _instance = new SingleInstance();
         string[] switches = CommandLine.Switches(e.Args);
         if (switches.Contains("--after-update", StringComparer.Ordinal))
         {
-            // Restart Now started this copy while the old window closes: wait
-            // for it to go rather than hand this start to it (PLAN.md Updates).
-            // It goes once it hears that this copy runs.
+            // Restart Now started this copy: it waits for the old one to go (PLAN.md Updates), which happens once that
+            // hears this one runs.
             UpdateSwap.SayRunning();
             _ = _instance.WaitToBeFirst(TimeSpan.FromSeconds(30));
         }
@@ -230,28 +221,24 @@ public partial class App : Application, IDisposable
             return;
         }
 
-        // Right after the mutex, not after the window: a second start of a
-        // slow cold start then hands over instead of opening two windows
-        // (vetting B-5). Arguments that arrive before the window exists wait.
-        // A copy that is not first (an update restart that timed out, or a
-        // handoff nobody answered) opens its own window and takes the lock and
-        // the pipe once the copy holding them ends.
+        // Listen now, not after the window, or a second start during a slow cold start opens another window. Arguments
+        // that come early wait.
+        // A copy that is not first (update restart timed out, handoff unanswered) opens its own window and takes the
+        // lock and pipe when their holder ends.
         _instance.Listen(OnHandoff);
-        AppFolders.Choose(); // before anything reads or writes one of the app's files
+        AppFolders.Choose(); // before any of the app's files is used
         RunMark.Begin(SingleInstance.DefaultName());
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => RunMark.End(); // a crash in managed code, which has its report, comes here too
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => RunMark.End(); // also reached after a reported crash
 
         _ = SetCurrentProcessExplicitAppUserModelID(JumpListBuilder.AppId);
 
-        _ = Task.Run(LocalShell.NoteEnvironment); // now, or a change to Windows' own would count as the app's
+        _ = Task.Run(LocalShell.NoteEnvironment); // now, or Windows' own changes would count as the app's
 
-        // Edit copies older than a week go; one still in use waits for the next
-        // start (PLAN.md 7.1). Off the window's thread, so the first paint does
-        // not wait for the walk (B-6).
-        // The copies on the unsent list must still be there when the start's
-        // notice offers Open Folder (review F023); what it told of is as good as
-        // new (UnsentEditStore.Told), so the list may be read before or after it.
-        // While it cannot be read, any copy may be on it: none goes this time.
+        // Deletes edit copies older than a week; one in use waits for the next start (PLAN.md 7.1). Off the window's
+        // thread, so the first paint does not wait.
+        // Copies on the unsent list must survive for the notice's Open Folder. What it told of counts as new
+        // (UnsentEditStore.Told), so the list may be read before or after it. While the list cannot be read, no edit
+        // copy is deleted.
         _ = Task.Run(() =>
         {
             if (UnsentEditStore.TryRead()?.Select(edit => edit.Copy).ToArray() is { } unsent)
@@ -270,9 +257,8 @@ public partial class App : Application, IDisposable
         settings.ApplyTheme();
         if (WindowsLook.SeamPath is { } seam)
         {
-            // The test seam: poll its file (as RdpKeyRouting's seam does) and
-            // re-apply when its write time moves; a failed read keeps the last
-            // look, and a changed write time retries.
+            // The test seam polls its file and re-applies when the write time changes. A failed read keeps the last
+            // look and retries.
             _themePoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
             _themePoll.Tick += (_, _) =>
             {
@@ -285,10 +271,8 @@ public partial class App : Application, IDisposable
         }
         else
         {
-            // Windows' own events: every preference change re-applies; Apply raises
-            // only when a colour differs. ImmersiveColorSet arrives as General,
-            // SPI_SETHIGHCONTRAST as Accessibility and WM_SYSCOLORCHANGE as Color:
-            // all three re-apply.
+            // Every preference change re-applies, and Apply raises only when a colour differs. ImmersiveColorSet
+            // arrives as General, SPI_SETHIGHCONTRAST as Accessibility, WM_SYSCOLORCHANGE as Color.
             SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => AppSettings.Current.ApplyTheme());
         }
 
@@ -326,16 +310,13 @@ public partial class App : Application, IDisposable
             }
         }
 
-        // With the key trace on, every queued operation at Input or lower that
-        // waited 200 ms or more adds a `stall` line to the same file, so a slow
-        // nightly can say how much test time goes to stalled UI work and where
-        // (nightly 249). Without SSH_KEY_TRACE nothing is installed.
+        // With SSH_KEY_TRACE, a queued UI operation at Input priority or lower that waited 200 ms or more adds a
+        // `stall` line, to show where tests lose time.
         if (Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace)
         {
             DispatcherStallTrace.Install(Dispatcher, keyTrace);
 
-            // And each second, how much of the UI thread went to answering UI
-            // Automation and to top-level dispatcher operations (nightly 257).
+            // Also the UI thread's load from UI Automation and dispatcher work, each second.
             UiLoadTrace.Install(Dispatcher, keyTrace);
         }
 
@@ -364,7 +345,7 @@ public partial class App : Application, IDisposable
         }
         else
         {
-            // The default size, fitted to a smaller primary work area (PLAN.md).
+            // The default size, fitted to the primary work area (PLAN.md).
             WindowPlacement fitted = WindowPlacement.Centered(SystemParameters.WorkArea);
             window.Width = fitted.Width;
             window.Height = fitted.Height;
@@ -383,7 +364,6 @@ public partial class App : Application, IDisposable
             _pendingHandoffs.Clear();
         }
 
-        // Handoffs that arrived while the window was being made, in order.
         foreach (string[] args in queued)
         {
             (AppWindows.Last ?? window).Handoff(args);
@@ -427,8 +407,7 @@ public partial class App : Application, IDisposable
             timer.Start();
         }
 
-        // Diagnostic hook used by the phase checks: render the window to a PNG
-        // and exit. It never runs in normal use.
+        // A diagnostic hook for phase checks, never used normally: render to a PNG and exit.
         if (screenshot is not null)
         {
             window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
@@ -441,17 +420,15 @@ public partial class App : Application, IDisposable
 
     private static void PlaceOnPrimaryWorkArea(Window window)
     {
-        // CenterScreen follows the monitor under the pointer. On a narrow
-        // portrait monitor, a 1280-DIP window can be wider than that monitor
-        // and end up almost entirely off-screen. Start on the primary work
-        // area instead; the user can move it afterwards.
+        // CenterScreen follows the pointer's monitor, and on a narrow portrait one a 1280-DIP window can end up mostly
+        // off-screen. So start on the primary work area.
         Rect work = SystemParameters.WorkArea;
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = work.Left + Math.Max(0, (work.Width - window.Width) / 2);
         window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
     }
 
-    /// <summary>The app fails (PLAN.md, When the app fails): whatever a step here throws, the report and the exit still come.</summary>
+    /// <summary>PLAN.md, When the app fails: whatever a step throws, the report and the exit still come.</summary>
     private static void ReportAndExit(Exception? exception)
     {
         FlushTabsBeforeCrash();
@@ -472,9 +449,8 @@ public partial class App : Application, IDisposable
     }
 
     /// <summary>
-    /// The last tabs.json write runs on a background task; a crash ends the
-    /// process before it can finish, so the report and the next start would see
-    /// fewer tabs. The crash report still gets written if the flush fails.
+    /// The last tabs.json write runs in the background, and a crash would cut it off. A failed flush still leaves the
+    /// crash report.
     /// </summary>
     private static void FlushTabsBeforeCrash()
     {
@@ -488,10 +464,9 @@ public partial class App : Application, IDisposable
     }
 
     /// <summary>
-    /// Lists every open file tab's unsent edits for the next start (PLAN.md
-    /// 7.1), as logoff does. The AppDomain handler may run on another thread
-    /// while a window changes its tabs: only <c>TabInfos</c>, <c>TabInfo.View</c>
-    /// and <c>FileView.UnsentEdits</c> are read, and a lost race adds nothing.
+    /// Lists unsent edits for the next start (PLAN.md 7.1), as logoff does. This may run off the UI thread while a
+    /// window changes its tabs, so it reads only <c>TabInfos</c>, <c>TabInfo.View</c> and <c>FileView.UnsentEdits</c>;
+    /// a lost race adds nothing.
     /// </summary>
     private static void ListUnsentEditsBeforeCrash()
     {
@@ -507,7 +482,7 @@ public partial class App : Application, IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // A crash handler must never throw: the report is still written.
+            // Never throw here: the report must still be written.
         }
     }
 
@@ -518,9 +493,10 @@ public partial class App : Application, IDisposable
         SessionLog.WaitForEnds();
         Dispose();
         base.OnExit(e);
-        UpdateSwap.SeeItUp(); // after an update, and the lock is free for the new copy
+        UpdateSwap.SeeItUp(); // the lock is free for an update's new copy
 
-        // Last: with the lock free, a start meanwhile opens its own window. The mark goes first, as the PC may be shut down now.
+        // Last: with the lock free, a new start opens its own window. The mark goes first, as the PC may be shutting
+        // down.
         RunMark.End();
         FileView.WaitForEnds(TimeSpan.FromSeconds(5) - Stopwatch.GetElapsedTime(closed));
     }

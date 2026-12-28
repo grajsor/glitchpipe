@@ -6,44 +6,46 @@ using System.Text;
 
 namespace Ssh.App;
 
-/// <summary>Where the settings are: beside the exe, or in the folder that Windows can take along to other PCs.</summary>
+/// <summary>Settings are beside the exe, or in the folder that roams to other PCs.</summary>
 internal enum SettingsPlace
 {
     BesideExe,
     Roaming,
 }
 
-/// <summary>Which settings stay in use when the place that is moved to has some already.</summary>
+/// <summary>Which settings win when the target place already has some.</summary>
 internal enum KeepSettings
 {
     Mine,
     Others,
 }
 
-/// <summary>The settings in one place: when they were changed last (<see cref="DateTime.MinValue"/>: nothing is saved there yet), and how many sessions they hold (null: cannot be read).</summary>
+/// <summary>
+/// The settings in one place. <see cref="DateTime.MinValue"/>: nothing saved there yet. Null Sessions: they cannot be
+/// read.
+/// </summary>
 internal sealed record FoundSettings(DateTime ChangedUtc, int? Sessions);
 
-/// <summary>Everything the choice of the folders goes by, so that a trial or a test can give made-up ones.</summary>
-/// <param name="ExeFolder">The folder the exe is in; null when Windows does not say.</param>
-/// <param name="Local">What belongs to this PC when it cannot be beside the exe.</param>
+/// <summary>What the choice of folders depends on, so that tests can make them up.</summary>
+/// <param name="ExeFolder">Null when Windows does not say.</param>
+/// <param name="Local">This PC's folder when not beside the exe.</param>
 /// <param name="OldRoaming">The settings folder up to 261227.1.</param>
 /// <param name="OldLocal">The folder of this PC up to 261227.1.</param>
-/// <param name="Temporary">Folders that Windows or the user empties: an exe opened inside a zip file runs in one.</param>
+/// <param name="Temporary">Folders that get emptied; an exe opened inside a zip runs in one.</param>
 internal sealed record AppRoots(string? ExeFolder, string Roaming, string Local, string OldRoaming, string OldLocal, params string[] Temporary)
 {
     internal const string Name = "GlitchPipe";
 
-    /// <summary>The folder beside the exe.</summary>
     internal string? Beside => ExeFolder is null ? null : Path.Combine(ExeFolder, Name);
 
-    /// <summary>A trial's <c>SSH_FOLDERS</c> stands for %APPDATA% and %LOCALAPPDATA%, so that the real ones are neither looked at nor changed.</summary>
+    /// <summary>A trial's <c>SSH_FOLDERS</c> replaces %APPDATA% and %LOCALAPPDATA%, leaving the real ones alone.</summary>
     internal static AppRoots OfThisPc()
     {
         string? given = Environment.GetEnvironmentVariable("SSH_FOLDERS") is { } set && !string.IsNullOrWhiteSpace(set) ? Path.GetFullPath(set) : null;
         string roaming = given is null ? KnownFolder(Environment.SpecialFolder.ApplicationData) : Path.Combine(given, "Roaming");
         string local = given is null ? KnownFolder(Environment.SpecialFolder.LocalApplicationData) : Path.Combine(given, "Local");
 
-        // Not AppContext.BaseDirectory: the exe is one file that unpacks itself elsewhere.
+        // Not AppContext.BaseDirectory: the single-file exe unpacks elsewhere.
         return new AppRoots(
             Path.GetDirectoryName(BehindLink(Environment.ProcessPath)),
             Path.Combine(roaming, Name),
@@ -54,8 +56,8 @@ internal sealed record AppRoots(string? ExeFolder, string Roaming, string Local,
     }
 
     /// <summary>
-    /// Windows gives no answer for a folder that is away. Then its place all the same, or a path that can never be read:
-    /// from an empty one the settings would be looked for in the current folder, and be none.
+    /// Windows gives no answer for an away folder. Its place is then used all the same, or a path that can never be
+    /// read: with an empty path the settings would be looked for in the current folder, and none found.
     /// </summary>
     private static string KnownFolder(Environment.SpecialFolder folder) =>
         Environment.GetFolderPath(folder) is { Length: > 0 } there ? there
@@ -64,7 +66,7 @@ internal sealed record AppRoots(string? ExeFolder, string Roaming, string Local,
 
     internal const string NoFolder = @"C:\<unknown>";
 
-    /// <summary>A tool that puts links to programs in one folder starts the exe by its link; the folder is beside the exe.</summary>
+    /// <summary>An exe started through a link counts as in its real folder.</summary>
     private static string? BehindLink(string? exe)
     {
         try
@@ -79,36 +81,36 @@ internal sealed record AppRoots(string? ExeFolder, string Roaming, string Local,
 }
 
 /// <summary>
-/// The app's two folders (PLAN.md 4.7): the settings, beside the exe or in %APPDATA%, never in both for one copy of the
-/// app, and what belongs to this PC. <see cref="AppFile"/> asks here.
+/// PLAN.md 4.7: the settings (beside the exe or in %APPDATA%, never both for one copy) and this PC's folder.
+/// <see cref="AppFile"/> asks here.
 /// </summary>
 internal static class AppFolders
 {
     private static readonly AppRoots s_ofThisPc = AppRoots.OfThisPc();
 
-    /// <summary>What was chosen by; null until then, and when a variable says where the settings are.</summary>
+    /// <summary>Null before the choice, and when a variable says where the settings are.</summary>
     private static AppRoots? s_roots;
 
-    /// <summary>The settings, sessions, layouts, favourites, recent lists and remote desktop certificates.</summary>
+    /// <summary>Settings, sessions, layouts, favourites, recent lists, RDP certificates.</summary>
     internal static string Settings { get; private set; } = s_ofThisPc.Roaming;
 
-    /// <summary>Updates, copies of server files, crash reports, window places, last tabs.</summary>
+    /// <summary>Updates, server file copies, crash reports, window places, last tabs.</summary>
     internal static string Local { get; private set; } = s_ofThisPc.Local;
 
     internal static SettingsPlace Place { get; private set; } = SettingsPlace.Roaming;
 
     /// <summary>
-    /// Why settings cannot be saved beside the exe, as the Settings page says it; null when they can. They are read there
-    /// all the same when there are some, and none in %APPDATA%.
+    /// Why settings cannot be saved beside the exe, as Settings words it; else null. Settings there are still read when
+    /// %APPDATA% has none.
     /// </summary>
     internal static string? WhyNotBesideExe { get; private set; }
 
-    /// <summary>What is beside the exe and not used as it is another user's, for the start to tell of; null when nothing is.</summary>
+    /// <summary>Another user's folder or file beside the exe, left unused; the start tells of it.</summary>
     internal static string? OfAnotherUser { get; private set; }
 
     /// <summary>
-    /// At the start, before any of the files is read: finds the folders, and takes over an older version's. With both of
-    /// a test's variables nothing is looked at; with one of them nothing is changed.
+    /// At the start, before any file is read; also takes over an older version's. With both test variables nothing is
+    /// looked at, with one nothing is changed.
     /// </summary>
     internal static void Choose()
     {
@@ -124,7 +126,7 @@ internal static class AppFolders
         }
     }
 
-    /// <summary>The same by other roots.</summary>
+    /// <summary>With other roots.</summary>
     internal static void Choose(AppRoots roots)
     {
         s_roots = roots;
@@ -135,7 +137,7 @@ internal static class AppFolders
         Local = why is null ? roots.Beside! : roots.Local;
         using (IDisposable? turn = TryTurn(roots, TimeSpan.FromSeconds(30)))
         {
-            // Whoever has the turn this long is moving the files: they are looked for all the same, and left as they are.
+            // A turn held this long means files are being moved: they are looked for anyway, but left as they are.
             string? moved = turn is null ? null : SettingsMove.Settle(roots);
             (string folder, SettingsPlace place) = moved is null
                 ? Find(roots, foreign is null, besideForNew: why is null, readOnly)
@@ -153,7 +155,7 @@ internal static class AppFolders
         OldFolders.TakeLocal(roots);
     }
 
-    /// <summary>The settings that are in the place to move to already; null when there are none.</summary>
+    /// <summary>The settings already in the target place; null when there are none.</summary>
     internal static FoundSettings? FoundIn(SettingsPlace place)
     {
         if (s_roots is not { } roots)
@@ -164,18 +166,17 @@ internal static class AppFolders
         using IDisposable? turn = TryTurn(roots, SafeFile.DefaultLockTimeout);
         if (turn is not null)
         {
-            _ = SettingsMove.Settle(roots); // else those that a failed move put aside, and could not bring back, would be none
+            _ = SettingsMove.Settle(roots); // or settings that a failed move left aside would be missed
         }
 
         return HomeOf(roots, place) is { } folder && Look(folder) is Held.Sessions or Held.Other ? Describe(folder) : null;
     }
 
-    /// <summary>When the settings in use were changed last, and how many sessions they hold.</summary>
     internal static FoundSettings InUse() => Describe(Path.GetDirectoryName(AppFile.Sessions.FilePath) ?? Settings);
 
     /// <summary>
-    /// Moves the settings, or takes over the ones that are there. Null when done; else why not, and all is as it was.
-    /// The files are read anew by the caller.
+    /// Moves the settings or takes over those there; the caller reads them anew. Null when done, else why not, with
+    /// nothing changed.
     /// </summary>
     internal static string? MoveTo(SettingsPlace place, KeepSettings keep)
     {
@@ -225,7 +226,7 @@ internal static class AppFolders
         }
     }
 
-    /// <summary>As before <see cref="Choose()"/>: a test that gave made-up folders leaves none behind.</summary>
+    /// <summary>Undoes <see cref="Choose()"/> after a test with made-up folders.</summary>
     internal static void ResetForTests()
     {
         LetGo();
@@ -236,20 +237,19 @@ internal static class AppFolders
 
     private static void Use(string folder, SettingsPlace place) => (Settings, Place) = (folder, place);
 
-    /// <summary>What a folder holds of the settings.</summary>
     internal enum Held
     {
         Nothing,
 
-        /// <summary>Lists only: neither sessions nor settings.</summary>
+        /// <summary>Lists only, no sessions or settings.</summary>
         Other,
         Sessions,
 
-        /// <summary>It is there and cannot be read, or nobody can say whether it is: never the same as nothing.</summary>
+        /// <summary>There but unreadable, or unknown whether there: never the same as nothing.</summary>
         Unknown,
     }
 
-    /// <summary>One look at a folder. Half a move into it (<see cref="SettingsMove"/>), or one out of it, is nothing.</summary>
+    /// <summary>A half-done move into or out of the folder (<see cref="SettingsMove"/>) counts as nothing.</summary>
     internal static Held Look(string folder)
     {
         try
@@ -259,7 +259,7 @@ internal static class AppFolders
                 return Held.Nothing;
             }
 
-            // Not File.Exists for each: it says no as well when the folder is away.
+            // File.Exists would also say no for an away folder.
             var names = new HashSet<string>(Directory.EnumerateFileSystemEntries(folder).Select(path => Path.GetFileName(path)), StringComparer.OrdinalIgnoreCase);
             if (SettingsMove.IsHalf(folder, names))
             {
@@ -272,7 +272,7 @@ internal static class AppFolders
         }
         catch (FileNotFoundException)
         {
-            return Held.Nothing; // the folder around it is there
+            return Held.Nothing; // its parent exists
         }
         catch (Exception ex) when (IsFault(ex))
         {
@@ -280,8 +280,9 @@ internal static class AppFolders
         }
     }
 
-    /// <summary>The first place with sessions or settings, or that cannot be read now; then one with lists only; then, for a new user, beside the exe.</summary>
-    /// <param name="besideReadOnly">Nothing can be saved there: sessions and settings of the user's own go before it, and lists alone do not count.</param>
+    /// <summary>First place with sessions or settings, or unreadable; then lists only; then, for a new user, beside the exe.</summary>
+    /// <param name="besideReadOnly">Nothing can be saved beside the exe, so the user's sessions and settings elsewhere
+    /// come first, and lists beside it do not count.</param>
     private static (string Folder, SettingsPlace Place) Find(AppRoots roots, bool besideToo, bool besideForNew, bool besideReadOnly = false)
     {
         List<(string Folder, SettingsPlace Place, Held Held)> places = [];
@@ -296,7 +297,7 @@ internal static class AppFolders
             places.Add((roots.OldRoaming, SettingsPlace.Roaming, Look(roots.OldRoaming)));
         }
 
-        // Settings alone beside the exe do not hide the sessions in %APPDATA%: a copy of the app that did not see the move saved one there.
+        // Settings alone beside the exe do not hide sessions in %APPDATA%: a copy that missed the move saved them.
         if (besideToo && places[0].Held == Held.Sessions && !HasSessions(places[0].Folder) && !IsCarried(places[0].Folder) &&
             places.Find(found => found.Place == SettingsPlace.Roaming && found.Held == Held.Sessions && HasSessions(found.Folder)) is { Folder: not null } sessions)
         {
@@ -325,10 +326,10 @@ internal static class AppFolders
 
     private static bool HasSessions(string folder) => File.Exists(Path.Combine(folder, "sessions.json")) || File.Exists(Path.Combine(folder, "sessions.json.bak"));
 
-    /// <summary>On a stick, which has its settings with it on every PC.</summary>
+    /// <summary>A stick carries its settings to every PC.</summary>
     private static bool IsCarried(string folder) => DriveOf(folder)?.DriveType is DriveType.Removable or DriveType.CDRom or DriveType.Ram;
 
-    /// <summary>The folder of a place; for %APPDATA% the older version's while that one holds the settings and the new one none.</summary>
+    /// <summary>For %APPDATA%: the old folder while it holds the settings and the new one none.</summary>
     private static string? HomeOf(AppRoots roots, SettingsPlace place) =>
         place == SettingsPlace.BesideExe ? (NotOurs(roots) is null ? roots.Beside : null)
         : !OldFolders.IsLink(roots) && Look(roots.OldRoaming) is var old && old != Held.Nothing &&
@@ -336,8 +337,8 @@ internal static class AppFolders
         : roots.Roaming;
 
     /// <summary>
-    /// Why the folder beside the exe is not even looked into. Settings can name a program to run, so another user's are
-    /// not taken. A stick is not asked for its owner: the folder is of a user of the PC it was filled on.
+    /// Why not to look beside the exe; null if fine. Settings can name a program to run, so another user's are refused.
+    /// A stick's owner is not checked: it would be a user of the PC that filled it.
     /// </summary>
     internal static string? NotOurs(AppRoots roots) =>
         roots.Beside is not { } beside ? "the app does not know where its exe is"
@@ -347,24 +348,25 @@ internal static class AppFolders
         : Same(others, beside) ? $"the folder beside the exe is another user's, {beside}"
         : $"a file in the folder beside the exe is another user's, {others}";
 
-    /// <summary>The folder, when it is another user's, or a file of the settings in it that is; null when all are this user's.</summary>
+    /// <summary>The folder, or a settings file in it, that is another user's; null if none.</summary>
     private static string? OthersIn(string folder)
     {
         try
         {
-            // Where others may add files, each file is asked too.
+            // Others may add files, so check each.
             return !Directory.Exists(folder) ? null
                 : IsForeign(folder) ? folder
                 : Directory.EnumerateFiles(folder).FirstOrDefault(path => SettingsMove.IsOfTheSettings(Path.GetFileName(path)) && IsForeign(path));
         }
         catch (Exception ex) when (IsFault(ex))
         {
-            return null; // the look at it says so
+            return null; // the look reports it
         }
     }
 
-    /// <summary>Tried, not worked out: only that is sure. Makes the folder.</summary>
-    /// <param name="readOnly">Windows says no and will at the next start; not so on a stick, whose settings count on every PC, and not when it is a fault of the moment.</param>
+    /// <summary>Makes the folder and tries a write, as only that is sure.</summary>
+    /// <param name="readOnly">True when the next start will be refused too; false on a stick or for a passing
+    /// fault.</param>
     private static string? NotWritable(AppRoots roots, out bool readOnly)
     {
         readOnly = false;
@@ -377,7 +379,7 @@ internal static class AppFolders
                 MakeOwn(beside);
             }
 
-            // The one just made too: on a server its owner can be one that no later start would take for this user.
+            // The folder just made is checked too: a server may give it an owner that later starts reject.
             if (!made || !IsForeign(beside))
             {
                 string path = Path.Combine(beside, $".{Guid.NewGuid():N}.tmp");
@@ -402,9 +404,8 @@ internal static class AppFolders
     }
 
     /// <summary>
-    /// Makes the folder with the rights that a user's own folders have: copies of server files, sessions and certificates are
-    /// in it, and a folder like C:\Tools lets every user of the PC read and change what is made there. A stick gets none, as it
-    /// is read on other PCs, and on a server they are its administrators' matter.
+    /// With a user folder's own rights, as it holds server files, sessions and certificates, and a folder like C:\Tools
+    /// is open to all users. None on a stick (read on other PCs) or a server (its administrators' matter).
     /// </summary>
     private static void MakeOwn(string folder)
     {
@@ -426,10 +427,9 @@ internal static class AppFolders
         new DirectoryInfo(folder).Create(rights);
     }
 
-    /// <summary>The drive of a path; null for one on a server without a letter.</summary>
+    /// <summary>Null for a server path without a letter.</summary>
     private static DriveInfo? DriveOf(string path) => Path.GetPathRoot(Path.GetFullPath(path)) is [_, ':', ..] and var root ? new DriveInfo(root) : null;
 
-    /// <summary>Whether a folder or a file is another user's.</summary>
     private static bool IsForeign(string path)
     {
         try
@@ -448,11 +448,11 @@ internal static class AppFolders
         }
         catch (IOException)
         {
-            return false; // away for a moment: the look at it says so
+            return false; // away for a moment
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return true; // who may not even see the owner is not the owner
+            return true; // not even allowed to see the owner, so not ours
         }
     }
 
@@ -471,7 +471,7 @@ internal static class AppFolders
             names.Select(name => new FileInfo(Path.Combine(folder, name))).Where(file => file.Exists).Select(file => file.LastWriteTimeUtc);
     }
 
-    // One at a time looks for the folders or moves the files, whichever copy of the app it is.
+    // One copy at a time looks for folders or moves files.
     private static IDisposable Turn(AppRoots roots, TimeSpan wait) => SafeFile.Lock(roots.OldRoaming, wait);
 
     private static IDisposable? TryTurn(AppRoots roots, TimeSpan wait)
@@ -486,7 +486,7 @@ internal static class AppFolders
         }
     }
 
-    /// <summary>Stands while this copy uses its settings folder, for a copy that wants to move the files.</summary>
+    /// <summary>Exists while this copy uses its settings folder; a move looks for it.</summary>
     private static EventWaitHandle? s_inUse;
 
     private static void HoldInUse()
@@ -498,7 +498,7 @@ internal static class AppFolders
         }
         catch (Exception ex) when (IsFault(ex) || ex is WaitHandleCannotBeOpenedException)
         {
-            // Another one stands there that this copy may not open.
+            // Another's event that this copy may not open.
         }
     }
 
@@ -508,7 +508,7 @@ internal static class AppFolders
         s_inUse = null;
     }
 
-    /// <summary>Whether another copy of the app uses the settings in this folder (this one has let go of its own).</summary>
+    /// <summary>Whether another copy uses this folder's settings; this one must have let go of its own first.</summary>
     internal static bool IsUsed(string folder)
     {
         try
@@ -523,17 +523,17 @@ internal static class AppFolders
         }
         catch (Exception ex) when (IsFault(ex))
         {
-            return true; // one that runs as an administrator
+            return true; // held by a copy that runs as an administrator
         }
     }
 
-    // Global: a second login of this user, over remote desktop say, is seen too.
+    // Global, to see this user's other logins too.
     private static string InUseName(string folder) =>
         $@"Global\glitchpipe-settings-{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AsBefore(Full(folder)).ToLowerInvariant())), 0, 8)}";
 
     /// <summary>
-    /// The path a settings file had up to 261227.1. Under it an older version, which reaches the file through the link,
-    /// holds the same lock (<see cref="SafeFile.Lock"/>).
+    /// The path up to 261227.1. Older versions reach the file through the link and lock that path
+    /// (<see cref="SafeFile.Lock"/>).
     /// </summary>
     internal static string AsBefore(string path)
     {
@@ -543,7 +543,7 @@ internal static class AppFolders
             : path;
     }
 
-    /// <summary>The locks of several files, or of none when one cannot be had.</summary>
+    /// <summary>Locks all the files or none.</summary>
     internal static IDisposable LockAll(IEnumerable<string> paths, TimeSpan wait)
     {
         var held = new Locks();
@@ -574,7 +574,7 @@ internal static class AppFolders
         }
     }
 
-    /// <summary>A new folder beside <paramref name="place"/> for what gives way there: nothing the user made is deleted.</summary>
+    /// <summary>A new folder for what gives way at <paramref name="place"/>, as nothing the user made is deleted.</summary>
     internal static string NewFolderBefore(string place)
     {
         string name = Path.Combine(
@@ -589,7 +589,7 @@ internal static class AppFolders
         return free;
     }
 
-    /// <summary>Not a link of the user's own: Windows deletes one whatever is behind it.</summary>
+    /// <summary>A link is kept: Windows would delete it whatever is behind it.</summary>
     internal static void DeleteIfEmpty(string folder)
     {
         try
@@ -601,11 +601,11 @@ internal static class AppFolders
         }
         catch (Exception ex) when (IsFault(ex))
         {
-            // Something is in it.
+            // Not empty.
         }
     }
 
-    /// <summary>What a disk, a server or Windows' rights can answer.</summary>
+    /// <summary>What disks, servers and Windows' rights can throw.</summary>
     internal static bool IsFault(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException or NotSupportedException;
 

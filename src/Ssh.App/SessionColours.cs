@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>A saved session's optional colour (PLAN.md 4.1): the names, their theme brushes and the rule.</summary>
+/// <summary>A saved session's optional colour (PLAN.md 4.1).</summary>
 public static class SessionColours
 {
     public const string Rule = "colour must be one of red, amber, green, blue, violet";
@@ -25,7 +25,7 @@ public static class SessionColours
     };
 }
 
-/// <summary>A saved session's colour name to its brush, for the drawer's stripe.</summary>
+/// <summary>For the colour stripe in the drawer.</summary>
 public sealed class SessionColourBrushConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>

@@ -10,10 +10,8 @@ public enum ForwardKind
 }
 
 /// <summary>
-/// One port forward (PLAN.md 3.5), written as OpenSSH's options are:
-/// <c>L [bind:]port:host:hostport</c>, <c>R [bind:]port:host:hostport</c>,
-/// <c>D [bind:]port</c>. Every forward listens on 127.0.0.1 (this machine's
-/// for L and D, the server's for R) unless a bind address is typed.
+/// One port forward (PLAN.md 3.5) in OpenSSH's notation: <c>L|R [bind:]port:host:hostport</c> or <c>D [bind:]port</c>.
+/// It listens on 127.0.0.1 unless a bind address is typed: on this machine for L and D, on the server for R.
 /// </summary>
 public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort, string Host = "", int HostPort = 0)
 {
@@ -23,18 +21,14 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
     public string Display => $"{Kind.ToString()[0]} {BindPart()}{BindPort}";
 
     /// <summary>
-    /// The line as ssh(1) writes it: a loopback bind is left out, as the form's
-    /// compact lines are. <see cref="ToString"/> keeps the bind for a canonical
-    /// round trip.
+    /// The line as ssh(1) writes it, without the default bind 127.0.0.1. <see cref="ToString"/> keeps the bind, so that
+    /// its line reads back the same.
     /// </summary>
     public string ToLine() => Kind == ForwardKind.Dynamic
         ? $"D {BindPart()}{BindPort}"
         : $"{Kind.ToString()[0]} {BindPart()}{BindPort}:{Bracket(Host)}:{HostPort}";
 
-    /// <summary>
-    /// The forward in plain words (spec 1), naming the server the way it is
-    /// typed in the session. "here" is this machine.
-    /// </summary>
+    /// <summary>The forward in plain words, naming the server as typed in the session. "here" is this machine.</summary>
     public string Describe(string server)
     {
         ArgumentNullException.ThrowIfNull(server);
@@ -60,9 +54,8 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
     }
 
     /// <summary>
-    /// The URL a browser opens for this forward (V22): this machine's localhost
-    /// for the loopback and the wildcard binds, otherwise the bind address itself,
-    /// since the forward does not listen on localhost then.
+    /// The URL a browser opens for this forward: localhost for the loopback and wildcard binds, otherwise the bind
+    /// address itself, since the forward does not listen on localhost then.
     /// </summary>
     public string OpenUrl
     {
@@ -160,12 +153,10 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
             return false;
         }
 
-        // Loopback on both sides by default: 127.0.0.1 alone, where a typed
-        // localhost is ::1 too.
+        // The default is 127.0.0.1 alone, while a typed localhost is ::1 too.
         const string defaultBind = "127.0.0.1";
         if (kind == ForwardKind.Dynamic)
         {
-            // [bind:]port
             return parts.Count switch
             {
                 1 when Port(parts[0]) is int port => Set(new(ForwardKind.Dynamic, defaultBind, port), out forward),
@@ -174,7 +165,6 @@ public sealed record PortForward(ForwardKind Kind, string BindHost, int BindPort
             };
         }
 
-        // [bind:]port:host:hostport
         return parts.Count switch
         {
             3 when Port(parts[0]) is int port && IsHost(parts[1]) && Port(parts[2]) is int hostPort =>

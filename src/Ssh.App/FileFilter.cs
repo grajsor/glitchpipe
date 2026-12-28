@@ -1,6 +1,6 @@
 namespace Ssh.App;
 
-/// <summary>What to do with a file that is already at the destination (PLAN.md 7.1).</summary>
+/// <summary>For a file already at the destination (PLAN.md 7.1).</summary>
 public enum ExistingRule
 {
     Ask,
@@ -9,21 +9,20 @@ public enum ExistingRule
     OverwriteOlder,
 }
 
-/// <summary>The filter and existing-file rule for one copy or move batch; no options keeps today's behaviour.</summary>
+/// <summary>For one copy or move batch.</summary>
 public sealed record CopyOptions(FileFilter Filter, ExistingRule Existing)
 {
     public static CopyOptions None { get; } = new(FileFilter.None, ExistingRule.Ask);
 
-    /// <summary>A server file's edit copy or save: its result is the edit's own line or row, not the copy's (PLAN.md 7.1).</summary>
+    /// <summary>The edit copy or save of a server file reports on the edit's line or row, not the copy's (PLAN.md 7.1).</summary>
     public static CopyOptions Edit { get; } = None with { ForEdit = true };
 
     public bool ForEdit { get; init; }
 }
 
 /// <summary>
-/// The names a copy or move takes and leaves out, parsed once for a batch
-/// (PLAN.md 7.1). Patterns are names with <c>*</c> and <c>?</c>, separated by
-/// <c>;</c>; a folder pattern in <c>skip</c> ends with a separator.
+/// Which names a copy or move takes, parsed once per batch (PLAN.md 7.1). Patterns are names with <c>*</c> and
+/// <c>?</c>, separated by <c>;</c>. A folder pattern in <c>skip</c> ends with a separator.
 /// </summary>
 public sealed class FileFilter
 {
@@ -105,7 +104,7 @@ public sealed class FileFilter
         return true;
     }
 
-    /// <summary>A folder is taken unless a folder pattern skips it; everything not a folder is a file.</summary>
+    /// <summary>Only a folder pattern in <c>skip</c> leaves out a folder. Everything that is not a folder counts as a file.</summary>
     public bool Takes(string name, bool folder)
     {
         ArgumentNullException.ThrowIfNull(name);

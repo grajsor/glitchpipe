@@ -5,24 +5,23 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Changing the permissions of names on the server (PLAN.md 7.1).</summary>
+/// <summary>Changes the permissions of files on the server (PLAN.md 7.1).</summary>
 public partial class FileView
 {
     private ModalDialog? _permissionsDialog;
 
-    /// <summary>Stops the change that runs; null when none does.</summary>
+    /// <summary>Stops the running change, or null.</summary>
     private CancellationTokenSource? _permissionsStop;
 
-    /// <summary>How many names it has done; null when none runs, and once it only reads the panes again.</summary>
+    /// <summary>The number of names done, or null when nothing runs or the panes are only read again.</summary>
     private int? _permissionsDone;
 
-    /// <summary>The count is not shown before this: another line is being read.</summary>
+    /// <summary>The count is not shown before this time, because another message is being read.</summary>
     private long _permissionsShownFrom;
 
     /// <summary>The status line as the count was last shown on it.</summary>
     private string _permissionsLine = string.Empty;
 
-    /// <summary>Opens the dialog for the pane's selected names.</summary>
     private void OpenPermissions(FilePane pane)
     {
         if (pane.Side is not RemoteFiles)
@@ -89,16 +88,16 @@ public partial class FileView
         }
     }
 
-    /// <summary>The tab closes: its dialog goes, and the change stops where it is.</summary>
+    /// <summary>The tab is closing, so the dialog closes and the change stops.</summary>
     private void StopPermissions()
     {
         ClosePermissionsDialog(focus: false);
 
-        // Not Cancel: the work would go on, and close its channel, on this thread.
+        // Not Cancel, because the work would go on, and close its channel, on this thread.
         _ = _permissionsStop?.CancelAsync();
     }
 
-    /// <summary>Escape in a list: the change stops after the names it is at.</summary>
+    /// <summary>Escape in a list stops the change after the current names.</summary>
     private void StopChangingPermissions()
     {
         _ = _permissionsStop?.CancelAsync();
@@ -106,8 +105,8 @@ public partial class FileView
         ShowPermissionsDone();
     }
 
-    /// <summary>How far the change is, and that Escape stops it, while that is what the next Escape does.</summary>
-    /// <param name="over">Only the panes are read again: there is nothing left to stop.</param>
+    /// <summary>Shows how far the change is, and that Esc stops it if the next Escape would.</summary>
+    /// <param name="over">Only rereading panes: nothing left to stop.</param>
     private void ShowPermissionsDone(bool over = false)
     {
         if (_disposed || _permissionsDone is not { } done || Environment.TickCount64 < _permissionsShownFrom)
@@ -121,7 +120,7 @@ public partial class FileView
         _permissionsLine = StatusLine.Text;
     }
 
-    /// <summary>A copy that begins has the next Escape, and gives it back when it ends: the line says so at once.</summary>
+    /// <summary>A copy that starts takes over Escape until it ends, so the line is updated at once.</summary>
     private void OnCopyStateForPermissions()
     {
         if (_permissionsDone is not null && StatusLine.Text == _permissionsLine)
@@ -146,7 +145,7 @@ public partial class FileView
         {
             ShowPermissionsDone();
 
-            // Made here, so its reports come back on this thread.
+            // It is made here so that the reports come back on this thread.
             var progress = new Progress<int>(done =>
             {
                 if (_permissionsDone is not null && ReferenceEquals(_permissionsStop, stop))
@@ -166,8 +165,8 @@ public partial class FileView
             }
             catch (Exception ex)
             {
-                // Nobody awaits this task: nothing may escape it. Escape stopped it only when it ended early: one that
-                // came as the last name was done is not said.
+                // Nobody awaits this task, so nothing may escape it. It counts as stopped only if it ended early, not
+                // if Escape came as the last name finished.
                 stopped = ex is OperationCanceledException && stop.IsCancellationRequested && files.HasConnection;
                 ended = stopped ? null
                     : !files.HasConnection || ex is SshConnectionException or ObjectDisposedException ? "connection lost"
@@ -187,8 +186,8 @@ public partial class FileView
 
             if (_files.IsConnected)
             {
-                // Both may show the folder, or one that is inside it. First, since a
-                // pane that is read again says its selection in the status.
+                // Either pane may show the folder or one inside it. They are read first, because a pane that reads
+                // again writes its selection in the status.
                 await Task.WhenAll(new[] { LeftPane, RightPane }.Where(pane => pane.Side is RemoteFiles).Select(pane => pane.ReloadAsync())).ConfigureAwait(true);
             }
 
@@ -218,11 +217,11 @@ public partial class FileView
         }
     }
 
-    /// <summary>A server that no longer answers counts as gone: each name would wait out its minute.</summary>
+    /// <summary>A server that does not answer counts as gone, or each name would wait a minute.</summary>
     private static bool IsServerGone(RemoteFiles files, Exception ex) =>
         ex is SshConnectionException or SshOperationTimeoutException or ObjectDisposedException || !files.HasConnection;
 
-    /// <summary>The line at the end; a name that had the mode already is not counted as changed.</summary>
+    /// <summary>A name that already had the mode is not counted as changed.</summary>
     private static (string Text, string Brush) PermissionsResult(RemotePermissions work, bool stopped, string? ended, string[] links)
     {
         IReadOnlyList<CopyProblem> failed = work.Failed;

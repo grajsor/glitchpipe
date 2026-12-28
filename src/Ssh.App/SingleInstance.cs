@@ -5,9 +5,8 @@ using System.Text.Json;
 namespace Ssh.App;
 
 /// <summary>
-/// One window per user session (PLAN.md 7): a named mutex says whether this is
-/// the first copy, and a named pipe hands a second start's arguments to the
-/// first. <c>SSH_INSTANCE_NAME</c> names the pair (default <c>main</c>), so
+/// One window per user session (PLAN.md 7): a named mutex says whether this is the first copy, and a named pipe hands a
+/// second start's arguments to the first. The names come from the exe's path, or from <c>SSH_INSTANCE_NAME</c>, so that
 /// tests and a second profile do not collide.
 /// </summary>
 public sealed class SingleInstance : IDisposable
@@ -20,7 +19,7 @@ public sealed class SingleInstance : IDisposable
     private Thread? _listener;
     private volatile bool _isFirst;
 
-    /// <summary>The listener thread took the mutex (a mutex is released only by the thread that owns it).</summary>
+    /// <summary>Only the owning thread can release it.</summary>
     private volatile bool _listenerOwnsLock;
 
     /// <summary>A handoff's line is capped: a stalled or huge one cannot hold the listener.</summary>
@@ -37,17 +36,13 @@ public sealed class SingleInstance : IDisposable
         }
         catch (UnauthorizedAccessException)
         {
-            // An elevated copy already made it: this one is not the first. That
-            // copy's pipe takes nothing from it, and it opens its own window (vetting B-5).
+            // Made by an elevated copy, whose pipe refuses us: this one is not first and opens its own window.
             _mutex = null;
             IsFirst = false;
         }
     }
 
-    /// <summary>
-    /// True for the copy that owns the mutex; a second copy hands over and exits,
-    /// or, when it did not hand over, becomes first once the holder ends (<see cref="Listen"/>).
-    /// </summary>
+    /// <summary>True for the mutex owner. A copy that did not hand over becomes it when the holder ends (<see cref="Listen"/>).</summary>
     public bool IsFirst
     {
         get => _isFirst;
@@ -55,9 +50,8 @@ public sealed class SingleInstance : IDisposable
     }
 
     /// <summary>
-    /// The restart after an update (PLAN.md Updates): waits for the closing
-    /// copy to exit and release the mutex, so this copy never hands its
-    /// arguments to a window that is going away. True once it owns the mutex.
+    /// After an update (PLAN.md Updates): waits out the closing copy instead of handing it the arguments. True once it
+    /// owns the mutex.
     /// </summary>
     public bool WaitToBeFirst(TimeSpan timeout)
     {
@@ -72,18 +66,14 @@ public sealed class SingleInstance : IDisposable
         }
         catch (AbandonedMutexException)
         {
-            // The old copy ended without releasing it: this copy owns it now.
+            // An abandoned mutex is ours now.
             IsFirst = true;
         }
 
         return IsFirst;
     }
 
-    /// <summary>
-    /// Whether this start hands its arguments to the running copy: a start that
-    /// is not first, unless it is the update restart (which never hands itself
-    /// to the closing window, PLAN.md Updates).
-    /// </summary>
+    /// <summary>Not the first copy and not an update restart (PLAN.md Updates).</summary>
     public static bool HandsOver(bool isFirst, IReadOnlyList<string> args) =>
         !isFirst && !CommandLine.Switches(args).Contains("--after-update", StringComparer.Ordinal);
 
@@ -97,18 +87,14 @@ public sealed class SingleInstance : IDisposable
         $"shh-{System.Diagnostics.Process.GetCurrentProcess().SessionId}-{instance}";
 
     /// <summary>
-    /// The instance's name: <c>SSH_INSTANCE_NAME</c> when set (tests), else
-    /// one per exe file, so two builds in different folders (a stable one and
-    /// a test build) each keep their own window, while a second start of the
-    /// same exe (its jump list, its pinned icon) hands over (the user,
-    /// 2026-12-03).
+    /// <c>SSH_INSTANCE_NAME</c> (tests), else per exe file: builds in different folders get their own windows, and the
+    /// same exe hands over.
     /// </summary>
     public static string DefaultName() =>
         Environment.GetEnvironmentVariable(NameVariable) is { Length: > 0 } name
             ? name.Trim()
             : ThisExe;
 
-    /// <summary>This exe's own <see cref="NameForExe"/>.</summary>
     internal static string ThisExe => NameForExe(Environment.ProcessPath ?? "ssh");
 
     /// <summary>A short, stable name for an exe path, ignoring case.</summary>
@@ -122,14 +108,12 @@ public sealed class SingleInstance : IDisposable
 
     private int _iterations;
 
-    /// <summary>Test seam: how many times the listener's loop ran (vetting M-23).</summary>
+    /// <summary>Test seam counting the listener's loops.</summary>
     internal int Iterations => Volatile.Read(ref _iterations);
 
     /// <summary>
-    /// Starts the pipe listener on a background thread; the callback runs there and says whether
-    /// there is a window for the arguments (none once the last one has closed).
-    /// On a copy that is not first, the thread first waits for the mutex (the
-    /// holder ending), then listens; an elevated holder's lock cannot be waited for.
+    /// Starts the listener. The callback runs on its thread; false means no window for the arguments. A copy not first
+    /// waits for the holder to end, which is impossible for an elevated one.
     /// </summary>
     public void Listen(Func<string[], bool> onArguments)
     {
@@ -175,7 +159,7 @@ public sealed class SingleInstance : IDisposable
         _listener.Start();
     }
 
-    /// <summary>On the listener thread: waits for the mutex or the stop; true once this thread owns the mutex.</summary>
+    /// <summary>On the listener thread; true once it owns the mutex.</summary>
     private bool TakeLock()
     {
         try
@@ -199,8 +183,7 @@ public sealed class SingleInstance : IDisposable
     {
         while (!_stop!.IsCancellationRequested)
         {
-            // A test seam: a spinning listener repeats this loop thousands of
-            // times in a second; a waiting one a handful (vetting M-23).
+            // Test seam: a spinning listener loops thousands of times a second.
             _ = Interlocked.Increment(ref _iterations);
             try
             {
@@ -212,8 +195,7 @@ public sealed class SingleInstance : IDisposable
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 server.WaitForConnectionAsync(_stop.Token).GetAwaiter().GetResult();
 
-                // A client that connects and stalls must not block the one
-                // pipe instance for good (vetting B-5): a 5 s read, capped.
+                // A stalled client must not block the only pipe instance: capped 5 s read.
                 using var reader = new StreamReader(server);
                 using var read = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 read.CancelAfter(TimeSpan.FromSeconds(5));
@@ -248,9 +230,7 @@ public sealed class SingleInstance : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // The client went away, or the pipe could not be made
-                // (another owner's process holds the name): wait a moment
-                // rather than spin, then listen again (vetting B-5).
+                // Client gone, or another owner holds the pipe name: wait instead of spinning.
                 if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
                 {
                     break;
@@ -263,10 +243,7 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    /// <summary>
-    /// Sends this start's arguments to the running copy; false when none answers, or it is closing
-    /// and has no window for them. One that is only busy has them, and is not waited for longer than ten seconds.
-    /// </summary>
+    /// <summary>False when no copy answers or it has no window. A busy one has them; wait at most ten seconds.</summary>
     public static bool TrySend(IReadOnlyList<string> args, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -293,11 +270,7 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    /// <summary>
-    /// Hands the arguments on without the null elements a broken or crafted
-    /// sender can put in the array, and never lets a throw from the window end
-    /// the listener (vetting B-5).
-    /// </summary>
+    /// <summary>Drops null elements from a broken or crafted sender, and a throw never ends the listener.</summary>
     private static bool Deliver(Func<string[], bool> onArguments, string[] args)
     {
         try
@@ -306,8 +279,7 @@ public sealed class SingleInstance : IDisposable
         }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
         {
-            // A handoff the window cannot use is dropped, and the next one is
-            // listened for.
+            // The handoff is dropped, and listening goes on.
             return true;
         }
     }
@@ -324,7 +296,7 @@ public sealed class SingleInstance : IDisposable
             }
             catch (ApplicationException)
             {
-                // The mutex was never owned (a listener failure); nothing to release.
+                // Never owned: the listener failed.
             }
         }
 

@@ -5,10 +5,7 @@ namespace Ssh.App;
 /// <summary>Which way a split lays its children out (PLAN.md 7, tab groups).</summary>
 public enum SplitDirection
 {
-    /// <summary>Side by side.</summary>
     Columns,
-
-    /// <summary>Stacked.</summary>
     Rows,
 }
 
@@ -34,9 +31,8 @@ public enum LayoutPreset
 }
 
 /// <summary>
-/// The layout as <c>tabs.json</c> stores it (spec 2026-12-11): a leaf is
-/// <c>{ tabs, front }</c> holding tab indexes, a split is
-/// <c>{ split, sizes, children }</c>. The record is what a restart reads back.
+/// As <c>tabs.json</c> stores it and a restart reads it: a leaf is <c>{ tabs, front }</c> with tab indexes, a split is
+/// <c>{ split, sizes, children }</c>.
 /// </summary>
 public sealed record LayoutRecord(string? Split, double[]? Sizes, LayoutRecord[]? Children, int[]? Tabs, int? Front);
 
@@ -71,7 +67,7 @@ public sealed class TabGroup<TTab> where TTab : class
 
     internal void SetFront(TTab? tab) => Front = tab;
 
-    /// <summary>The item if it is in this group, else -1.</summary>
+    /// <summary>The place of the tab in this group, or -1.</summary>
     internal int IndexOf(TTab tab)
     {
         for (int i = 0; i < _tabs.Count; i++)
@@ -108,10 +104,8 @@ public sealed class TabGroup<TTab> where TTab : class
 public sealed record LayoutDivider(object Split, int Index, SplitDirection Direction, Rect Bounds);
 
 /// <summary>
-/// The tab-group layout (PLAN.md 7, design 2026-12-11): a tree of splits whose
-/// leaves are groups. It computes one rectangle per group — strip included —
-/// and holds the rules a drop, a divider drag and a restart follow. No WPF
-/// control is involved, so the whole model is unit-tested.
+/// PLAN.md 7: a tree of splits whose leaves are groups. It gives each group a rectangle, strip included, and holds the
+/// rules for drops, divider drags and restarts. It uses no WPF control, so all of it is unit-tested.
 /// </summary>
 public sealed class TabLayout<TTab> where TTab : class
 {
@@ -131,7 +125,7 @@ public sealed class TabLayout<TTab> where TTab : class
 
     private Node _root;
 
-    /// <summary>A layout starts as one empty group: the window as it is today.</summary>
+    /// <summary>One empty group: the plain window.</summary>
     public TabLayout()
     {
         TabGroup<TTab> group = new();
@@ -142,7 +136,7 @@ public sealed class TabLayout<TTab> where TTab : class
     /// <summary>The groups in reading order: left to right, top to bottom.</summary>
     public IReadOnlyList<TabGroup<TTab>> Groups => _groups;
 
-    /// <summary>The group holding <paramref name="tab"/>.</summary>
+    /// <summary>Throws when the tab is not in the layout.</summary>
     public TabGroup<TTab> GroupOf(TTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
@@ -157,7 +151,7 @@ public sealed class TabLayout<TTab> where TTab : class
         throw new InvalidOperationException("the tab is not in the layout");
     }
 
-    /// <summary>Add a tab to a group; <paramref name="index"/> null means the end.</summary>
+    /// <summary>A null <paramref name="index"/> means the end.</summary>
     public void Add(TTab tab, TabGroup<TTab> group, int? index = null)
     {
         ArgumentNullException.ThrowIfNull(tab);
@@ -169,7 +163,6 @@ public sealed class TabLayout<TTab> where TTab : class
         }
     }
 
-    /// <summary>Give a group a different front tab.</summary>
     public void SetFront(TTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
@@ -178,10 +171,8 @@ public sealed class TabLayout<TTab> where TTab : class
     }
 
     /// <summary>
-    /// Make the layout hold exactly the live tabs: one that is gone is removed,
-    /// and one the layout does not hold joins the end of <paramref name="home"/>'s
-    /// group (or of the first group when there is no placed home), in
-    /// <paramref name="live"/>'s order.
+    /// Makes the layout hold exactly the live tabs. New ones join the end of <paramref name="home"/>'s group (the first
+    /// group without a placed home), in <paramref name="live"/>'s order.
     /// </summary>
     public void Reconcile(IReadOnlyList<TTab> live, TTab? home)
     {
@@ -247,7 +238,7 @@ public sealed class TabLayout<TTab> where TTab : class
         ArgumentNullException.ThrowIfNull(target);
         if (target.IndexOf(tab) >= 0)
         {
-            // A reorder names the place the tab ends up in, as the strip's drag does.
+            // A reorder's index is where the tab ends up, as in the strip's drag.
             int at = target.IndexOf(tab);
             target.Items.RemoveAt(at);
             target.Insert(tab, index);
@@ -262,8 +253,7 @@ public sealed class TabLayout<TTab> where TTab : class
 
         if (FindLeafIn(target) is null)
         {
-            // The group left the tree during the drag (its last tab closed):
-            // a move into it would lose the tab (vetting C-2).
+            // The group left the tree during the drag (its last tab closed): a move into it would lose the tab.
             return;
         }
 
@@ -294,10 +284,8 @@ public sealed class TabLayout<TTab> where TTab : class
     }
 
     /// <summary>
-    /// Split <paramref name="tab"/> off <paramref name="target"/> on
-    /// <paramref name="side"/>; side must not be <see cref="DropSide.Into"/>.
-    /// A side along the parent's direction inserts a sibling and halves the
-    /// target's share; a side against it nests a new split there.
+    /// <paramref name="side"/> must not be <see cref="DropSide.Into"/>. A side along the parent's direction adds a
+    /// sibling and halves the target's share; a side across it nests a new split there.
     /// </summary>
     public TabGroup<TTab> SplitOff(TTab tab, TabGroup<TTab> target, DropSide side)
     {
@@ -310,8 +298,7 @@ public sealed class TabLayout<TTab> where TTab : class
 
         if (FindLeafIn(target) is null)
         {
-            // The group left the tree during the drag: a split "beside" it
-            // would wipe every other group (vetting C-2).
+            // The group left the tree during the drag: a split "beside" it would wipe every other group.
             return target;
         }
 
@@ -352,8 +339,7 @@ public sealed class TabLayout<TTab> where TTab : class
 
         if (targetLeaf is null || target.Tabs.Count == 0)
         {
-            // The target group was emptied by the move itself: its rectangle is
-            // the new group's, and no empty group is left behind.
+            // The move itself emptied the target group: the new group takes its place.
             if (targetLeaf is not null)
             {
                 Replace(targetLeaf, new LeafNode(group));
@@ -491,10 +477,8 @@ public sealed class TabLayout<TTab> where TTab : class
     }
 
     /// <summary>
-    /// Move one divider by <paramref name="delta"/> pixels, stopping at the
-    /// group minimum either side, of every group there when the side is split
-    /// itself; returns how far it moved. A side already under the minimum (a
-    /// window made smaller) may only grow.
+    /// Returns how far it moved. It stops at the minimum size of the groups on either side, of every group there when a
+    /// side is split itself. A side already under the minimum (a smaller window) may only grow.
     /// </summary>
     public double DragDivider(LayoutDivider divider, double delta, Size area)
     {
@@ -523,7 +507,10 @@ public sealed class TabLayout<TTab> where TTab : class
         return moved;
     }
 
-    /// <summary>The least a node may measure along <paramref name="direction"/> with every group in it at the minimum or more; the shares in it stay.</summary>
+    /// <summary>
+    /// The smallest size along <paramref name="direction"/> that keeps every group in the node at the minimum, with the
+    /// shares unchanged.
+    /// </summary>
     private static double Least(Node node, SplitDirection direction)
     {
         if (node is not SplitNode split)
@@ -536,7 +523,6 @@ public sealed class TabLayout<TTab> where TTab : class
             : split.Children.Max(child => Least(child, direction));
     }
 
-    /// <summary>Make the two sides of <paramref name="divider"/> equal.</summary>
     public void Equalize(LayoutDivider divider)
     {
         ArgumentNullException.ThrowIfNull(divider);
@@ -550,7 +536,6 @@ public sealed class TabLayout<TTab> where TTab : class
         split.Sizes[divider.Index + 1] = half;
     }
 
-    /// <summary>The group next to <paramref name="from"/> in <paramref name="direction"/>, or null.</summary>
     public TabGroup<TTab>? Neighbour(TabGroup<TTab> from, DropSide direction, Size area)
     {
         ArgumentNullException.ThrowIfNull(from);
@@ -621,9 +606,8 @@ public sealed class TabLayout<TTab> where TTab : class
     }
 
     /// <summary>
-    /// Where a drop at <paramref name="at"/> lands on <paramref name="group"/>:
-    /// the strip and the middle are <see cref="DropSide.Into"/>, elsewhere the
-    /// nearest edge (by distance over that axis' length) names the side.
+    /// The strip and the middle mean <see cref="DropSide.Into"/>; elsewhere the nearest edge wins, each distance taken
+    /// as a share of that axis' length.
     /// </summary>
 #pragma warning disable CA1000 // the plan's interface: static helpers answer for the layout type (as FromRecord does)
     public static DropSide DropZone(Rect group, Point at)
@@ -808,7 +792,6 @@ public sealed class TabLayout<TTab> where TTab : class
         return null;
     }
 
-    /// <summary>Replace <paramref name="leaf"/> in the tree with <paramref name="replacement"/>.</summary>
     private void Replace(Node leaf, Node replacement)
     {
         if (ReferenceEquals(_root, leaf))
@@ -868,10 +851,8 @@ public sealed class TabLayout<TTab> where TTab : class
     }
 
     /// <summary>
-    /// Every split's sizes sum to one: a removed child's share goes to its
-    /// siblings in proportion, and a size that is not a positive number, or
-    /// leaves a child next to nothing (a hand-edited record), makes the
-    /// split's children equal.
+    /// Sizes sum to one, a removed child's share going to its siblings in proportion. A size that is not positive, or
+    /// leaves a child next to nothing (a hand-edited record), makes the split's children equal.
     /// </summary>
     private static void Normalize(Node node)
     {
@@ -966,7 +947,6 @@ public sealed class TabLayout<TTab> where TTab : class
         }
     }
 
-    /// <summary>The rectangle the split <paramref name="wanted"/> occupies inside <paramref name="rect"/>.</summary>
     private Rect RectOf(Node wanted, Rect rect)
     {
         if (ReferenceEquals(_root, wanted))
@@ -1074,8 +1054,7 @@ public sealed class TabLayout<TTab> where TTab : class
     {
         if (node is LeafNode leaf)
         {
-            // A negative index is a tab the record does not keep (a file tab):
-            // it is left out, and a leaf left with nothing is dropped on reading.
+            // A negative index is a tab the record does not keep (a file tab). Reading drops a leaf left with nothing.
             List<int> tabs = [];
             foreach (TTab tab in leaf.Group.Tabs)
             {

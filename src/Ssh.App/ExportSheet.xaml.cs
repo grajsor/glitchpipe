@@ -10,9 +10,8 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// Export as a sheet over the content area (PLAN.md 4.4, SCREENS.md 7.8): the
-/// session picker, the passwords' passphrase and the save dialog, moved from
-/// the Sessions page. Like the import sheet it is never light-dismissed.
+/// Export as a sheet over the content area (PLAN.md 4.4, SCREENS.md 7.8): the session picker, the passphrase and the
+/// save dialog. Like the import sheet it is never light-dismissed.
 /// </summary>
 public partial class ExportSheet : UserControl
 {
@@ -30,21 +29,20 @@ public partial class ExportSheet : UserControl
         ExportList.ItemsSource = _exportRows;
     }
 
-    /// <summary>Cancel, Escape, or a finished export: close the sheet.</summary>
+    /// <summary>The sheet is to close: Cancel, Escape or a finished export.</summary>
     public event Action? Done;
 
-    /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
+    /// <summary>For the drawer's message line; null when cancelled.</summary>
     public SheetResult? Result { get; private set; }
 
-    /// <summary>The drawer opened the sheet: every saved session, all ticked.</summary>
+    /// <summary>Lists every saved session, all ticked.</summary>
     public void Start()
     {
         Result = null;
-        // A reused sheet starts clean: Escape during a previous encryption
-        // cannot leave it unable to export (T67-4).
+        // A reused sheet starts clean, so an Escape during an earlier encryption cannot leave it unable to export.
         _busy = false;
         _exportGeneration++;
-        ExportPartsRow.IsEnabled = true; // an earlier unreadable sessions.json or Escape left it off (review F045)
+        ExportPartsRow.IsEnabled = true; // may be off after an unreadable sessions.json or an Escape
         ExportSessionsButton.IsEnabled = true;
         ExportCancelButton.IsEnabled = true;
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
@@ -55,8 +53,8 @@ public partial class ExportSheet : UserControl
         _exportRows.Clear();
         if (!_readOnly)
         {
-            // Asked here once for each name and never at a tick. Credential Manager has no question that leaves the
-            // password out of its answer.
+            // Each name is asked about once, here, never at a tick: Credential Manager cannot be asked without handing
+            // out the password.
             var asked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             bool IsSaved(string target) =>
                 asked.TryGetValue(target, out bool saved) ? saved : asked[target] = SavedPasswords.Exists(target);
@@ -149,7 +147,6 @@ public partial class ExportSheet : UserControl
         Done?.Invoke();
     }
 
-    /// <summary>Ticks or unticks many sessions as one change.</summary>
     private void Tick(IReadOnlyCollection<SheetRow> rows, bool on)
     {
         bool unticked = !on && rows.Any(row => row.Selected);
@@ -164,8 +161,8 @@ public partial class ExportSheet : UserControl
     }
 
     /// <summary>
-    /// A part of the sessions is for somebody else (PLAN.md 4.4): the moment one is unticked under
-    /// <c>everything</c>, only the sessions and their passwords stay ticked.
+    /// A part of the sessions is for somebody else (PLAN.md 4.4): as soon as one is unticked under <c>everything</c>,
+    /// only the sessions and their passwords stay ticked.
     /// </summary>
     private void RowsTicked(bool unticked)
     {
@@ -188,7 +185,7 @@ public partial class ExportSheet : UserControl
         }
     }
 
-    /// <summary>The header's box: ticks all, or unticks all when all are ticked. A screen reader's press raises no Click.</summary>
+    /// <summary>Ticks all, or unticks all when all are ticked. A screen reader's press raises no Click.</summary>
     private void ExportAll_Changed(object sender, RoutedEventArgs e)
     {
         if (!_updatingParts)
@@ -210,10 +207,10 @@ public partial class ExportSheet : UserControl
         }
     }
 
-    /// <summary>The columns share the width: port and auth hold short words, the others grow with the window.</summary>
+    /// <summary>Port and auth hold short words; the other columns grow with the window.</summary>
     private void ExportList_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // The box, port and auth; the scroll bar; the headings' edges.
+        // Less the box, port and auth, the scroll bar and the headings' edges.
         double room = Math.Max(0, ExportList.ActualWidth - (32 + 60 + 80) - 11 - 4);
         NameColumn.Width = Math.Floor(room * 0.27);
         FolderColumn.Width = Math.Floor(room * 0.2);
@@ -221,7 +218,7 @@ public partial class ExportSheet : UserControl
         UserColumn.Width = Math.Floor(room * 0.18);
     }
 
-    /// <summary>A cell's tooltip is its whole text: not for one that can be read as it is.</summary>
+    /// <summary>The tooltip is the cell's whole text, so only a cut cell has one.</summary>
     private void Cell_ToolTipOpening(object sender, ToolTipEventArgs e) => e.Handled = sender is TextBlock cell && !FilePane.IsCut(cell);
 
     private void ExportParts_Changed(object sender, RoutedEventArgs e)
@@ -310,7 +307,7 @@ public partial class ExportSheet : UserControl
         _updatingParts = false;
         if (_busy)
         {
-            // Encrypting: a row tick must not clear the line or re-enable Export (T67-20).
+            // While encrypting, a row tick must not clear the line or re-enable Export.
             return;
         }
 
@@ -420,12 +417,12 @@ public partial class ExportSheet : UserControl
         ExportNote.Text = note;
     }
 
-    /// <summary>As many characters as fit on two lines in the smallest window: the interface font is monospace.</summary>
+    /// <summary>What fits on two lines in the smallest window (the interface font is monospace).</summary>
     private const int TwoLines = 170;
 
     /// <summary>
-    /// The <c>in the file</c> row (PLAN.md 4.4): what the file will hold for the present ticks. What can hold a
-    /// secret or somebody's name is in <c>Warn</c>. False when that is nothing.
+    /// The <c>in the file</c> row (PLAN.md 4.4): what the file will hold for the present ticks. What can hold a secret
+    /// or somebody's name is in <c>Warn</c>. False when the file would hold nothing.
     /// </summary>
     private bool ShowHolds()
     {
@@ -443,7 +440,7 @@ public partial class ExportSheet : UserControl
         Add(rows.Count, "session", careful: false);
         if (ExportPasswordsCheck.IsChecked == true)
         {
-            // Two sessions can have one password, and the file has it once.
+            // Two sessions can share a password, which the file holds once.
             Add(rows.SelectMany(row => row.Passwords).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "saved password", careful: true);
         }
 
@@ -522,8 +519,8 @@ public partial class ExportSheet : UserControl
     }
 
     /// <summary>
-    /// The hosts <paramref name="layouts"/> name that are not among <paramref name="rows"/>: other sessions,
-    /// addresses typed into a tab and their proxies and gateways. Nothing while every session goes along: the file is then for the user's own next PC.
+    /// Hosts <paramref name="layouts"/> name outside <paramref name="rows"/> (other sessions, typed addresses, their
+    /// proxies and gateways). Empty when all sessions go: the file is then for the user's own next PC.
     /// </summary>
     private string NamingOthers(IReadOnlyList<SavedLayout> layouts, List<ExportRow> rows)
     {
@@ -566,7 +563,7 @@ public partial class ExportSheet : UserControl
             passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                // The ones the sheet counted: none that was saved since.
+                // Only those the sheet counted, none saved since.
                 foreach (string target in _exportRows.Where(row => row.Selected).SelectMany(row => row.Passwords))
                 {
                     if (SavedPasswords.Read(target) is { } password)
@@ -609,9 +606,8 @@ public partial class ExportSheet : UserControl
 
         AppSettings settings = AppSettings.Current;
 
-        // Encryption runs off the window (Argon2id, about 0.4 s): while it does, Export and
-        // Cancel are disabled, and a Cancel or a new sheet drops its result
-        // (vetting H-4).
+        // Encryption runs off the UI thread (Argon2id, about 0.4 s). Meanwhile Export and Cancel are disabled, and a
+        // Cancel or a new sheet drops the result.
         int generation = ++_exportGeneration;
         _busy = true;
         ExportSessionsButton.IsEnabled = false;
@@ -633,7 +629,7 @@ public partial class ExportSheet : UserControl
                 return;
             }
 
-            // Off the window too: a dead share would freeze every window (review F074).
+            // Off the UI thread too: a dead share would freeze every window.
             string path = dialog.FileName;
             await Task.Run(() => SessionExchange.WriteFile(path, text));
         }
@@ -745,16 +741,19 @@ public partial class ExportSheet : UserControl
             }
         }
 
-        /// <summary>The names of its saved passwords, its own and its proxy's or gateway's: the ones the export reads.</summary>
+        /// <summary>The names of the saved passwords the export reads: its own and its proxy's or gateway's.</summary>
         public List<string> Passwords { get; } = [];
 
-        /// <summary>The same in words, for its line.</summary>
+        /// <summary>The same in words.</summary>
         public List<string> HasPasswords { get; } = [];
 
-        /// <summary>A remote desktop's password has its jump host's address in its name (<see cref="SavedPasswords.CredentialTargetOf"/>).</summary>
+        /// <summary>
+        /// A remote desktop's password name includes its jump host's address
+        /// (<see cref="SavedPasswords.CredentialTargetOf"/>).
+        /// </summary>
         public bool PasswordNamesJump { get; }
 
-        /// <summary>How many saved commands of its own it brings.</summary>
+        /// <summary>The number of its own saved commands.</summary>
         public int Commands { get; }
     }
 }

@@ -6,11 +6,9 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The RDP login dialog's page: the target, a pre-filled user, the password,
-/// the save tick when the session can keep one (for the session's user only),
-/// and Connect/Cancel. A jump host's server may ask something else instead, in
-/// its own words, which stand above the box (PLAN.md 3.9).
-/// The owner decides what an answer means and closes the dialog (PLAN.md 3.13).
+/// The RDP login dialog's page: the target, a pre-filled user, the password, the save tick when the session can keep
+/// one (for the session's user only), and Connect/Cancel. A jump host's server may ask something else, in its own words
+/// above the box (PLAN.md 3.9). The owner decides what an answer means and closes the dialog (PLAN.md 3.13).
 /// </summary>
 public partial class RdpLoginPage : UserControl
 {
@@ -20,7 +18,7 @@ public partial class RdpLoginPage : UserControl
     private readonly string? _savedFor;
     private string _problem;
 
-    /// <param name="savedFor">The one user whose password the session can keep; null when it can keep none.</param>
+    /// <param name="savedFor">The only user whose password the session can keep; null for none.</param>
     public RdpLoginPage(
         string target,
         string user,
@@ -73,7 +71,7 @@ public partial class RdpLoginPage : UserControl
             QuestionArea.ScrollToEnd(); // a long text ends with what is asked
         };
 
-        // Heard with the field that has the keyboard: what the login is for, and more than one line of what is asked.
+        // Read out with the focused field: the target, and the text above the box when it has more than one line.
         string about = QuestionLines.Text.Contains('\n', StringComparison.Ordinal) ? $"{target}\n{QuestionLines.Text}" : target;
         foreach (Control field in new Control[] { UserField, PasswordField, AnswerField })
         {
@@ -91,7 +89,7 @@ public partial class RdpLoginPage : UserControl
         };
     }
 
-    /// <summary>Connect (true) or Cancel (false) was answered.</summary>
+    /// <summary>True for Connect, false for Cancel.</summary>
     public event Action<bool>? Answered;
 
     public string User => UserField.Text.Trim();
@@ -110,7 +108,6 @@ public partial class RdpLoginPage : UserControl
         AnswerField.Clear();
     }
 
-    /// <summary>The message line and the save tick, for the user typed so far (PLAN.md 3.13).</summary>
     private void ShowMessage()
     {
         string note = IsOther ? $"saved only for {_savedFor}" : string.Empty;

@@ -21,7 +21,7 @@ public enum ProfilePart
     Layouts,
 }
 
-/// <summary>Everything one profile export holds, before it is sealed.</summary>
+/// <summary>One profile export before it is sealed.</summary>
 public sealed record ProfileExport(
     IReadOnlySet<ProfilePart> Parts,
     IReadOnlyList<SavedSession> Sessions,
@@ -31,17 +31,14 @@ public sealed record ProfileExport(
     IReadOnlyList<SavedLayout> Layouts);
 
 /// <summary>
-/// What one try of a passphrase costs. With memory it is Argon2id (RFC 9106, one
-/// lane), which a graphics card cannot try many of at once; without, PBKDF2-SHA256,
-/// as files up to version 3 have it.
+/// The cost of one passphrase try. With memory: Argon2id (RFC 9106, one lane), hard for graphics cards. Without:
+/// PBKDF2-SHA256, as files up to version 3.
 /// </summary>
 public readonly record struct KeyCost(int Iterations, int MemoryKib);
 
 /// <summary>
-/// What an export file holds encrypted: AES-256-GCM under a key
-/// derived from the export passphrase (<see cref="KeyCost"/>). <see cref="Decrypt"/>
-/// throws <see cref="CryptographicException"/> for a wrong passphrase or a
-/// damaged file; the two cannot be told apart, by design of GCM.
+/// The encrypted part of an export: AES-256-GCM, key from the passphrase (<see cref="KeyCost"/>). <see cref="Decrypt"/>
+/// throws <see cref="CryptographicException"/> for a wrong passphrase or a damaged file, which GCM cannot tell apart.
 /// </summary>
 public sealed class SessionSecrets
 {
@@ -93,7 +90,7 @@ public sealed class SessionSecrets
         }
     }
 
-    /// <summary>The decrypted bytes of whatever this block seals; the caller zeroes them.</summary>
+    /// <summary>The caller zeroes the returned bytes.</summary>
     internal byte[] DecryptBytes(string passphrase)
     {
         ArgumentNullException.ThrowIfNull(passphrase);
@@ -117,9 +114,8 @@ public sealed class SessionSecrets
     }
 
     /// <summary>
-    /// The map as the app keeps it: one entry per target whatever the case,
-    /// the last one winning, and no null value. A crafted file must not turn
-    /// into an exception the import does not catch (vetting H-3).
+    /// The map as the app keeps it: one entry per target, ignoring case (the last one wins), and no null values. A
+    /// crafted file must not cause an exception that the import does not catch.
     /// </summary>
     private static Dictionary<string, string> Clean(Dictionary<string, string> map)
     {
@@ -160,35 +156,34 @@ public sealed record SessionExchangeFile(IReadOnlyList<ImportCandidate> Candidat
 }
 
 /// <summary>
-/// The file Export writes and Import reads (PLAN.md 4.3): sealed whole, version 4,
-/// <c>{"format":"shh-sessions","version":4,"exported":…,"sealed":{…}}</c>.
-/// Version 3, sealed under PBKDF2, and version 2, whose passwords alone are
-/// encrypted (<c>secrets</c>), are still read.
+/// The export file (PLAN.md 4.3), sealed whole, version 4:
+/// <c>{"format":"shh-sessions","version":4,"exported":…,"sealed":{…}}</c>. Versions 3 (PBKDF2) and 2 (only passwords
+/// encrypted, in <c>secrets</c>) are still read.
 /// </summary>
 public static class SessionExchange
 {
     public const string Format = "shh-sessions";
     public const int ProfileVersion = 4;
 
-    /// <summary>The oldest version read, which <see cref="Write"/> makes for the tests; an export is a <see cref="ProfileVersion"/>.</summary>
+    /// <summary>The oldest version read; <see cref="Write"/> makes it for tests. An export is a <see cref="ProfileVersion"/>.</summary>
     public const int Version = 2;
     private const int Pbkdf2ProfileVersion = 3;
 
-    /// <summary>What <see cref="Write"/> takes when a test names no other count.</summary>
+    /// <summary>The iteration count <see cref="Write"/> uses when a test names none.</summary>
     public const int Iterations = 600_000;
     public const int MinPassphrase = 8;
 
-    /// <summary>True when any part of a profile (not only sessions and their passwords) is ticked.</summary>
+    /// <summary>True when a part other than sessions and passwords is ticked.</summary>
     public static bool IsProfile(IReadOnlySet<ProfilePart> parts)
     {
         ArgumentNullException.ThrowIfNull(parts);
         return parts.Any(part => part is not (ProfilePart.Sessions or ProfilePart.Passwords));
     }
 
-    /// <summary>What an export costs to open: 64 MiB, three passes, about 0.4 s.</summary>
+    /// <summary>64 MiB and three passes, about 0.4 s to open.</summary>
     public static KeyCost ProfileCost { get; } = new(Iterations: 3, MemoryKib: 64 * 1024);
 
-    /// <summary>Writes a whole profile as a sealed file; the tests seal it at the least cost.</summary>
+    /// <summary>Returns the sealed file's text; the tests seal it at the least cost.</summary>
     public static string WriteProfile(ProfileExport export, string passphrase, DateTimeOffset exported, KeyCost? cost = null)
     {
         ArgumentNullException.ThrowIfNull(export);
@@ -210,7 +205,6 @@ public static class SessionExchange
         return Seal(InnerText(export), passphrase, exported, cost ?? ProfileCost);
     }
 
-    /// <summary>Decrypts a sealed file and reads its inner object.</summary>
     public static SessionExchangeFile Open(SessionExchangeFile file, string passphrase)
     {
         ArgumentNullException.ThrowIfNull(file);
@@ -320,7 +314,6 @@ public static class SessionExchange
         return root.ToJsonString(SavedSessionStore.JsonOptions);
     }
 
-    /// <summary>Seals inner JSON in an envelope.</summary>
     internal static string Seal(string inner, string passphrase, DateTimeOffset exported, KeyCost cost)
     {
         ArgumentNullException.ThrowIfNull(inner);
@@ -361,7 +354,7 @@ public static class SessionExchange
         return JsonSerializer.Serialize(envelope, SavedSessionStore.JsonOptions);
     }
 
-    /// <summary>Reads a decrypted inner object and checks every rule before anything is used.</summary>
+    /// <summary>Checks every rule before anything is used.</summary>
     internal static SessionExchangeFile ParseInner(string inner, DateTimeOffset? exported)
     {
         ArgumentNullException.ThrowIfNull(inner);
@@ -370,14 +363,12 @@ public static class SessionExchange
         JsonObject root;
         try
         {
-            // A repeated name is refused here, not by the first read of it,
-            // which threw outside every catch (review F067).
+            // Refuse a repeated name here: otherwise the first read of it throws outside every catch.
             root = JsonNode.Parse(inner, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject
                 ?? throw new InvalidDataException(mismatch);
 
-            // Half a character, written as \ud83d alone: JSON takes it and .NET
-            // does not. Every text is read once here, so that none throws below;
-            // a session's by CandidateOf, which refuses that session alone.
+            // JSON accepts half a character (\ud83d alone), .NET does not. Read every text once so none throws later;
+            // CandidateOf reads a session's texts and refuses only that session.
             foreach ((string name, JsonNode? node) in root)
             {
                 if (name != "sessions")
@@ -563,7 +554,10 @@ public static class SessionExchange
         };
     }
 
-    /// <summary>One session of a file, read by itself: one that cannot be read is a refused row, with its place and name (PLAN.md 4.3).</summary>
+    /// <summary>
+    /// Each session is read on its own: one that cannot be read becomes a refused row, with its place and name (PLAN.md
+    /// 4.3).
+    /// </summary>
     private static ImportCandidate CandidateOf(JsonNode? node, int index)
     {
         string? reason;
@@ -584,7 +578,7 @@ public static class SessionExchange
         }
         catch (InvalidOperationException)
         {
-            reason = "it has a text with half a character"; // \ud83d alone: JSON takes it, .NET does not
+            reason = "it has a text with half a character";
         }
 
         string name = string.Empty;
@@ -634,11 +628,11 @@ public static class SessionExchange
         }
     }
 
-    /// <summary>Bounds for a file's iteration count: below is too weak to trust, above is a stall.</summary>
+    /// <summary>A file's iteration count below this is too weak; above the maximum it stalls.</summary>
     public const int MinIterations = 100_000;
     public const int MaxIterations = 1_000_000;
 
-    /// <summary>The same for Argon2id: the least that is still advised, and what takes a second or two and 128 MiB.</summary>
+    /// <summary>The Argon2id limits: from the least still advised up to what takes a second or two and 128 MiB.</summary>
     public static KeyCost MinCost { get; } = new(Iterations: 2, MemoryKib: 19 * 1024);
     public static KeyCost MaxCost { get; } = new(Iterations: 4, MemoryKib: 128 * 1024);
 
@@ -652,17 +646,15 @@ public static class SessionExchange
     private const string Pbkdf2 = "pbkdf2-sha256";
     private const string Argon2id = "argon2id";
 
-    /// <summary>A version 2 file's, for <see cref="Write"/>'s <see cref="Encrypt"/> and the tests.</summary>
+    /// <summary>The AAD of a version 2 file, for the tests.</summary>
     internal static byte[] AssociatedData { get; } = AssociatedDataFor(Version);
 
-    /// <summary>Each file version has its own AAD; an older file's secrets keep decrypting.</summary>
+    /// <summary>Each file version has its own AAD, so older files still decrypt.</summary>
     internal static byte[] AssociatedDataFor(int version) => Encoding.UTF8.GetBytes($"{Format}/{version}");
 
     /// <summary>
-    /// A version 2 file's text. The app writes none any more: this makes the older files the tests read.
-    /// With <paramref name="passwords"/> (credential target to
-    /// password) and a <paramref name="passphrase"/>, the passwords go in
-    /// <c>secrets</c>, encrypted.
+    /// A version 2 file, written only for tests that read old files. <paramref name="passwords"/> (by credential
+    /// target) go encrypted in <c>secrets</c> under <paramref name="passphrase"/>.
     /// </summary>
     public static string Write(
         IReadOnlyList<SavedSession> sessions,
@@ -695,13 +687,13 @@ public static class SessionExchange
         return JsonSerializer.Serialize(file, SavedSessionStore.JsonOptions);
     }
 
-    /// <summary>Writes through a unique temporary file, so a failed write leaves no half file.</summary>
+    /// <summary>A failed write leaves no half file: it goes through a unique temporary file.</summary>
     public static void WriteFile(string path, string text)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(text);
 
-        // ReadFile's own limit: never a file Import then refuses (review F069).
+        // The limit of ReadFile: never write a file that Import then refuses.
         if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
         {
             throw new InvalidDataException("the export would be larger than an export file can be · leave some parts out");
@@ -819,7 +811,7 @@ public static class SessionExchange
         }
     }
 
-    /// <summary>A version 2 file's passwords, for <see cref="Write"/> alone.</summary>
+    /// <summary>The passwords of a version 2 file, for <see cref="Write"/> only.</summary>
     private static SecretsJson Encrypt(IReadOnlyDictionary<string, string> passwords, string passphrase, int iterations, int version = Version)
     {
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);

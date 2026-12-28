@@ -21,8 +21,8 @@ internal sealed class SharedClient
     public SshClient Client { get; }
 
     /// <summary>
-    /// True once the server agreed to forward the agent. OpenSSH says so to the first shell that asks and no to every
-    /// later one, though the agent works in them all (PLAN.md 3.10).
+    /// True once the server agreed to forward the agent. OpenSSH says yes only to the first shell that asks, though the
+    /// agent works in all (PLAN.md 3.10).
     /// </summary>
     public bool ForwardsAgent
     {
@@ -42,7 +42,7 @@ internal sealed class SharedClient
         }
     }
 
-    /// <summary>A tab's question joins the connection's; registering again makes it the newest.</summary>
+    /// <summary>Registering again makes the tab the newest.</summary>
     public void RegisterAsker(Func<SignQuestion, bool> ask)
     {
         lock (_askersGate)
@@ -52,10 +52,9 @@ internal sealed class SharedClient
         }
     }
 
-    /// <summary>True once the user allowed every signature on this connection.</summary>
     public bool AgentSigningAllowed => Volatile.Read(ref _agentSigningAllowed) != 0;
 
-    /// <summary>Stops asking for this connection: later signatures pass (PLAN.md 3.10).</summary>
+    /// <summary>Later signatures on this connection are not asked about (PLAN.md 3.10).</summary>
     public void AllowAgentSigning() => Volatile.Write(ref _agentSigningAllowed, 1);
 
     public void RemoveAsker(Func<SignQuestion, bool>? ask)
@@ -79,9 +78,8 @@ internal sealed class SharedClient
     public void Add() => Interlocked.Increment(ref _count);
 
     /// <summary>
-    /// Counts one more user only while the connection has one left; false once
-    /// the last release is disposing it. <see cref="Add"/> is for callers that
-    /// already hold a user.
+    /// Counts a user only while one is left, so false once the connection is being disposed. Callers that already hold
+    /// a user use <see cref="Add"/>.
     /// </summary>
     public bool TryAdd()
     {

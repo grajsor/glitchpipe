@@ -9,9 +9,7 @@ namespace Ssh.App;
 // Tab groups: their places and dividers, where a dragged tab drops, and moving tabs between groups.
 public partial class MainWindow
 {
-    // --------------------------------------------------------------- groups
-
-    /// <summary>1 for the first group, 2 for the next in reading order.</summary>
+    /// <summary>Groups are numbered from 1, in reading order.</summary>
     private int GroupNumber(TabGroup<IAppTab> group)
     {
         for (int i = 0; i < Layout.Groups.Count; i++)
@@ -25,11 +23,11 @@ public partial class MainWindow
         return 1;
     }
 
-    /// <summary>The pill data of a tab, kept for whatever strip the tab lives in.</summary>
+    /// <summary>The same pill data serves whichever strip the tab is in.</summary>
     private TabInfo InfoOf(IAppTab view) =>
         _infos.TryGetValue(view, out TabInfo? info) ? info : _infos[view] = new TabInfo(view);
 
-    /// <summary>The group holding a tab, or null while it is not in the layout.</summary>
+    /// <summary>Null while the tab is not in the layout.</summary>
     private TabGroup<IAppTab>? TryGroupOf(IAppTab view)
     {
         foreach (TabGroup<IAppTab> group in Layout.Groups)
@@ -43,14 +41,12 @@ public partial class MainWindow
         return null;
     }
 
-    /// <summary>What a split or a drop measures against: the content area's size.</summary>
+    /// <summary>The size that splits and drops are measured against.</summary>
     internal Size ContentSize => new(Math.Max(0, TabHostsGrid.ActualWidth), Math.Max(0, TabHostsGrid.ActualHeight));
 
     /// <summary>
-    /// Keeps one strip per group, each with its own list of pills (every tab
-    /// stays in <see cref="TabInfos"/>, whatever its group). A strip is created
-    /// once and reused; a group that is gone takes its strip with it, and the
-    /// first group's strip carries the ids the single strip always had.
+    /// One strip per group, created once and removed with its group. <see cref="TabInfos"/> still holds every tab. The
+    /// first strip carries the single strip's ids.
     /// </summary>
     private void SyncGroups()
     {
@@ -96,7 +92,6 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Takes a strip out of whichever layer it is in, and lets go of its pills and its drag.</summary>
     private void Detach(GroupStrip strip)
     {
         TitleStripsLayer.Children.Remove(strip.Container);
@@ -106,10 +101,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Places every group's front tab in its rectangle, and its strip where it
-    /// belongs (PLAN.md 7): a group in the top row has its strip as a segment
-    /// of the title bar and its whole rectangle for its tab; a group lower down
-    /// keeps a 32 px strip inside its rectangle.
+    /// Places front tabs and strips (PLAN.md 7). A top-row group's strip is in the title bar; a lower group keeps a 32
+    /// px strip inside its rectangle.
     /// </summary>
     internal void LayoutGroups()
     {
@@ -121,9 +114,8 @@ public partial class MainWindow
         SyncGroups();
         Size area = ContentSize;
 
-        // RDP full screen covers the monitor in a split too (PLAN.md 3.13): the
-        // tab takes the whole area, the other groups' tabs are hidden without
-        // being resized, and their strips and dividers go until it ends.
+        // RDP full screen covers a split too (PLAN.md 3.13). The other groups' tabs are hidden without being resized,
+        // and strips and dividers go until it ends.
         if (_fullScreen && _fullScreenView is { } full)
         {
             foreach (IAppTab tab in Tabs)
@@ -196,8 +188,7 @@ public partial class MainWindow
                     TitleStripsLayer.Children.Add(strip.Container);
                 }
 
-                // No background in the title bar: only the pills take the
-                // pointer, and the rest of the bar still drags the window.
+                // No background, so that the rest of the title bar still drags the window.
                 strip.Container.Background = null;
 
                 Canvas.SetTop(strip.Container, 0);
@@ -227,9 +218,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A 1 px line centred in each 6 px gap between groups, with the gap as its
-    /// invisible hit area: a divider drags and a double-click equalizes its two
-    /// sides (PLAN.md 7). The elements are reused, so a drag keeps its capture.
+    /// A 1 px line in each 6 px gap, the whole gap being the hit area. Drag, or double-click to equalize (PLAN.md 7).
+    /// Elements are reused, so a drag keeps its capture.
     /// </summary>
     private void DrawDividers()
     {
@@ -324,8 +314,7 @@ public partial class MainWindow
             return;
         }
 
-        // Only the distance the divider moved is taken from the pointer, so past
-        // a group's minimum the pointer has to come back before it moves again.
+        // Past a group's minimum, the pointer has to come back before the divider moves again.
         Point now = e.GetPosition(TabHostsGrid);
         bool columns = divider.Direction == SplitDirection.Columns;
         double delta = columns ? now.X - _dividerStart.X : now.Y - _dividerStart.Y;
@@ -350,16 +339,14 @@ public partial class MainWindow
         RecordTabs();
     }
 
-    /// <summary>Reorders one group's tabs (a pill dragged along its strip).</summary>
     // ---------------------------------------------------- drops between groups
 
+    /// <summary>
+    /// Where a drag that left its strip would drop: the group under it, on a side or in the middle (PLAN.md 7). A side the
+    /// layout refuses shows nothing.
+    /// </summary>
     private (TabGroup<IAppTab> Group, DropSide Side, int Index)? _dropTarget;
 
-    /// <summary>
-    /// The pointer left its strip: the group under it is the target, and
-    /// <see cref="TabLayout{TTab}.DropZone"/> names the side or the middle
-    /// (PLAN.md 7). A side the layout refuses shows nothing.
-    /// </summary>
     private static bool Contains(FrameworkElement element, Point screenPoint)
     {
         Point local = element.PointFromScreen(screenPoint);
@@ -367,9 +354,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The slot under the pointer in a strip: how many of its other pills lie
-    /// left of it, which is the place the tab ends up in (a reorder's reading
-    /// of <see cref="TabLayout{TTab}.Move"/>, and an insert for another group's).
+    /// How many of the strip's other pills are left of the pointer: where the tab ends up, as
+    /// <see cref="TabLayout{TTab}.Move"/> reads a reorder, or is inserted.
     /// </summary>
     private static int PillSlot(GroupStrip strip, IAppTab dragged, Point screenPoint)
     {
@@ -392,7 +378,7 @@ public partial class MainWindow
         return index;
     }
 
-    /// <summary>Draws the landing place over the window: the group, or the half a side drop takes.</summary>
+    /// <summary>Marks the whole group, or the half that a side drop takes.</summary>
     private void ShowDropHighlight(Rect rect, DropSide side)
     {
         StripDropPopup.IsOpen = false;
@@ -414,11 +400,7 @@ public partial class MainWindow
         DropHighlightPopup.IsOpen = true;
     }
 
-    /// <summary>
-    /// Marks a drop into <paramref name="strip"/> with a bar at
-    /// <paramref name="slot"/> (<see cref="TabStripLayout.InsertX"/>), kept
-    /// inside the strip's visible part when it scrolls.
-    /// </summary>
+    /// <summary>A bar at <paramref name="slot"/>, kept within the visible part of a scrolled strip.</summary>
     private void ShowStripMarker(GroupStrip strip, IAppTab dragged, int slot)
     {
         var others = new List<(double Left, double Right)>();
@@ -458,7 +440,7 @@ public partial class MainWindow
         RecordTabs();
     }
 
-    /// <summary>The active tab one place to the left or the right in its strip; nothing at its end.</summary>
+    /// <summary>Does nothing when the tab is already at that end of the strip.</summary>
     private void MoveActiveTab(int by)
     {
         if (_active is not null && TryGroupOf(_active) is { } group)
@@ -483,9 +465,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Ctrl+Alt+Shift with an arrow: the keyboard tab moves to the neighbouring
-    /// group's end, or splits its own group on that side when there is none and
-    /// the result stays usable. It keeps the keyboard either way.
+    /// Ctrl+Alt+Shift with an arrow: the keyboard tab goes to the neighbouring group's end, or without one splits its
+    /// group on that side, if usable. It keeps the keyboard.
     /// </summary>
     private void MoveTabToGroup(DropSide side)
     {
@@ -513,7 +494,6 @@ public partial class MainWindow
         RecordTabs();
     }
 
-    /// <summary>Join All Tabs: every tab back into one strip, the keyboard tab in front.</summary>
     internal void JoinAllTabs()
     {
         if (_active is null || Layout.Groups.Count < 2 || TryGroupOf(_active) is null)

@@ -15,10 +15,7 @@ public enum RdpKeyRoute
     Remote,
 }
 
-/// <summary>
-/// The Windows key combinations an RDP session with <c>keys = fullScreen</c>
-/// sends to the remote desktop while its tab is full screen (PLAN.md 3.13).
-/// </summary>
+/// <summary>Which Windows key combinations go to the remote while a <c>keys = fullScreen</c> tab is full screen (PLAN.md 3.13).</summary>
 public static class RdpKeyRouting
 {
     public const int VkLWin = 0x5B;
@@ -30,10 +27,8 @@ public static class RdpKeyRouting
     public const int VkL = 0x4C;
 
     /// <summary>
-    /// Whether the key with <paramref name="vk"/> and the held modifiers is a
-    /// Windows combination sent remote: the Windows key alone or with any
-    /// other key, Alt+Tab/Alt+Shift+Tab, Alt+Esc, Ctrl+Esc and Alt+Space.
-    /// Never Ctrl+Alt+Del or Win+L.
+    /// Whether this combination is sent remote: the Windows key alone or with any other key, Alt+Tab, Alt+Shift+Tab,
+    /// Alt+Esc, Ctrl+Esc and Alt+Space. Never Ctrl+Alt+Del or Win+L.
     /// </summary>
     public static bool IsSent(int vk, bool altDown, bool ctrlDown, bool winDown)
     {
@@ -49,23 +44,22 @@ public static class RdpKeyRouting
 
         if (vk is VkLWin or VkRWin)
         {
-            return true; // Win alone
+            return true;
         }
 
         if (winDown)
         {
-            return true; // Win with any other key
+            return true;
         }
 
         if (altDown && vk is VkTab or VkEscape or VkSpace)
         {
-            return true; // Alt+Tab, Alt+Shift+Tab, Alt+Esc, Alt+Space
+            return true;
         }
 
-        return ctrlDown && vk == VkEscape; // Ctrl+Esc
+        return ctrlDown && vk == VkEscape;
     }
 
-    /// <summary>Where a key event goes: remote for the combinations above, here otherwise.</summary>
     public static RdpKeyRoute Route(int vk, bool down, bool altDown, bool ctrlDown, bool winDown)
     {
         _ = down;
@@ -224,11 +218,9 @@ public static class RdpKeyRouting
 }
 
 /// <summary>
-/// The app's own low-level keyboard hook for an RDP tab with
-/// <c>keys = fullScreen</c> (PLAN.md 3.13). It is installed while the tab is
-/// full screen, connected and has the keyboard; the combinations in
-/// <see cref="RdpKeyRouting"/> are swallowed here and sent to the remote
-/// desktop with the control's <c>SendKeys</c>.
+/// The app's own low-level keyboard hook for an RDP tab with <c>keys = fullScreen</c> (PLAN.md 3.13), installed while
+/// the tab is full screen, connected and has the keyboard. It swallows the <see cref="RdpKeyRouting"/> combinations and
+/// sends them to the remote desktop with the control's <c>SendKeys</c>.
 /// </summary>
 internal sealed class RdpKeyHook
 {
@@ -310,7 +302,7 @@ internal sealed class RdpKeyHook
         RdpTrace.Write("keys hook on");
     }
 
-    /// <summary>The window's timer, ten times a second: a hook that Windows may have passed by, and dropped, starts afresh.</summary>
+    /// <summary>Called by the window's timer, ten times a second: restarts a hook that Windows may have passed by, and dropped.</summary>
     public void Tick()
     {
         if (_active && PassedBy())
@@ -321,8 +313,9 @@ internal sealed class RdpKeyHook
     }
 
     /// <summary>
-    /// True when this thread was busy for so long that Windows may have let keys go by: a release among them would leave its
-    /// key held for good, so none counts as held any more, and those sent to the remote desktop are released there.
+    /// True when this thread was busy so long that Windows may have let keys go by. A release among them would leave
+    /// its key held for good, so no key counts as held any more, and those sent to the remote desktop are released
+    /// there.
     /// </summary>
     private bool PassedBy()
     {
@@ -343,8 +336,8 @@ internal sealed class RdpKeyHook
     }
 
     /// <summary>
-    /// Windows' own desktop (the lock screen, Ctrl+Alt+Del, a UAC prompt) has the keyboard: the hook sees no key there, and
-    /// not the release of one that was held before.
+    /// Windows' own desktop (the lock screen, Ctrl+Alt+Del, a UAC prompt) has the keyboard: the hook sees no key there,
+    /// nor the release of one held before.
     /// </summary>
     internal static bool AnotherDesktopHasKeyboard()
     {
@@ -429,9 +422,8 @@ internal sealed class RdpKeyHook
     }
 
     /// <summary>
-    /// The one path both the low-level hook and the <c>SSH_RDP_KEYS_SEAM</c>
-    /// file feed: true means swallow the key here (it went remote or is an app
-    /// key handled here); false passes it through.
+    /// The one path for both the low-level hook and the <c>SSH_RDP_KEYS_SEAM</c> file. True: swallow the key here (it
+    /// went remote, or is an app key handled here). False: pass it through.
     /// </summary>
     internal bool ProcessKey(int vk, bool down, ushort scanCode, bool extended)
     {
@@ -442,7 +434,7 @@ internal sealed class RdpKeyHook
 
         if (Environment.TickCount64 - _ownKeyAt >= OwnKeyQuietMs)
         {
-            // Win and L of a Win+L among them: they are let go on the lock screen, where no hook sees it.
+            // This includes Win and L of a Win+L: they are released on the lock screen, where no hook sees it.
             foreach (int gone in _heldOrder.Where(held => _held[held].Own).ToArray())
             {
                 RemoveHeld(gone);
@@ -507,10 +499,9 @@ internal sealed class RdpKeyHook
 
         if (down && existing is null && vk == RdpKeyRouting.VkL && winDown)
         {
-            // Win+L locks this PC (D30). The keys sent with SendKeys are released
-            // remotely (a Ctrl press first, so a lone Win opens no Start menu) and
-            // swallowed here until released; keys that reached the remote through
-            // the control keep passing, or their releases never get there.
+            // Win+L locks this PC. The keys sent with SendKeys are released remotely (a Ctrl press first, so a lone Win
+            // opens no Start menu) and swallowed here until released. Keys that reached the remote through the control
+            // keep passing, or their releases never get there.
             int[] sentRemote = [.. _heldOrder.Where(held => _held[held].Remote)];
             List<(ushort ScanCode, bool Extended, bool Up, string Name)> releases = [];
             if (sentRemote.Any(RdpKeyRouting.IsWin))
@@ -531,8 +522,8 @@ internal sealed class RdpKeyHook
             _heldOrder.Add(vk);
             _ownKeyAt = Environment.TickCount64;
 
-            // One operation, not gated on _active as QueueSend is: a Stop before it
-            // runs (the lock taking the front) must not leave Win held remotely.
+            // One operation, not gated on _active: a Stop before it runs (the lock takes the front) must not leave Win
+            // held remotely.
             _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
                 foreach ((ushort releaseScan, bool releaseExtended, bool up, string name) in releases)
@@ -556,9 +547,8 @@ internal sealed class RdpKeyHook
         }
         else
         {
-            // A release the hook never saw pressed (Win+1 brought the app forward
-            // with Win still down) belongs to this PC: swallowed, Windows would
-            // keep Win held, and the next `l` locks the PC (review F038).
+            // A release whose press the hook never saw (Win+1 brought the app forward with Win still down) belongs to
+            // this PC: if swallowed, Windows would keep Win held, and the next `l` locks the PC.
             remote = false;
         }
 
@@ -625,9 +615,8 @@ internal sealed class RdpKeyHook
     private void QueueSend(ushort scanCode, bool extended, bool up, string names) =>
         _ = _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            // A release goes out even after the hook stopped: it was taken
-            // from the held list, and dropping it leaves the key down on the
-            // remote (review F063). Only a press waits for an active hook.
+            // A release goes out even after the hook stopped: it was taken from the held list, and dropping it leaves
+            // the key down on the remote. Only a press waits for an active hook.
             if (!_active && !up)
             {
                 return;

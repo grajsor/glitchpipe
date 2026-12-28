@@ -17,11 +17,11 @@ internal readonly record struct SyncCounts(int ToRight, int ToLeft, int DeleteLe
 
     public int Deletes => DeleteLeft + DeleteRight;
 
-    /// <summary>A file is deleted, or a newer one goes for an older: Start asks first.</summary>
+    /// <summary>True when a file is deleted or a newer one is replaced by an older one: Start asks first.</summary>
     public bool LosesFiles => Deletes + Older > 0;
 }
 
-/// <summary>What differs between two folders, and what is to be done about it (PLAN.md 7.1, synchronise).</summary>
+/// <summary>What differs between two folders and what to do about it (PLAN.md 7.1).</summary>
 internal sealed class SyncList(
     SyncSide left, SyncSide right, IReadOnlyList<SyncLine> lines, int same, int links, int others, int skipped, int unread, FileFilter skip)
 {
@@ -39,7 +39,7 @@ internal sealed class SyncList(
     /// <summary>Devices, pipes and sockets.</summary>
     public int Others => others;
 
-    /// <summary>What <see cref="Skip"/> names, a folder as one.</summary>
+    /// <summary>How many <see cref="Skip"/> names; a folder counts as one.</summary>
     public int Skipped => skipped;
 
     /// <summary>What the list was read without: the copies leave it out too, in whole folders.</summary>
@@ -68,8 +68,8 @@ internal sealed class SyncList(
     }
 
     /// <summary>
-    /// The work for the copy queue: the copies, then the deletes, which it holds back when a copy
-    /// did not go well. Each item knows what the list showed at the place it writes to or deletes.
+    /// The work for the copy queue: the copies, then the deletes, which the queue holds back when a copy did not go
+    /// well. Each item knows what the list showed where it writes or deletes.
     /// </summary>
     public List<CopyItem> Items()
     {
@@ -97,7 +97,7 @@ internal sealed class SyncList(
         return [.. copies, .. deletes];
     }
 
-    /// <summary>The question before anything is deleted or a newer file replaced; its numbers add up to those of the line that counts.</summary>
+    /// <summary>The question before anything is deleted or a newer file replaced. Its numbers add up to those of the counts line.</summary>
     public string Question(SyncCounts counts)
     {
         SyncSide side = counts.DeleteLeft > 0 ? left : right;
@@ -124,7 +124,7 @@ internal sealed class SyncList(
         static string Number(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Under the name the other side already has: only its case can differ.</summary>
+    /// <summary>Copies under the name the other side already has, which can differ only in case.</summary>
     private static CopyItem Copy(SyncPart from, SyncPart to, SeenFolder? inside)
     {
         FileEntry entry = from.Entry!;

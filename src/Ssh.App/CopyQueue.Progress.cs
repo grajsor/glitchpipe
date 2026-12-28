@@ -6,13 +6,13 @@ using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
-// Progress: how fast a file is sent, what its line reports, and counting a batch's files ahead of its copy.
+// Progress: pacing what is sent, the progress line, and counting a batch's files ahead of the copy.
 public sealed partial class CopyQueue
 {
-    /// <summary>A folder's listing stops here and the line keeps its so-far form (PLAN.md 7.1).</summary>
+    /// <summary>The listing stops at this many files, and then the line shows no total (PLAN.md 7.1).</summary>
     private const int ListingCap = 200_000;
 
-    /// <summary>A byte of this item moved: a failure now is a cut transfer, and its channel goes (vetting R3-7).</summary>
+    /// <summary>A byte of this item moved: a failure now is a cut transfer, and its channel goes.</summary>
     private static void MarkMoved()
     {
         CurrentItem.Value?.Moved = true;
@@ -26,9 +26,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>
-    /// How many blocks of a file to ask for at once. Small files side by side share what may be on the way (<see cref="HasRoomFor"/>).
-    /// </summary>
+    /// <summary>How many blocks to ask for at once. Small files side by side share the allowance (<see cref="HasRoomFor"/>).</summary>
     private int ReadsAhead()
     {
         int beside = Math.Max(1, Volatile.Read(ref _atOnce));
@@ -49,12 +47,11 @@ public sealed partial class CopyQueue
 
     private ConfirmingProgress ProgressFor(string name, string toFolder, long total, FileWork work, string? route = null)
     {
-        // One clock per file: a file beside others must not be timed from its
-        // neighbour's start (2026-12-10).
+        // Each file has its own clock, so it is not timed from its neighbour's start.
         var fileWatch = Stopwatch.StartNew();
         if (InLane.Value)
         {
-            // A small file beside others: what is confirmed of it counts for all of them (WriteFromAsync).
+            // A small file beside others: its confirmed bytes count for all of them (WriteFromAsync).
             return new ConfirmingProgress(uploaded => Report(name, toFolder, uploaded, total, work, fileWatch, route));
         }
 
@@ -65,7 +62,7 @@ public sealed partial class CopyQueue
             long previous = Interlocked.Read(ref _confirmed);
             if (there < 0)
             {
-                there = previous; // where the upload goes on (Paced)
+                there = previous; // where the upload resumes (Paced)
                 _batch?.AddThere(there);
             }
 
@@ -80,11 +77,7 @@ public sealed partial class CopyQueue
         });
     }
 
-    /// <summary>Reports on the upload's own thread, in order, not on the thread pool.</summary>
-    /// <summary>
-    /// Reports on the upload's own thread, in order, not on the thread pool. A
-    /// continued upload counts its bytes itself (2026-12-10).
-    /// </summary>
+    /// <summary>Reports in order on the upload's own thread, not the thread pool. A continued upload counts its bytes itself.</summary>
     private sealed class ConfirmingProgress(Action<long> report) : IProgress<UploadFileProgressReport>
     {
         public void Report(UploadFileProgressReport value) => Report((long)value.TotalBytesUploaded);
@@ -92,7 +85,7 @@ public sealed partial class CopyQueue
         public void Report(long uploaded) => report(uploaded);
     }
 
-    /// <summary>Gives room to the files beside it with every confirmation, then reports as the file's own progress does.</summary>
+    /// <summary>Each confirmation also makes room for the files beside it.</summary>
     private sealed class SharedProgress(SharedPace.Share share, IProgress<UploadFileProgressReport> own) : IProgress<UploadFileProgressReport>
     {
         public void Report(UploadFileProgressReport value)
@@ -102,7 +95,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <param name="there">What an earlier copy had brought of the file: it is done, but says nothing about the speed.</param>
+    /// <param name="there">Bytes an earlier copy brought: they are done, but do not count in the speed.</param>
     private void Report(string name, string toFolder, long done, long total, FileWork work, Stopwatch fileWatch, string? route = null, string? waits = null, long there = 0)
     {
         Moved();
@@ -114,11 +107,8 @@ public sealed partial class CopyQueue
         DateTime now = DateTime.UtcNow;
         bool last = total > 0 && done == total;
 
-        // The line's gate is the file's own too: a lane's first read can arrive
-        // 10 ms after its clock started, read ahead of the wire, and done over
-        // 10 ms is many times the link (2026-12-10).
-        // A delete's report has no total and its own clock is new, so only the
-        // line's shared gate applies to it (vetting F-4).
+        // The file's own clock must pass too: a lane's first read, read ahead of the wire, can arrive after 10 ms and
+        // look many times faster than the link. A delete has no total and a new clock, so only the shared gate applies.
         bool delete = work == FileWork.Delete;
         if (!last && (now - _lastReport < ReportInterval || (!delete && fileWatch.Elapsed < ReportInterval)))
         {
@@ -165,7 +155,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>How far a listing has got: files only, sizes as the copy counts them.</summary>
+    /// <summary>How far a listing has got: files only, with sizes as the copy counts them.</summary>
     private sealed class Counted
     {
         public int Files;
@@ -173,10 +163,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Walks the batch's folders beside its copy and records their file count and
-    /// byte total (PLAN.md 7.1). It is cancelled with the batch; a folder that
-    /// cannot be listed is left out; at <see cref="ListingCap"/> files it gives
-    /// up and the line keeps today's form.
+    /// Counts the batch's files and bytes beside its copy (PLAN.md 7.1). A folder that cannot be listed is left out,
+    /// and at <see cref="ListingCap"/> files it gives up, so the line shows no total.
     /// </summary>
     private async Task ListBatchAsync(Batch batch, CancellationToken stop)
     {
@@ -184,7 +172,7 @@ public sealed partial class CopyQueue
         SftpClient? listing = null;
         try
         {
-            // Of a folder that is tried again only what did not come counts.
+            // For a folder that is tried again, only what did not come counts.
             var items = new Stack<CopyItem>(batch.Items);
             while (items.TryPop(out CopyItem? item))
             {
@@ -238,9 +226,8 @@ public sealed partial class CopyQueue
         catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or ObjectDisposedException
             or NotSupportedException or InvalidOperationException or System.Net.Sockets.SocketException or TimeoutException or ArgumentException)
         {
-            // A listing that fails is not the copy's error: the line keeps today's form.
-            // Nothing may escape: this task is not awaited, and an unobserved
-            // exception is written as a crash report.
+            // A failed listing is not the copy's error, and the line just shows no total. Nothing may escape: this task
+            // is not awaited, and an unobserved exception is written as a crash report.
         }
         finally
         {
@@ -250,7 +237,8 @@ public sealed partial class CopyQueue
 
     private SftpClient ListingChannel()
     {
-        // The copy's own first: the server may allow only one more, and the count can be done without.
+        // The copy's own channel is opened first: the server may allow only one more, and the count can be done
+        // without.
         _ = OpenChannel();
         SftpClient listing = _server.OpenCopyChannel();
         listing.BufferSize = ReadBlock;
@@ -283,7 +271,7 @@ public sealed partial class CopyQueue
             }
             else if ((synchronise ? entry.AsItIs : entry).Kind == FileKind.File && filter.Takes(entry.Name, folder: false))
             {
-                // A link inside a copied folder is skipped by the copy, so it is not counted.
+                // The copy skips a link inside a copied folder, so it is not counted.
                 counted.Files++;
                 counted.Bytes += entry.Size;
             }
@@ -318,7 +306,7 @@ public sealed partial class CopyQueue
 
             if (child.IsSymbolicLink)
             {
-                // Skipped by the copy, so not counted (and never followed).
+                // The copy skips links, so they are not counted (and never followed).
             }
             else if (child.IsDirectory && filter.Takes(child.Name, folder: true))
             {

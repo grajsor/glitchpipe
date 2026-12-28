@@ -4,10 +4,10 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>Marking by pattern, turning the marks around, and Space, which also counts a folder (PLAN.md 7.1).</summary>
+/// <summary>Marking by pattern, inverting the marks, and Space, which also counts a folder (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
-    /// <summary>The marking keys the tab runs; they type anywhere but in a list.</summary>
+    /// <summary>The tab runs these keys; outside a list they type as text.</summary>
     private static readonly KeyCommand[] PatternCommands =
     [
         KeyCommand.FileMarkPattern,
@@ -17,19 +17,16 @@ public partial class FilePane
 
     private FolderSizes _folderSizes = new();
 
-    /// <summary>A look for unmarked folders is on its way (<see cref="StopUnmarkedCounts"/>).</summary>
+    /// <summary>A check is queued (<see cref="StopUnmarkedCounts"/>).</summary>
     private bool _checkingCounts;
 
     /// <summary>When the last character of a name to jump to was typed; null when none is.</summary>
     private long? _typedAt;
 
-    /// <summary>What was typed of it so far, as far as a name starts so.</summary>
+    /// <summary>The characters typed so far that a name starts with.</summary>
     private string _typed = string.Empty;
 
-    /// <summary>
-    /// The counted sizes of the folder shown. They belong to the rows: a pane that
-    /// takes another pane's rows takes this too, and a running count goes on.
-    /// </summary>
+    /// <summary>The sizes go with the rows to another pane, and a running count goes on.</summary>
     internal FolderSizes FolderSizes
     {
         get => _folderSizes;
@@ -42,7 +39,6 @@ public partial class FilePane
         }
     }
 
-    /// <summary>A counted folder's size has changed.</summary>
     public event Action? FolderCounted;
 
     /// <summary>Something to say in <c>Warn</c>.</summary>
@@ -53,7 +49,7 @@ public partial class FilePane
         FolderSizes = _folderSizes;
         List.PreviewTextInput += (_, e) => e.Handled = JumpTo(e.Text);
 
-        // Any key that goes somewhere ends the name; the marks' arrows are handled before this.
+        // A navigation key ends the typed name, also a marking arrow that is already handled.
         List.AddHandler(
             PreviewKeyDownEvent,
             new KeyEventHandler((_, e) =>
@@ -68,10 +64,10 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// Typing jumps to a name as in Windows' own lists: from the top to the first that starts with what was typed, on to
-    /// the next with the same letter once more; the name is forgotten twice the double-click time after its last letter.
-    /// WPF's own search goes there with Shift as Shift+click does, for a capital letter too, and takes the marks away: this
-    /// one goes as an arrow does (PLAN.md 7.1). Not by the language of Windows: in Danish "aa" does not start with "a".
+    /// Works as in Windows' lists: it goes to the first name from the top that starts so, or to the next one when a
+    /// letter is repeated. The name is forgotten after twice the double-click time. WPF's own search selects as
+    /// Shift+click does (for capitals too) and loses the marks; this moves as an arrow does (PLAN.md 7.1). It ignores
+    /// Windows' language: in Danish "aa" does not start with "a".
     /// </summary>
     private bool JumpTo(string text)
     {
@@ -138,22 +134,22 @@ public partial class FilePane
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
 
-    /// <summary>True while a name is being typed to jump to: its Space is part of the name.</summary>
+    /// <summary>While a name is being typed, Space is part of it.</summary>
     private bool SpaceTypes(KeyEventArgs e) => e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && NameIsTyped;
 
-    /// <summary>The one selected row was only reached by the arrows or a click: it is no mark.</summary>
+    /// <summary>A row only reached by arrows or click is no mark.</summary>
     private bool OnlyReached => !_marking && !_picked && List.SelectedItems.Count == 1;
 
     private bool ShowsDrives => Side is LocalFiles && Folder.Length == 0;
 
-    /// <summary>The keyboard back on the row it was on, the marks as they are.</summary>
+    /// <summary>Returns the keyboard to its row and keeps the marks.</summary>
     internal void FocusRow()
     {
         FocusList();
         FocusCursor();
     }
 
-    /// <summary>As <see cref="FocusRow"/>, but a list scrolled away from its row stays where it is, and has the keyboard itself.</summary>
+    /// <summary>As <see cref="FocusRow"/>, but a list scrolled away from its row stays put and takes the keyboard itself.</summary>
     internal void FocusRowInSight()
     {
         if (CursorInSight)
@@ -221,7 +217,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>Marks, or unmarks, every row shown that fits, files and folders. False when there is no such row.</summary>
+    /// <summary>False when no row shown fits.</summary>
     internal bool MarkFitting(NameFilter filter, bool mark)
     {
         HashSet<FileRow> fit = [.. _rows.Where(row => !row.IsUp && filter.Fits(row.Entry.Name, row.Entry.Kind == FileKind.Folder))];
@@ -234,7 +230,7 @@ public partial class FilePane
         return fit.Count > 0;
     }
 
-    /// <summary>What was marked is not, and everything else shown is; never <c>..</c>.</summary>
+    /// <summary>Inverts the marks; <c>..</c> is never marked.</summary>
     public void InvertMarks()
     {
         if (ShowsDrives)
@@ -247,10 +243,10 @@ public partial class FilePane
         SetMarks(marks, row => !marks.Contains(row));
     }
 
-    /// <summary>The names marked, those the filter hides too.</summary>
+    /// <summary>Includes the names the filter hides.</summary>
     internal HashSet<string> MarkedNames => [.. Marks().Concat(_resting).Select(row => row.Entry.Name)];
 
-    /// <summary>Marks these names and nothing else, as after they were renamed; the keyboard stays where it is.</summary>
+    /// <summary>Used after a rename. The keyboard stays where it is.</summary>
     internal void MarkNames(HashSet<string> names)
     {
         bool Named(FileRow row) => !row.IsUp && names.Contains(row.Entry.Name);
@@ -279,11 +275,11 @@ public partial class FilePane
         ReplaceMarks(now);
     }
 
-    /// <summary>Makes these rows the selection in place of what it was, wherever the keyboard is.</summary>
+    /// <summary>Replaces the selection, wherever the keyboard is.</summary>
     private void ReplaceMarks(List<FileRow> now)
     {
-        // Cleared first: WPF searches its list for each row that stays selected,
-        // 2.8 s for 18,000 of 20,000. The tab hears of the two changes as one.
+        // Clear first, or WPF searches for each row that stays selected: 2.8 s for 18,000 of 20,000.
+        // The tab is told only once.
         _syncing = true;
         _painting = true;
         try
@@ -300,7 +296,7 @@ public partial class FilePane
         SelectionChanged?.Invoke(this);
     }
 
-    /// <summary>These rows' sizes added up, a counted folder with what was counted.</summary>
+    /// <summary>The total size, using the counted sizes of counted folders.</summary>
     internal long SizeOf(IEnumerable<FileEntry> entries) =>
         FileEntry.TotalSize(entries.Select(entry =>
             entry.Kind == FileKind.Folder && _folderSizes.SizeOf(entry.Name) is { } size ? entry with { Size = size } : entry));
@@ -315,7 +311,7 @@ public partial class FilePane
         FolderCounted?.Invoke();
     }
 
-    /// <summary>A re-read of the same folder: its new rows get their sizes, a folder that is gone loses its own.</summary>
+    /// <summary>On a reread: new rows get sizes, gone folders lose theirs.</summary>
     private void KeepFolderSizes(List<FileRow> rows)
     {
         HashSet<string> left = [.. _folderSizes.Names];
@@ -339,9 +335,8 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// The selection changed: a folder that is not marked any more is not counted on.
-    /// Looked at once the change is over, as moving the keyboard and a re-read
-    /// clear the selection and put it back.
+    /// Stops the counts of unmarked folders. It looks after the change is over, because keyboard moves and rereads
+    /// clear and restore the selection.
     /// </summary>
     private void StopUnmarkedCounts()
     {

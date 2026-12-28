@@ -2,10 +2,10 @@ using System.Globalization;
 
 namespace Ssh.App;
 
-/// <summary>The file panes' words: a size and the time a copy has left (PLAN.md 7.1).</summary>
+/// <summary>The file panes' texts (PLAN.md 7.1).</summary>
 public static class FileText
 {
-    /// <summary>A path longer than <paramref name="most"/> with its start, its end and … between: the end says which folder it is.</summary>
+    /// <summary>Cuts the middle out of a long path and keeps the end, which says which folder it is.</summary>
     public static string Shortened(string path, int most)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -17,7 +17,7 @@ public static class FileText
         int start = most / 3;
         int end = path.Length - (most - start - 1);
 
-        // Never half of a character that takes two.
+        // Never cut a surrogate pair.
         start -= char.IsLowSurrogate(path[start]) ? 1 : 0;
         end += char.IsLowSurrogate(path[end]) ? 1 : 0;
         return $"{path[..start]}…{path[end..]}";
@@ -58,11 +58,8 @@ public static class FileText
     }
 
     /// <summary>
-    /// The owner and group names from a listing's <c>ls -l</c> line
-    /// (<c>-rw-r----- 1 syslog adm 18686787 Dec 4 16:00 syslog</c>): the third
-    /// word, and everything from the fourth up to the size. Anything else — no
-    /// line, one too long or of another shape, a control character — gives the
-    /// numbers the attributes hold.
+    /// The owner and group names from a listing's <c>ls -l</c> line (<c>-rw-r----- 1 syslog adm 18686787 Dec 4 16:00
+    /// syslog</c>). A missing, long or odd line, or a control character, gives the numeric ids.
     /// </summary>
     public static (string Owner, string Group) Owners(string? line, long size, string userId, string groupId)
     {
@@ -107,8 +104,8 @@ public static class FileText
     }
 
     /// <summary>
-    /// A file's changed time as the panes show it: <c>09:05</c> today, <c>3 dec</c> within about six months and else
-    /// <c>2025</c>. The same for a time to come, as a server's clock can be ahead; no day and month stands for two days.
+    /// <c>09:05</c> today, <c>3 dec</c> within about six months (also ahead, as a server's clock can be), else
+    /// <c>2025</c>. So a day and month never means two dates.
     /// </summary>
     public static string Changed(DateTime changed, DateTime now)
     {
@@ -124,7 +121,7 @@ public static class FileText
 
     private static bool HasControl(string text) => text.Any(char.IsControl);
 
-    // The copy row's parts in reading order, the folder of the left text last.
+    /// <summary>The row's parts in reading order; the folder belongs to the left text.</summary>
     private const int WentOn = 0;
     private const int Percentage = 1;
     private const int File = 2;
@@ -134,10 +131,10 @@ public static class FileText
     private const int Route = 6;
     private const int Folder = 7;
 
-    /// <summary>Of the rest of a copy that a lost connection cut, begun by itself: why its count is smaller than the user's.</summary>
+    /// <summary>Shown when the rest of a cut copy started by itself. That is why its count is smaller than the user's.</summary>
     internal const string WentOnWords = "went on after a lost connection";
 
-    /// <summary>What a row too narrow for everything gives up, in this order; the name and the percentage stay (PLAN.md 7.1).</summary>
+    /// <summary>What a narrow row drops, in this order. The name and the percentage stay (PLAN.md 7.1).</summary>
     private static readonly int[] DropOrder = [WentOn, Rate, Route, Sizes, File, Folder, Left];
 
     /// <summary>The copy row's two texts, with the parts dropped (PLAN.md 7.1) until fits(left, right) says yes.</summary>
@@ -171,18 +168,17 @@ public static class FileText
             string.Join(" · ", parts[..Folder].Where(part => part is not null)));
     }
 
-    /// <summary>The share done, 0 to 1; null while the total is not known (a folder still being listed) or is 0.</summary>
+    /// <summary>The share done, 0 to 1. Null while the total is unknown (a folder still being listed) or 0.</summary>
     public static double? CopyShare(CopyProgress progress) =>
         CopyAmount(progress) is { } amount ? (double)amount.Done / amount.Total : null;
 
-    /// <summary>The share as the row and the tab's badge say it: whole, rounded down, so 100 is said only when all is copied.</summary>
+    /// <summary>Rounded down, so 100 is shown only when all is copied.</summary>
     public static int? CopyPercent(CopyProgress progress) =>
         CopyAmount(progress) is { } amount ? (int)(amount.Done * 100 / amount.Total) : null;
 
     /// <summary>
-    /// What is copied and the whole, for the share: a lone file's own bytes, a
-    /// batch's of files. Null when there is no total to measure by. The total is
-    /// never below what is copied (a file grew, or the count was too small).
+    /// A lone file's bytes, or the batch's. Null without a total. The total is never below what is done (a file grew,
+    /// or was counted too small).
     /// </summary>
     private static (long Done, long Total)? CopyAmount(CopyProgress progress)
     {
@@ -211,7 +207,7 @@ public static class FileText
         parts[Folder] = progress.ToFolder.Length > 0 ? FileWords.Visible(progress.ToFolder) : null;
         if (progress.Waits is { } waits)
         {
-            // Nothing is on its way: this is all there is to say, and it stays in a narrow row as the percentage does.
+            // Nothing is being copied, so this is all there is to say. A narrow row keeps it.
             parts[Percentage] = waits;
             return parts;
         }
@@ -238,7 +234,7 @@ public static class FileText
 
         if (CopyAmount(progress) is not { } amount)
         {
-            // Empty files: there is no size to say.
+            // Empty files have no size to show.
             return parts;
         }
 
@@ -253,14 +249,14 @@ public static class FileText
         return parts;
     }
 
-    /// <summary>The first problems, 20 unless told otherwise, as <c>name: reason</c> lines, escaped, then how many more.</summary>
+    /// <summary>Escaped <c>name: reason</c> lines, then how many more.</summary>
     public static string ProblemList(IReadOnlyList<CopyProblem> problems, int most = 20)
     {
         string list = string.Join('\n', problems.Take(most).Select(problem => $"{FileWords.Visible(problem.Name)}: {FileWords.Visible(problem.Reason)}"));
         return problems.Count > most ? $"{list}\nand {problems.Count - most} more" : list;
     }
 
-    /// <summary>Null for a speed that would read as 0: nothing moved yet, and that is no speed to say.</summary>
+    /// <summary>Null when it would read as 0.</summary>
     private static string? Speed(double bytesPerSecond)
     {
         double megabytes = bytesPerSecond / (1024 * 1024);
@@ -275,8 +271,7 @@ public static class FileText
 
     private static string BatchSize(long done, long total)
     {
-        // The done part in the total's unit when the total is a gigabyte or more,
-        // so "1.2 of 4 GB" reads as one number.
+        // From 1 GB both numbers are in GB, so "1.2 of 4 GB" reads as one.
         if (total >= 1024L * 1024 * 1024)
         {
             const double Gibibyte = 1024.0 * 1024 * 1024;

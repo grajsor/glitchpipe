@@ -17,15 +17,12 @@ public enum ImportSource
     RdpFiles,
 }
 
-/// <summary>
-/// One session a source offers: what the app would save, the notes on what
-/// did not come across, and why it cannot be imported at all (null when it can).
-/// </summary>
+/// <summary>A session a source offers, notes on what did not come across, and why it cannot be imported (null when it can).</summary>
 public sealed record ImportCandidate(SavedSession Session, IReadOnlyList<string> Notes, string? Refusal = null)
 {
     /// <summary>
-    /// The source holds whole sessions (an export file), so what is empty in one is meant to be. Any
-    /// other source knows only some of the settings: what it does not say is no difference (PLAN.md 4.3).
+    /// The source has whole sessions (an export file), so empty means empty. Elsewhere what is not said is no
+    /// difference (PLAN.md 4.3).
     /// </summary>
     public bool Whole { get; init; }
 }
@@ -38,15 +35,13 @@ public sealed record ImportResult(
     SessionExchangeFile? Exchange = null);
 
 /// <summary>
-/// A candidate as it would be imported next to the saved sessions: its final
-/// name (renamed on a clash), its jump host (following a rename), and whether
-/// it can be ticked. A new session starts ticked, an <c>already saved</c> one does
-/// not: ticking that puts the file's settings over the saved one's. The notes are
-/// those for the rows that start ticked; <see cref="SessionImport.NotesNow"/> has them for others.
+/// A candidate as it would be imported: final name, jump host, and whether it can be ticked. New ones start ticked,
+/// <c>already saved</c> ones do not: ticking one puts the file's settings over the saved one's. Notes are for the rows
+/// that start ticked; see <see cref="SessionImport.NotesNow"/> for others.
 /// </summary>
 public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> Notes, bool CanSelect, bool AlreadySaved)
 {
-    /// <summary>What the session does by itself or hands over once saved: a file from someone else can set any of it.</summary>
+    /// <summary>What the session will do or hand over by itself: a file from someone else can set any of it.</summary>
     public IReadOnlyList<string> Does { get; init; } = [];
 
     /// <summary>Its name in the file, before a rename.</summary>
@@ -55,7 +50,7 @@ public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> N
     /// <summary>The saved session an <c>already saved</c> row is; null for any other.</summary>
     public SavedSession? Saved { get; init; }
 
-    /// <summary>What the file's version has other than <see cref="Saved"/>, in words; empty when it is the same.</summary>
+    /// <summary>How the file's version differs from <see cref="Saved"/>, in words; empty when it does not.</summary>
     public IReadOnlyList<string> Differs { get; init; } = [];
 
     /// <summary>Its jump host's name in the file.</summary>
@@ -70,13 +65,11 @@ public sealed record PlannedImport(SavedSession Session, IReadOnlyList<string> N
 
 /// <summary>What an import saves (<see cref="SessionImport.Apply"/>).</summary>
 /// <param name="Sessions">All sessions to save, in order: those here, then the new ones.</param>
-/// <param name="Added">The new ones, as they are in <paramref name="Sessions"/>.</param>
-/// <param name="Replaced">The ones here that took the file's settings, as they are in <paramref name="Sessions"/>.</param>
+/// <param name="Added">The new ones, as in <paramref name="Sessions"/>.</param>
+/// <param name="Replaced">The saved ones that took the file's settings, as in <paramref name="Sessions"/>.</param>
 /// <param name="Kept">The <c>already saved</c> ones that were not ticked, as they are here.</param>
-/// <param name="Names">
-/// A session's name in the file to its name after the import, for all that are there then. A name that is not
-/// in it was not imported: it means the saved session of that name, if there is one.
-/// </param>
+/// <param name="Names">Maps each name in the file to the session's name after the import. A name not in it was not
+/// imported: it means the saved session of that name, if any.</param>
 public sealed record ImportOutcome(
     IReadOnlyList<SavedSession> Sessions,
     IReadOnlyList<SavedSession> Added,
@@ -84,11 +77,11 @@ public sealed record ImportOutcome(
     IReadOnlyList<SavedSession> Kept,
     IReadOnlyDictionary<string, string> Names)
 {
-    /// <summary>The rows that are there after the import, each with its session's name then.</summary>
+    /// <summary>The rows present after the import, with their names then.</summary>
     internal IReadOnlyList<(PlannedImport Row, string Name)> Rows { get; init; } = [];
 }
 
-/// <summary>A source that has something to import at the first start, and how many sessions it offers.</summary>
+/// <summary>A source with something to import at the first start.</summary>
 public sealed record ImportOffer(ImportSource Source, int Count)
 {
     /// <summary><c>2 in ~/.ssh/config</c>, as the notice and an import's message name it.</summary>
@@ -97,7 +90,7 @@ public sealed record ImportOffer(ImportSource Source, int Count)
 
 public static class SessionImport
 {
-    /// <summary>Named first, never cut, and with their new value: what they do goes unseen otherwise (PLAN.md 4.3).</summary>
+    /// <summary>These are named first, never cut, and with their new value, or what they do would go unseen (PLAN.md 4.3).</summary>
     private static readonly string[] s_alwaysNamed =
     [
         "agentForwarding",
@@ -120,7 +113,7 @@ public static class SessionImport
         return [.. first.Where(changed.Contains), .. AppSettings.ProfileSettingNames.Where(name => !first.Contains(name) && changed.Contains(name))];
     }
 
-    /// <summary>What a profile's settings part changes, from <paramref name="before"/> to <paramref name="after"/>.</summary>
+    /// <summary>The note on what a profile's settings part changes.</summary>
     internal static string SettingsNote(
         AppSettings before,
         AppSettings after,
@@ -200,7 +193,7 @@ public static class SessionImport
         static int Words(string line) => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
     }
 
-    /// <summary>What a profile's keys part changes: it replaces the changed keys here.</summary>
+    /// <summary>A profile's keys replace the changed keys here.</summary>
     internal static string KeysNote(AppSettings before, AppSettings after, IReadOnlyList<string> changed, IReadOnlyList<string> notRead)
     {
         ArgumentNullException.ThrowIfNull(before);
@@ -212,7 +205,7 @@ public static class SessionImport
             : $"keys: {ReplacedBy(before.Keys.Count, after.Keys.Count)}";
     }
 
-    /// <summary>What a profile's commands part changes: they are merged by name (<see cref="SavedCommands.WithProfile"/>).</summary>
+    /// <summary>A profile's commands are merged by name (<see cref="SavedCommands.WithProfile"/>).</summary>
     internal static string CommandsNote(AppSettings before, AppSettings after, JsonObject incoming, IReadOnlyList<string> notRead)
     {
         ArgumentNullException.ThrowIfNull(before);
@@ -287,22 +280,19 @@ public static class SessionImport
         _ => "ssh config",
     };
 
-    /// <summary>Whether there is nothing to read before the user picks a file with Browse….</summary>
+    /// <summary>True when a file must be picked first.</summary>
     public static bool NeedsPath(ImportSource source) => source is ImportSource.ShhFile or ImportSource.RdpFiles;
 
-    /// <summary>Whether Browse… is offered: a file source needs it, SecureCRT, KiTTY and WinSCP may read another place.</summary>
+    /// <summary>File sources need Browse…; SecureCRT, KiTTY and WinSCP can read another place.</summary>
     public static bool CanBrowse(ImportSource source) => NeedsPath(source) || BrowsesFolder(source) || source is ImportSource.WinScp;
 
-    /// <summary>Whether Browse… picks a folder rather than a file.</summary>
     public static bool BrowsesFolder(ImportSource source) => source is ImportSource.SecureCrt or ImportSource.KiTTY;
 
-    /// <summary>The title of the dialog that picks a folder.</summary>
     public static string BrowseTitle(ImportSource source) => $"{SourceName(source)}{(source is ImportSource.SecureCrt ? " Config" : string.Empty)} folder";
 
     /// <summary>Whether Browse… takes several files at once.</summary>
     public static bool BrowsesFiles(ImportSource source) => source is ImportSource.RdpFiles;
 
-    /// <summary>The Browse… dialog's filter for a file source.</summary>
     public static string BrowseFilter(ImportSource source) => source switch
     {
         ImportSource.ShhFile => "GlitchPipe export (*.json)|*.json|All files|*.*",
@@ -312,10 +302,8 @@ public static class SessionImport
     };
 
     /// <summary>
-    /// The first start's offers (PLAN.md 4.3): every source that needs no picked
-    /// file and has at least one candidate that can be imported, the one with the
-    /// most first. Pure reading; a source that throws counts as nothing, and so does one that
-    /// takes longer than <see cref="OfferWait"/>: a folder on a share that is gone holds up none of the others.
+    /// First-start offers (PLAN.md 4.3), most first, from sources needing no picked file. Only reads. A source that
+    /// throws or is slower than <see cref="OfferWait"/> counts as nothing, so a dead share holds up no other.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Design",
@@ -342,7 +330,7 @@ public static class SessionImport
 
     private static readonly TimeSpan OfferWait = TimeSpan.FromSeconds(3);
 
-    /// <summary>Reads a source, from what Browse… chose if anything. It never writes to it, and nothing in it runs.</summary>
+    /// <summary>Reads a source, never writing to it or running anything in it.</summary>
     public static ImportResult Load(ImportSource source, params IReadOnlyList<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
@@ -410,13 +398,10 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// Places <paramref name="candidates"/> next to <paramref name="existing"/>:
-    /// a name already saved with the same host, port and user is <c>already saved</c>
-    /// and can be ticked only when the file's version differs; any other clash
-    /// (with a saved session or an earlier candidate) is imported as
-    /// <c>name (2)</c>, and jump hosts in the batch follow the rename. The folder
-    /// is not compared: the same host imported into another folder is still the
-    /// same session.
+    /// Places <paramref name="candidates"/> next to <paramref name="existing"/>. Same name, host, port and user is
+    /// <c>already saved</c>, tickable only if the file's version differs; the folder is not compared. Any other name
+    /// clash, also with an earlier candidate, imports as <c>name (2)</c>, and jump hosts in the batch follow the
+    /// rename.
     /// </summary>
     public static IReadOnlyList<PlannedImport> Plan(
         IReadOnlyList<SavedSession> existing,
@@ -430,13 +415,13 @@ public static class SessionImport
         var taken = new HashSet<string>(saved.Keys, StringComparer.OrdinalIgnoreCase);
         SavedSession[] read = [.. candidates.Select(candidate => candidate.Session.Normalized())];
 
-        // A new name is none that another session of the file has, or that a jump
-        // host here or there means, also a missing one: it would then mean this one.
+        // A new name avoids other file sessions' names and names any jump host uses, even a missing one, which would
+        // otherwise mean this session.
         var meant = new HashSet<string>(
             [.. read.Select(session => session.Name), .. read.Select(session => session.Jump), .. existing.Select(session => session.Jump)],
             StringComparer.OrdinalIgnoreCase);
 
-        // A source's own words can have a file's text in them.
+        // A source's own words can contain text from a file.
         string?[] refusals = [.. read.Select((session, i) => candidates[i].Refusal is { } own ? Shown(own) : HiddenIn(session))];
         SavedSession?[] same = MatchSaved(read, candidates, refusals, existing, saved);
         var rows = new List<PlannedImport>(candidates.Count);
@@ -453,7 +438,7 @@ public static class SessionImport
             };
             if (refusals[i] is { } refusal)
             {
-                // Never saved, only shown: with nothing hidden in it. Its name stays its own.
+                // Never saved, only shown, so hidden characters are made visible. It keeps its name.
                 taken.Add(session.Name);
                 rows.Add(Refused(row with { Session = Visible(session) }, refusal));
                 continue;
@@ -467,7 +452,8 @@ public static class SessionImport
 
             if (saved.TryGetValue(session.Name, out SavedSession? others) && SameConnection(others, session) && IsAs(others, session, candidate.Whole))
             {
-                // Two rows of one name and host, and one of them here: the second is not offered again, unless it differs.
+                // Two rows with one name and host, one of which is here: the second is not offered again, unless it
+                // differs.
                 rows.Add(row with { AlreadySaved = true, Saved = others });
                 continue;
             }
@@ -476,7 +462,7 @@ public static class SessionImport
             {
                 string name = SavedSession.UniqueName(session.Name, other => taken.Contains(other) || meant.Contains(other));
 
-                // The source may have given it a free name already, which is not the one it gets.
+                // The source's own "imported as" note may name a free name that is not the one it gets.
                 row = row with
                 {
                     Session = session with { Name = name },
@@ -488,7 +474,7 @@ public static class SessionImport
             if (session.Protocol != SessionProtocol.Ssh &&
                 existing.FirstOrDefault(other => string.Equals(other.Jump, row.Session.Name, StringComparison.OrdinalIgnoreCase)) is { } user)
             {
-                // Nothing could be saved with it: that one's jump host must be an ssh session.
+                // Nothing could be saved with it: that session's jump host must be an ssh session.
                 rows.Add(Refused(row, $"{user.Name} here uses this name as its jump host"));
                 continue;
             }
@@ -496,7 +482,7 @@ public static class SessionImport
             rows.Add(row with { CanSelect = true });
         }
 
-        // What the store will hold: a jump host must be an ssh session there, saved or imported.
+        // A jump host must be an ssh session, saved or imported.
         (Dictionary<PlannedImport, SavedSession> planned, Dictionary<string, string> names) = Settle(rows, [.. rows.Where(StartsTicked)], existing, string.Empty);
         List<SavedSession> after = [.. existing, .. rows.Where(StartsTicked).Select(row => planned[row])];
         for (int i = 0; i < rows.Count; i++)
@@ -519,8 +505,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The saved session each one of the file already is, or null: that of its name or a numbered copy of it. Each
-    /// is one row's, and an identical one comes before one that differs, then the name before a copy.
+    /// The saved session each file session already is (its name or a numbered copy), or null. Each matches one row:
+    /// identical beats different, then name beats copy.
     /// </summary>
     private static SavedSession?[] MatchSaved(
         SavedSession[] read,
@@ -544,8 +530,8 @@ public static class SessionImport
             Named,
             i => Numbered(i, identical: false),
 
-            // A source with folders has its names numbered by us (`fw (2)`), and in another order the next time.
-            // An export file's number is the session's own name.
+            // We number the names from a source with folders (`fw (2)`), maybe in another order the next time. An
+            // export file's number is part of the session's own name.
             i => saved.TryGetValue(stems[i], out SavedSession? plain) && !matched.Contains(plain.Name) && SameConnection(plain, read[i]) &&
                 (!candidates[i].Whole || Identical(plain, i)) ? plain : null,
         })
@@ -568,7 +554,7 @@ public static class SessionImport
         SavedSession? Numbered(int i, bool identical) => existing.FirstOrDefault(other =>
             IsNumbered(other.Name, stems[i]) && !matched.Contains(other.Name) && SameConnection(other, read[i]) && (!identical || Identical(other, i)));
 
-        // The jump host may have been renamed as well; what it is now is known only when all rows are matched.
+        // A renamed jump host's new name is known only once all rows are matched.
         bool Identical(SavedSession here, int i)
         {
             SavedSession session = WithJumpOf(here, read[i]);
@@ -583,7 +569,7 @@ public static class SessionImport
         }
     }
 
-    /// <summary>The file's session with the jump host's name it has here, when that is the same one or a numbered copy.</summary>
+    /// <summary>The file's session with the saved jump host's name, when the two names are the same or numbered copies.</summary>
     private static SavedSession WithJumpOf(SavedSession here, SavedSession session) =>
         string.Equals(SavedSession.BaseName(here.Jump), SavedSession.BaseName(session.Jump), StringComparison.OrdinalIgnoreCase)
             ? session with { Jump = here.Jump }
@@ -602,7 +588,7 @@ public static class SessionImport
             return Refused(row, refusal);
         }
 
-        // One here that names a jump host which is gone would go through this one from now on.
+        // A saved session whose jump host is gone would go through this one from now on.
         SavedSession[] users = [.. existing.Where(other => string.Equals(other.Jump, row.Session.Name, StringComparison.OrdinalIgnoreCase))];
         string[] takes = users.Length == 0 ? []
             : [$"becomes the jump host of {users[0].Name} here{(users.Length > 1 ? $" and {users.Length - 1} more" : string.Empty)}"];
@@ -662,10 +648,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// What an import of the <paramref name="ticked"/> rows saves, next to the sessions as they are saved now. Only
-    /// what is really imported counts: a jump host follows its row's rename when that row is imported or
-    /// already saved, and is the saved session of its name otherwise. <paramref name="folder"/> is for
-    /// sessions that come without one.
+    /// What importing <paramref name="ticked"/> saves. A jump host follows its row's rename only if imported or already
+    /// saved, else it means the saved session of its name. <paramref name="folder"/> is for sessions without one.
     /// </summary>
     public static ImportOutcome Apply(
         IReadOnlyList<PlannedImport> plan,
@@ -708,7 +692,7 @@ public static class SessionImport
 
         IReadOnlyList<SavedSession> sessions = [.. saved.Select(session => replaced.GetValueOrDefault(session.Name, session)), .. imported];
 
-        // The startup tabs here stay first, and the active one stays that (PLAN.md 4.3).
+        // The startup tabs here stay first and the active one stays active (PLAN.md 4.3).
         IReadOnlyList<SavedSession> mine = SavedSessionStore.InStartupOrder(saved);
         IReadOnlyList<SavedSession> theirs = SavedSessionStore.InStartupOrder(imported);
         if (mine.Count > 0 && theirs.Count > 0)
@@ -732,8 +716,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// Each row's notes when the <paramref name="ticked"/> ones are imported, in the plan's order: the jump host's
-    /// is about the rows' ticks. Quick enough for every tick.
+    /// Each row's notes when the <paramref name="ticked"/> ones are imported, in the plan's order; the jump host note
+    /// depends on the ticks. Quick enough to run at every tick.
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<string>> NotesNow(
         IReadOnlyList<PlannedImport> plan,
@@ -751,14 +735,15 @@ public static class SessionImport
             after[settled[row].Name] = settled[row];
         }
 
-        // The jump hosts alone: a chain is looked up in it by name, step by step.
+        // Only the sessions used as jump hosts: a chain is looked up in them by name, step by step.
         var asked = new HashSet<string>(after.Values.Select(session => session.Jump), StringComparer.OrdinalIgnoreCase);
         SavedSession[] hosts = [.. after.Values.Where(session => asked.Contains(session.Name))];
         Dictionary<string, PlannedImport> inFile = ByFileName(plan);
         Dictionary<string, SavedSession> file = AsInFile(plan);
         return [.. plan.Select(row => chosen.Contains(row) ? [.. OwnNotes(row, settled[row]), .. JumpNotes(row, settled[row])] : row.OwnNotes)];
 
-        // The source names its jump host as the file does: say the one it has here, or nothing when that is not here.
+        // The source's note names the jump host as the file does: name the one it has here, or drop the note when that
+        // is not here.
         IEnumerable<string> OwnNotes(PlannedImport row, SavedSession session)
         {
             string named = $"goes through jump host {row.FileJump}";
@@ -803,8 +788,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The first jump host on a row's way in the file that is a saved session here, <paramref name="left"/> as it is, and
-    /// goes another way than the file's; null when there is none.
+    /// The first jump host on the row's way in the file that is a saved session here, stays as it is
+    /// (<paramref name="left"/>) and goes another way than the file's; null when there is none.
     /// </summary>
     private static PlannedImport? OtherWay(
         PlannedImport row,
@@ -817,8 +802,8 @@ public static class SessionImport
         string next = row.FileJump;
         for (int hop = 0; hop < 4 && names.ContainsKey(next) && inFile.TryGetValue(next, out PlannedImport? way); hop++)
         {
-            // Only its jump hosts: a proxy of its own is not used on the way (PLAN.md 3.9). And what a source that is not
-            // whole does not say is no difference: a jump host that only the one here has.
+            // Only jump hosts count; its own proxy is not used on the way (PLAN.md 3.9). From a source that is not whole, a
+            // missing jump host is no difference.
             if (way.AlreadySaved && left(way) && (way.Whole || way.Differs.Contains("jump host")) && sessions.TryGetValue(way.Saved!.Name, out SavedSession? mine) &&
                 (WayOf(file[next] with { Proxy = string.Empty }, file) is { } theirs
                     ? theirs != WayOf(mine with { Proxy = string.Empty }, sessions)
@@ -833,7 +818,7 @@ public static class SessionImport
         return null;
     }
 
-    /// <summary>The row a name in the file means: the first of it.</summary>
+    /// <summary>Of rows with one name, that name means the first.</summary>
     private static Dictionary<string, PlannedImport> ByFileName(IReadOnlyList<PlannedImport> plan)
     {
         var rows = new Dictionary<string, PlannedImport>(StringComparer.OrdinalIgnoreCase);
@@ -845,7 +830,7 @@ public static class SessionImport
         return rows;
     }
 
-    /// <summary>The file's sessions by their names there, with the jump hosts they have there; of two with one name the first.</summary>
+    /// <summary>The sessions as they are in the file, with its names and jump hosts; of two with one name, the first.</summary>
     private static Dictionary<string, SavedSession> AsInFile(IReadOnlyList<PlannedImport> plan)
     {
         var sessions = new Dictionary<string, SavedSession>(StringComparer.OrdinalIgnoreCase);
@@ -858,8 +843,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The computers a session goes through, by their addresses (PLAN.md 2.4), and its own proxy, which the first
-    /// connection takes also when that is to a jump host (3.9), or its RD Gateway. Null when one of them is not in <paramref name="sessions"/>.
+    /// The addresses a session goes through (PLAN.md 2.4), plus its RD Gateway or own proxy, which the first connection
+    /// uses even towards a jump host (3.9). Null when one is not in <paramref name="sessions"/>.
     /// </summary>
     private static string? WayOf(SavedSession session, Dictionary<string, SavedSession> sessions)
     {
@@ -867,7 +852,7 @@ public static class SessionImport
             : session.Rdp.Gateway.Length > 0 ? $"GATEWAY {session.Rdp.GatewayAddress.ToUpperInvariant()} "
             : string.Empty;
 
-        // One more than a chain can have (3.9), so that a loop ends.
+        // Five is one more than a chain may have (3.9), so a loop ends.
         for (int hop = 0; hop < 5 && session.Jump.Length > 0; hop++)
         {
             if (!sessions.TryGetValue(session.Jump, out SavedSession? jump))
@@ -883,11 +868,9 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The passwords of a file that an import takes, by their Credential Manager target: those of the sessions it
-    /// adds or replaces, of those that were already saved, and of their proxies and gateways. One that is saved here stays:
-    /// the caller asks before it writes. <c>Unused</c> counts the file's passwords that belong to none of its
-    /// sessions here, ticked or not; <c>LeftOut</c> those whose session here goes another way than the file's:
-    /// it can be another computer.
+    /// Passwords to import, by Credential Manager target: of added, replaced or already saved sessions and their
+    /// proxies and gateways. One already saved here stays: the caller checks before it writes. <c>Unused</c> counts
+    /// those of no session here; <c>LeftOut</c> those whose session goes another way, so maybe another computer.
     /// </summary>
     public static (IReadOnlyDictionary<string, string> Passwords, int Unused, int LeftOut) PasswordsFor(
         ImportOutcome outcome,
@@ -912,9 +895,11 @@ public static class SessionImport
             SavedSession session = after[name];
             if (session.Auth == SavedSessionAuth.Password)
             {
-                // An ssh session's name for its password does not have the way there, a remote desktop's its first jump host.
+                // An SSH password's name does not include the way there; a remote desktop's includes its first jump
+                // host.
                 string target = SavedPasswords.CredentialTargetOf(session, outcome.Sessions);
-                // By another way the same address can be another computer. When the file lacks a jump host only the names tell.
+                // The same address by another route can be another computer. Only names tell when the file lacks a jump
+                // host.
                 bool otherWay = WayOf(row.Session with { Jump = row.FileJump }, inFile) is { } way
                     ? way != WayOf(session, after)
                     : (kept.Contains(name) && (row.Differs.Contains("jump host") || row.Differs.Contains("proxy") || row.Differs.Contains("gateway"))) ||
@@ -941,7 +926,7 @@ public static class SessionImport
 
         foreach (SavedSession session in asInFile)
         {
-            // A file from before 2026-12-24 has a remote desktop's without its jump host.
+            // An older file names a remote desktop's password without its jump host.
             used.UnionWith([SavedPasswords.CredentialTargetOf(session, asInFile), session.RdpCredentialTarget]);
             if (SavedPasswords.WayTargetOf(session) is { } onTheWay)
             {
@@ -955,7 +940,7 @@ public static class SessionImport
 
         void Take(string target)
         {
-            // Each once: an older file's names are looked for among all its sessions.
+            // Each target once: an older file's names are searched for among all its sessions.
             if (asked.Add(target) && SavedPasswords.FromFile(file, target, asInFile) is { } password)
             {
                 taken[target] = password;
@@ -964,9 +949,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The rows that are there after an import of the <paramref name="ticked"/> ones, as they are then: the new ones
-    /// under a free name, the replaced ones, and the already saved ones as they are. And the names they had
-    /// in the file.
+    /// The rows that are there after importing the <paramref name="ticked"/> ones, as they are then: new ones under a
+    /// free name, replaced ones, and already saved ones unchanged. <c>Names</c> has the names they had in the file.
     /// </summary>
     private static (Dictionary<PlannedImport, SavedSession> Settled, Dictionary<string, string> Names) Settle(
         IReadOnlyList<PlannedImport> plan,
@@ -985,7 +969,7 @@ public static class SessionImport
         var there = new List<(PlannedImport Row, SavedSession? Mine, string Name)>();
         foreach (PlannedImport row in plan)
         {
-            // Of two rows with one name, a jump host or a layout means the first, also when that is refused.
+            // Among rows of one name, jump hosts and layouts mean the first, even if it is refused.
             bool first = met.Add(row.FileName);
             if (!row.CanSelect && !row.AlreadySaved)
             {
@@ -1026,9 +1010,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The settings an import can put over a saved session's, besides its login and key, each with the word a note
-    /// has for it. What is not here stays: the name, folder, colour, startup, favourite and own window are the
-    /// user's own order, and host, port and user are the same or it is another session (<see cref="SameConnection"/>).
+    /// The settings an import may replace, with their words. Name, folder, colour, startup, favourite and own window
+    /// are the user's; host, port and user identify the session (<see cref="SameConnection"/>).
     /// </summary>
     private static readonly (string Word, Func<SavedSession, object?> Of, Func<SavedSession, SavedSession, SavedSession> Take)[] s_settings =
     [
@@ -1065,8 +1048,8 @@ public static class SessionImport
     private static readonly SavedSession s_empty = new();
 
     /// <summary>
-    /// <paramref name="mine"/> with the settings of the file's version, and the words for those that differ. When
-    /// the file's is not <paramref name="whole"/>, only what it says counts.
+    /// <paramref name="mine"/> with the file's settings, and words for those that differ. When the file's is not
+    /// <paramref name="whole"/>, only what it says counts.
     /// </summary>
     private static SavedSession WithSettingsOf(SavedSession mine, SavedSession file, bool whole, out IReadOnlyList<string> differs)
     {
@@ -1076,8 +1059,8 @@ public static class SessionImport
         if (!whole)
         {
             // Settings no such source has. `here.ForwardAgent &&`: the form keeps `every key` while forwarding is off,
-            // and turning that on must not bring it along. The four sharing switches are one setting below, but a source
-            // may say only some of them: one with the app's default stays as it is here, like any other setting.
+            // and turning forwarding on must not bring it along. The four sharing switches count as one below, but a
+            // source may give only some: a default one stays as here.
             file = file with
             {
                 ForwardAllAgentKeys = here.ForwardAgent && here.ForwardAllAgentKeys,
@@ -1124,15 +1107,14 @@ public static class SessionImport
     private static string? RefusalOf(SavedSession session, IReadOnlyList<SavedSession> after) =>
         !SavedSession.TryValidate(session, after, out string error) ? error
 
-            // Whatever the wake program is by the time it connects. Not in
-            // TryValidate: a saved one would make the whole file unreadable.
+            // Checked whatever the wake program is by the time it connects. Not in TryValidate: one saved session
+            // failing it would make the whole file unreadable.
             : Wakes(session) && !Wake.IsHostName(session.Host, batch: true) ? Wake.NoHostName
             : null;
 
     /// <summary>Only a direct session wakes its host (PLAN.md 3.14).</summary>
     private static bool Wakes(SavedSession session) => session.WakeMac.Length > 0 && session.IsDirect;
 
-    /// <summary>What the session does by itself or hands over once saved, since a file from someone else can set any of it (review F018).</summary>
     private static List<string> DoesOf(SavedSession session)
     {
         List<string> does = [];
@@ -1168,8 +1150,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// Why a session is refused for characters that do not show or turn the direction of the text: with one, a name
-    /// or a host reads as another. Not in TryValidate, for the reason a wake host is not.
+    /// Hidden or direction-changing characters make a name or host read as another. Not in TryValidate, for the same
+    /// reason as the wake host check.
     /// </summary>
     private static string? HiddenIn(SavedSession session)
     {
@@ -1202,7 +1184,7 @@ public static class SessionImport
         KeyPath = Shown(session.KeyPath),
     };
 
-    /// <summary>The text with each character that does not show, or that turns its direction, as <c>\uXXXX</c>.</summary>
+    /// <summary>Shows hidden and direction-changing characters as <c>\uXXXX</c>.</summary>
     internal static string Shown(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -1224,8 +1206,9 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// Not a joiner or one variation selector after a letter or sign beyond ASCII, a joiner after that selector, nor the
-    /// selector of a keycap (<c>1</c>, U+FE0F, U+20E3): emoji and some scripts are written with them.
+    /// True for invisible characters. Allowed as emoji and some scripts need them: after a non-ASCII letter or sign a
+    /// joiner or one variation selector, a joiner after that selector, and the keycap selector (<c>1</c>, U+FE0F,
+    /// U+20E3).
     /// </summary>
     private static bool HasHidden(string value)
     {
@@ -1258,8 +1241,8 @@ public static class SessionImport
         rune.Value is (>= 0x180B and <= 0x180D) or (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF);
 
     /// <summary>
-    /// Host, port, user and protocol: two sessions for the same login on the same computer. How they log in is a
-    /// difference like any other setting (PLAN.md 4.3).
+    /// Same host, port, user and protocol: the same login on the same computer. How they log in is a difference like
+    /// any other setting (PLAN.md 4.3).
     /// </summary>
     public static bool SameConnection(SavedSession a, SavedSession b)
     {
@@ -1273,8 +1256,8 @@ public static class SessionImport
     }
 
     /// <summary>
-    /// The same file, by the text alone: <c>~/.ssh/id</c> is also its full path, with either slash. An import keeps
-    /// a path as it is written, and earlier ones saved it in full (PLAN.md 4.3).
+    /// Same file judged by text: <c>~/.ssh/id</c> equals its full path, either slash. Imports keep paths as written;
+    /// earlier ones saved them in full (PLAN.md 4.3).
     /// </summary>
     private static bool SameKey(string a, string b)
     {
@@ -1296,8 +1279,7 @@ public static class SessionImport
 
     /// <summary><c>stem (n)</c>, as <see cref="SavedSession.UniqueName"/> makes it of a <see cref="SavedSession.BaseName"/>.</summary>
     private static bool IsNumbered(string candidate, string stem) =>
-        // Spans, not stem + " (" per pair: a big import compares thousands of
-        // candidates against thousands of saved names (vetting H-10).
+        // Spans, not stem + " (" per pair: a big import compares thousands of candidates with thousands of saved names.
         candidate.Length > stem.Length + 3 &&
         candidate.AsSpan(0, stem.Length).Equals(stem, StringComparison.OrdinalIgnoreCase) &&
         candidate.AsSpan(stem.Length, 2).Equals(" (", StringComparison.Ordinal) &&

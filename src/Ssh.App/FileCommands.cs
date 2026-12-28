@@ -13,7 +13,7 @@ public interface IFileDesk
 
     RemoteFiles Server { get; }
 
-    /// <summary>Always the pane's own folder, never a copy of it.</summary>
+    /// <summary>The pane's own folder, never a copy of it.</summary>
     string HereFolder { get; }
 
     string ServerFolder { get; }
@@ -34,14 +34,14 @@ public interface IFileDesk
     void CloseTab();
 }
 
-/// <summary>What Tab offers: the range to replace, the text, and the choices when several fit.</summary>
+/// <summary>What Tab offers: the range to replace, the text, and the choices if several fit.</summary>
 public sealed record Completion(int Start, int Length, string Text, IReadOnlyList<string> Choices)
 {
-    /// <summary>What goes behind the cursor: the closing quote of a word that is not finished yet.</summary>
+    /// <summary>The closing quote of an unfinished word, which goes behind the cursor.</summary>
     public string After { get; init; } = string.Empty;
 }
 
-/// <summary>The file browser's command line (PLAN.md 7.1): <c>sftp</c>'s commands.</summary>
+/// <summary>These are <c>sftp</c>'s commands (PLAN.md 7.1).</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Design",
     "CA1031:Do not catch general exception types",
@@ -50,19 +50,16 @@ public sealed class FileCommands(IFileDesk desk)
 {
     private bool _stopped;
 
-    /// <summary>Guards <see cref="_command"/> and <see cref="_closed"/>: held only to read or swap them, never across an open or a dispose.</summary>
+    /// <summary>Held only to read or swap the channels, never across an open or a dispose.</summary>
     private readonly Lock _channelGate = new();
 
-    /// <summary>The one channel every server command and Tab completion share (vetting F-12).</summary>
+    /// <summary>Every server command and Tab completion share this channel.</summary>
     private SftpClient? _command;
 
-    /// <summary>
-    /// The channel Tab asks on, until the server has answered it all. A Tab that is given up can still be waiting
-    /// there, and whatever came next on it would wait behind that: it takes another channel.
-    /// </summary>
+    /// <summary>The channel Tab asks on. A given-up Tab may still be waiting there, so later requests take another one.</summary>
     private SftpClient? _tabChannel;
 
-    /// <summary>The tab closed: no channel is opened after that.</summary>
+    /// <summary>Set when the tab closes; no channel is opened after that.</summary>
     private bool _closed;
 
     internal Func<SftpClient> OpenChannel { get; init; } = () => desk.Server.OpenCopyChannel();
@@ -74,9 +71,8 @@ public sealed class FileCommands(IFileDesk desk)
     ];
 
     /// <summary>
-    /// The panes' folders as the running command started with them: a command
-    /// with several names never follows the pane to another folder while it
-    /// runs (review F020). Live between commands, for Tab and the prompt.
+    /// The panes' folders as the running command started, so that it does not follow a moving pane. Null between
+    /// commands, when the live folders are used.
     /// </summary>
     private string? _serverFolder;
     private string? _hereFolder;
@@ -183,7 +179,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
         catch (OperationCanceledException)
         {
-            // A stopped command can leave a handle open on the kept channel: it goes with the channel.
+            // A stopped command can leave a handle open, so the channel is dropped.
             DropIf(usesServer);
             StopOnce();
         }
@@ -198,8 +194,7 @@ public sealed class FileCommands(IFileDesk desk)
             {
                 if (usesServer && (IsGone(ex) || ex is SshOperationTimeoutException or TimeoutException))
                 {
-                    // The command channel went with the connection (vetting F-12), or
-                    // its sftp-server stopped answering: the next command gets a fresh one.
+                    // The channel is lost or its sftp-server stopped answering: the next command opens a new one.
                     Drop();
                 }
 
@@ -223,7 +218,6 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>The panes of a side read their folder again.</summary>
     private async Task ReadAgainAsync(bool server)
     {
         try
@@ -237,8 +231,8 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     /// <summary>
-    /// Why the line is refused before any of it is done, or null: it would delete,
-    /// overwrite or change something else than it says (PLAN.md 7.1).
+    /// Why the line is refused before any of it runs, or null: it would delete, overwrite or change something other
+    /// than it says (PLAN.md 7.1).
     /// </summary>
     internal static string? Refusal(string line, IReadOnlyList<FileWord> words)
     {
@@ -250,7 +244,7 @@ public sealed class FileCommands(IFileDesk desk)
             }
         }
 
-        // Open from its first character it is a name still being typed, as Tab leaves a folder.
+        // A quote opened at the word's start is a name still being typed, as Tab leaves a folder: allowed.
         if (words[^1] is { Open: true, Bare.Length: > 1 } unclosed)
         {
             char mark = unclosed.Bare[^1];
@@ -287,15 +281,15 @@ public sealed class FileCommands(IFileDesk desk)
             return $"{command}: {tooMany}";
         }
 
-        // No text would be the root or the home folder further on, and so would blanks on
-        // this PC; the server can have a name of blanks.
+        // An empty name would later mean the root or home folder, and so would blanks on this PC. A server name can be
+        // all blanks.
         return names.Where((word, i) => SideFor(command, i) is (var server, not null) &&
                 (word.Text.Length == 0 || (!server && string.IsNullOrWhiteSpace(word.Text)))).FirstOrDefault() is { } nothing
             ? $"\"{nothing.Text}\": nothing matches"
             : null;
     }
 
-    /// <summary>The same for a path of this PC that does not say where it is, as <c>D:sub</c>.</summary>
+    /// <summary>Why a path on this PC is refused that does not say where it is, such as <c>D:sub</c>; else null.</summary>
     private string? NotWhole(IReadOnlyList<FileWord> words)
     {
         string command = words[0].Text;
@@ -305,11 +299,11 @@ public sealed class FileCommands(IFileDesk desk)
             .FirstOrDefault();
     }
 
-    /// <summary>A shell's <c>\</c> before a blank: here the word ends at the blank, and the rest is another name.</summary>
+    /// <summary>True for a shell's <c>\</c> before a blank. Here the word ends at the blank, and the rest would be another name.</summary>
     private static bool EndsInEscape(string line, FileWord word) =>
         word.Bare.EndsWith('\\') && word.End < line.Length;
 
-    /// <summary>The name the user meant, as this line takes it: the words that a shell would have read as one.</summary>
+    /// <summary>The message showing the name the user meant: the words a shell would read as one.</summary>
     private static string Unescaped(string line, IReadOnlyList<FileWord> words, FileWord first)
     {
         var name = new System.Text.StringBuilder();
@@ -331,10 +325,8 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     /// <summary>
-    /// The one command channel, opened on its first use: each command used to
-    /// open its own, and on OpenSSH that is a round trip and a new sftp-server
-    /// process every time (vetting F-12). A channel the connection left behind
-    /// is replaced, and so is one that a Tab nobody waits for any more is still on.
+    /// Opened on first use and kept, as a new one costs a round trip and, on OpenSSH, a new sftp-server process. It is
+    /// replaced if it disconnected or a given-up Tab is still on it.
     /// </summary>
     private SftpClient Channel()
     {
@@ -380,7 +372,7 @@ public sealed class FileCommands(IFileDesk desk)
         return result;
     }
 
-    /// <summary>The tab closed: the command channel goes, and no later work opens another.</summary>
+    /// <summary>No channel is opened after this.</summary>
     public void Close()
     {
         SftpClient? channel;
@@ -405,7 +397,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>The connection went, or the channel is in doubt: the next use opens a fresh one.</summary>
+    /// <summary>The connection is lost or the channel is in doubt: the next use opens a new one.</summary>
     private void Drop()
     {
         SftpClient? channel;
@@ -442,8 +434,8 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     /// <summary>
-    /// What Tab puts into the line. <paramref name="stop"/> gives it up: nobody waits for it then, and it goes on
-    /// only until the server has answered what it was asked last.
+    /// <paramref name="stop"/> gives the completion up; it then runs on, unawaited, until the server has answered the
+    /// last question.
     /// </summary>
     public async Task<Completion?> CompleteAsync(string line, int cursor, CancellationToken stop = default)
     {
@@ -464,23 +456,25 @@ public sealed class FileCommands(IFileDesk desk)
             }
         }
 
-        // Only a word quoted from its first character, or not at all, is completed; in quotes of one kind the other is a letter.
+        // Only an unquoted word, or one quoted from its first character, is completed. Inside quotes the other kind is
+        // an ordinary letter.
         string quote = word is not null && cursor > word.Start && line[word.Start] is '"' or '\'' ? line[word.Start].ToString() : string.Empty;
         if (word is not null && cursor > word.Start && line.AsSpan(word.Start + 1, cursor - word.Start - 1).IndexOfAny(quote.Length > 0 ? quote : "\"'") >= 0)
         {
             return null;
         }
 
-        // Right before its closing quote: that one goes with what is replaced, or a second one would stay behind.
+        // The closing quote right after the cursor is replaced too, or a second one would stay behind.
         int end = quote.Length > 0 && cursor < line.Length && line[cursor] == quote[0] ? cursor + 1 : cursor;
 
-        // Quotes that are left open for what is typed next close behind the cursor when they did so, or when the line goes on there.
+        // A closing quote goes behind the cursor if one was there before, or if the line goes on there.
         bool closes = end > cursor || !string.IsNullOrWhiteSpace(line[end..]);
 
-        // In quotes that close further on: what is put in keeps their beginning, or the one that closes them would begin others.
+        // When the quotes close further on, the new text keeps the opening quote, or the closing one would open new
+        // quotes.
         bool within = quote.Length > 0 && end == cursor && cursor < word!.End;
 
-        // At a word's first letter a name of its own goes in before it.
+        // With the cursor before a word's first letter, a new name goes in front of the word.
         bool before = word is not null && cursor == word.Start;
         if (before)
         {
@@ -557,7 +551,8 @@ public sealed class FileCommands(IFileDesk desk)
             string text = CompleteOne(name, isFolder && !before, server);
             if (!before && end < line.Length && line[end] is not (' ' or '\t'))
             {
-                // The word goes on behind it. With a blank between, rm "one file"/* would delete what is in the root.
+                // The word goes on behind the cursor. A blank here would turn rm "one file"/* into deleting what is in
+                // the root.
                 text = text.TrimEnd(' ');
             }
 
@@ -570,7 +565,7 @@ public sealed class FileCommands(IFileDesk desk)
             string begun = Pointed(folderPart + common);
             if (begun == "~")
             {
-                begun = "./~"; // as Quote writes it: what is typed next may be a /
+                begun = "./~"; // written as Quote writes it, because a / may be typed next
             }
 
             string? text = within ? InQuotes(begun)
@@ -582,13 +577,13 @@ public sealed class FileCommands(IFileDesk desk)
 
         return new Completion(replaceStart, 0, string.Empty, matches);
 
-        // What a link points to keeps a quoted ~ as it is (LinkAsync): in quotes the home folder is written out.
+        // A link target keeps a quoted ~ as it is (LinkAsync), so inside quotes the home folder is written out.
         string Pointed(string path) =>
             command == "ln" && position == 0 && path.StartsWith("~/", StringComparison.Ordinal) && (quote.Length > 0 || FileWords.Quote(path) != path)
                 ? HomePath(path)
                 : path;
 
-        // Null for a name with a quote like the word's own, which would end them.
+        // Null if the name contains the word's own quote, which would end the quotes early.
         string? InQuotes(string name) => name.Contains(quote, StringComparison.Ordinal) ? null : quote + (name == "~" ? "./~" : name);
     }
 
@@ -598,7 +593,7 @@ public sealed class FileCommands(IFileDesk desk)
         SftpClient channel = Channel();
         lock (_channelGate)
         {
-            // Given up by now, the channel may be the next command's already.
+            // If Tab has given up by now, the channel may already belong to the next command.
             stop.ThrowIfCancellationRequested();
             _tabChannel = channel;
         }
@@ -610,7 +605,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
         catch (SshOperationTimeoutException)
         {
-            answered = null; // the server may still be at it: the channel stays Tab's
+            answered = null; // the server may still be working, so the channel stays Tab's
             throw;
         }
         finally
@@ -686,9 +681,8 @@ public sealed class FileCommands(IFileDesk desk)
             }
             else
             {
-                // `..`, `C:\`, `~` and a share are never in a parent's listing:
-                // a plain word that is a folder is listed as itself, a junction's
-                // content too (review F053).
+                // `..`, `C:\`, `~` and shares are never in a parent's listing, so a plain word that is a folder, a
+                // junction too, has its own content listed.
                 if (!FileWords.HasWildcard(word) && await HereFolderOfAsync(word.Text).ConfigureAwait(false) is { } folder)
                 {
                     await ListHereFolderAsync(folder, longFormat, all, columns).ConfigureAwait(false);
@@ -816,7 +810,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>Names beside each other, as many as a row takes; a wide character fills two cells of it.</summary>
+    /// <summary>Puts as many names on a row as fit. A wide character takes two cells.</summary>
     internal static string InColumns(IReadOnlyList<string> names, int columns)
     {
         int width = names.Max(ViewerText.Cells) + 2;
@@ -965,7 +959,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>A name without its folder, while the pane shows the drives.</summary>
+    /// <summary>True for a name without a folder while the pane shows the drives.</summary>
     private bool IsInNoFolder(FileWord word) => HereFolder.Length == 0 && !Path.IsPathRooted(desk.Here.Filled(word.Text, HereFolder));
 
     private async Task MultiCopyAsync(bool server, FileWord[] args, CancellationToken stop)
@@ -1067,7 +1061,8 @@ public sealed class FileCommands(IFileDesk desk)
         }
         catch (Exception ex)
         {
-            // Nobody waits for this task, and it began in a tab that may be closing: said if there is still a line to say it on.
+            // Nobody awaits this task and the tab may be closing, so the error is printed if there is still a line for
+            // it.
             Say(label, OneLine(ex.Message));
         }
 
@@ -1112,9 +1107,8 @@ public sealed class FileCommands(IFileDesk desk)
                     return;
                 }
 
-                // The pane's folder is resolved once for the whole command, and
-                // only a folder needs a realpath: a plain file can never hold it
-                // (vetting F-6).
+                // The pane's folder is resolved once per command, and only for folders, because a plain file can never
+                // contain it.
                 bool inside = IsInOrAbove(item.Path, ServerFolder);
                 if (!inside && item.IsFolder && !item.IsLink)
                 {
@@ -1325,12 +1319,12 @@ public sealed class FileCommands(IFileDesk desk)
 
             foreach (RemoteItem item in items)
             {
-                stop.ThrowIfCancellationRequested(); // Ctrl+C stops at once (review F050)
+                stop.ThrowIfCancellationRequested(); // Ctrl+C stops at once
                 try
                 {
                     (string target, SftpFileAttributes attributes) = await ToSetAsync(item, channel, stop).ConfigureAwait(false);
 
-                    // Three digits say nothing of a folder's set-user and set-group bits, as in a shell on Linux: a group's folder stays one.
+                    // As in a Linux shell, three digits keep a folder's set-user and set-group bits.
                     int kept = args[0].Text.Length == 3 && attributes.IsDirectory
                         ? (attributes.IsUIDBitSet ? 4000 : 0) + (attributes.IsGroupIDBitSet ? 2000 : 0)
                         : 0;
@@ -1387,14 +1381,14 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     /// <summary>
-    /// Whose attributes a name's are, the link's target for a link, and what they are now. SFTP sets them by name and
-    /// follows a link, so one that came since is refused.
+    /// Returns the path to set (a link's target) and its current attributes. SFTP sets by name and follows links, so a
+    /// name that has since become a link is refused.
     /// </summary>
     private static async Task<(string Path, SftpFileAttributes Attributes)> ToSetAsync(RemoteItem item, SftpClient channel, CancellationToken stop)
     {
         string path = item.IsLink ? await channel.ResolvePathAsync(item.Path, stop).ConfigureAwait(false) : item.Path;
         SftpFileAttributes attributes = await channel.GetAttributesAsync(path, stop).ConfigureAwait(false);
-        // A server that follows no link for us gives the link's own path: that one was a link from the start.
+        // A server that follows no link returns the link's own path, so that one was a link from the start.
         return attributes.IsSymbolicLink && !(item.IsLink && path == item.Path) ? throw new IOException(CopyQueue.NoFileNow(link: true)) : (path, attributes);
     }
 
@@ -1406,7 +1400,7 @@ public sealed class FileCommands(IFileDesk desk)
             return;
         }
 
-        // The text a link keeps is what was typed: it counts from the link's own folder, and only a shell knows ~.
+        // A link keeps the text as typed, relative to its own folder. Only a shell knows ~, so it is written out here.
         FileWord pointed = words[0];
         string target = pointed.Text;
         if (pointed.Bare == "~" || pointed.Bare.StartsWith("~/", StringComparison.Ordinal))
@@ -1415,7 +1409,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
         else if (target.StartsWith("./~", StringComparison.Ordinal) && line[pointed.Start] is '"' or '\'' && line[pointed.Start + 1] == '~')
         {
-            target = target[2..]; // the ./ is Split's, for the names on the server
+            target = target[2..]; // the ./ was added by Split, for names on the server
         }
 
         string linkPath = LiteralPath(words[1].Text);
@@ -1449,7 +1443,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>What a typed name stands for. Null when there is nothing, or the server refuses: that has been said.</summary>
+    /// <summary>Returns null if nothing matches or the server refuses, after saying so.</summary>
     private async Task<List<RemoteItem>?> FindAsync(FileWord word, SftpClient channel, CancellationToken stop)
     {
         try
@@ -1522,7 +1516,7 @@ public sealed class FileCommands(IFileDesk desk)
     {
         bool wildcard = FileWords.HasWildcard(word);
 
-        // A pattern's own part is taken as it is typed; the folder before it is filled in as it is resolved.
+        // A pattern is taken as typed. The folder before it is filled in when it is resolved.
         string typed = (wildcard ? word.Text : desk.Here.Filled(word.Text, HereFolder)).TrimEnd('\\', '/');
         (string folder, string pattern) = SplitPattern(typed, server: false);
         var items = new List<LocalItem>();
@@ -1613,7 +1607,7 @@ public sealed class FileCommands(IFileDesk desk)
         return names;
     }
 
-    /// <summary>A folder, or a link to one.</summary>
+    /// <summary>A link to a folder counts too.</summary>
     private static async Task<bool> IsServerFolderAsync(SftpClient channel, string path, CancellationToken stop)
     {
         SftpFileAttributes? found = await RemoteAttributesAsync(channel, path, stop).ConfigureAwait(false);
@@ -1645,7 +1639,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>An option is not a name: <c>-r</c> before or behind the names moves none of them.</summary>
+    /// <summary>An option such as <c>-r</c> is not a name, so it does not shift the position of the names.</summary>
     private static bool IsOptionOf(string command, FileWord word) =>
         command is "ls" or "lls" or "get" or "put" or "mget" or "mput" or "rm" or "rmdir" or "mkdir" or "lmkdir" or "ln" &&
         IsOption(word);
@@ -1729,7 +1723,7 @@ public sealed class FileCommands(IFileDesk desk)
         return slash < 0 ? typed : typed[(slash + 1)..];
     }
 
-    /// <summary>The word as this PC's path; one that cannot be one is refused by its name.</summary>
+    /// <summary>Throws with the typed name in the message if it cannot be a path on this PC.</summary>
     private async Task<string> HereAsync(string typed)
     {
         try
@@ -1742,7 +1736,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
     }
 
-    /// <summary>The word as this PC's folder, or null when it is not one.</summary>
+    /// <summary>Returns null if the word is not a folder on this PC.</summary>
     private async Task<string?> HereFolderOfAsync(string typed)
     {
         try
@@ -1759,8 +1753,8 @@ public sealed class FileCommands(IFileDesk desk)
     private static string JoinRemote(string folder, string name) => folder == "/" ? "/" + name : folder + "/" + name;
 
     /// <summary>
-    /// A path as typed, made absolute without asking the server: resolving would
-    /// follow a link, and a rename or a new link must act on the link itself.
+    /// Makes the path absolute without asking the server. Resolving would follow a link, and rename and ln must act on
+    /// the link itself.
     /// </summary>
     private string LiteralPath(string typed)
     {
@@ -1785,7 +1779,7 @@ public sealed class FileCommands(IFileDesk desk)
         return Normalize(path);
     }
 
-    /// <summary>A path that starts with <c>~</c>, from the server's root on; the rest of it stays as it is.</summary>
+    /// <summary>Replaces a leading <c>~</c> with the server's home folder and leaves the rest as it is.</summary>
     private string HomePath(string typed)
     {
         string home = desk.Server.Home;
@@ -1830,19 +1824,17 @@ public sealed class FileCommands(IFileDesk desk)
         return path[(slash + 1)..];
     }
 
-    /// <summary>What the server says of a name, in a list or asked for by itself.</summary>
     private static RemoteItem ItemOf(string path, string name, SftpFileAttributes attributes) =>
         new(path, name, attributes.IsDirectory, attributes.IsSymbolicLink, Details(attributes),
             attributes.IsDirectory ? 0 : (long)attributes.Size, attributes.LastWriteTimeUtc)
         {
-            // One of no kind at all is a server's that does not say, and is taken for a file.
+            // A server that does not say what kind it is gets it taken as a file.
             IsOther = attributes.IsNamedPipe || attributes.IsSocket || attributes.IsCharacterDevice || attributes.IsBlockDevice,
         };
 
     /// <summary>
-    /// The entry the listing already described: the name's own lstat was a
-    /// round trip per matched file that changed nothing (vetting F-6).
-    /// A pipe or a device is told apart: the copy skips it, as it may never end or never answer.
+    /// Uses the listing, as another lstat costs a round trip per file. Pipes and devices are marked so the copy skips
+    /// them; they may never end or answer.
     /// </summary>
     private static FileEntry EntryFor(RemoteItem item) =>
         new(item.Name, item.IsLink ? FileKind.Link : item.IsFolder ? FileKind.Folder : item.IsOther ? FileKind.Other : FileKind.File,
@@ -1984,7 +1976,7 @@ public sealed class FileCommands(IFileDesk desk)
     private sealed record RemoteItem(string Path, string Name, bool IsFolder, bool IsLink,
         string Details = "", long Size = 0, DateTime Changed = default)
     {
-        /// <summary>A pipe, a socket or a device.</summary>
+        /// <summary>It is a pipe, a socket or a device.</summary>
         public bool IsOther { get; init; }
     }
 

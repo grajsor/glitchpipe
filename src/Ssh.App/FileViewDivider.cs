@@ -4,13 +4,13 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>The line between the panes and the command line: it drags, and a double-click puts it back (PLAN.md 7.1).</summary>
+/// <summary>The line between the panes and the command line can be dragged, and a double-click resets it (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>The command line's part of the height it shares with the panes, before anyone has moved the line.</summary>
+    /// <summary>The command line's share of the height before anyone has moved the line.</summary>
     private const double UsualLineShare = 0.25;
 
-    /// <summary>The pointer and the command line's height when the line was pressed; null when it is not held.</summary>
+    /// <summary>The pointer and the line's height when it was pressed, or null when it is not held.</summary>
     private (double Pointer, double Height)? _dividerPressed;
 
     private double LineShare
@@ -55,7 +55,7 @@ public partial class FileView
             return;
         }
 
-        // Past a smallest height the line stops, and the pointer has to come back to it.
+        // The line stops at the smallest height, and the pointer must come back to move it again.
         double both = PanesRow.ActualHeight + LineRow.ActualHeight;
         double most = both - PanesRow.MinHeight;
         if (most >= LineRow.MinHeight)
@@ -78,7 +78,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>For the next file tab: kept beside the window's place, as state and no setting. 0 is the usual share.</summary>
+    /// <summary>Saved with the window placement for the next file tab, as state and not a setting. 0 is the usual share.</summary>
     private static void KeepLineShare(double share)
     {
         try
@@ -87,7 +87,7 @@ public partial class FileView
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The line stays where it was put; only the next tab does not know.
+            // The line stays where it was put, but the next tab will not know.
         }
     }
 }

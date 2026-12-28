@@ -29,24 +29,21 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>
-    /// The command that serves these files (PLAN.md 7.1), empty for the server's own SFTP. It never changes: every channel
-    /// for them is opened with it, so what waits or was cut goes on with the rights it began with, or not at all.
+    /// Empty for the server's own SFTP (PLAN.md 7.1). Every channel uses it, so waiting or cut work keeps the same
+    /// rights or stops.
     /// </summary>
     internal string Command { get; }
 
-    /// <summary>The account the files are used with, when the command names one: <c>root</c>.</summary>
+    /// <summary>The account the command names, such as <c>root</c>; else null.</summary>
     internal string? CommandUser => FilesCommand.UserOf(Command);
 
-    /// <summary>False too once an answer could not be read: every later call on the channel fails, so the file tab opens another.</summary>
+    /// <summary>False also after an unreadable answer, which breaks the channel; the file tab then opens another.</summary>
     public bool IsConnected => !_disposed && !_channelEnded && _browsing.IsConnected;
 
-    /// <summary>
-    /// The connection itself, whatever became of the channel the panes ask on: a copy, a search and
-    /// a command have channels of their own, and go on while this is true.
-    /// </summary>
+    /// <summary>Copies, searches and commands have their own channels and go on while this is true.</summary>
     internal bool HasConnection => Session.IsLive(_client);
 
-    /// <summary>The other one is on this one's connection, and that is there.</summary>
+    /// <summary>Whether both use the same connection, and it is up.</summary>
     internal bool SharesConnection(RemoteFiles other) => ReferenceEquals(_client, other._client) && HasConnection;
 
     /// <summary>Why <see cref="IsConnected"/> is false while the tab's terminal is connected.</summary>
@@ -55,9 +52,8 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         : Session.FilesClosed;
 
     /// <summary>
-    /// Asks on the browsing channel, or on the caller's own. Never on the caller's thread, which may be
-    /// the window's: SSH.NET sends before it first waits, and a server that takes nothing holds the
-    /// sender. What it throws while it sends becomes an <see cref="IOException"/>, which every caller names.
+    /// Asks off the caller's (UI) thread: SSH.NET sends before it first awaits, and a stalled server holds the sender.
+    /// Send errors become <see cref="IOException"/>, which callers report.
     /// </summary>
     private async Task<T> AskAsync<T>(Func<SftpClient, Task<T>> ask, SftpClient? own = null, CancellationToken stop = default)
     {
@@ -68,7 +64,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
-            // It may be held in a send: left alone, and what it ends with is nobody's fault to report.
+            // The request may be stuck in a send; ignore how it ends.
             _ = asked.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             throw;
         }
@@ -91,26 +87,25 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
-    /// <summary>OpenSSH, by the name it gives itself: what it does with an open file is known, so nothing has to be made up for.</summary>
+    /// <summary>OpenSSH's handling of open files is known, so no workarounds are needed.</summary>
     internal bool IsOpenSsh => _client.ConnectionInfo.ServerVersion?.Contains("OpenSSH", StringComparison.Ordinal) == true;
 
     /// <summary><c>user@host:port</c>, the connection this side lives on.</summary>
     public string Server => $"{_session.User}@{_session.Host}:{_session.Port}";
 
     /// <summary>
-    /// Whose files these are, for telling one place from another: one address can be two machines, in two networks, and a
-    /// web host shows each account a folder of its own under the same name. Not by the command that serves them: root's tab
-    /// and one's own write to the same places, and must know of each other.
+    /// Tells places apart: one address can be two machines, and a web host shows each account its own folder. The
+    /// command is left out, because root's tab and the user's own write to the same places.
     /// </summary>
     internal string Account => $"{_session.User}@" + $"{_session.Host}:{_session.Port} ".ToUpperInvariant() + _session.HostKeyFingerprint;
 
-    /// <summary>Whose files these are by whatever address: the account and the server's key.</summary>
+    /// <summary>Identifies the same files at any address.</summary>
     internal string Holder => $"{_session.User} {_session.HostKeyFingerprint}";
 
-    /// <summary>Whether a session, connected anew, is on the server these files are of.</summary>
+    /// <summary>Whether a newly connected session is on the same server as these files.</summary>
     internal bool IsServerOf(Session? session) => session is not null && _session.IsOnServerOf(session);
 
-    /// <summary>The server's host name, for the pane's heading.</summary>
+    /// <summary>Shown in the pane's heading.</summary>
     public string Name => _session.Host;
 
     /// <summary><see cref="Session.OlderWarning"/> of the connection these files come over, which can outlive its terminal tab.</summary>
@@ -186,35 +181,27 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// The most names read from one folder: more than any real one has, so that a server whose list
-    /// never ends cannot fill the memory.
-    /// </summary>
+    /// <summary>More than any real folder has, so that an endless list cannot fill the memory.</summary>
     internal const int MostNames = 2_000_000;
 
-    /// <summary>What a name counts for: one, and one more for each 64 letters. A million names of 64 letters are still read whole.</summary>
+    /// <summary>A name counts as one, plus one for each 64 letters. A million names of 64 letters are still read whole.</summary>
     internal static int CountOf(string name) => 1 + (name.Length / 64);
 
-    /// <summary>Why a copy does not take a folder that has more.</summary>
     internal const string TooManyNames = "too many names in one folder";
 
-    /// <summary>A list that ends at <see cref="MostNames"/> though the folder does not.</summary>
+    /// <summary>A list cut off at <see cref="MostNames"/>.</summary>
     internal sealed class CutList(IEnumerable<FileEntry> entries) : List<FileEntry>(entries);
 
     /// <summary>For a pane: a <see cref="CutList"/> when the folder has more than <see cref="MostNames"/>.</summary>
     public Task<IReadOnlyList<FileEntry>> ListAsync(string folder, CancellationToken cancellationToken = default) => ListAsync(folder, own: null, cancellationToken);
 
-    /// <summary>
-    /// The same for a copy, on its own channel: what becomes of the panes' is nothing to it. A folder
-    /// with too many names throws, as half of one must not pass for the whole.
-    /// </summary>
+    /// <summary>For a copy, on its own channel. Too many names throw, because half a folder must not pass for the whole.</summary>
     internal Task<IReadOnlyList<FileEntry>> ListAsync(string folder, SftpClient? own, CancellationToken stop) => AskAsync<IReadOnlyList<FileEntry>>(async browsing =>
     {
         var entries = new List<FileEntry>();
         int names = 0;
 
-        // Told to stop while the server still opens the folder, this waits for the first name, though its caller
-        // does not: stopped before that nobody would close the folder, and it stays open there as long as the channel.
+        // Cancelling waits for the first name, or the folder would stay open on the server as long as the channel.
         bool open = false;
         using var reading = new CancellationTokenSource();
         using CancellationTokenRegistration stopped = stop.Register(() =>
@@ -245,10 +232,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return entries;
     }, own, stop);
 
-    /// <summary>
-    /// What a folder on the server holds, as it comes, without its own two dots. It throws when there are
-    /// more than <see cref="MostNames"/>: a list that never ends must not fill the memory.
-    /// </summary>
+    /// <summary>Skips <c>.</c> and <c>..</c>. Throws past <see cref="MostNames"/>, so that the memory cannot fill.</summary>
     internal static async IAsyncEnumerable<ISftpFile> NamesAsync(ISftpClient channel, string folder, [EnumeratorCancellation] CancellationToken stop)
     {
         int names = 0;
@@ -269,7 +253,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
-    /// <summary>A listed name's entry; a link is a link, whatever it points to.</summary>
+    /// <summary>A link stays a link.</summary>
     internal static FileEntry Entry(ISftpFile file)
     {
         (string Owner, string Group) owners = FileText.Owners(
@@ -295,10 +279,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         };
     }
 
-    /// <summary>
-    /// The entry for a name in a folder, or null when the server has no such
-    /// file: what an edit compares the server's copy against (PLAN.md 7.1).
-    /// </summary>
+    /// <summary>Null when the server has no such file. Edits compare the server copy with it (PLAN.md 7.1).</summary>
     public async Task<FileEntry?> FindAsync(string folder, string name, CancellationToken stop = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -327,7 +308,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         };
     }
 
-    /// <summary>Where a folder's path leads with every link followed.</summary>
+    /// <summary>The path with every link followed.</summary>
     public Task<string> RealFolderAsync(string folder, CancellationToken stop = default) => AskAsync(browsing => browsing.ResolvePathAsync(folder, stop), stop: stop);
 
     /// <summary>Whether the resolved path is a folder that is there, including <c>/</c> (PLAN.md 7.1).</summary>
@@ -345,9 +326,8 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     }
 
     /// <summary>
-    /// A selected link: its target's kind, size, time and permissions. A link to a folder, or
-    /// to anything that is not a regular file, is skipped instead of followed.
-    /// A copy asks on its <paramref name="own"/> channel.
+    /// The target's kind, size, time and permissions. Links to folders or non-files are skipped. A copy asks on its
+    /// <paramref name="own"/> channel.
     /// </summary>
     internal async Task<(FileEntry Entry, string Path)?> ResolveLinkAsync(string remotePath, FileEntry link, Action<CopyProblem> skipped, SftpClient? own = null)
     {
@@ -392,16 +372,13 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
             Size = (long)attributes.Size,
             Changed = attributes.LastWriteTimeUtc,
 
-            // The file's: a link's own are open to everybody, and a save can give them to a file that it puts back.
+            // The file's: a link's are open to all, and a save could give them to a restored file.
             Details = Details(attributes),
             Permissions = Permissions(attributes),
         }, target);
     }
 
-    /// <summary>
-    /// Where a link leads, with every other link on the way followed. On a channel of its own: a target on a mount that
-    /// does not answer holds the server's program at the other end, and the panes' lists would wait behind it.
-    /// </summary>
+    /// <summary>Uses its own channel: a mount that does not answer blocks the SFTP server, and the panes' lists would wait.</summary>
     internal Task<string> LinkTargetAsync(string path) => Task.Run(async () =>
     {
         using SftpClient channel = OpenCopyChannel();
@@ -422,7 +399,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
     /// <summary>How long a copy waits for one answer.</summary>
     internal static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(60);
 
-    /// <summary>A channel of its own for a copy; the caller disposes it.</summary>
+    /// <summary>The caller disposes it.</summary>
     public SftpClient OpenCopyChannel()
     {
         SftpClient channel;
@@ -436,7 +413,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
         catch (SshException ex) when (HasConnection && ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal))
         {
-            // Of the same kind, by which every caller goes. SSH.NET has none of its own for this and says only how often it tried.
+            // Callers go by this type. SSH.NET has none of its own and only says how often it tried.
             throw new SshException("the server allows no more channels on this connection · close another file tab or wait for a copy", ex);
         }
 
@@ -445,7 +422,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         return channel;
     }
 
-    /// <summary>Closes a channel somebody is done with. What it was used for is over, and its result stands whatever the close says.</summary>
+    /// <summary>The channel's result stands whatever the close says.</summary>
     internal static void LetGo(SftpClient? channel)
     {
         try
@@ -481,16 +458,13 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Why a name the server lists is not there when it is asked for: bytes that are no UTF-8 are read as U+FFFD, and that is
-    /// what goes back. A name can also hold that sign itself, and have gone since.
-    /// </summary>
+    /// <summary>Non-UTF-8 bytes are read as U+FFFD and sent back so. A name can also really hold it and be gone since.</summary>
     internal const string NotFoundByName = "the server does not find it by the name shown, which may not be its real one";
 
     /// <inheritdoc cref="NotFoundByName"/>
     internal static bool IsNotFoundByName(Exception ex, string name) => ex is SftpPathNotFoundException && name.Contains('\uFFFD');
 
-    /// <summary>What the server said to a request for a name it lists, in words that help where its own do not.</summary>
+    /// <summary>Gives a more helpful message where the server's own does not help.</summary>
     internal static string WhyNot(string name, Exception ex) => IsNotFoundByName(ex, name) ? NotFoundByName : ex.Message;
 
     public async Task RenameAsync(string folder, string name, string newName)
@@ -559,7 +533,7 @@ public sealed class RemoteFiles : IFileSide, IAsyncDisposable
         string? refused = null;
         try
         {
-            // The server makes the file or refuses, in one step: one that is there is never opened.
+            // CreateNew is one step on the server, so a file that is already there is never opened.
             _ = await AskAsync(async browsing =>
             {
                 await using SftpFileStream made = await browsing.OpenAsync(path, FileMode.CreateNew, FileAccess.Write, CancellationToken.None).ConfigureAwait(false);

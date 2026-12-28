@@ -7,7 +7,7 @@ using System.Text.Unicode;
 
 namespace Ssh.App;
 
-/// <summary>A find in the viewer's file, in bytes: where it starts and how many it covers.</summary>
+/// <summary>A find, in file bytes.</summary>
 public readonly record struct ViewerMatch(long Offset, int Bytes);
 
 /// <summary>The viewer's search through a file of any size, read in pieces (PLAN.md 7.1).</summary>
@@ -15,22 +15,17 @@ public static class ViewerFind
 {
     public const int Piece = 1024 * 1024;
 
-    /// <summary>A bigger file's finds are not counted: that would read all of it.</summary>
+    /// <summary>Bigger files are not counted, as that reads all of it.</summary>
     public const long CountLimit = 64L * 1024 * 1024;
 
     public const int CountMost = 100_000;
 
-    /// <summary>
-    /// Read before a piece, so that a character its start would cut is decoded
-    /// whole: cut, its rest would be U+FFFD, which can be searched for.
-    /// </summary>
+    /// <summary>Bytes read before a piece so no character is cut: a cut one shows as U+FFFD, which can be searched for.</summary>
     private const int Before = 4;
 
     /// <summary>
-    /// Adds every find in <paramref name="bytes"/>, which start at
-    /// <paramref name="offset"/> of the file (even for UTF-16). Finds may
-    /// overlap each other (<c>aa</c> twice in <c>aaa</c>), so the answer is the
-    /// same from wherever a search starts.
+    /// Adds every find in <paramref name="bytes"/>, which start at <paramref name="offset"/> in the file (even for
+    /// UTF-16). Finds may overlap (<c>aa</c> twice in <c>aaa</c>), so any search start gives the same.
     /// </summary>
     public static void In(ReadOnlySpan<byte> bytes, long offset, ViewerEncoding encoding, string text, bool matchCase, List<ViewerMatch> into)
     {
@@ -74,10 +69,8 @@ public static class ViewerFind
     }
 
     /// <summary>
-    /// The next find down the file, a find at <paramref name="from"/> included,
-    /// or up the file, that one excluded; at the end it goes round, up to where
-    /// it began. Null: there is none. <paramref name="read"/> gets the bytes
-    /// read so far, on the thread that reads.
+    /// The next find down the file, one at <paramref name="from"/> included, or up it, that one excluded; it wraps
+    /// around. Null: none. <paramref name="read"/> gets the byte count, on the reading thread.
     /// </summary>
     public static async Task<ViewerMatch?> NextAsync(
         Stream stream,
@@ -138,9 +131,8 @@ public static class ViewerFind
     }
 
     /// <summary>
-    /// Every find of the file, from its start; false when there are more than
-    /// <see cref="CountMost"/>, and then one more than that is in the list. The
-    /// list is locked while it grows: a step may use what is counted so far.
+    /// False past <see cref="CountMost"/>, with one extra in the list. The list is locked while growing, so a step can
+    /// use it.
     /// </summary>
     public static async Task<bool> CountAsync(
         Stream stream,
@@ -179,9 +171,8 @@ public static class ViewerFind
     }
 
     /// <summary>
-    /// Whether the text is in the file, ignoring case: as UTF-16 when the file
-    /// starts with its mark, else as UTF-8 (PLAN.md 7.1, Search). The stream
-    /// stands at its start and is read up to the first find; <paramref name="beforeRead"/> is called before each read.
+    /// Ignores case. UTF-16 when the file has that mark, else UTF-8 (PLAN.md 7.1, Search). The stream must be at its
+    /// start. <paramref name="beforeRead"/> runs before each read.
     /// </summary>
     public static async Task<bool> ContainsAsync(Stream stream, long length, string text, CancellationToken stop, Action? beforeRead = null)
     {
@@ -197,7 +188,7 @@ public static class ViewerFind
             return false;
         }
 
-        // Both are kept for the next file: a search goes through thousands of them.
+        // Pooled: a search goes through thousands of files.
         byte[] bytes = ArrayPool<byte>.Shared.Rent((int)Math.Min(length, Piece));
         char[] characters = ArrayPool<char>.Shared.Rent(Math.Max(16 * 1024, 4 * text.Length));
         try
@@ -208,7 +199,7 @@ public static class ViewerFind
             bool isEnd = false;
             for (long left = length; !isEnd;)
             {
-                // Looked through as it comes: on a server that is less than was asked for, and a find ends the reading.
+                // Search as it arrives: a find ends the reading.
                 beforeRead?.Invoke();
                 int read = await stream.ReadAsync(bytes.AsMemory(held, (int)Math.Min(left, bytes.Length - held)), stop).ConfigureAwait(false);
                 left -= read;
@@ -258,8 +249,8 @@ public static class ViewerFind
         : ViewerEncoding.Utf8;
 
     /// <summary>
-    /// Decodes as much as there is room for, as <see cref="ViewerText"/> does it, a broken byte of UTF-8 as one
-    /// U+FFFD, but without saying where each character stands. One that is cut at the end is left, unless that is the file's.
+    /// Like <see cref="ViewerText"/> but without positions. A character cut at the end is left, unless the file ends
+    /// there.
     /// </summary>
     private static (int Used, int Made) Decode(ReadOnlySpan<byte> bytes, Span<char> into, ViewerEncoding encoding, bool isEnd)
     {
@@ -296,11 +287,7 @@ public static class ViewerFind
         }
     }
 
-    /// <summary>
-    /// The file in pieces that overlap by the longest find. What two pieces
-    /// share is kept and not read again: on a server a step back in the stream
-    /// throws away everything SSH.NET has read ahead.
-    /// </summary>
+    /// <summary>Overlapping pieces; the overlap is kept, not reread, as a step back discards SSH.NET's read-ahead.</summary>
     private sealed class Reader
     {
         private readonly Stream _stream;
@@ -334,14 +321,10 @@ public static class ViewerFind
             Step = Math.Max(Piece, 2 * (_overlap + Before)) - _overlap - Before - 2;
         }
 
-        /// <summary>How much of the file one piece answers for; even, as UTF-16 needs.</summary>
+        /// <summary>How much of the file one piece answers for. It is even, as UTF-16 needs.</summary>
         public int Step { get; }
 
-        /// <summary>
-        /// The finds that start in <paramref name="from"/> up to
-        /// <paramref name="to"/>, at most <see cref="Step"/> apart. False: the
-        /// file ended before its length, and nothing after this is there.
-        /// </summary>
+        /// <summary>Finds starting in this range, at most <see cref="Step"/> long. False: the file ended early.</summary>
         public async Task<bool> FindsAsync(long from, long to, List<ViewerMatch> into)
         {
             _stop.ThrowIfCancellationRequested();

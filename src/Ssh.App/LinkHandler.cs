@@ -11,25 +11,25 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// An <c>ssh://</c> link that Windows handed to the app (PLAN.md 3.17). Any web page can offer one, so it holds a user, a
-/// host and a port and nothing else: <see cref="Refusal"/> says why it is not opened, null when it may be asked about.
+/// An <c>ssh://</c> link from Windows (PLAN.md 3.17). Any web page can offer one, so only user, host and port are
+/// allowed. <see cref="Refusal"/> is null when it may be asked about.
 /// </summary>
 public sealed partial record SshLink(string User, string Host, int Port, string? Refusal = null)
 {
-    /// <summary>The app's switch in front of a link. Everything behind it is the link's, whatever it looks like.</summary>
+    /// <summary>Everything after this switch belongs to the link, whatever it looks like.</summary>
     public const string Switch = "--link";
 
     private const string Password = "the link holds a password · not opened";
     private const string More = "the link holds more than user, host and port · not opened";
 
-    // Plain ASCII, so that no letter of another alphabet passes for a Latin one, and nothing is decoded: a % is refused.
-    // Neither user nor host begins with a -, as ssh has it.
+    // ASCII only, so that no other alphabet passes for Latin. A % is refused, as nothing is decoded. As in ssh, neither
+    // user nor host begins with a -.
     [GeneratedRegex(
         @"\A(?:(?<user>[A-Za-z0-9_][A-Za-z0-9._+-]{0,63})@)?(?<host>[A-Za-z0-9][A-Za-z0-9._-]{0,252}|\[[0-9A-Fa-f:.]{2,45}\])(?::(?<port>[0-9]{1,5}))?\z",
         RegexOptions.CultureInvariant)]
     private static partial Regex Place();
 
-    /// <summary>The words behind <see cref="Switch"/>. A quote in a link makes several of it, and those are no link.</summary>
+    /// <summary>A quote in a link splits it into several words, which are then not a link.</summary>
     public static SshLink Parse(IReadOnlyList<string> words)
     {
         ArgumentNullException.ThrowIfNull(words);
@@ -48,7 +48,7 @@ public sealed partial record SshLink(string User, string Host, int Port, string?
             return Refused(Password);
         }
 
-        // A lone / behind the host says nothing: some programs put it there.
+        // Some programs add a / behind the host.
         if ((end >= 0 && rest[end..] != "/") || Place().Match(place) is not { Success: true } match)
         {
             return Refused(More);
@@ -69,7 +69,7 @@ public sealed partial record SshLink(string User, string Host, int Port, string?
 
     private static SshLink Refused(string why) => new(string.Empty, string.Empty, 0, why);
 
-    /// <summary>The one saved session with exactly this user, host and port; null with none, or with several.</summary>
+    /// <summary>Null when no saved session, or more than one, matches exactly.</summary>
     internal SavedSession? SessionIn(IReadOnlyList<SavedSession> sessions)
     {
         SavedSession[] same =
@@ -83,7 +83,7 @@ public sealed partial record SshLink(string User, string Host, int Port, string?
         return same.Length == 1 ? same[0] : null;
     }
 
-    /// <summary>What is asked before anything is looked up or connected.</summary>
+    /// <summary>Asked before any lookup or connect.</summary>
     internal string Question(SavedSession? session)
     {
         string host = Host.Contains(':', StringComparison.Ordinal) ? $"[{Host}]" : Host;
@@ -94,9 +94,8 @@ public sealed partial record SshLink(string User, string Host, int Port, string?
 }
 
 /// <summary>
-/// The app as one that opens <c>ssh://</c> links (PLAN.md 3.17): three places under HKCU, which are also all that is
-/// remembered about it. Written and removed only from Settings. Windows lets the user alone choose the app for links, so
-/// this only offers it.
+/// Registers the app for <c>ssh://</c> links (PLAN.md 3.17) in three HKCU places, also all that is remembered about it.
+/// Only Settings writes or removes them. Only the user can choose the app in Windows, so this just offers it.
 /// </summary>
 internal static partial class LinkRegistration
 {
@@ -107,17 +106,14 @@ internal static partial class LinkRegistration
     private const string ClassKey = @"Software\Classes\" + ProgId;
     private const string AppsKey = @"Software\RegisteredApplications";
 
-    /// <summary>
-    /// A key under HKCU that stands for HKCU itself, for tests and trials: the three places are then under it, and
-    /// Windows is neither asked nor told anything.
-    /// </summary>
+    /// <summary>For tests: a key under HKCU used in place of HKCU. Windows is then neither asked nor told anything.</summary>
     private static string? Seam => Environment.GetEnvironmentVariable("SSH_LINK_REGISTRY") is { Length: > 0 } root ? root : null;
 
     private static string Under(string key) => Seam is { } root ? $@"{root}\{key}" : key;
 
     private static string ThisExe => Environment.ProcessPath ?? string.Empty;
 
-    /// <summary>The exe that is offered for the links, this one or another copy; null when none is.</summary>
+    /// <summary>The exe offered for the links, this one or another copy; null when none is.</summary>
     public static string? Exe()
     {
         try
@@ -165,7 +161,7 @@ internal static partial class LinkRegistration
 
         try
         {
-            // First, as Delete begins with it too: when this place is refused, nothing has been written yet.
+            // This goes first, as in Delete: if it is refused, nothing has been written yet.
             using (RegistryKey apps = Registry.CurrentUser.CreateSubKey(Under(AppsKey)))
             {
                 apps.SetValue(AppName, Under(CapabilitiesKey));
@@ -207,7 +203,7 @@ internal static partial class LinkRegistration
         }
     }
 
-    /// <summary>Takes away what <see cref="Add"/> wrote, unless another copy has the links by now; what went wrong, or null.</summary>
+    /// <summary>Removes what <see cref="Add"/> wrote, unless another copy has the links now. Returns the error or null.</summary>
     public static string? Remove()
     {
         if (!IsThisExe(Exe()))
@@ -250,7 +246,6 @@ internal static partial class LinkRegistration
         }
     }
 
-    /// <summary>What is said when <see cref="OpenWindowsPageAsync"/> could not open the page.</summary>
     public const string NoWindowsPage = "Windows' page did not open · Windows Settings, Apps, Default apps";
 
     /// <summary>Windows' page where the user chooses the app for these links; false when it did not open.</summary>

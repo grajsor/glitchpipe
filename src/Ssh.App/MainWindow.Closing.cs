@@ -9,9 +9,8 @@ namespace Ssh.App;
 public partial class MainWindow
 {
     /// <summary>
-    /// An exception from a close that awaited a save goes the way a click's
-    /// goes: App's dispatcher handler flushes the tabs, writes the crash report
-    /// and exits (T67-22, F6-6).
+    /// Rethrows on the dispatcher an exception from a close that awaited a save, so that App's handler flushes the
+    /// tabs, writes the crash report and exits, as for a click.
     /// </summary>
     private void CrashOnDispatcher(Exception exception)
     {
@@ -19,7 +18,7 @@ public partial class MainWindow
         _ = Dispatcher.BeginInvoke(() => captured.Throw());
     }
 
-    /// <summary>Saves every file tab's unsent edits; false when one tab stays open, shown.</summary>
+    /// <summary>False when a file tab stays open, shown, because its edits could not be saved.</summary>
     private async Task<bool> SaveFileEditsAsync()
     {
         foreach (FileView files in OpenFileViews().Where(view => view.HasUnsentEdits).ToArray())
@@ -36,13 +35,12 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>The file tab's command line asks to close its own tab.</summary>
+    /// <summary>For a file tab's command line, which closes its own tab.</summary>
     internal void CloseTabFromView(IAppTab view) => CloseTab(view);
 
     /// <summary>
-    /// Closes a tab, asking first when it asks. The last tab is replaced by a
-    /// fresh one (<see cref="RemoveTab"/>): only the window's own close quits
-    /// the app, as in SecureCRT.
+    /// Closes a tab, asking first when the tab has a question. The last tab's close never quits the app
+    /// (<see cref="RemoveTab"/>): only the window's own close does, as in SecureCRT.
     /// </summary>
     private void CloseTab(IAppTab view)
     {
@@ -53,15 +51,13 @@ public partial class MainWindow
             {
                 Text = question,
                 Action = saveEdits ? "Save and Close" : "Close",
-                // Read when answered: an edit saved meanwhile is saved too (review F081).
+                // Read when answered, so an edit saved meanwhile is saved too.
                 OnYes = () => _ = AppWindows.Holding(view)?.CloseTabAsync(view, view is FileView { HasUnsentEdits: true }),
                 Tab = view,
                 Source = QuestionSource.User,
                 ActionIsDefault = view is SessionView,
                 CancelOnClickAway = view is SessionView,
-                // An edit whose save already failed may never upload (a file
-                // the user may not write, a server that is gone): the tab
-                // must still be closable (F6-1).
+                // A failed save may never succeed (no write access, server gone), and the tab must still close.
                 More = saveEdits && view is FileView { OffersCloseWithoutSaving: true }
                     ? [new QuestionChoice("Close Without Saving", () => AppWindows.Holding(view)?.CloseTabWithoutSaving(view))]
                     : [],
@@ -75,12 +71,12 @@ public partial class MainWindow
         }
         else
         {
-            // No save to await: a synchronous close, as before (T67-22).
+            // Nothing to await, so close synchronously.
             RemoveTab(view, closesEmptyWindow: true);
         }
     }
 
-    /// <summary>Save and Close uploads the file tab's unsent edits; a failure keeps the tab open (F-7/T67-6).</summary>
+    /// <summary>A failed upload of the unsent edits keeps the tab open.</summary>
     private async Task CloseTabAsync(IAppTab view, bool saveEdits)
     {
         if (!_closingTabs.Add(view))
@@ -92,9 +88,9 @@ public partial class MainWindow
         {
             if (saveEdits && view is FileView files)
             {
-                // The conflict question is shown on the tab that asks it (T67-16).
+                // A conflict question shows on its own tab.
                 SelectTab(view);
-                // A running copy would otherwise hold the queue ahead of the save (T67-5).
+                // Else a running copy holds the queue ahead of the save.
                 files.StopWork();
                 if (!await files.SaveEditsBeforeCloseAsync())
                 {
@@ -116,8 +112,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            // A close that used to be synchronous must still reach the crash
-            // path, all of it (T67-22, F6-6).
+            // An exception here must still reach the whole crash path.
             CrashOnDispatcher(ex);
         }
         finally
@@ -126,10 +121,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// Close Without Saving: the edits stay as copies, are listed for the next
-    /// start as logoff lists them, and the tab closes (F6-1).
-    /// </summary>
+    /// <summary>The unsent edits are kept as copies and listed for the next start, as at logoff.</summary>
     private void CloseTabWithoutSaving(IAppTab view)
     {
         if (_closingTabs.Contains(view) || !Tabs.Contains(view))
@@ -145,7 +137,7 @@ public partial class MainWindow
         RemoveTab(view, closesEmptyWindow: true);
     }
 
-    /// <summary>The key trace's <c>save-and-close</c> line: how a tab's Save and Close ended, for the tests (F6-2).</summary>
+    /// <summary>Writes the key trace's <c>save-and-close</c> line for the tests.</summary>
     private static void TraceSaveAndClose(string outcome)
     {
         if (FocusTracePath is { } path)
@@ -183,10 +175,7 @@ public partial class MainWindow
         AfterTabLeft(place, closesEmptyWindow);
     }
 
-    /// <summary>
-    /// Takes a tab out of this window's collections, layout and panel, and
-    /// drops what the window subscribed to it; what it was before, for AfterTabLeft.
-    /// </summary>
+    /// <summary>Removes the tab and what the window subscribed to it. Returns where it was, for AfterTabLeft.</summary>
     private TabPlace DetachTab(IAppTab view)
     {
         bool hadKeyboard = ReferenceEquals(view, _active);
@@ -202,8 +191,7 @@ public partial class MainWindow
 
         if (ReferenceEquals(_active, view))
         {
-            // No key may act on the disposed tab after the last one closes
-            // (vetting B-3).
+            // No key may act on the disposed tab once the last one closes.
             _active = null;
             view.IsActive = false;
         }
@@ -225,7 +213,6 @@ public partial class MainWindow
         return new TabPlace(hadKeyboard, group, groupIndex, index);
     }
 
-    /// <summary>Strip layout, record, input marks, the empty state and the keyboard after a tab left.</summary>
     private void AfterTabLeft(TabPlace place, bool closesEmptyWindow = false)
     {
         RequestStripLayout();
@@ -234,7 +221,7 @@ public partial class MainWindow
 
         if (Tabs.Count == 0)
         {
-            // A window with a question still open (an app notice) stays until it is answered (M-9).
+            // A window with an open question (an app notice) stays until it is answered.
             if (closesEmptyWindow && AppWindows.All.Count > 1 && _questions.Current is null)
             {
                 _closeConfirmed = true;
@@ -246,7 +233,7 @@ public partial class MainWindow
             ShowEmptyState();
             if (place.HadKeyboard && TabMayTakeKeyboard)
             {
-                _ = Focus(); // the terminal took it along, and without it the app's own keys are dead
+                _ = Focus(); // the terminal took the keyboard with it, and without this the app's own keys are dead
             }
 
             return;
@@ -257,8 +244,8 @@ public partial class MainWindow
             EndOwnWindow();
         }
 
-        // The keyboard goes to the closed tab's group's next front tab, or, the
-        // group gone, to the front tab of the group that took its place (PLAN.md 7).
+        // The keyboard goes to the next front tab of the closed tab's group or, that group gone, to the front tab of
+        // the group now in its place (PLAN.md 7).
         if (place.HadKeyboard)
         {
             IAppTab? next = place.Group is { Front: { } front }
@@ -268,12 +255,11 @@ public partial class MainWindow
             return;
         }
 
-        // A tab that did not have the keyboard, in this group or another,
-        // closes without moving it (PLAN.md 7).
+        // A tab without the keyboard, in any group, closes without moving it (PLAN.md 7).
         SelectTab(_active is { } active && Tabs.Contains(active) ? active : Tabs[Math.Min(place.Index, Tabs.Count - 1)]);
     }
 
-    /// <summary>The window's Save and Close: file edits first; one left keeps the window open (T67-7).</summary>
+    /// <summary>File edits are saved first; one left unsaved keeps the window open.</summary>
     private async Task ConfirmWindowCloseAsync()
     {
         if (_savingForWindow)
@@ -301,17 +287,14 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The window's close question was answered: the whole close runs.</summary>
+    /// <summary>Closes the window without asking again.</summary>
     private void CloseConfirmed()
     {
         _closeConfirmed = true;
         Close();
     }
 
-    /// <summary>
-    /// The window's Close Without Saving: the unsent edits stay as copies and
-    /// are listed for the next start, as logoff lists them (F6-1).
-    /// </summary>
+    /// <summary>The unsent edits are kept as copies and listed for the next start, as at logoff.</summary>
     private void CloseWindowWithoutSaving()
     {
         if (_savingForWindow)
@@ -365,7 +348,7 @@ public partial class MainWindow
         QuitAll(false);
     }
 
-    /// <summary>Save and Exit: every window's file edits first; a failure keeps the app (PLAN.md 7.2).</summary>
+    /// <summary>A failed save of any window's file edits keeps the app open (PLAN.md 7.2).</summary>
     private async Task ConfirmExitWithSaveAsync()
     {
         if (_savingForWindow)
@@ -376,8 +359,8 @@ public partial class MainWindow
         _savingForWindow = true;
         try
         {
-            // A copy: a window opened or closed while an upload or its question
-            // waits must not end the loop, or the app (review F025).
+            // A copy: a window opened or closed while an upload or its question waits must not end the loop, or the
+            // app.
             foreach (MainWindow window in AppWindows.All.ToList())
             {
                 if (!AppWindows.All.Contains(window))
@@ -418,7 +401,7 @@ public partial class MainWindow
         QuitAll(false);
     }
 
-    /// <summary>A terminal tab closed (its × or its window's): its file tabs in every window hear it.</summary>
+    /// <summary>Tells the terminal tab's file tabs, in every window, that it closed.</summary>
     private static void TellFilesTerminalClosed(SessionView terminal)
     {
         foreach (FileView files in AppWindows.All
@@ -431,8 +414,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Exit, logoff and Restart Now: record and save the app once, then close
-    /// every window without a question (PLAN.md 7.2). Only the first call does it.
+    /// For Exit, logoff and Restart Now: records and saves once, then closes every window without a question (PLAN.md
+    /// 7.2). Only the first call does it.
     /// </summary>
     internal static void QuitAll(bool sessionEnd)
     {
@@ -450,7 +433,7 @@ public partial class MainWindow
 
         if (sessionEnd)
         {
-            _updating = false; // Windows does not wait for an update: the tabs close as at any logoff
+            _updating = false; // at logoff Windows does not wait for an update, so the tabs close as usual
             foreach (MainWindow window in AppWindows.All)
             {
                 window.SaveUnsentEdits();
@@ -473,7 +456,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Once a close is certain, never before its question: Cancel leaves Settings and a half filled form as they were.</summary>
+    /// <summary>Only once a close is certain: Cancel leaves Settings and a half-filled form as they were.</summary>
     private void CloseOpenDialogs()
     {
         CloseDrawer();
@@ -502,7 +485,7 @@ public partial class MainWindow
     {
         if (_updating)
         {
-            // This window stays: a quit that reached it did not happen, so Exit and × work again. The card says why.
+            // The window stays during an update, so a quit is called off and Exit and × work again. The card says why.
             e.Cancel = true;
             _ = Dispatcher.BeginInvoke(() => OpenUpdateCard(focus: false));
             AppWindows.Quitting = false;
@@ -529,8 +512,8 @@ public partial class MainWindow
             {
                 Text = question.Text,
                 Action = question.Action,
-                // Only edits need an awaited save; any other close runs at
-                // once, so its exceptions reach the crash handler (F6-5).
+                // Only edits need an awaited save. Other closes run at once, so their exceptions reach the crash
+                // handler.
                 OnYes = () =>
                 {
                     if (OpenFileViews().Any(view => view.UnsentEditCount > 0))
@@ -555,8 +538,7 @@ public partial class MainWindow
 
         CloseOpenDialogs();
 
-        // The close really happens: the hidden Settings window must not outlive
-        // its owner, or the app would never exit.
+        // The hidden Settings window must not outlive its owner, or the app would never exit.
         if (_settingsCache is { } cache && ReferenceEquals(cache.Owner, this))
         {
             cache.CloseForm();
@@ -592,7 +574,8 @@ public partial class MainWindow
 
         if (!quitting && !last)
         {
-            // Its own start may still wait for the crash notice, which goes with it: nobody else turns the recording on.
+            // This window's start may still wait for the crash notice, which closes with it; nobody else would turn
+            // recording on.
             s_startGone |= !_secondary && !_startupBegun.Task.IsCompleted;
             RecordAll(closing: this);
         }

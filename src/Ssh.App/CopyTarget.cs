@@ -4,13 +4,9 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Where a typed destination puts one item, or several items.</summary>
 public sealed record CopyTargetResult(string Folder, string? ToName, string? Problem);
 
-/// <summary>
-/// What a path typed in the copy dialog means on the target pane's side; no
-/// file is touched here (PLAN.md 7.1).
-/// </summary>
+/// <summary>Works out what a path typed in the copy dialog means on the target side; no file is touched here (PLAN.md 7.1).</summary>
 public static class CopyTarget
 {
     public static async Task<CopyTargetResult> ReadAsync(IFileSide side, string typed, string current, string? itemName)
@@ -21,7 +17,7 @@ public static class CopyTarget
         bool local = side is LocalFiles;
         try
         {
-            // An item's own name may end with a space: only what follows it is trimmed.
+            // An item's own name may end with a space, so only what follows it is trimmed.
             string text = typed.TrimStart();
             if (itemName is null || !text.EndsWith(itemName, StringComparison.Ordinal))
             {
@@ -102,7 +98,7 @@ public static class CopyTarget
         }
         catch (Exception ex) when (ex is SftpPathNotFoundException || (ex is IOException && side is LocalFiles))
         {
-            // Not there, or a name Windows cannot hold: as a new name it is refused with its reason.
+            // It is not there, or Windows cannot hold the name; as a new name it is refused with its reason.
             return null;
         }
     }

@@ -11,25 +11,20 @@ using System.Text;
 
 namespace Ssh.App;
 
-/// <summary>
-/// Waking a sleeping host (PLAN.md 3.14): the MAC's canonical form, the magic
-/// packet, the wake program's arguments, and the effects (the program or the
-/// local broadcast, waiting for the port, the ARP lookup).
-/// </summary>
+/// <summary>Wake-on-LAN (PLAN.md 3.14).</summary>
 public static class Wake
 {
-    /// <summary>Seconds to wait for the port when the session does not say.</summary>
+    /// <summary>Used when the session sets no wait.</summary>
     public const int DefaultWaitSeconds = 60;
 
-    /// <summary>The smallest and largest wait a session may ask for.</summary>
     public const int MinWaitSeconds = 5;
     public const int MaxWaitSeconds = 600;
 
     private const int ProgramSeconds = 15;
 
     /// <summary>
-    /// Six hex pairs separated by <c>:</c> or <c>-</c>, or twelve hex digits;
-    /// <paramref name="canonical"/> is lower-case with colons.
+    /// Takes six hex pairs with <c>:</c> or <c>-</c>, or 12 hex digits. <paramref name="canonical"/> is lower-case with
+    /// colons.
     /// </summary>
     public static bool TryParseMac(string text, out string canonical)
     {
@@ -47,7 +42,6 @@ public static class Wake
         return true;
     }
 
-    /// <summary>The magic packet: six <c>0xFF</c> bytes, then the MAC sixteen times (102 bytes).</summary>
     public static byte[] MagicPacket(string mac)
     {
         if (!TryParseMac(mac, out string canonical))
@@ -70,15 +64,13 @@ public static class Wake
         return packet;
     }
 
-    /// <summary>Why a wake program is not started, and why an import refuses such a session (PLAN.md 3.14, 4.3).</summary>
+    /// <summary>Why the wake program is not started, and why import refuses such a session (PLAN.md 3.14, 4.3).</summary>
     public const string NoHostName = "the host has characters no host name has";
 
     /// <summary>
-    /// Whether <paramref name="host"/> is a name or an address a wake program
-    /// may be given (PLAN.md 3.14): letters, their marks and digits of any
-    /// script, the joiners and the middle dot some names have, <c>. - _ :</c>
-    /// and <c>%</c>, not starting with <c>-</c>. A batch
-    /// program gets at most one <c>%</c> (an address's zone): two name a variable.
+    /// Whether a wake program may get this host (PLAN.md 3.14): letters, marks and digits of any script, joiners, the
+    /// middle dot, <c>. - _ : %</c>, not starting with <c>-</c>. A batch program gets at most one <c>%</c> (an
+    /// address's zone), as two would name a variable.
     /// </summary>
     public static bool IsHostName(string host, bool batch)
     {
@@ -90,10 +82,7 @@ public static class Wake
             (!batch || host.Count(c => c == '%') <= 1);
     }
 
-    /// <summary>
-    /// The arguments the wake program gets (gowake's options), or null for a
-    /// host it is not given (<see cref="IsHostName"/>).
-    /// </summary>
+    /// <summary>The arguments in gowake's format, or null for a host that <see cref="IsHostName"/> refuses.</summary>
     public static string? ProgramArguments(string program, string mac, string host, int port)
     {
         if (!IsHostName(host, EditorLauncher.IsBatch(program)))
@@ -111,10 +100,7 @@ public static class Wake
             $"-mac {canonical} -check-host {host} -check-port {port} -skip-check");
     }
 
-    /// <summary>
-    /// Wakes the host: the wake program when one is set, else the magic packet
-    /// on this network. Null when it was sent; otherwise the reason it was not.
-    /// </summary>
+    /// <summary>Runs the wake program if one is set, else sends a magic packet. Null when sent, else the reason.</summary>
     public static async Task<string?> SendAsync(string mac, string host, int port, CancellationToken cancellationToken)
     {
         if (!TryParseMac(mac, out _))
@@ -122,7 +108,7 @@ public static class Wake
             return "wake MAC is not a MAC address (aa:bb:cc:dd:ee:ff)";
         }
 
-        // Off the window's thread: a folder of the PATH can be on a server that does not answer.
+        // Search off the UI thread, as a folder in PATH may be on a server that does not answer.
         string program = await Task.Run(() => EditorLauncher.Find(AppSettings.Current.WakeProgram), cancellationToken).ConfigureAwait(false);
         if (program.Length > 0)
         {
@@ -164,9 +150,8 @@ public static class Wake
     }
 
     /// <summary>
-    /// One target per connected IPv4 network: its own address and its broadcast
-    /// address. Loopback, single-address and /31 networks are skipped, and an
-    /// address used twice keeps its first place.
+    /// One target per connected IPv4 network. Loopback, /31 and /32 are skipped, and a repeated address keeps its first
+    /// place.
     /// </summary>
     public static IReadOnlyList<(IPAddress Local, IPAddress Broadcast)> BroadcastTargets(
         IEnumerable<(IPAddress Address, IPAddress Mask)> adapters)
@@ -205,10 +190,8 @@ public static class Wake
     }
 
     /// <summary>
-    /// The connected, non-loopback IPv4 adapters' addresses and masks. Adapter
-    /// enumeration can fail on a machine whose network stack is changing; then
-    /// there are no adapters and the caller falls back to 255.255.255.255
-    /// (vetting A-5/D-7).
+    /// The addresses and masks of connected IPv4 adapters, without loopback. Listing them can fail while the network
+    /// changes; then the list is empty and the caller uses 255.255.255.255.
     /// </summary>
     private static List<(IPAddress Address, IPAddress Mask)> ConnectedAdapters()
     {
@@ -261,9 +244,8 @@ public static class Wake
         IPAddress broadcast,
         CancellationToken cancellationToken)
     {
-        // The bind can fail (an adapter address gone, a VPN down): that is a
-        // refusal like a failed send, never an exception out of the connect
-        // path (vetting A-5/D-7).
+        // The bind can fail (an address gone, a VPN down). That is reported like a failed send and never throws into
+        // the connect.
         try
         {
             using var client = new UdpClient(new IPEndPoint(local, 0)) { EnableBroadcast = true };
@@ -277,7 +259,10 @@ public static class Wake
         return null;
     }
 
-    /// <summary>Waits for the port to answer, one try at least every 2 s, up to <paramref name="seconds"/>.</summary>
+    /// <summary>
+    /// Waits for the port to answer, with a try at least every 2 s, for up to <paramref name="seconds"/>. Null when it
+    /// answers, else why not.
+    /// </summary>
     public static async Task<string?> WaitForPortAsync(string host, int port, int seconds, CancellationToken cancellationToken)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(seconds);
@@ -286,9 +271,7 @@ public static class Wake
             long tryStarted = Stopwatch.GetTimestamp();
             string? problem = await Session.ProbeAsync(host, port, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
 
-            // A cancelled probe answers null too (Session.ProbeAsync): without
-            // this a Cancel during the wait reads as "the host answered" and
-            // the connect goes on (vetting A-3).
+            // A cancelled probe returns null too. Without this a Cancel would read as "the host answered".
             cancellationToken.ThrowIfCancellationRequested();
             if (problem is null)
             {
@@ -338,7 +321,7 @@ public static class Wake
         return string.Join(':', mac.Select(b => b.ToString("x2", CultureInfo.InvariantCulture)));
     }
 
-    /// <summary>The test seam's target, else the fallback broadcast; parsed from <c>host:port</c>.</summary>
+    /// <summary>The test seam's <c>host:port</c>; port 9 when none is given.</summary>
     private static (string Host, int Port) ParseTarget(string given)
     {
         int colon = given.LastIndexOf(':');

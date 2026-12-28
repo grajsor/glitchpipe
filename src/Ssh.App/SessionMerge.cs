@@ -1,16 +1,12 @@
 namespace Ssh.App;
 
 /// <summary>
-/// What the form's Save writes for a session that is in the file (PLAN.md 3.1):
-/// only what was changed in the form. The drawer, Settings or another tab may
-/// have changed the rest since the form was filled.
+/// The form's Save of a saved session (PLAN.md 3.1) writes only what changed in the form: the drawer, Settings or
+/// another tab may have changed the rest.
 /// </summary>
 internal static class SessionMerge
 {
-    /// <summary>
-    /// The session as it is in the file, with every field that differs between
-    /// what the app filled the form with and what the form holds now.
-    /// </summary>
+    /// <summary>The session from the file, with each field where the form now differs from what the app filled in.</summary>
     public static SavedSession Merge(SavedSession onDisk, SavedSession filled, SavedSession form)
     {
         ArgumentNullException.ThrowIfNull(onDisk);
@@ -18,7 +14,7 @@ internal static class SessionMerge
         ArgumentNullException.ThrowIfNull(form);
         if (onDisk.Protocol != form.Protocol || filled.Protocol != form.Protocol)
         {
-            // SSH and RDP do not have the same fields: half of each would be neither.
+            // SSH and RDP have different fields: half of each would be neither.
             return (form with
             {
                 Favorite = onDisk.Favorite,
@@ -30,15 +26,15 @@ internal static class SessionMerge
         T Of<T>(Func<SavedSession, T> field) =>
             EqualityComparer<T>.Default.Equals(field(filled), field(form)) ? field(onDisk) : field(form);
 
-        // What belongs together goes together: one half from each side would be
-        // a place, a login or a way there that nobody chose.
+        // Fields that belong together are taken together: one half from each side would be a place, login or route that
+        // nobody chose.
         (string host, int port) = Of(session => (session.Host, session.Port));
         (string user, bool askUser) = Of(session => (session.User, session.AskUser));
         (SavedSessionAuth auth, string keyPath) = Of(session => (session.Auth, session.KeyPath));
         (string proxy, string jump, string gateway, string gatewayUser) = Of(session => (session.Proxy, session.Jump, session.Rdp.Gateway, session.Rdp.GatewayUser));
         (bool forwardAgent, bool forwardAllAgentKeys) = Of(session => (session.ForwardAgent, session.ForwardAllAgentKeys));
 
-        // A field that is not named here stays as the file has it.
+        // A field not named here keeps the file's value.
         return (onDisk with
         {
             Name = form.Name,

@@ -26,29 +26,20 @@ public partial class MainWindow
     /// <summary>True while a placement runs: the layout it forces must not ask for another.</summary>
     private bool _placingQuestionCard;
 
-    /// <summary>Set by a move: the card's offsets do not make WPF follow it, so it needs the nudge.</summary>
+    /// <summary>Unchanged offsets do not make WPF follow a moved window: the card needs a nudge.</summary>
     private bool _questionCardMoved;
 
     /// <summary>
-    /// Asks for one placement of the open card at the end of the current
-    /// layout burst: a resize, move or scroll arrives many times while the
-    /// window drags or the strip changes, and each placement runs
-    /// <c>UpdateLayout</c> (nightly 259: 1 177 queued operations in one test).
-    /// <c>Loaded</c> runs after layout and before render, so the card still
-    /// lands in the same frame.
+    /// One placement per layout burst: resizes, moves and scrolls come many times, and each placement runs
+    /// <c>UpdateLayout</c>. <c>Loaded</c> runs before render, so it lands in the same frame.
     /// </summary>
     private void RequestQuestionCardPlacement(bool moved = false)
     {
-        // A move is remembered even while one of the others is queued: a size
-        // and a move can arrive in one burst, and the placement that follows
-        // must still nudge (or the Relative popup keeps its screen place).
+        // A move is remembered even while a placement is queued, or the Relative popup would keep its screen place.
         _questionCardMoved |= moved;
 
-        // A placement runs UpdateLayout and BringIntoView, which raise the same
-        // size and scroll events again; asking from inside one of them would
-        // queue the next placement and keep the UI thread above Input in a loop
-        // (VM diagnosis, run 262: 973 placements, all changed=False, while
-        // ui-ms was 940 for ten seconds).
+        // A placement raises size and scroll events itself. Asking from inside one would loop and hold the UI thread
+        // above Input.
         if (!QuestionPopup.IsOpen || _questionPlacementQueued || _placingQuestionCard)
         {
             return;
@@ -65,11 +56,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Asks a question in the card under <paramref name="near"/>'s pill, or at
-    /// the window's right when it is about the window. <paramref name="onYes"/>
-    /// runs only for the action button; Cancel (the default, and Escape) drops
-    /// it. A question the user caused opens at once; the one on screen waits
-    /// in line rather than being replaced.
+    /// Asks in the card under <paramref name="near"/>'s pill, or at the window's right. Only the action button runs
+    /// <paramref name="onYes"/>; Cancel (the default, and Escape) drops it. A user's question opens at once; the one on
+    /// screen waits, not replaced.
     /// </summary>
     public bool Ask(string question, string yes, Action onYes, Action? onCancel = null, IAppTab? near = null, QuestionSource source = QuestionSource.User) =>
         Enqueue(new Question
@@ -82,12 +71,12 @@ public partial class MainWindow
             Source = source,
         });
 
-    /// <summary>Adds a fully built question; false when the same tab and text is already asked.</summary>
+    /// <summary>False when the same tab and text are already asked, or the window has closed.</summary>
     public bool Ask(Question question) => Enqueue(question);
 
     /// <summary>
-    /// Removes a current or waiting question; the next one opens. Runs no callback. <paramref name="keepsKeyboard"/>: whoever
-    /// has gone on in the tab meanwhile stays there, and only a keyboard still in the card goes back.
+    /// The next question opens, and no callback runs. With <paramref name="keepsKeyboard"/>, a user who has gone on in
+    /// the tab stays there, and only a keyboard still in the card goes back.
     /// </summary>
     public void RemoveQuestion(Question question, bool keepsKeyboard = false)
     {
@@ -113,11 +102,7 @@ public partial class MainWindow
             OnShown = onShown,
         });
 
-    /// <summary>
-    /// Adds a question to the line. The before-focus is remembered when the
-    /// line was empty, so answering the last one gives the keyboard back where
-    /// it was before the first question.
-    /// </summary>
+    /// <summary>Remembers the keyboard when the line was empty, to give it back after the last answer.</summary>
     private bool Enqueue(Question question)
     {
         if (!AppWindows.All.Contains(this))
@@ -150,10 +135,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Shows the question on screen in the card, places it under the pill it
-    /// is about (or at the window's right), and closes the card when the line
-    /// is empty. Runs on every change of the line and after a window or strip
-    /// move.
+    /// Shows the current question under its pill or at the window's right, or closes the card. Runs on every change of
+    /// the line and after a window or strip move.
     /// </summary>
     private void ShowCurrentQuestion()
     {
@@ -175,7 +158,7 @@ public partial class MainWindow
 
         if (QuestionPopup.IsOpen && PopupHandle() == IntPtr.Zero)
         {
-            QuestionPopup.IsOpen = false; // its window is gone, which the Popup does not notice; opened again, it makes another
+            QuestionPopup.IsOpen = false; // the Popup does not notice its window is gone
         }
 
         bool fresh = !ReferenceEquals(_shownQuestion, current) || !QuestionPopup.IsOpen;
@@ -198,7 +181,7 @@ public partial class MainWindow
         QuestionRow.Children.Add(ConfirmText);
         if (current.More.Count == 0 && !current.ButtonsBelow)
         {
-            // As before: the action and Cancel stand beside the text.
+            // The buttons stand beside the text.
             ConfirmYesButton.Margin = new Thickness(8, 0, 0, 0);
             ConfirmCancelButton.Margin = new Thickness(8, 0, 0, 0);
             QuestionRow.Children.Add(ConfirmYesButton);
@@ -235,17 +218,10 @@ public partial class MainWindow
         BringQuestionCardToTop(); // at once: WPF opens a popup above every app
         _confirmShownAt = Environment.TickCount64;
         PlaceQuestionCard(nudge: false);
-        // The popup's window exists by now, so the card takes the keyboard
-        // right here instead of waiting for a queued step the UI thread can
-        // starve while it answers UI Automation (nightly 249, run 253: queued,
-        // never dispatched, with no key or mouse input waiting). Only
-        // while this app is in front — its main window, or the card's own popup
-        // when it already has the keyboard: at startup the window's own
-        // activation is still pending, and taking the focus into the popup
-        // first left the app in the background for the rest of the run
-        // (Focus_returns_after_a_question_or_a_notice), while a question asked
-        // with another app in front must not bring this one forward. The
-        // queued step below is then the second try.
+        // Take the keyboard now: a queued step can be starved while the UI thread answers UI Automation. Only while
+        // this app is in front. Focusing the popup at startup, before the window's activation, left the app in the
+        // background (Focus_returns_after_a_question_or_a_notice), and a question must not bring it forward over
+        // another app. The queued step is the second try.
         IntPtr main = new WindowInteropHelper(this).Handle;
         IntPtr popup = PopupHandle();
         IntPtr foreground = GetForegroundWindow();
@@ -262,10 +238,7 @@ public partial class MainWindow
         DispatcherTimer? stillQueued = null;
         if (FocusTracePath is not null)
         {
-            // One shot, ticking once after a second, at a priority above the
-            // focus step's own: it says the step was queued and still had not
-            // run, which a question that never gets the keyboard needs to show
-            // (nightly 249). A trace-only object: never created without it.
+            // Trace only: after 1 s, above the focus step's priority, says the step is still queued.
             var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(1000) };
             timer.Tick += (_, _) =>
             {
@@ -287,15 +260,12 @@ public partial class MainWindow
             {
                 ran = true;
                 stillQueued?.Stop();
-                // Before TakeQuestionFocus: this line says the queued focus step
-                // ran at all, which is what a question that never gets the
-                // keyboard has to show (nightly 249).
+                // This line shows that the queued step ran at all.
                 TraceFocus("question-callback", PopupHandle(), string.Create(
                     CultureInfo.InvariantCulture,
                     $"waited={Environment.TickCount64 - queuedAt}"));
-                // Second try only: a late run must not take the keyboard from a
-                // later question, or from whatever the user went to after
-                // answering this one.
+                // Second try only: a late run must not take the keyboard from a later question, or from where the user
+                // went.
                 if (ReferenceEquals(_shownQuestion, current) && QuestionPopup.IsOpen)
                 {
                     BringQuestionCardToTop();
@@ -305,7 +275,7 @@ public partial class MainWindow
                     }
                 }
 
-                // A field's tooltip that goes now takes its window, and the main one, above the card.
+                // A tooltip closing now raises its window and the main one above the card.
                 _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
                 {
                     if (QuestionPopup.IsOpen)
@@ -330,7 +300,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The question's rows and its note, under its text; a screen reader hears them with it.</summary>
+    /// <summary>A screen reader reads the rows and note with the text.</summary>
     private void ShowQuestionTable(Question question)
     {
         QuestionTable.Children.Clear();
@@ -375,7 +345,10 @@ public partial class MainWindow
         });
     }
 
-    /// <summary>Each pill's question state: open for the card's question, waiting for the rest of the line.</summary>
+    /// <summary>
+    /// Marks each pill: <c>question open</c> for the card's question, <c>question waiting</c> for one further down the
+    /// line.
+    /// </summary>
     private void UpdatePillQuestions()
     {
         Question? current = _questions.Current;
@@ -391,9 +364,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// True while the card may not show the question: a modal dialog (the
-    /// window disabled) is up, or an app question would take the keyboard
-    /// from an overlay being typed in.
+    /// True while the card may not show the question: a modal dialog has disabled the window, or an app question would
+    /// take the keyboard from an overlay being typed in.
     /// </summary>
     private bool QuestionBlocked(Question question) =>
         (!IsEnabled && !question.AllowOverModal) ||
@@ -408,10 +380,8 @@ public partial class MainWindow
         _exportSheet?.HasKeyboard == true;
 
     /// <summary>
-    /// The card is a popup above the app's own windows, and only those. WPF
-    /// opens a popup as a topmost window, so a question asked while another app
-    /// was in front lay over that app (2026-12-03: the clipboard notice, over
-    /// Chrome).
+    /// WPF opens a popup topmost, so a question asked with another app in front would lie over that app. Keeps the card
+    /// above this app only.
     /// </summary>
     private void BringQuestionCardToTop()
     {
@@ -426,7 +396,8 @@ public partial class MainWindow
     {
         if (TypedOn(e) || (e.IsRepeat && (e.Key is Key.Enter or Key.Space || e.SystemKey == Key.F4)))
         {
-            // Held since before the question came (an Alt+F4 that asked it, too), or typed on into it: only a press of its own answers it.
+            // Held since before the question (even the Alt+F4 that asked it) or typed on into it: only a new press
+            // answers.
             e.Handled = true;
             return;
         }
@@ -442,10 +413,7 @@ public partial class MainWindow
         _cardMoved = false;
     }
 
-    /// <summary>
-    /// The key belongs to what was being typed when the app's question came. Escape never does (it is Cancel), nor a
-    /// chord of the app's.
-    /// </summary>
+    /// <summary>The key belongs to what was being typed when the app's question came. Never Escape (Cancel) or an app chord.</summary>
     private bool TypedOn(KeyEventArgs e)
     {
         Key key = e.Key == Key.System ? e.SystemKey : e.Key; // with Alt
@@ -482,7 +450,10 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>The card's window loses the front, and gets it back: to another window or program, not to this one.</summary>
+    /// <summary>
+    /// Notes when the card's window loses the front to another window or program (not to this one), and when it gets it
+    /// back.
+    /// </summary>
     private IntPtr QuestionPopupMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == 0x0006 /* WM_ACTIVATE */)
@@ -502,10 +473,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Places the card: its top 4 DIP below the header, its left at the asking
-    /// pill's left edge (scrolled into view first if the strip hid it), clamped
-    /// inside the window; a question with no tab ends 10 DIP inside the
-    /// window's right edge.
+    /// 4 DIP below the header, left-aligned with the asking pill (scrolled into view), inside the window. Without a
+    /// tab, 10 DIP from the right edge.
     /// </summary>
     private void PlaceQuestionCard(bool nudge)
     {
@@ -535,9 +504,7 @@ public partial class MainWindow
         double top = Root.RowDefinitions[0].ActualHeight;
         if (current.Tab is IAppTab view && PillOf(view) is { } pill)
         {
-            // The pill scrolls into view in its own strip, only when it is out
-            // of view: a scroll asks for this placement again, and the arrows
-            // must still scroll the strip while a question is open.
+            // Scroll only a pill that is out of view: a scroll places the card again, and the arrows must still work.
             if (ScrollerOf(pill) is { } scroller)
             {
                 double at = pill.TranslatePoint(new Point(0, 0), scroller).X;
@@ -564,11 +531,8 @@ public partial class MainWindow
         QuestionPopup.HorizontalOffset = placed;
         QuestionPopup.VerticalOffset = top + 4;
 
-        // A Relative popup keeps its screen place when the window moves; the
-        // same offsets do not make WPF re-position it, so nudge them once. Only
-        // a move needs it: after a size or scroll change the place itself moved.
-        // Compared with the clamped place: a card pushed in from the right
-        // edge must follow the window too.
+        // A Relative popup keeps its screen place when the window moves, so nudge it. Only a move needs this. Compare
+        // the clamped place, so a card pushed in from the right follows too.
         if (nudge && unchanged)
         {
             QuestionPopup.HorizontalOffset = placed + 0.5;
@@ -577,10 +541,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Takes the Win32 focus into the card (a popup is a window of its own)
-    /// and then focuses its default control. <paramref name="label"/> names the
-    /// attempt in the trace: <c>question-open</c> when the card opens, or
-    /// <c>question</c> from the queued second try.
+    /// A popup is a window of its own, so take Win32 focus first. <paramref name="label"/> in the trace:
+    /// <c>question-open</c>, or <c>question</c> for the second try.
     /// </summary>
     private void TakeQuestionFocus(Question question, string label)
     {
@@ -611,8 +573,7 @@ public partial class MainWindow
         {
             IntPtr previous = SetFocus(popup);
             int error = Marshal.GetLastWin32Error();
-            // SetFocus returns the window that had the focus: NULL is still a
-            // success when no window had it, and only an error is a failure.
+            // SetFocus returns the window that had the focus, so NULL may be a success; only an error is a failure.
             setFocus = previous != IntPtr.Zero || error == 0 ? "setfocus=ok" : $"setfocus=failed err={error}";
         }
 
@@ -625,7 +586,7 @@ public partial class MainWindow
             _ = ConfirmCancelButton.Focus();
         }
 
-        _cardWaits = AppWindows.InFront() is null; // another program is, and the card may have to take it again
+        _cardWaits = AppWindows.InFront() is null; // another program is in front: may need it again
         TraceFocus(label, popup, setFocus);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => TraceFocus("question-idle", popup));
     }
@@ -633,16 +594,13 @@ public partial class MainWindow
     /// <summary>True while the question card is up, so the terminal must not take the keyboard.</summary>
     public bool QuestionCardOpen => QuestionPopup.IsOpen;
 
-    /// <summary>The card's popup window, or zero while the popup has no window yet.</summary>
+    /// <summary>Zero while the popup has no window yet.</summary>
     private IntPtr PopupHandle() =>
         PresentationSource.FromVisual(ConfirmText) is HwndSource source ? source.Handle : IntPtr.Zero;
 
     /// <summary>
-    /// One line for the focus trace: where the keyboard is (the Win32 focus, the
-    /// active and foreground windows) and the card's own state, so a question
-    /// that does not get the keyboard says who has it (nightly 249). Written
-    /// only with <c>SSH_KEY_TRACE</c> set, and a trace that cannot be written
-    /// never breaks the app.
+    /// Says where the keyboard is, so a question without it shows who has it. Only with <c>SSH_KEY_TRACE</c> set; a
+    /// trace that cannot be written never breaks the app.
     /// </summary>
     private void TraceFocus(string label, IntPtr popup, string? setFocus = null)
     {
@@ -660,10 +618,7 @@ public partial class MainWindow
             $"popup=0x{popup:X} main=0x{main:X} cancel={ConfirmCancelButton.IsKeyboardFocused}"));
     }
 
-    /// <summary>
-    /// Closes the card and gives the Win32 focus back to the main window, so
-    /// today's <see cref="RestoreAskFocus"/> can put it where it was.
-    /// </summary>
+    /// <summary>Gives Win32 focus back to the window, so that <see cref="RestoreAskFocus"/> can work.</summary>
     private void CloseQuestionCard()
     {
         if (_shownQuestion is null && !QuestionPopup.IsOpen)
@@ -742,9 +697,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The action keeps a focus it moved inside this window; otherwise the
-    /// question's before-focus comes back. Never steals the keyboard from the
-    /// next question in line.
+    /// A focus the action moved within this window stays; else the old one returns. Never takes it from the next
+    /// question.
     /// </summary>
     private void RestoreAskFocus(IInputElement? before)
     {
@@ -761,10 +715,8 @@ public partial class MainWindow
             return;
         }
 
-        // A question moved in from another window remembers that window's focus (M-8);
-        // a dialog this window owns (the connection form, Settings) is its own.
-        // The window itself is nobody's place to type, nor is a remote desktop's surface, which only holds the keyboard
-        // until the desktop is back: then the tab has it. A pill has it only for its menu, where the question was asked.
+        // A question moved from another window remembers that window's focus; this window's dialogs count as it. Nobody
+        // types on the window itself or on a remote desktop's surface, and a pill has the keyboard only for its menu.
         if (_focusBeforeAsk is UIElement { IsVisible: true, IsEnabled: true } element and not Window and not RdpView && ReferenceEquals(MainWindowOf(element), this) &&
             AutomationProperties.GetAutomationId(element) != "TabPill" &&
             !InAnotherTab(element)) // the action went to another tab
@@ -776,7 +728,7 @@ public partial class MainWindow
         _active?.RefreshFocus();
     }
 
-    /// <summary>The element is in a tab that is not the one with the keyboard.</summary>
+    /// <summary>True when the element is in a tab without the keyboard.</summary>
     internal bool InAnotherTab(DependencyObject element) =>
         Tabs.Any(tab => !ReferenceEquals(tab, _active) && IsInsideElement(element, tab.Element));
 
@@ -793,19 +745,16 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// For the system double-click time after a question appears, the card
-    /// ignores mouse presses: a fast second click on the × that opened it
-    /// answers nothing and reaches no button. The keyboard is never blocked.
+    /// For the double-click time after a question appears the card ignores the mouse, so a fast second click on the ×
+    /// answers nothing. Never blocks the keyboard.
     /// </summary>
     private bool ConfirmGuarded =>
         QuestionPopup.IsOpen &&
         Environment.TickCount64 - _confirmShownAt < GetDoubleClickTime();
 
     /// <summary>
-    /// A press in any of the app's windows, the terminal's included, cancels a
-    /// question that goes on a click elsewhere (PLAN.md 7). Not a press on the
-    /// card or on its own pill (a drag moves it with the tab), and not within
-    /// the double-click time, so the second click on a × keeps it.
+    /// A press in any app window, terminal included, cancels a cancel-on-click-away question (PLAN.md 7). Not on the
+    /// card or its pill (a drag takes the card along), nor within the double-click time.
     /// </summary>
     private void CancelOnPressElsewhere(ref MSG msg, ref bool handled)
     {

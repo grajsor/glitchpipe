@@ -18,11 +18,9 @@ public enum MouseTracking
 }
 
 /// <summary>
-/// Tracks the terminal modes this app must act on itself because the native
-/// control does not expose them: mouse reporting (and its SGR encoding) and
-/// bracketed paste. It follows the Windows Terminal output parser's rules for
-/// the pieces that matter (C0/C1 handling, numeric parameters, intermediates,
-/// subparameters and control strings) so it cannot drift from the control and
+/// Tracks the terminal modes this app must act on itself, as the native control does not expose them: mouse reporting
+/// (and its SGR encoding) and bracketed paste. It follows the Windows Terminal output parser's rules where they matter
+/// (C0/C1, numeric parameters, intermediates, subparameters, control strings), so it cannot drift from the control and
 /// send an unbracketed paste or the wrong mouse report.
 /// </summary>
 public sealed class VtModes
@@ -44,10 +42,7 @@ public sealed class VtModes
         SosPmApc,
     }
 
-    /// <summary>
-    /// The only characters that can end a CSI that cannot be a mode: its final
-    /// byte, ESC, and the two C0 controls that cancel a sequence.
-    /// </summary>
+    /// <summary>The only characters that can end a CSI that sets no mode: final byte, ESC, CAN, SUB.</summary>
     private static readonly SearchValues<char> CsiSkipStops = SearchValues.Create(
         "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u001b\u0018\u001a");
 
@@ -70,18 +65,18 @@ public sealed class VtModes
     /// <summary>Keys go out as Windows key records (9001), as a Windows server's shell asks: a shell that did not ask cannot read them.</summary>
     public bool Win32Keys { get; private set; }
 
-    /// <summary>On the alternate screen (1049; the control has no 47 and 1047): vim, less, top.</summary>
+    /// <summary>On the alternate screen (1049; the control has no 47 and 1047).</summary>
     public bool AlternateScreen { get; private set; }
 
-    /// <summary>How many parameter characters a CSI may carry before it is ignored whole.</summary>
+    /// <summary>A CSI with more parameter characters is ignored whole.</summary>
     public const int MaxParameterLength = 1024;
 
-    /// <summary>How many characters one sequence may have before the bridge cancels it: the control keeps them all until its end.</summary>
+    /// <summary>A longer sequence is cancelled, as the control keeps it all until its end.</summary>
     public const int MaxSequenceLength = 16 * 1024 * 1024;
 
     private int _sequenceLength;
 
-    /// <summary>How many characters of a title are kept; the rest is dropped as it comes.</summary>
+    /// <summary>The rest of a longer title is dropped as it comes.</summary>
     public const int MaxTitleLength = 200;
 
     private readonly StringBuilder _oscText = new();
@@ -91,14 +86,13 @@ public sealed class VtModes
     private string _titleBeforeAlternate = string.Empty;
 
     /// <summary>
-    /// The window title a program set last (OSC 0 or 2), as it was sent but without
-    /// control characters: it is the server's text, so <see cref="TabTitles.Clean"/>
-    /// comes before any use. Leaving the alternate screen brings back the one from
-    /// before it: a shell that sends no title would keep the title of the vim that ended.
+    /// The window title a program set last (OSC 0 or 2), as sent but without control characters: it is the server's
+    /// text, so <see cref="TabTitles.Clean"/> comes before any use. Leaving the alternate screen brings back the title
+    /// from before it: a shell that sends none would keep the title of the vim that ended.
     /// </summary>
     public string Title => _title;
 
-    /// <summary>Another connection's output follows: the title was the old one's.</summary>
+    /// <summary>Called when another connection's output follows, as the title was the old one's.</summary>
     public void ForgetTitle()
     {
         lock (_gate)
@@ -108,37 +102,31 @@ public sealed class VtModes
         }
     }
 
-    /// <summary>The sequence that is open now has more than <see cref="MaxSequenceLength"/> characters.</summary>
+    /// <summary>The sequence open now is longer than <see cref="MaxSequenceLength"/>.</summary>
     public bool Endless => _sequenceLength > MaxSequenceLength;
 
     /// <summary>The parameter buffer's current length; for tests and diagnostics.</summary>
     public int ParameterLength => _parameters.Length;
 
     /// <summary>
-    /// Whether the last feed printed text while the normal screen was active.
-    /// <see cref="ResetPrintedOnNormalScreen"/> starts the check for a chunk;
-    /// it stays set across a switch to the alternate screen within that chunk.
+    /// Whether the last feed printed on the normal screen, even if it then switched screens.
+    /// <see cref="ResetPrintedOnNormalScreen"/> starts the check for a chunk.
     /// </summary>
     public bool PrintedOnNormalScreen { get; private set; }
 
-    /// <summary>Starts a new output chunk's check for normal-screen text.</summary>
     public void ResetPrintedOnNormalScreen() => PrintedOnNormalScreen = false;
 
     /// <summary>
-    /// Whether the last feed saw a BEL in the ground state: a bell. A BEL that
-    /// ends an OSC string (a title, a link) or sits inside a DCS, SOS, PM or APC
-    /// string does not count. <see cref="ResetRang"/> starts the check for a chunk.
+    /// Whether the last feed saw a bell: a BEL in the ground state. One that ends an OSC or sits inside a DCS, SOS, PM
+    /// or APC string does not count. <see cref="ResetRang"/> starts the check for a chunk.
     /// </summary>
     public bool Rang { get; private set; }
 
-    /// <summary>Starts a new output chunk's bell check.</summary>
     public void ResetRang() => Rang = false;
 
     /// <summary>
-    /// Whether the last cursor style seen since <see cref="ClearCursorToDefault"/>
-    /// was DECSCUSR 0 (<c>ESC [ 0 q</c>) or a full reset (<c>ESC c</c>, which
-    /// makes the control's cursor blink): a program reset the cursor to the
-    /// terminal's default, and the settings' cursor is still to be shown.
+    /// A program reset the cursor (DECSCUSR 0, or <c>ESC c</c>, which makes it blink) since
+    /// <see cref="ClearCursorToDefault"/>: the settings' cursor is still to be shown.
     /// </summary>
     public bool CursorToDefault { get; private set; }
 
@@ -160,9 +148,8 @@ public sealed class VtModes
             int open = rest.Length; // how much of the text belongs to the sequence open at its end
             while (!rest.IsEmpty)
             {
-                // In Ground only ESC changes state (C0, C1 and printable text
-                // leave it there), so plain text is skipped with a vectorised
-                // search instead of being stepped through one char at a time.
+                // In Ground only ESC changes state (C0, C1 and printable text do not), so plain text is skipped with a
+                // vectorised search.
                 if (_state == State.Ground)
                 {
                     int escape = rest.IndexOf('\u001b');
@@ -187,9 +174,8 @@ public sealed class VtModes
                     open = rest.Length;
                 }
 
-                // A CSI that cannot change a mode is skipped to its final byte
-                // without being buffered: colour sequences never touch the
-                // parameter buffer, and a hostile digit run cannot grow it.
+                // A CSI that cannot change a mode is skipped to its final byte, unbuffered: colour sequences never
+                // touch the parameter buffer, and a hostile digit run cannot grow it.
                 if (_state == State.CsiSkip)
                 {
                     int stop = rest.IndexOfAny(CsiSkipStops);
@@ -209,7 +195,6 @@ public sealed class VtModes
         }
     }
 
-    /// <summary>Whether a run of Ground text has a character the terminal prints.</summary>
     private static bool PrintsSomething(ReadOnlySpan<char> text)
     {
         foreach (char c in text)
@@ -225,16 +210,13 @@ public sealed class VtModes
 
     private void Step(char c)
     {
-        // Windows Terminal only accepts C1 controls in its input parser; the
-        // output parser (which is what this mirrors) ignores them entirely.
+        // The output parser ignores C1 controls; only the input parser takes them.
         if (c >= '\u0080' && c <= '\u009f')
         {
             return;
         }
 
-        // CAN and SUB cancel any sequence in progress; every other C0 control
-        // (and DEL) is executed or ignored without changing parser state. That
-        // includes BEL, except inside OSC where it ends the string.
+        // CAN and SUB cancel a sequence. Other C0 controls and DEL leave the state alone, except that BEL ends an OSC.
         if (c != '\u001b' && (c < ' ' || c == '\u007f'))
         {
             if (c is '\u0018' or '\u001a')
@@ -379,7 +361,7 @@ public sealed class VtModes
                 _state = State.SosPmApc;
                 break;
             case 'c':
-                // RIS: a full reset turns every mode off, the alternate screen too (V11).
+                // RIS: a full reset turns every mode off, the alternate screen too.
                 Mouse = MouseTracking.None;
                 SgrMouse = false;
                 BracketedPaste = false;
@@ -415,7 +397,7 @@ public sealed class VtModes
         }
     }
 
-    /// <summary>The OSC ended as it should: a title that says something new is taken.</summary>
+    /// <summary>Takes the title when the OSC set a new one.</summary>
     private void EndOsc()
     {
         _state = State.Ground;
@@ -431,7 +413,7 @@ public sealed class VtModes
         {
             if (c == '?')
             {
-                // The only thing that can make this a DECSET/DECRST.
+                // Only '?' can make this a DECSET/DECRST.
                 _private = true;
                 _state = State.CsiParam;
                 return;
@@ -445,8 +427,7 @@ public sealed class VtModes
 
             if (c >= '@' && c <= '~')
             {
-                // An empty or one-byte sequence such as ESC[H: no mode can
-                // come from it, and it is already over.
+                // Such as ESC[H: it is already over and can set no mode.
                 _state = State.Ground;
                 return;
             }
@@ -460,8 +441,8 @@ public sealed class VtModes
                 return;
             }
 
-            // Without '?', no CSI can change a mode. Skip it to its final byte;
-            // a colour sequence never touches the parameter buffer.
+            // Without '?' no CSI can change a mode: skip to its final byte. Colour sequences never touch the parameter
+            // buffer.
             _state = State.CsiSkip;
             return;
         }
@@ -524,13 +505,12 @@ public sealed class VtModes
             return;
         }
 
-        // C0 and DEL inside a CSI are executed/ignored without ending it.
+        // C0 controls and DEL do not end a CSI.
     }
 
     /// <summary>
-    /// DECSCUSR's parameter and its final byte: <c>ESC [ 0 q</c> is a reset to
-    /// the terminal's default, 1–6 are explicit styles, and anything else is not
-    /// a cursor change. A colour sequence leaves here at its first <c>;</c>.
+    /// <c>ESC [ 0 q</c> resets to the default and 1–6 are styles; anything else is not a cursor change. A colour
+    /// sequence leaves here at its first <c>;</c>.
     /// </summary>
     private void CsiCursor(char c)
     {
@@ -585,7 +565,7 @@ public sealed class VtModes
         _state = State.CsiSkip;
     }
 
-    /// <summary>Appends one parameter byte while there is room; false means the sequence is now ignored whole.</summary>
+    /// <summary>False when there is no room, and the sequence is then ignored whole.</summary>
     private bool AppendParameter(char c)
     {
         if (_parameters.Length >= MaxParameterLength)
@@ -604,8 +584,7 @@ public sealed class VtModes
             return;
         }
 
-        // Parse the buffer in place: a DECSET is at most a few parameters, and
-        // ToString()/Split() per sequence is measurable on colour-heavy output.
+        // Parse in place, as ToString and Split per sequence are measurable on colour-heavy output.
         bool on = final == 'h';
         long value = 0;
         bool any = false;
@@ -652,8 +631,8 @@ public sealed class VtModes
     {
         switch (mode)
         {
-            // As in the control: switching one of 1000, 1002 and 1003, on or
-            // off, ends the others. It does not know 9, so 9 off ends only 9.
+            // As in the control, setting or resetting 1000, 1002 or 1003 ends the others. It knows no 9, so 9 off ends
+            // only 9.
             case 9 when on || Mouse == MouseTracking.X10:
                 Mouse = on ? MouseTracking.X10 : MouseTracking.None;
                 break;
@@ -709,7 +688,7 @@ public sealed class VtModes
     }
 }
 
-/// <summary>The xterm mouse report for one event, in the encoding the program chose.</summary>
+/// <summary>The xterm mouse report for one event.</summary>
 public static class MouseReport
 {
     public const int Left = 0;
@@ -719,10 +698,8 @@ public static class MouseReport
     public const int WheelDown = 65;
 
     /// <summary>
-    /// Encodes one event at a zero-based cell. <paramref name="button"/> is the
-    /// button pressed or released (or -1 for motion with no button); returns
-    /// null when the encoding cannot represent it (legacy encoding past
-    /// column/row 223).
+    /// Encodes one event at a zero-based cell. A <paramref name="button"/> of -1 means motion with no button. Null when
+    /// the encoding cannot hold it (legacy past column or row 223).
     /// </summary>
     public static string? Encode(int button, bool release, bool motion, int column, int row, bool alt, bool control, bool sgr)
     {
@@ -765,17 +742,14 @@ public static class MouseReport
 }
 
 /// <summary>
-/// Joins the native terminal control to a <see cref="Session"/>: output is
-/// decoded and handed to the control on the session's reader thread (the
-/// control parses it synchronously, which is the backpressure), and the
-/// control's input goes to the session.
+/// Joins the native terminal control to a <see cref="Session"/>. Output goes to the control on the session's reader
+/// thread, and as the control parses it synchronously, that is the backpressure.
 /// </summary>
 public sealed class TerminalBridge : ITerminalConnection
 {
     /// <summary>
-    /// Benchmark hook: with <c>SSH_ECHO_TRACE</c> set to a file, the time from
-    /// sending a single key to the control having parsed its echo is appended
-    /// to that file in milliseconds, one line per key.
+    /// For benchmarks: with <c>SSH_ECHO_TRACE</c> set to a file, the milliseconds from a single key to its parsed echo
+    /// are appended there, one line per key.
     /// </summary>
     private static readonly string? EchoTracePath =
         Environment.GetEnvironmentVariable("SSH_ECHO_TRACE") is { Length: > 0 } path ? path : null;
@@ -795,53 +769,44 @@ public sealed class TerminalBridge : ITerminalConnection
     private volatile IShellInput? _shell;
     private readonly ClipboardGuard _clipboardGuard = new();
 
-    /// <summary>How many <see cref="ShowCore"/> and <see cref="NotTyped"/> calls are on this thread's stack: what the control sends there is not user input.</summary>
+    /// <summary>
+    /// How deep this thread is in <see cref="ShowCore"/> and <see cref="NotTyped"/>; what the control sends then is not
+    /// user input.
+    /// </summary>
     [ThreadStatic]
     private static int _showing;
 
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
 
     /// <summary>
-    /// The remote printed text on the normal screen, raised once until
-    /// <see cref="ClearActivity"/> resets it. Raised on the session's reader
-    /// thread, so the tab only queues UI work once per transition.
+    /// Normal-screen output, raised on the reader thread once until <see cref="ClearActivity"/>, so the UI is queued
+    /// only once.
     /// </summary>
     public event Action? ActivityArrived;
 
     /// <summary>
-    /// The title is another one (<see cref="VtModes.Title"/>), raised once until
-    /// <see cref="ListenForTitle"/>, on the session's reader thread or, at a
-    /// <see cref="Reset"/>, the window's: a flood of titles costs the window one
-    /// item, not one a title.
+    /// Raised when <see cref="VtModes.Title"/> changes, once until <see cref="ListenForTitle"/>, so a flood of titles
+    /// costs the window one item. It comes on the reader thread, or on the window's at a <see cref="Reset"/>.
     /// </summary>
     public event Action? TitleArrived;
 
     /// <summary>
-    /// The control has parsed text it was given, the app's own too: raised once,
-    /// on the thread that gave it, until <see cref="WatchShown"/> is set again.
+    /// Raised once when the control has parsed text, the app's own too, on the thread that gave it, until
+    /// <see cref="WatchShown"/> is set again.
     /// </summary>
     public event Action? Shown;
 
-    /// <summary>
-    /// The next text raises <see cref="Shown"/> (the find bar). Not set, a chunk
-    /// costs the reading of this field.
-    /// </summary>
+    /// <summary>When set, the next text raises <see cref="Shown"/> (for the find bar).</summary>
     public bool WatchShown
     {
         get => _watchShown;
         set => _watchShown = value;
     }
 
-    /// <summary>
-    /// A chunk carried a bell (a BEL the parser saw in its ground state). Raised
-    /// on the session's reader thread; text the app shows itself never raises it.
-    /// </summary>
+    /// <summary>A bell came. Raised on the reader thread, never for the app's own text.</summary>
     public event Action? BellRang;
 
-    /// <summary>
-    /// A chunk carried an OSC 52 that was cancelled (PLAN.md 6): the server
-    /// tried to set the clipboard. Raised on the session's reader thread.
-    /// </summary>
+    /// <summary>An OSC 52 was cancelled (PLAN.md 6). Raised on the session's reader thread.</summary>
     public event Action? ClipboardBlocked;
 
     /// <summary>The control's grid changed: columns, rows.</summary>
@@ -850,11 +815,9 @@ public sealed class TerminalBridge : ITerminalConnection
     public VtModes Modes { get; } = new();
 
     /// <summary>
-    /// The connection whose output this shows. Another one starts the
-    /// <see cref="ClipboardGuard"/> over: a connection that broke in the middle
-    /// of a cancelled OSC 52 must not swallow the next one's first lines. So it
-    /// is set before the connection's first output is read: later, the guard
-    /// would lose its place in that output, and an answer to it would be dropped.
+    /// The connection whose output this shows. A new one restarts the <see cref="ClipboardGuard"/>, so a half-blocked
+    /// OSC 52 cannot swallow its first lines. Set it before reading that output, or the guard loses its place and an
+    /// answer is dropped.
     /// </summary>
     public IShellInput? Shell
     {
@@ -876,8 +839,7 @@ public sealed class TerminalBridge : ITerminalConnection
                 }
             }
 
-            // A connection that ended inside a multi-byte character leaves its
-            // bytes here; the next connection starts clean (vetting I-8).
+            // A connection that ended inside a multi-byte character leaves its bytes here; the next one starts clean.
             lock (_gate)
             {
                 _decoder.Reset();
@@ -886,9 +848,8 @@ public sealed class TerminalBridge : ITerminalConnection
     }
 
     /// <summary>
-    /// The DECSCUSR sequence of the cursor chosen in Settings, shown after any
-    /// output whose last cursor change was a reset; null shows nothing. Written
-    /// on the UI thread, read on the session's reader thread.
+    /// The DECSCUSR sequence of the cursor chosen in Settings, shown after a cursor reset; null shows nothing. Written
+    /// on the UI thread, read on the reader thread.
     /// </summary>
     public string? SettingsCursor
     {
@@ -907,7 +868,7 @@ public sealed class TerminalBridge : ITerminalConnection
         {
             lock (_showGate)
             {
-                // What came before the log opened goes first (review F048).
+                // What came before the log opened goes first.
                 if (value is not null && _logPending is { Length: > 0 } held)
                 {
                     value.Write(held.ToString());
@@ -923,31 +884,27 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>The output that arrives before a wanted log is open; nothing is added past <see cref="LogPendingCap"/> characters.</summary>
+    /// <summary>Output held until the wanted log opens, up to <see cref="LogPendingCap"/> characters.</summary>
     private StringBuilder? _logPending;
 
     private const int LogPendingCap = 2 * 1024 * 1024;
 
     /// <summary>
-    /// A log is wanted for the session about to start: its first output (the
-    /// banner, the message of the day, the first prompt) is kept until the log
-    /// opens, off the window's thread, a moment later (review F048).
+    /// A log is wanted for the session about to start: its first output (the banner, the message of the day, the first
+    /// prompt) is kept until the log opens, which happens a moment later, off the window's thread.
     /// </summary>
     public void HoldForLog(bool wanted)
     {
         lock (_showGate)
         {
-            // Every start says it: text an earlier, failed start held never
-            // reaches a log opened later.
+            // Reset at every start, so a failed start's text never reaches a later log.
             _logPending = wanted && _log is null ? new StringBuilder() : null;
         }
     }
 
     /// <summary>
-    /// Settings' <c>serverSetsClipboard</c>, true by default: when false the
-    /// server's output goes through the <see cref="ClipboardGuard"/>. Written
-    /// on the UI thread, read on the reader thread; a change starts the guard
-    /// over.
+    /// Settings' <c>serverSetsClipboard</c>, true by default. When false the output goes through the
+    /// <see cref="ClipboardGuard"/>. Written on the UI thread, read on the reader thread; a change restarts the guard.
     /// </summary>
     public bool ServerSetsClipboard
     {
@@ -968,9 +925,8 @@ public sealed class TerminalBridge : ITerminalConnection
     }
 
     /// <summary>
-    /// Input the user typed (a key, a paste or the app's own user text), on the
-    /// thread that sent it: never the terminal's answers to a program, which it
-    /// writes while output is being shown.
+    /// Keys, pastes and text the app sends for the user, on the sending thread. Never the terminal's replies to
+    /// programs, which it writes while output is shown.
     /// </summary>
     public event Action<string>? UserInput;
 
@@ -999,8 +955,7 @@ public sealed class TerminalBridge : ITerminalConnection
             ArrayPool<char>.Shared.Return(chars);
         }
 
-        // The control reads a text up to its first NUL, and a terminal ignores one. Before the guard, so that
-        // it sees what the control sees.
+        // The control stops reading at a NUL, which terminals ignore. Strip before the guard, so both see the same.
         if (text.Contains('\0'))
         {
             text = text.Replace("\0", string.Empty, StringComparison.Ordinal);
@@ -1035,9 +990,8 @@ public sealed class TerminalBridge : ITerminalConnection
                 }
             }
 
-            // Only between sequences: a read that ends inside one waits for
-            // the read that ends it (review F104), unless the program chooses
-            // its own cursor there.
+            // Only between sequences: a read that ends inside one waits for the read that ends it, unless the program
+            // chooses its own cursor there.
             if (Modes.CursorToDefault && Modes.InGround && SettingsCursor is { } cursor)
             {
                 ShowCore(cursor);
@@ -1062,23 +1016,18 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>The next change of the title raises <see cref="TitleArrived"/> again; one that came before this call does not.</summary>
+    /// <summary>Lets the next title change raise <see cref="TitleArrived"/> again.</summary>
     public void ListenForTitle() => Interlocked.Exchange(ref _titleRaised, 0);
 
     /// <summary>The tab was left: the next normal-screen output raises the event again.</summary>
     public void ClearActivity() => Interlocked.Exchange(ref _activity, 0);
 
-    /// <summary>
-    /// The tab is being watched: its output is seen as it arrives, so nothing is
-    /// raised (no UI round-trip, not even one at a time) until
-    /// <see cref="ClearActivity"/> when the tab is left.
-    /// </summary>
+    /// <summary>For the watched tab: nothing is raised, so there is no UI round-trip, until <see cref="ClearActivity"/>.</summary>
     public void MarkActivitySeen() => Interlocked.Exchange(ref _activity, 1);
 
     /// <summary>
-    /// The tab this bridge belongs to is gone: no delivery reaches the terminal
-    /// from now on (vetting I-1/A-6). A delivery already inside the gate
-    /// finishes before this returns.
+    /// The tab this bridge belongs to is gone: no delivery reaches the terminal from now on. A delivery already inside
+    /// the gate finishes before this returns.
     /// </summary>
     public void Detach()
     {
@@ -1088,7 +1037,7 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>Text for the terminal that did not come from the remote.</summary>
+    /// <summary>Shows text that did not come from the remote.</summary>
     public void Show(string text)
     {
         if (text.Length == 0)
@@ -1108,9 +1057,8 @@ public sealed class TerminalBridge : ITerminalConnection
     }
 
     /// <summary>
-    /// Resets the terminal and empties its scrollback, ordered with the output
-    /// path: no reset can land inside a chunk that is being shown. The settings'
-    /// cursor follows, as the reset makes the control's own blink.
+    /// Also empties the scrollback, and never lands inside an output chunk. The settings' cursor follows, as a reset
+    /// makes the control's own blink.
     /// </summary>
     public void Reset()
     {
@@ -1126,17 +1074,13 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>
-    /// Takes back the colours a program has set: 0 to 255 (OSC 4), the text's,
-    /// the background's, the cursor's and the selection's (OSC 10, 11, 12, 17).
-    /// </summary>
+    /// <summary>Undoes program colours: 0 to 255 (OSC 4), and text, background, cursor and selection (OSC 10, 11, 12, 17).</summary>
     internal const string OwnColours =
         "\u001b]104\u001b\\\u001b]110\u001b\\\u001b]111\u001b\\\u001b]112\u001b\\\u001b]117\u001b\\";
 
     /// <summary>
-    /// Runs the control's SetTheme, ordered with the output path. It takes the
-    /// colours a program has set away, and sets the settings' cursor: a program's
-    /// is shown again, but not inside a cut sequence.
+    /// Runs the control's SetTheme, ordered with the output. That drops the colours a program set and sets the
+    /// settings' cursor; a program's cursor is shown again, but not inside a cut sequence.
     /// </summary>
     public void ChangeTheme(Action setTheme)
     {
@@ -1172,7 +1116,7 @@ public sealed class TerminalBridge : ITerminalConnection
             _showing--;
         }
 
-        // Here and not in Output: the app's own reset leaves the alternate screen too, and its title with it.
+        // Here, not in Output: the app's own reset also leaves the alternate screen and changes the title.
         if (!string.Equals(title, Modes.Title, StringComparison.Ordinal) && Interlocked.Exchange(ref _titleRaised, 1) == 0)
         {
             TitleArrived?.Invoke();
@@ -1222,7 +1166,6 @@ public sealed class TerminalBridge : ITerminalConnection
         }
     }
 
-    /// <summary>Input for the remote (keys and paste).</summary>
     public void Send(string text)
     {
         if (text.Length > 0)

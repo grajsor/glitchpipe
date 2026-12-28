@@ -8,22 +8,17 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// Drags a session or a folder row to its place in the drawer (PLAN.md 4.2): the
-/// row's name follows the pointer as a ghost, the target folder is lit or the
-/// drop line shows where the row lands, and the drop reports the row and the
-/// spot. The gesture is the app's own (preview mouse events and capture, as the
-/// tab strip's), so the tests can post it; Escape or losing the mouse cancels
-/// it, and a collapsed folder under the pointer opens after the guide's hover
-/// delay.
+/// Drags a session or folder row in the drawer (PLAN.md 4.2), with a ghost of its name, a lit folder or a drop line.
+/// Done by hand (preview mouse events and capture, as in the tab strip), so tests can post it. Escape or losing the
+/// mouse cancels; a closed folder under the pointer opens after the hover delay.
 /// </summary>
 public sealed class SessionRowDrag
 {
     private static readonly TimeSpan ExpandDelay = TimeSpan.FromMilliseconds(700);
 
-    /// <summary>How close to the tree's top or bottom edge a drag scrolls it.</summary>
+    /// <summary>A drag this close to the tree's top or bottom edge scrolls it.</summary>
     private const double ScrollZone = 40;
 
-    /// <summary>A row every 150 ms at the zone's inner edge, every 40 ms against the tree's edge.</summary>
     private static readonly TimeSpan SlowestScroll = TimeSpan.FromMilliseconds(150);
     private static readonly TimeSpan FastestScroll = TimeSpan.FromMilliseconds(40);
 
@@ -51,9 +46,11 @@ public sealed class SessionRowDrag
     private bool _dragging;
     private bool _wasDrag; // this press became a drag or was refused as one: letting go is not a click
 
-    /// <param name="noFolderBar">Shown while dragging (over the filter): letting go on it takes the session out of its folder.</param>
-    /// <param name="filtered">Whether the drawer's filter has text: then only the folder changes, and no line shows.</param>
-    /// <param name="drop">Where the dragged row was let go; never called with <see cref="DropKind.None"/>.</param>
+    /// <param name="noFolderBar">Shown over the filter while dragging. Dropping on it takes the session out of its
+    /// folder.</param>
+    /// <param name="filtered">Whether the drawer's filter has text. Then only the folder changes, and no line
+    /// shows.</param>
+    /// <param name="drop">Gets where the dragged row was let go; never called with <see cref="DropKind.None"/>.</param>
     /// <param name="refused">Called once when a folder drag would start while the filter has text.</param>
     public SessionRowDrag(
         ListBox tree, Panel layer, FrameworkElement noFolderBar, Func<bool> filtered,
@@ -85,7 +82,7 @@ public sealed class SessionRowDrag
     private IReadOnlyList<SessionTreeRow> Rows =>
         _tree.ItemsSource as IReadOnlyList<SessionTreeRow> ?? [];
 
-    /// <summary>Ends a drag with nothing moved: a rebuild of the rows passes through here.</summary>
+    /// <summary>Ends a drag with nothing moved. A rebuild of the rows also calls this.</summary>
     public void Cancel()
     {
         if (!_dragging && !_pressed)
@@ -213,7 +210,6 @@ public sealed class SessionRowDrag
             Child = text,
         };
         _layer.Children.Add(_ghost);
-        // Rows show only the drop target while dragging, not the hover colour.
         _tree.Tag = DraggingTag;
         _noFolderBar.Visibility = _row.Kind == SessionTreeRowKind.Folder ? Visibility.Collapsed : Visibility.Visible;
         _scrollTimer.Start();
@@ -236,10 +232,8 @@ public sealed class SessionRowDrag
     public const string DraggingTag = "dragging";
 
     /// <summary>
-    /// What a drop here would do, shown by lighting one target (the folder
-    /// header a row or header means, or the "no folder" bar) or by the line
-    /// between two rows. Nowhere else shows anything, and a drop there moves
-    /// nothing. A collapsed folder opens after the hover delay.
+    /// Lights a folder header or the "no folder" bar, or shows a line between rows; elsewhere a drop moves nothing. A
+    /// closed folder opens after the hover delay.
     /// </summary>
     private void Aim(Point point, Point barPoint)
     {
@@ -327,9 +321,8 @@ public sealed class SessionRowDrag
     }
 
     /// <summary>
-    /// The line a <see cref="DropKind.Between"/> drop shows: 2 px of <c>Acc</c>
-    /// on the edge it means, 10 px inside the row at the left (26 px for a
-    /// place inside a folder) and 8 px at the right.
+    /// The <see cref="DropKind.Between"/> line: 2 px of <c>Acc</c>, inset 10 px left (26 inside a folder) and 8 px
+    /// right.
     /// </summary>
     private void ShowLine(IReadOnlyList<SessionTreeRow> rows, DropSpot spot, ListBoxItem? pointerRow, int index)
     {
@@ -405,9 +398,8 @@ public sealed class SessionRowDrag
     }
 
     /// <summary>
-    /// Near the tree's top or bottom edge a drag scrolls it, and every tick aims
-    /// again: a pointer held still on a closed folder must open it, and a list
-    /// that scrolled must mean the row now under the pointer.
+    /// Scrolls near the top or bottom edge and aims again each tick: a still pointer must open a closed folder, and
+    /// after a scroll the drop means the row now under it.
     /// </summary>
     private void OnScrollTick(object? sender, EventArgs e)
     {
@@ -418,8 +410,7 @@ public sealed class SessionRowDrag
 
         if (_scrollDirection != 0 && FindScrollViewer(_tree) is { } viewer)
         {
-            // One row per tick: the list scrolls by items, not pixels, so an
-            // offset step of 6 was six rows at a time and jumped to the end.
+            // One row per tick: the list scrolls by items, not pixels, so a larger offset step jumps many rows.
             if (_scrollDirection < 0)
             {
                 viewer.LineUp();
@@ -436,9 +427,8 @@ public sealed class SessionRowDrag
     }
 
     /// <summary>
-    /// The top of the 2 px drop line: 1 px above the edge, kept inside the
-    /// list. The edge is the row's top, else the previous row's bottom, else
-    /// the list's top or bottom (by <paramref name="above"/>).
+    /// Top of the 2 px drop line: 1 px above the edge, inside the list. The edge is the row's top, else the previous
+    /// row's bottom, else the list's top or bottom (by <paramref name="above"/>).
     /// </summary>
     public static double LineTop(double? rowTop, double? previousBottom, bool above, double treeTop, double treeBottom)
     {
@@ -447,11 +437,8 @@ public sealed class SessionRowDrag
     }
 
     /// <summary>
-    /// Whether a drag held at <paramref name="y"/> (DIP from the list's top) in a
-    /// list <paramref name="height"/> tall scrolls it, which way, and how often a
-    /// row: within 40 DIP of the top or bottom edge, faster the deeper in (150 ms
-    /// at the zone's inner edge, 40 ms against the list's edge); outside the
-    /// list, or between the zones, not at all.
+    /// Whether, which way and how often a drag at <paramref name="y"/> (DIP) scrolls a list <paramref name="height"/>
+    /// tall: within 40 DIP of an edge, faster nearer it (150 to 40 ms per row), never outside the list.
     /// </summary>
     public static (int Direction, TimeSpan Interval) AutoScroll(double y, double height)
     {
@@ -554,10 +541,8 @@ public sealed class SessionRowDrag
     {
         DragTrace.Write($"row lost capture source={e.OriginalSource} dragging={_dragging} left={Mouse.LeftButton}");
 
-        // Before a drag, a lost capture ends the press. Once dragging, only the
-        // tree's own loss (Alt+Tab, the window going away) cancels it: a row
-        // that loses the capture when the tree takes it must not stop the
-        // ghost following the pointer (the tab strip's 3d2dd40 rule).
+        // Before a drag, lost capture ends the press. While dragging only the tree's own loss (Alt+Tab, window gone)
+        // cancels: the row losing capture to the tree must not stop the ghost.
         if (!_dragging)
         {
             _pressed = false;

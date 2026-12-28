@@ -11,11 +11,9 @@ namespace Ssh.App;
 // The saved sessions' drawer: its button, opening and closing, its place and width, and what its rows open or edit.
 public partial class MainWindow
 {
-    // ---------------------------------------------------------------- drawer
-
     private void DrawerButton_Click(object sender, RoutedEventArgs e) => ToggleDrawer();
 
-    /// <summary>The drawer's button and its key (Settings, Shift+Tab by default) toggle it (PLAN.md 4.2).</summary>
+    /// <summary>The drawer's button and its key (Shift+Tab by default) both come here (PLAN.md 4.2).</summary>
     private void ToggleDrawer()
     {
         if (_drawer.IsOpen)
@@ -32,9 +30,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A new tab made by `+`, `Ctrl+Shift+T`, app start or closing the last tab
-    /// opens the drawer as a launcher when there are saved sessions (PLAN.md 7);
-    /// otherwise the form's host field has the focus.
+    /// A new tab (<c>+</c>, <c>Ctrl+Shift+T</c>, app start, closing the last tab) gets the drawer when there are saved
+    /// sessions (PLAN.md 7), else the host field gets the focus.
     /// </summary>
     private void OpenDrawerLauncher(SessionView view)
     {
@@ -59,10 +56,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Enter on the drawer's filter with no matching session: a typed
-    /// <c>user@host[:port]</c> opens as one command-line target does, in a new
-    /// tab (PLAN.md 4.2). A refused target never reaches this: the drawer keeps
-    /// it with its message.
+    /// Enter on the filter with no matching session: a typed <c>user@host[:port]</c> opens in a new tab (PLAN.md 4.2).
+    /// The drawer keeps a refused target and shows why.
     /// </summary>
     private void QuickConnect(CommandTarget target)
     {
@@ -87,10 +82,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// A shell picked from the launch card's list (PLAN.md 3.15): saved as the
-    /// local program, as the box saves it (its font is kept), and launched.
-    /// </summary>
+    /// <summary>The launch card's shell is saved as the local program, keeping its font, and launched (PLAN.md 3.15).</summary>
     private void PickLocalProgram(string program)
     {
         AppSettings before = AppSettings.Current;
@@ -112,9 +104,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The local program's box (PLAN.md 3.15): the local entry's Edit… and
-    /// Edit Session… on a local tab. A running local tab keeps its program;
-    /// the saved one is used at the next start or restart.
+    /// For the local entry's Edit… and a local tab's Edit Session… (PLAN.md 3.15). A running local tab keeps its
+    /// program until its next start or restart.
     /// </summary>
     private void EditLocalProgram()
     {
@@ -146,7 +137,7 @@ public partial class MainWindow
         {
             _drawerContent.RefreshLocalTip();
 
-            // As Settings does on Save: every window's tabs take what changed (a local tab its font).
+            // Every window's tabs take the change, as when Settings are saved.
             AppSettings after = AppSettings.Current;
             SettingsChanged(before, after);
 
@@ -161,7 +152,6 @@ public partial class MainWindow
         dialog.ShowOver();
     }
 
-    /// <summary>Closes the local program's box; the keyboard goes back to the active tab.</summary>
     private void CloseLocalProgram(ModalDialog dialog)
     {
         if (!ReferenceEquals(_localProgramDialog, dialog))
@@ -177,7 +167,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Edit fills the pending dialog, filled in; it does not connect.</summary>
+    /// <summary>Fills the connection form but does not connect.</summary>
     private void EditSaved(SavedSession session)
     {
         LeaveFullScreen();
@@ -185,7 +175,7 @@ public partial class MainWindow
         OpenNewConnection(session);
     }
 
-    /// <summary>New Session opens the dialog empty, in the drawer's folder.</summary>
+    /// <summary>Opens an empty dialog in the drawer's folder.</summary>
     private void NewSessionHere(string folder)
     {
         CloseDrawer();
@@ -193,7 +183,7 @@ public partial class MainWindow
         _pendingView.StartNewSession(folder);
     }
 
-    /// <summary>Closing drawer never changes a session; the keyboard goes back to the tab.</summary>
+    /// <summary>Closing the drawer never changes a session.</summary>
     private void OnDrawerClosed()
     {
         DrawerTargetPopup.IsOpen = false;
@@ -218,16 +208,11 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Opens the drawer where the current keyboard group's next tab goes
-    /// (PLAN.md 7, drawerPlacement), with its under-the-+ border and, over two
-    /// groups, the full-height drawer's landing mark.
+    /// Opens the drawer where the keyboard group's next tab goes (PLAN.md 7, drawerPlacement), with its border under
+    /// the + or, over two groups, its landing mark.
     /// </summary>
-    /// <param name="newTab">
-    /// A new tab's launcher (<c>+</c>, <c>Ctrl+Shift+T</c>) follows
-    /// <c>drawerPlacement</c>; every other opening (the drawer button among
-    /// them) is the classic full-height drawer with no mark (the user,
-    /// 2026-12-16).
-    /// </param>
+    /// <param name="newTab">Only a new tab's launcher follows <c>drawerPlacement</c>; other openings, the drawer
+    /// button's too, are full height with no mark.</param>
     private void OpenDrawer(bool newTab = false)
     {
         DrawerPlacement placement = newTab ? AppSettings.Current.DrawerPlacement : DrawerPlacement.Window;
@@ -247,9 +232,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The keyboard group's content rectangle and its strip's <c>+</c> left,
-    /// in ContentArea's coordinates; with one group or no keyboard tab the
-    /// group is the whole content area.
+    /// The keyboard group's content and its strip's <c>+</c>, in ContentArea's coordinates. With one group or no
+    /// keyboard tab, the group is the whole area.
     /// </summary>
     private (Rect Area, Rect Group, Rect GroupInGrid, double PlusLeft, bool Multiple) DrawerGeometry()
     {
@@ -288,9 +272,7 @@ public partial class MainWindow
     {
         DrawerPlacement placement = _drawerPlacement;
         (Rect area, Rect group, _, double plusLeft, _) = DrawerGeometry();
-        // Under the + the drawer sizes to its content; Bounds caps it at the
-        // content area's bottom (the list scrolls inside). Other placements
-        // still fill their group or the window.
+        // Under the + the drawer is as tall as its content, up to the area's bottom, and the list scrolls inside.
         double desired = double.PositiveInfinity;
         Rect bounds = DrawerPlacing.Bounds(placement, area, group, plusLeft, desired);
         if (FocusTracePath is not null)
@@ -320,10 +302,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A press on the drawer's button toggles the drawer itself, and a press on
-    /// + while it is open keeps it open (+ opens the same launcher), rather than
-    /// light-dismissing it: + used to start the slide-out and reopen the drawer
-    /// in the middle of it, which left the drawer off its edge.
+    /// A press on the drawer's button or + must not light-dismiss the drawer: the button toggles it itself, and + opens
+    /// the same launcher. Closing and reopening mid-slide left the drawer off its edge.
     /// </summary>
     private bool IsInsideDrawerToggle(DependencyObject source)
     {

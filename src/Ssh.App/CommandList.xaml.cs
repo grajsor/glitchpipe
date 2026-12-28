@@ -6,9 +6,9 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// A command as the list shows it: its name, the submenu it stands in, its key and, when it cannot
-/// run now, why. <paramref name="Here"/> is false for one of another kind of tab, which is only
-/// found by typing; <paramref name="Saved"/> marks the user's own commands.
+/// A command as the list shows it. <paramref name="Path"/> is its submenu, and <paramref name="Why"/> says why it
+/// cannot run now. Here is false for a command of another kind of tab, which is only found by typing. Saved marks the
+/// user's own commands.
 /// </summary>
 public sealed record CommandRow(string Name, string Path, string Key, string? Why, Action Run)
 {
@@ -16,13 +16,13 @@ public sealed record CommandRow(string Name, string Path, string Key, string? Wh
 
     public bool Saved { get; init; }
 
-    /// <summary>It is switched on now: its menu item has a tick.</summary>
+    /// <summary>True when its menu item has a tick.</summary>
     public bool On { get; init; }
 
-    /// <summary>The small words before the key: that it is on, and why it cannot run.</summary>
+    /// <summary>Before the key: that it is on, and why it cannot run.</summary>
     public string Note => !On ? Why ?? string.Empty : Why is null ? "on" : $"on · {Why}";
 
-    /// <summary>What else it is found by: the Keyboard page's words for it.</summary>
+    /// <summary>The Keyboard page's words for it, which are searched too.</summary>
     public string Label { get; init; } = string.Empty;
 
     public double Shade => Why is null ? 1 : 0.5;
@@ -69,9 +69,8 @@ public partial class CommandList : UserControl
     public void FocusField() => _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _ = CommandField.Focus());
 
     /// <summary>
-    /// The rows that have every typed word somewhere. The user's own commands are always below the
-    /// app's: Enter sends their text to the server at once. Then what can run goes first, and among
-    /// that the names in which each word starts a word; else the menu's order.
+    /// Rows containing every typed word. The user's commands stay below the app's, as Enter sends their text at once.
+    /// Then runnable ones first, among them those where each typed word starts a word; else menu order.
     /// </summary>
     internal static List<CommandRow> Find(IEnumerable<CommandRow> all, string text)
     {

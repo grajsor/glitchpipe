@@ -7,13 +7,13 @@ internal enum RdpPinAnswer
     /// <summary>The server is the one of the stored pin: the app has done the check that Windows' control cannot do through a tunnel.</summary>
     Pinned,
 
-    /// <summary>Nobody has verified the server: Windows' own check stays on. Never to be taken for <see cref="Pinned"/>.</summary>
+    /// <summary>Nobody verified the server: Windows' own check stays on. Never treat as <see cref="Pinned"/>.</summary>
     NotVerified,
 
     /// <summary>The connect ends, for the reason in <see cref="RdpPinResult.Reason"/>.</summary>
     Ended,
 
-    /// <summary>The connect was cancelled, or is not wanted any more, while this ran: nothing is to be said here.</summary>
+    /// <summary>The connect was cancelled, or is no longer wanted, while this ran, so nothing should be said here.</summary>
     Stopped,
 }
 
@@ -66,9 +66,8 @@ internal static class RdpPinCheck
                 return new RdpPinResult(RdpPinAnswer.NotVerified);
             }
 
-            // A pinned server whose certificate could not be read is not
-            // treated as never pinned: breaking the probe must not skip the
-            // pin (PLAN.md 3.13, review F015).
+            // A pinned server whose certificate could not be read is not treated as never pinned: breaking the probe
+            // must not skip the pin (PLAN.md 3.13).
             string pinned = $"{session.Host}:{session.Port}";
             return Ended(read.Answer switch
             {
@@ -80,13 +79,13 @@ internal static class RdpPinCheck
 
         string server = $"{session.Host}:{session.Port} through {jump.Name}";
 
-        // The handshake has shown that the server holds its certificate's key: with
-        // the pinned one it is the same server, with a renewed certificate.
+        // The handshake showed that the server holds its certificate's key: with the pinned key it is the same server
+        // with a renewed certificate.
         bool IsSame() => stored?.Fingerprint == certificate.Fingerprint;
         bool IsKnown() => IsSame() || stored?.KeyFingerprint == certificate.KeyFingerprint;
 
-        // The choice is made before the handshake, so nothing vouches for it: less
-        // than the pin remembers is for the user to take.
+        // CredSSP is chosen before the handshake, so nothing vouches for the choice: less than the pin remembers is for
+        // the user to accept.
         bool IsLess() => stored is { CredSsp: true } && !certificate.CredSsp;
         bool lost = IsLess();
         while (!IsKnown() || lost)
@@ -108,7 +107,7 @@ internal static class RdpPinCheck
             bool accepted = await ask(question, action);
             if (!wanted() || cancel.IsCancellationRequested)
             {
-                return new RdpPinResult(RdpPinAnswer.Stopped); // before the answer: its end took the question away
+                return new RdpPinResult(RdpPinAnswer.Stopped); // checked before the answer, because an ending connect takes the question away
             }
 
             if (!accepted)
@@ -116,8 +115,7 @@ internal static class RdpPinCheck
                 return Ended(declined);
             }
 
-            // Another tab may have pinned it while this question was up: then the answer was
-            // to another pin than the one there is now.
+            // Another tab may have pinned it while the question was up: then the answer was about an old pin.
             RdpServerCertificate? asked = stored;
             if (!TryPin(out stored))
             {
@@ -149,7 +147,7 @@ internal static class RdpPinCheck
                 return new RdpPinResult(RdpPinAnswer.Stopped);
             }
 
-            // The pinned certificate itself, only its CredSSP not noted: the pin holds as it did.
+            // If only CredSSP could not be noted for the pinned certificate, the pin holds as before.
             if (unsaved is not null && (!IsSame() || lost))
             {
                 return Ended($"the certificate pin could not be saved: {unsaved}");

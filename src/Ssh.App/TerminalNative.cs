@@ -6,16 +6,11 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The patched exports of our terminal control (history, delimiters, snap,
-/// selection, find, select all, mark mode, links), upstream's read-and-clear selection
-/// export, and the handle reflection.
-/// </summary>
+/// <summary>Our terminal control's patched exports, upstream's selection read, and the handle reflection.</summary>
 /// <remarks>
-/// The control is ours, not Windows', so the assembly's System32-only rule
-/// (AssemblyInfo.cs) is not for it: it lies beside this assembly, in the folder
-/// the exe unpacks itself to, not beside the exe. Only there is looked. The
-/// attribute does not go on a class, so every import here carries it.
+/// The assembly's System32-only rule (AssemblyInfo.cs) must not apply: our control lies beside this assembly, in the
+/// folder the exe unpacks to, not beside the exe. Only that folder is searched. The attribute cannot go on a class, so
+/// every import carries it.
 /// </remarks>
 public static class TerminalNative
 {
@@ -76,15 +71,11 @@ public static class TerminalNative
     }
 
     /// <summary>
-    /// Finds <paramref name="text"/> in the buffer and scrolls the current match
-    /// into view (Windows Terminal's ControlCore::Search). A changed text or
-    /// case starts over; <paramref name="step"/> moves to the next match in
-    /// <paramref name="forward"/>'s direction. Without <paramref name="scroll"/>
-    /// the matches are only brought up to date: the view stays where it is and
-    /// the current match stays the current one. With <paramref name="pattern"/>
-    /// the text is a regular expression (ICU's; ^ and $ at line ends). Returns the
-    /// matches and the current one, zero-based from the oldest; (0, 0) when
-    /// nothing matches or the pattern gave no answer.
+    /// Searches as Windows Terminal's ControlCore::Search does and scrolls to the match. A new text or case starts
+    /// over, and <paramref name="step"/> moves to the next match in <paramref name="forward"/>'s direction. Without
+    /// <paramref name="scroll"/> only the matches are updated, and the view and the current match stay. With
+    /// <paramref name="pattern"/> the text is an ICU regex (^ and $ at line ends). The current match is zero-based from
+    /// the oldest; (0, 0) when nothing matches or the pattern gave no answer.
     /// </summary>
     public static (int Total, int Current, FindAnswer Answer) Find(TerminalControl control, string text, bool forward, bool caseSensitive, bool pattern, bool step, bool scroll = true)
     {
@@ -100,7 +91,7 @@ public static class TerminalNative
         return (total, current, hr == 0 ? FindAnswer.Found : FindAnswer.Invalid); // S_FALSE: no pattern
     }
 
-    /// <summary>The rows the matches begin in, each once, the oldest first: 0 is the scroll bar's 0.</summary>
+    /// <summary>Each row with a match once, oldest first; 0 is the scroll bar's 0.</summary>
     public static int[] FindRows(TerminalControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -111,7 +102,7 @@ public static class TerminalNative
         return rows[..Math.Min(count, rows.Length)]; // output in between can have taken some away
     }
 
-    /// <summary>Ends a find: no highlight is left and nothing is selected.</summary>
+    /// <summary>Ends a find, leaving no highlight and no selection.</summary>
     public static void ClearFind(TerminalControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -126,9 +117,9 @@ public static class TerminalNative
     }
 
     /// <summary>
-    /// Marking with the keyboard, Windows Terminal's mark mode, on or off (nothing is marked then). It starts at
-    /// the marked text, find's current match, the top of a view that is scrolled back, or the cursor. While it is
-    /// on, the control sends no key. A press, a resize, the other screen and text that leaves the history end it.
+    /// Turns Windows Terminal's mark mode on or off. It starts at the marked text, the current find match, the top of a
+    /// scrolled-back view, or the cursor. The control sends no key while it is on. A press, a resize, the other screen
+    /// or text leaving the history ends it.
     /// </summary>
     public static void MarkText(TerminalControl control, bool on)
     {
@@ -136,10 +127,7 @@ public static class TerminalNative
         Marshal.ThrowExceptionForHR(FkshhMarkText(Handle(control), on));
     }
 
-    /// <summary>
-    /// Gives a key pressed now, with the modifiers held, to the marking (0 only asks): whether it is still on, and
-    /// whether the key was one of its own. Copying and ending are not the control's.
-    /// </summary>
+    /// <summary>Gives a key, with the held modifiers, to mark mode (0 only asks). Copying and ending are not the control's job.</summary>
     public static (bool Marking, bool Taken) MarkKey(TerminalControl control, int virtualKey = 0)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -169,9 +157,8 @@ public static class TerminalNative
     }
 
     /// <summary>
-    /// The test seam: the keyword spans the next frame paints, as
-    /// "row,x1,x2,RRGGBB;" each (row from the view's top, x2 exclusive), in row
-    /// then column order; "" when none.
+    /// For tests: the spans the next frame paints, each as "row,x1,x2,RRGGBB;" (row from the view's top, x2 exclusive),
+    /// in row then column order.
     /// </summary>
     internal static string KeywordSpans(TerminalControl control)
     {
@@ -192,7 +179,7 @@ public static class TerminalNative
         }
     }
 
-    /// <summary>The test seam: how many plain-word or regex keyword scans the terminal has made.</summary>
+    /// <summary>For tests: how many keyword scans the terminal has made.</summary>
     internal static int KeywordScans(TerminalControl control, bool regex)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -200,10 +187,8 @@ public static class TerminalNative
     }
 
     /// <summary>
-    /// Underlines the link under the pointer, as Windows Terminal does on hover:
-    /// the renderer draws it until the hovered cell changes. Says what the
-    /// visible cell (zero-based) holds. <see cref="ClearHoveredCell"/> takes
-    /// the underline away.
+    /// Underlines the link at a zero-based visible cell, as Windows Terminal does on hover, until the hovered cell
+    /// changes or <see cref="ClearHoveredCell"/> is called.
     /// </summary>
     public static HoveredLink SetHoveredCell(TerminalControl control, int column, int row)
     {
@@ -225,7 +210,7 @@ public static class TerminalNative
         _ = FkshhSetHoveredCell(Handle(control), -1, -1);
     }
 
-    /// <summary>The link at a visible cell (zero-based), or null: an OSC 8 link or a detected URL.</summary>
+    /// <summary>The OSC 8 link or detected URL at a zero-based visible cell, or null.</summary>
     public static string? HyperlinkAt(TerminalControl control, int column, int row)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -246,9 +231,8 @@ public static class TerminalNative
     }
 
     /// <summary>
-    /// How many times the detected-URL patterns have been rebuilt for this
-    /// terminal. The test seam for V24: hovering over a still screen rescans
-    /// nothing; new output, a scroll or the other screen rescans once.
+    /// How many times the detected-URL patterns have been rebuilt for this terminal. The test seam: hovering over a
+    /// still screen rescans nothing; new output, a scroll or the other screen rescans once.
     /// </summary>
     public static int PatternScans(TerminalControl control)
     {
@@ -256,11 +240,7 @@ public static class TerminalNative
         return FkshhGetPatternScans(Handle(control));
     }
 
-    /// <summary>
-    /// Reads the selection and clears it in the same touch: upstream's
-    /// TerminalGetSelection returns the buffer's text and calls ClearSelection
-    /// (<see cref="GetSelection"/> is the patch's read that leaves the marker).
-    /// </summary>
+    /// <summary>Upstream's <c>TerminalGetSelection</c>, which also clears the selection; <see cref="GetSelection"/> keeps it.</summary>
     public static string? TakeSelection(TerminalControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -299,7 +279,7 @@ public static class TerminalNative
         return new Subscription(() => _ = remove.Invoke(container, [callback]));
     }
 
-    /// <summary>Lines between the view and the bottom, read from the wrapper's scrollbar.</summary>
+    /// <summary>How many lines the view is above the bottom.</summary>
     public static int ScrolledBack(TerminalControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -307,7 +287,7 @@ public static class TerminalNative
         return Math.Max(0, (int)(bar.Maximum - bar.Value));
     }
 
-    /// <summary>The rows the whole scroll bar stands for: history and screen. It is told none before the first line has scrolled away.</summary>
+    /// <summary>The scroll bar's rows, history and screen. It reports none until a line has scrolled away.</summary>
     public static int ScrollRows(TerminalControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -323,7 +303,7 @@ public static class TerminalNative
         bar.Value = bar.Maximum;
     }
 
-    /// <summary>Moves the view its own height up or down the history, as far as that goes; the wrapper's wheel does it this way.</summary>
+    /// <summary>Moves the view one screen up or down the history, as the wrapper's wheel does.</summary>
     public static void ScrollPage(TerminalControl control, bool up)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -345,10 +325,8 @@ public static class TerminalNative
     public static bool IsSelectionActive(TerminalControl control) => TerminalIsSelectionActive(Handle(control));
 
     /// <summary>
-    /// The renderer's cell in pixels (PLAN.md, Links), from the control's own
-    /// pixels-to-cells division (<c>TerminalCalculateResize</c>): the smallest
-    /// size that holds three cells is exactly three cells (the control never
-    /// answers fewer than two). Null when the control cannot say.
+    /// The cell size in pixels (PLAN.md, Links), from <c>TerminalCalculateResize</c>: the smallest size that holds
+    /// three cells is exactly three, as the control never says fewer than two. Null when the control cannot say.
     /// </summary>
     public static (int Width, int Height)? CellSize(TerminalControl control)
     {
@@ -533,7 +511,7 @@ public static class TerminalNative
     private static extern bool TerminalIsSelectionActive(IntPtr terminal);
 }
 
-/// <summary>What a find says of its text: looked for, no pattern, or a pattern given up after half a second.</summary>
+/// <summary>The result of a find. A pattern is given up after half a second.</summary>
 public enum FindAnswer
 {
     Found,
@@ -544,7 +522,6 @@ public enum FindAnswer
 /// <summary>What the hovered cell holds (<see cref="TerminalNative.SetHoveredCell"/>).</summary>
 public enum HoveredLink
 {
-    /// <summary>No link.</summary>
     None,
 
     /// <summary>A plain-text URL found by detection: its text is the link.</summary>

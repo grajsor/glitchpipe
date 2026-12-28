@@ -13,15 +13,13 @@ public partial class MainWindow
     private ImportSheet? _importContent;
     private ExportSheet? _exportContent;
 
-    /// <summary>What the first start found to import and was not imported yet, for this run of the app.</summary>
+    /// <summary>What the first start found to import and is not yet imported.</summary>
     private static IReadOnlyList<ImportOffer> s_importOffers = [];
 
-    /// <summary>Takes the first start's notice away while it still waits or stands there: an import came before its answer.</summary>
+    /// <summary>Removes the first start's notice when an import comes before its answer.</summary>
     private static Action? s_takeBackImportNotice;
 
-    // -------------------------------------------------- settings, import, export
-
-    /// <summary>The first RDP connect with clipboard sharing says what that means.</summary>
+    /// <summary>On the first RDP connect with clipboard sharing, says what that means.</summary>
     public void NoticeRdpClipboard(string host, SessionView tab)
     {
         WindowPlacement? saved = WindowPlacement.Load();
@@ -69,7 +67,7 @@ public partial class MainWindow
         _importSheet = sheet;
     }
 
-    /// <summary>After an import its source is offered no more, and the message names what the others still have (PLAN.md 4.3).</summary>
+    /// <summary>The imported source is not offered again; the message names what the others still have (PLAN.md 4.3).</summary>
     private static SheetResult WithOffersLeft(SheetResult result, ImportSource imported)
     {
         s_takeBackImportNotice?.Invoke();
@@ -103,8 +101,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The drawer's ⚙: Settings in the same modal window as the connection form
-    /// (spec 6 and 10), the main window taking no input while it shows.
+    /// The drawer's ⚙. Settings opens in the same kind of window as the connection form, and the main window takes no
+    /// input meanwhile.
     /// </summary>
     private void OpenSettings(int? page = null)
     {
@@ -128,18 +126,15 @@ public partial class MainWindow
 
         if (!CanOpenDialog())
         {
-            // The connection form is up: Settings over it would stack two
-            // modals on one owner (vetting J-2); bring the form forward instead.
+            // Settings over the connection form would stack two modals on one owner.
             BringForwardConnectionForm();
             return;
         }
 
         CloseDrawer();
 
-        // Only the first open builds the window and page (about 400 ms of window
-        // creation and layout, 2026-12-10); later opens show the hidden pair.
-        // Settings is one dialog for the whole app (PLAN.md 7.2): opening it from
-        // another window moves it there.
+        // Only the first open builds the window (about 400 ms). The app has one Settings dialog, so opening it from
+        // another window moves it there (PLAN.md 7.2).
         ModalDialog dialog;
         SettingsPage content;
         bool movedWhileShown = false;
@@ -166,7 +161,7 @@ public partial class MainWindow
             content.Saved += (before, after) => SettingsChanged(before, after);
             dialog = new ModalDialog(this, content, "settings", "SettingsDialog");
             content.Host = dialog;
-            dialog.Activated += (_, _) => content.ShowLinks(); // back from Windows' page, perhaps
+            dialog.Activated += (_, _) => content.ShowLinks(); // the user may be back from Windows' page
             dialog.Width = FormMetrics.Width + SettingsPage.CategoriesWidth + SettingsPage.CategoriesGap;
             content.CloseRequested += dialog.RequestCancel;
             dialog.Cancelled += () => (dialog.Owner as MainWindow)?.CloseSettings(dialog);
@@ -181,7 +176,7 @@ public partial class MainWindow
         _settingsContent = content;
         if (movedWhileShown)
         {
-            // The page keeps its edits; MoveTo brought the shown dialog over.
+            // MoveTo already brought it over, and the page keeps its edits.
             if (page is int shown)
             {
                 content.ShowPageAt(shown);
@@ -195,7 +190,7 @@ public partial class MainWindow
         content.Open(page);
     }
 
-    /// <summary>Settings were saved: every window's keys, tabs and strips take the change (PLAN.md 7.2).</summary>
+    /// <summary>Every window's keys, tabs and strips take the change (PLAN.md 7.2).</summary>
     internal static void SettingsChanged(AppSettings before, AppSettings after)
     {
         if (!string.Equals(before.InterfaceFont, after.InterfaceFont, StringComparison.Ordinal))
@@ -232,8 +227,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The settings of the other folder are in use now (PLAN.md 5). <see cref="SettingsChanged"/> has told every window of
-    /// the settings; the sessions, layouts and favourites follow here, and what could not be read is said as at a start.
+    /// The other folder's settings are in use now (PLAN.md 5). <see cref="SettingsChanged"/> has told the windows;
+    /// sessions, layouts and favourites follow here, and what could not be read is reported as at a start.
     /// </summary>
     private void FollowOtherSettings()
     {
@@ -242,12 +237,12 @@ public partial class MainWindow
             window._drawerContent.Reload();
         }
 
-        _ = FavouriteFolders.Shared.Reload(); // a list that cannot be read is said where it is opened
+        _ = FavouriteFolders.Shared.Reload(); // a list that cannot be read is reported where it is opened
         JumpListBuilder.RequestRefresh();
         ShowSettingsNotice();
     }
 
-    /// <summary>Closes Settings without saving; the keyboard goes back to the active terminal.</summary>
+    /// <summary>Closes Settings without saving.</summary>
     private void CloseSettings(ModalDialog dialog)
     {
         if (!ReferenceEquals(_settingsDialog, dialog))
@@ -256,7 +251,7 @@ public partial class MainWindow
         }
 
         _settingsDialog = null;
-        _settingsContent?.ForgetPassphrase(); // the page is kept: its passphrase is not (review F056)
+        _settingsContent?.ForgetPassphrase(); // the page is kept for next time, but its passphrase must not be
         if (_settingsContent?.Asked is { } asked)
         {
             RemoveQuestion(asked);
@@ -271,10 +266,13 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The last card of <see cref="AskToChooseLinks"/>, in whichever window it is.</summary>
+    /// <summary>The latest card from <see cref="AskToChooseLinks"/>, in any window.</summary>
     private static Question? s_chooseLinksQuestion;
 
-    /// <summary>Settings is closed, and the line and button in it are out of sight: the card says that Windows does not open <c>ssh://</c> links here yet (PLAN.md 3.17).</summary>
+    /// <summary>
+    /// With Settings closed, its line and button are out of sight, so a card says that Windows does not open
+    /// <c>ssh://</c> links here yet (PLAN.md 3.17).
+    /// </summary>
     private void AskToChooseLinks()
     {
         s_chooseLinksQuestion = new Question
@@ -314,10 +312,7 @@ public partial class MainWindow
 
     private void SettingsMenu_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
-    /// <summary>
-    /// The tab menu's About: the box in the same window as Settings, but it
-    /// leaves the main window taking input (PLAN.md 7, the tab menu).
-    /// </summary>
+    /// <summary>Unlike Settings, the About box leaves the main window taking input (PLAN.md 7).</summary>
     private void OpenAbout()
     {
         if (_aboutDialog is { } already)
@@ -350,7 +345,7 @@ public partial class MainWindow
         _ = RunUpdateCheckAsync();
     }
 
-    /// <summary>The notices of the parts others made, in About's window; wider, as their lines are 78 characters.</summary>
+    /// <summary>Shows the third-party notices in About's window, made wider for their 78-character lines.</summary>
     private static void ShowLicences(ModalDialog dialog, AboutPage about)
     {
         double width = dialog.Width;
@@ -360,16 +355,15 @@ public partial class MainWindow
             dialog.PageBackRequested -= Back;
             dialog.ShowForm();
             dialog.SetWidth(width);
-            _ = dialog.Dispatcher.BeginInvoke(DispatcherPriority.Background, about.FocusLicences); // after WPF has moved it off the page that went
+            _ = dialog.Dispatcher.BeginInvoke(DispatcherPriority.Background, about.FocusLicences); // later, after WPF has moved the focus off the removed page
         }
 
         page.BackRequested += Back;
         dialog.PageBackRequested += Back;
-        dialog.SetWidth(680); // first: the long text is then laid out once
+        dialog.SetWidth(680); // widen first, so the long text is laid out only once
         dialog.ShowPage(page, "licences");
     }
 
-    /// <summary>Closes About; the keyboard goes back to the active tab.</summary>
     private void CloseAbout(ModalDialog dialog)
     {
         if (!ReferenceEquals(_aboutDialog, dialog))
@@ -386,7 +380,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The tab menu's Forwards…: the connected tab's live set, over that tab.</summary>
+    /// <summary>Shows the connected tab's live forwards over that tab.</summary>
     private void OpenForwards(SessionView view)
     {
         _openingOverlay = true;
@@ -454,12 +448,11 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>A sheet closed: back to its place in the drawer, with what it did.</summary>
+    /// <summary>Closes the sheet, shows any result, and reopens the drawer.</summary>
     private void FinishSheet(Overlay sheet, SheetResult? result)
     {
-        // The drawer (or the result's message) takes the keyboard from here:
-        // the tab's terminal must not grab it in between, or the drawer would
-        // be open but unresponsive.
+        // The tab's terminal must not grab the keyboard before the drawer or message takes it, or the drawer would be
+        // open but not respond.
         _openingOverlay = true;
         try
         {
@@ -490,9 +483,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The one modal dialog with a message page (DESIGNGUIDE.md 4); every
-    /// button closes it, and Escape and × count as the cancel button (null
-    /// when there is none).
+    /// The one modal message dialog (DESIGNGUIDE.md 4). Every button closes it; Escape and × count as the cancel button
+    /// (null when there is none).
     /// </summary>
     internal void ShowMessage(string title, MessageIcon icon, string heading, string text, IReadOnlyList<MessageButton> buttons, Action<MessageButton?> closed)
     {
@@ -518,7 +510,6 @@ public partial class MainWindow
         dialog.ShowOver();
     }
 
-    /// <summary>The keyboard goes back to the tab when a card or sheet closes.</summary>
     private void OnOverlayClosed()
     {
         if (!_openingOverlay && WindowState != WindowState.Minimized && IsActive)
@@ -527,7 +518,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Why an overlay closed, on a control UI Automation always sees: a test's timeout names it.</summary>
+    /// <summary>Why an overlay closed, put where UI Automation always sees it: a test's timeout names it.</summary>
     private void RememberCloseReason(Overlay overlay) =>
         AutomationProperties.SetHelpText(DrawerButton, overlay.LastCloseReason);
 }

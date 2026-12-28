@@ -3,11 +3,9 @@ using System.IO;
 namespace Ssh.App;
 
 /// <summary>
-/// The source of an upload, read no faster than the connection confirms
-/// (PLAN.md 7.1): bytes read minus bytes the server confirmed stay under the
-/// limit. After 2 s without a confirmation one block goes through, so a refused
-/// write shows its error. <see cref="CopyQueue.Stop"/> makes it return 0. A file that
-/// goes up beside others has a <see cref="Share"/>, and the limit is for all of them together.
+/// The source of an upload, read no faster than the server confirms (PLAN.md 7.1), so unconfirmed bytes stay under the
+/// limit. After 2 s without a confirmation one block goes through, so that a refused write shows its error.
+/// <see cref="CopyQueue.Stop"/> makes it return 0. Files uploading in parallel share one limit (<see cref="Share"/>).
 /// </summary>
 public sealed class PacedStream(
     Stream inner,
@@ -65,16 +63,14 @@ public sealed class PacedStream(
         }
     }
 
-    /// <summary>The file's part of what several have on the way; null when it goes alone.</summary>
+    /// <summary>Null when the file is uploaded alone.</summary>
     public SharedPace.Share? Share { get; init; }
 
-    /// <summary>How much of the source has gone out.</summary>
     public long BytesRead => _read;
 
-    /// <summary>The upload asked for bytes.</summary>
     public bool WasRead { get; private set; }
 
-    /// <summary>The source itself could not be read: what ended the upload is no refusal of its server.</summary>
+    /// <summary>The source itself could not be read, so the server did not refuse anything.</summary>
     public bool ReadFailed { get; private set; }
 
     public override bool CanRead => true;
@@ -138,7 +134,6 @@ public sealed class PacedStream(
             waited = true;
             if (await confirmedSignal.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false))
             {
-                // A confirmation came; the limit decides again.
                 waited = false;
             }
         }
@@ -184,15 +179,15 @@ public sealed class PacedStream(
 }
 
 /// <summary>
-/// What small files going up side by side have on the way together: sent, and not confirmed by the server. It stays under
-/// the limit that one big file has (PLAN.md 7.1), so the terminal's keys wait behind no more of it. Thread-safe.
+/// The unconfirmed bytes of all small files uploading in parallel. They stay under the limit of one big file (PLAN.md
+/// 7.1), so the terminal's keys wait behind no more than that. Thread-safe.
 /// </summary>
 public sealed class SharedPace
 {
-    /// <summary>How long nothing of any file is confirmed before one block goes through, in ms.</summary>
+    /// <summary>How long, in ms, nothing is confirmed before one block goes through.</summary>
     private const int Quiet = 2000;
 
-    /// <summary>A file that waits looks this often whether the copy was stopped, or it has been quiet for so long.</summary>
+    /// <summary>How often a waiting file checks for a stop or a long silence.</summary>
     private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(250);
 
     private readonly Lock _gate = new();
@@ -202,7 +197,7 @@ public sealed class SharedPace
 
     private long _onTheWay;
 
-    /// <summary>Since when something is on the way and nothing of it was confirmed.</summary>
+    /// <summary>Since when data has been on the way with no confirmation.</summary>
     private long _quietSince;
 
     /// <param name="offset">Where in the file the first byte goes: what is before it is there already.</param>
@@ -234,8 +229,8 @@ public sealed class SharedPace
                 {
                     long now = Environment.TickCount64;
 
-                    // A refused write is never confirmed, and its file hears of it only when its next block goes out. So
-                    // one goes when it has been quiet: one of all files, or on a slow line there would be no limit.
+                    // A refused write is never confirmed, and the file only hears of it at its next block. So one block
+                    // goes after a silence: one for all files together, or a slow line would have no limit.
                     bool quiet = _onTheWay > 0 && now - _all._quietSince >= Quiet;
                     if (quiet || _all._onTheWay < limit())
                     {
@@ -282,7 +277,7 @@ public sealed class SharedPace
             }
         }
 
-        /// <summary>Nothing more goes out, and no answer is waited for any more.</summary>
+        /// <summary>Nothing more goes out, and no answer is waited for.</summary>
         public void End()
         {
             lock (_all._gate)

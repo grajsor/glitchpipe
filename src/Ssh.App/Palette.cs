@@ -16,7 +16,7 @@ public enum ThemeKind
     HighContrast,
 }
 
-/// <summary>The <c>theme</c> setting's words (PLAN.md 5): the app's own colours, or as Windows' app mode is.</summary>
+/// <summary>The <c>theme</c> setting (PLAN.md 5): the app's own colours, or following Windows' app mode.</summary>
 public enum AppTheme
 {
     Dark,
@@ -33,16 +33,13 @@ public enum WindowColours
 }
 
 /// <summary>
-/// The interface colours, one table per theme: the dark table's 25 non-shade
-/// tokens plus the four shade surfaces, the light table, and Windows' high
-/// contrast (DESIGNGUIDE 2). Every brush in Theme.xaml binds its colour to an
-/// indexer of <see cref="Current"/>: a brush with a bound colour is never
-/// frozen, so one <see cref="Apply"/> repaints every user of every token at
-/// once. UI thread only.
+/// The interface colours, one table per theme: dark, light and Windows' high contrast (DESIGNGUIDE 2). Every brush in
+/// Theme.xaml binds its colour to an indexer of <see cref="Current"/>. Such a brush is never frozen, so one
+/// <see cref="Apply"/> repaints everything that uses a token at once. UI thread only.
 /// </summary>
 public sealed class Palette : INotifyPropertyChanged
 {
-    /// <summary>The dark theme's 25 non-shade tokens; <see cref="Of"/> supplies Bg, Panel, Line and Bar.</summary>
+    /// <summary>The 25 tokens that no shade changes; <see cref="Of"/> supplies Bg, Panel, Line and Bar.</summary>
     private static readonly Dictionary<string, int> DarkTokens = new(StringComparer.Ordinal)
     {
         ["Fg"] = 0xD7DBE3,
@@ -72,7 +69,7 @@ public sealed class Palette : INotifyPropertyChanged
         ["CloseDown"] = 0x9F2318,
     };
 
-    /// <summary>The light table (DESIGNGUIDE 2): no shades; Bg, Panel, Line and Bar are its own.</summary>
+    /// <summary>The light theme (DESIGNGUIDE 2) has no shades, so Bg, Panel, Line and Bar are here.</summary>
     private static readonly Dictionary<string, int> LightTokens = new(StringComparer.Ordinal)
     {
         ["Bg"] = 0xF7F8FA,
@@ -112,10 +109,10 @@ public sealed class Palette : INotifyPropertyChanged
 
     public static Palette Current { get; } = new();
 
-    /// <summary>True while the current table is Windows' high contrast; set with the table by <see cref="Apply"/>.</summary>
+    /// <summary>True while the current table is Windows' high contrast.</summary>
     public bool IsHighContrast { get; private set; }
 
-    /// <summary>The current table's colour for one token; an unknown key throws <see cref="KeyNotFoundException"/> (a binding leaves the brush transparent).</summary>
+    /// <summary>An unknown token throws <see cref="KeyNotFoundException"/>, and a binding then leaves the brush transparent.</summary>
     public Color this[string token] => _current[token];
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -134,7 +131,7 @@ public sealed class Palette : INotifyPropertyChanged
         _ => "blue-grey",
     };
 
-    /// <summary>The theme the setting and Windows' look resolve to; high contrast wins over the setting.</summary>
+    /// <summary>High contrast wins over the setting.</summary>
     public static ThemeKind Resolve(AppTheme theme, WindowsLook windows)
     {
         if (windows.HighContrast)
@@ -151,8 +148,8 @@ public sealed class Palette : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// The high-contrast table: Windows' five system colours (DESIGNGUIDE 2),
-    /// with AccFade and AccHalf derived from its Acc; every kind's keys.
+    /// The high-contrast table from five Windows system colours (DESIGNGUIDE 2), with the same keys as the other
+    /// themes. AccFade and AccHalf come from its Acc.
     /// </summary>
     public static IReadOnlyDictionary<string, Color> HighContrast(Color window, Color windowText, Color highlight, Color highlightText, Color hotTrack)
     {
@@ -194,9 +191,8 @@ public sealed class Palette : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Every token of one theme: the dark shade's four surfaces or light's
-    /// own, the theme's own tokens, and AccFade and AccHalf derived from its
-    /// Acc; every kind returns the same key set.
+    /// Every token of one theme, with AccFade and AccHalf derived from its Acc. Every theme has the same keys, and
+    /// <paramref name="shade"/> only matters for dark.
     /// </summary>
     public static IReadOnlyDictionary<string, Color> Colours(ThemeKind kind, WindowColours shade)
     {
@@ -238,7 +234,7 @@ public sealed class Palette : INotifyPropertyChanged
         return table;
     }
 
-    /// <summary>Switches the theme and shade; every bound brush follows, and a change that alters no colour raises nothing.</summary>
+    /// <summary>Every bound brush follows. A change that alters no colour raises nothing.</summary>
     public void Apply(ThemeKind kind, WindowColours shade)
     {
         IReadOnlyDictionary<string, Color> next = Colours(kind, shade);
@@ -340,10 +336,9 @@ public sealed class AppThemeConverter : JsonConverter<AppTheme>
 }
 
 /// <summary>
-/// Windows' app mode and high contrast (PLAN.md 5, DESIGNGUIDE 2), read from
-/// the registry and <c>SPI_GETHIGHCONTRAST</c>; with <see cref="Variable"/> set
-/// the test seam reads one word from that file instead, <c>light</c>,
-/// <c>dark</c> or <c>highContrast</c>, and nothing from Windows.
+/// Windows' app mode and high contrast (PLAN.md 5, DESIGNGUIDE 2), from the registry and <c>SPI_GETHIGHCONTRAST</c>. If
+/// <see cref="Variable"/> is set (tests), only one word from that file: <c>light</c>, <c>dark</c> or
+/// <c>highContrast</c>.
 /// </summary>
 public readonly record struct WindowsLook(bool Light, bool HighContrast)
 {
@@ -357,14 +352,14 @@ public readonly record struct WindowsLook(bool Light, bool HighContrast)
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SystemParametersInfo(uint action, uint size, ref HighContrastInfo info, uint winIni);
 
-    /// <summary>The seam file's path when <see cref="Variable"/> is set, else null.</summary>
+    /// <summary>The test file that <see cref="Variable"/> names, else null.</summary>
     public static string? SeamPath =>
         Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } path ? path : null;
 
-    /// <summary>The seam file's write time at its last successful read; the live timer in App compares it.</summary>
+    /// <summary>The test file's write time at its last successful read; the live timer in App compares it.</summary>
     public static DateTime SeamWriteUtc { get; private set; }
 
-    /// <summary>The seam's words, exact (ordinal, case-sensitive); anything else, null included, is no look.</summary>
+    /// <summary>The test file's words, case-sensitive; anything else, null too, gives null.</summary>
     public static WindowsLook? Parse(string? word) => word switch
     {
         "light" => new WindowsLook(true, false),
@@ -374,9 +369,8 @@ public readonly record struct WindowsLook(bool Light, bool HighContrast)
     };
 
     /// <summary>
-    /// Windows' app mode and high contrast as Windows has them now, or the
-    /// seam file's word; a failed read or an unknown word keeps the last look
-    /// (initially dark, not high contrast).
+    /// The look as Windows has it now, or as the test file says. A failed read or an unknown word keeps the last look,
+    /// which starts as dark without high contrast.
     /// </summary>
     public static WindowsLook Read()
     {
@@ -395,7 +389,7 @@ public readonly record struct WindowsLook(bool Light, bool HighContrast)
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // A failed read (a missing file too) keeps the last look.
+                // A missing file too: keep the last look.
             }
 
             return _last;

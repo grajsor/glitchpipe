@@ -5,10 +5,10 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Names and paths on the clipboard and the command line, and a new file (PLAN.md 7.1).</summary>
+/// <summary>Copies names and paths, and makes new files (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>The selected rows' names or whole paths on the clipboard, one a line.</summary>
+    /// <summary>Copies the selected names or full paths, one per line.</summary>
     private void CopyNames(bool paths)
     {
         FilePane pane = _activePane;
@@ -50,10 +50,10 @@ public partial class FileView
         ShowStatus(done, "Dim");
     }
 
-    /// <summary>One a line and none after the last, exactly as they are.</summary>
+    /// <summary>The lines are not changed, and there is no line break after the last.</summary>
     internal static string ClipboardLines(IEnumerable<string> lines) => string.Join("\r\n", lines);
 
-    /// <summary>The selected names in the list's order; the selection itself is in the order it was made.</summary>
+    /// <summary>The names are in the list's order, not in the order they were selected.</summary>
     private static List<string> SelectedInOrder(FilePane pane) => [.. SelectedEntries(pane).Select(entry => entry.Name)];
 
     private static List<FileEntry> SelectedEntries(FilePane pane)
@@ -64,7 +64,7 @@ public partial class FileView
             : [.. pane.List.Items.OfType<FilePane.FileRow>().Where(row => !row.IsUp && selected.Contains(row)).Select(row => row.Entry)];
     }
 
-    /// <summary>The selected names at the command line's caret, quoted as the line needs them.</summary>
+    /// <summary>Puts the selected names at the command line's caret, quoted as needed.</summary>
     private void NamesToLine()
     {
         List<string> names = SelectedInOrder(_activePane);
@@ -97,8 +97,8 @@ public partial class FileView
     }
 
     /// <summary>
-    /// Goes to the terminal this tab's files belong to, with the line that takes its shell to the pane's folder typed
-    /// there. Enter is the user's: a line begun before, or a program that reads what is typed, is seen only there.
+    /// Goes to this tab's terminal and types the line that takes its shell to the folder. The user presses Enter,
+    /// because only there can they see a half-typed line or a program reading input.
     /// </summary>
     private void OpenTerminalHere(FilePane pane)
     {
@@ -124,10 +124,10 @@ public partial class FileView
         MainWindow.GoTo(Terminal);
     }
 
-    /// <summary>Makes an empty file and opens it as F4 does; one that is there already opens as it is.</summary>
+    /// <summary>Makes an empty file and opens it as F4 does. An existing file is just opened.</summary>
     private async Task MakeAndEditAsync(FilePane pane, IFileSide side, string folder, string name)
     {
-        // At once, not when the server has answered: the user may have gone on by then.
+        // At once: by the time the server answers, the user may have moved on.
         pane.FocusList();
         bool local = side is LocalFiles;
         bool StillThere() => !_disposed && pane.Shows(local, folder);
@@ -157,7 +157,7 @@ public partial class FileView
             return;
         }
 
-        // Whoever has opened another folder or closed the tab meanwhile gets no editor.
+        // No editor opens if the user has opened another folder or closed the tab.
         if (StillThere())
         {
             await EditAsync(side, openFolder, entry, made).ConfigureAwait(true);

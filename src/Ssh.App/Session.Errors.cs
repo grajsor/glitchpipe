@@ -13,13 +13,13 @@ namespace Ssh.App;
 // in words for the tab, and whether another try is worth it.
 public sealed partial class Session
 {
-    /// <summary>What came in place of an answer; also why a file tab opens its channel again (PLAN.md 7.1).</summary>
+    /// <summary>The server sent something else than an answer. A file tab then opens its channel again (PLAN.md 7.1).</summary>
     internal const string FilesUnreadable = "the server's file transfer (SFTP) sent something else · does a login script print text?";
 
-    /// <summary>SSH.NET's words for an answer it could not read, which are the app's too.</summary>
+    /// <summary>SSH.NET's words for an answer it could not read, used by the app too.</summary>
     internal const string UnreadableMessage = "the server sent a message that cannot be read";
 
-    /// <summary>It worked, and the server ended it; the connection is there.</summary>
+    /// <summary>The file transfer worked, then the server closed it. The connection stays.</summary>
     internal const string FilesClosed = "the server closed the file transfer";
 
     internal const string NoFiles = "the server does not offer file transfer (SFTP)";
@@ -30,7 +30,7 @@ public sealed partial class Session
         _ when !connected => "the connection is gone",
         SshOperationTimeoutException => "the server's file transfer (SFTP) did not answer · does a login script print text?",
         NotSupportedException => "the server's file transfer (SFTP) is a version this app does not speak",
-        // SSH.NET has no kinds for these.
+        // SSH.NET has no exception types for these.
         SshException when ex.Message.Contains("Subsystem", StringComparison.Ordinal) ||
             ex.Message.Contains("Channel was closed", StringComparison.Ordinal) => NoFiles,
         SshException when ex.Message.StartsWith("Failed to open a channel", StringComparison.Ordinal) =>
@@ -41,18 +41,17 @@ public sealed partial class Session
     };
 
     /// <summary>
-    /// The server's answer could not be read, or its channel closed: SSH.NET says so as a plain
-    /// <see cref="SshException"/>, never one of its kinds, and nothing more can be asked there.
+    /// An answer that cannot be read, or a closed channel. SSH.NET reports both as a plain <see cref="SshException"/>,
+    /// and nothing more can be asked on that channel.
     /// </summary>
     internal static bool EndsChannel(Exception ex) => ex.GetType() == typeof(SshException);
 
-    /// <summary>Why a connection ended, in words for its tab.</summary>
     private static string DescribeLoss(Exception ex) =>
         EndsChannel(ex) ? UnreadableMessage : ServerClosed(ex) ?? OneLine(ex.Message);
 
     /// <summary>
-    /// An end that came from the server, in the app's words for SSH.NET's: with what the server said when it said
-    /// goodbye, without SSH.NET's name for its number. Null for any other exception.
+    /// An end that came from the server, in the app's words, with the server's goodbye text but without SSH.NET's name
+    /// for the reason code. Null for any other exception.
     /// </summary>
     private static string? ServerClosed(Exception ex)
     {
@@ -72,7 +71,7 @@ public sealed partial class Session
             : $"{ClosedByServer}: {Cut(OneLine(goodbye.Groups["text"].Value))}";
     }
 
-    /// <summary>What a refused request is told with, Windows' longer sentences included; the server's part of it can be any length.</summary>
+    /// <summary>Leaves room for Windows' longer sentences. The server's part can be any length.</summary>
     private const int MostRefusal = 300;
 
     private const string ClosedByServer = "the server closed the connection";
@@ -82,16 +81,16 @@ public sealed partial class Session
 
     private static bool SaysNothing(string text) => text.All(c => c == '.' || char.IsWhiteSpace(c));
 
-    /// <summary>A server's or a proxy's own words, no longer than a status line can take, and never half a character.</summary>
+    /// <summary>Cuts a server's or proxy's words to fit a status line, never in the middle of a character.</summary>
     private static string Cut(string text, int most = 120) =>
         text.Length <= most ? text : text[..(char.IsHighSurrogate(text[most - 1]) ? most - 1 : most)] + "…";
 
-    /// <summary>One line of the server's own for a message: nothing in it is obeyed, and it is no longer than a line can take.</summary>
+    /// <summary>A server's line made harmless and short enough for a message.</summary>
     internal static string ServerWords(string line) => Cut(OneLine(line));
 
     /// <summary>
-    /// Why a request failed: the server's refusal in its words, or how the connection ended with it.
-    /// Who waits for an answer hears of the end a moment before the client says it.
+    /// Why a request failed: the server's refusal, or how the connection ended. Whoever waits for the answer hears of
+    /// the end a moment before the client reports it.
     /// </summary>
     private static string DescribeRefusal(SshClient client, Exception ex) =>
         EndsChannel(ex) && SpinWait.SpinUntil(() => !IsLive(client), TimeSpan.FromMilliseconds(200)) ? DescribeLoss(ex) : ServerClosed(ex) ?? Cut(OneLine(ex.Message), MostRefusal);
@@ -101,8 +100,8 @@ public sealed partial class Session
     {
         SocketException or SshOperationTimeoutException => true,
 
-        // None is what SSH.NET gives a request on a connection that is gone already; the last two are a server's
-        // goodbye for now: it is full, or going down.
+        // None is what SSH.NET gives a request on a connection that is already gone. The last two mean that the server
+        // is full or going down.
         SshConnectionException connection => connection.InnerException is SocketException or IOException ||
             connection.DisconnectReason is DisconnectReason.ConnectionLost or DisconnectReason.None or
                 DisconnectReason.TooManyConnections or DisconnectReason.ServiceNotAvailable,
@@ -110,8 +109,8 @@ public sealed partial class Session
         _ => false,
     };
 
-    /// <param name="through">The proxy this very connection goes through; none behind a jump host.</param>
-    /// <param name="failure">What the returned sentence says, for the code.</param>
+    /// <param name="through">The proxy of this connection; none behind a jump host.</param>
+    /// <param name="failure">The kind of failure, for the code.</param>
     private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port, ProxySetting? through, out ConnectFailure failure)
     {
         failure = ConnectFailure.Other;
@@ -144,7 +143,7 @@ public sealed partial class Session
             case SshPassPhraseNullOrEmptyException:
                 return "key is encrypted — enter passphrase";
 
-            // Every other login's refusal is worded where its steps are known (ConnectClientAsync).
+            // Other logins' refusals are worded in ConnectClientAsync, which knows their steps.
             case SshAuthenticationException when MethodsTaken(ex) is not null:
                 failure = ConnectFailure.NotOffered;
                 return "the server does not offer kerberos (gssapi-with-mic)";
@@ -156,7 +155,7 @@ public sealed partial class Session
             case SshOperationTimeoutException login when login.Message.StartsWith("the server did not answer the login", StringComparison.Ordinal):
                 return login.Message;
 
-            // It answered, only not as an SSH server does.
+            // The server answered, but not as an SSH server does.
             case SshOperationTimeoutException { InnerException.InnerException: SshConnectionException { ReceivedText: { } said } }:
                 return NoSshServer("did not say it is an SSH server", said, host, port);
 
@@ -182,7 +181,7 @@ public sealed partial class Session
                     port);
 
             case SshConnectionException connection:
-                // The server's own words are all there is to go by: OpenSSH says "Too many authentication failures".
+                // Only the server's words tell this; OpenSSH says "Too many authentication failures".
                 if (ServerClosed(connection)?.Contains("authentication", StringComparison.OrdinalIgnoreCase) == true)
                 {
                     failure = ConnectFailure.ClosedOverLogin;
@@ -216,21 +215,21 @@ public sealed partial class Session
         }
     }
 
-    /// <summary>A port that is no SSH server, or one too busy to be one, with what it said instead (PLAN.md 3.16).</summary>
+    /// <summary>The port has no SSH server, or one too busy to act as one; the message quotes what it said (PLAN.md 3.16).</summary>
     private static string NoSshServer(string did, string said, string host, int port)
     {
         string text = $"{DisplayHost(host, port)} {did} · is the port right?";
         return SaysNothing(said) ? text : $"{text} · it said: {Cut(OneLine(said))}";
     }
 
-    /// <summary>What a refusal that the older algorithms would end says to do; a jump host's names its own session.</summary>
+    /// <summary>What to do when older algorithms would fix a refusal. A jump host's message names its own session.</summary>
     private const string AllowThem = "allow them in the session";
 
     private static string DescribeConnection(SshConnectionException ex, string host, int port, bool compression)
     {
         if (ServerClosed(ex) is { } closed)
         {
-            // Without a word of its own the server is named: there may be several in between.
+            // A server that said nothing is named, as there may be several in between.
             return closed == ClosedByServer ? $"{DisplayHost(host, port)} closed the connection" : closed;
         }
 
@@ -245,8 +244,7 @@ public sealed partial class Session
                 "client compression" or "server compression" => "compression",
                 var other => other,
             };
-            // ext-info-* and kex-strict-* are protocol markers sent in the kex
-            // list, not algorithms anyone could pick.
+            // ext-info-* and kex-strict-* are protocol markers in the list, not algorithms.
             static string[] Named(IEnumerable<string> offers) => [.. offers
                 .Where(name => !name.StartsWith("ext-info-", StringComparison.Ordinal) &&
                                !name.StartsWith("kex-strict-", StringComparison.Ordinal))];
@@ -259,7 +257,7 @@ public sealed partial class Session
                     return $"the server needs older algorithms · {AllowThem} · it offers only {string.Join(',', offers)}";
                 }
 
-                // Not the first kind without a match, when the older ones would only bring the next one up.
+                // Report what is still missing with the older ones allowed, not just the first mismatch.
                 (kind, offers) = (missing, Named(others.Select(FileWords.Visible)));
             }
 
@@ -275,7 +273,10 @@ public sealed partial class Session
         return message;
     }
 
-    /// <summary>An algorithm the app leaves out for its age (PLAN.md 2.2); others may be newer than the app, or only not in its list.</summary>
+    /// <summary>
+    /// Whether the app leaves it out for its age (PLAN.md 2.2). Others may be newer than the app, or just not in its
+    /// list.
+    /// </summary>
     private static bool IsOld(string algorithm) =>
         algorithm.StartsWith("ssh-rsa", StringComparison.Ordinal) || algorithm.StartsWith("ssh-dss", StringComparison.Ordinal) ||
         OldAlgorithms.Any(old => algorithm.Contains(old, StringComparison.Ordinal));
@@ -310,7 +311,7 @@ public sealed partial class Session
             text = text.Replace("  ", " ", StringComparison.Ordinal);
         }
 
-        // A server's disconnect description is in here: never an escape (review F010).
+        // This may hold the server's disconnect text, so no escape may get through.
         return text.Length == 0 ? "connection failed" : FileWords.Visible(text);
     }
 

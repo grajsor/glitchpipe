@@ -31,10 +31,7 @@ public sealed class LocalFiles : IFileSide
         return Path.GetDirectoryName(full) is { Length: > 0 } parent ? parent : string.Empty;
     }
 
-    /// <summary>
-    /// A pane's folder in full. With a <c>~</c> in it, as in <c>Z:\~snapshot</c>, it is taken as it is, a whole path
-    /// already: GetFullPath would ask the drive for a long name, on the window's thread.
-    /// </summary>
+    /// <summary>A path with <c>~</c>, as <c>Z:\~snapshot</c>, is kept as it is: GetFullPath would ask the drive on the UI thread.</summary>
     internal static string Full(string folder) => folder.Contains('~', StringComparison.Ordinal) ? folder : Path.GetFullPath(folder);
 
     public string Join(string folder, string name) => folder.Length == 0 ? name : Path.Combine(folder, name);
@@ -42,17 +39,14 @@ public sealed class LocalFiles : IFileSide
     /// <summary>Why a path that <see cref="LacksDrive"/> is refused.</summary>
     internal const string NotWhole = "type the whole path";
 
-    /// <summary><c>D:</c> alone is the drive's top, not the folder the app happens to work in there.</summary>
+    /// <summary><c>D:</c> means the drive's root, not the app's working folder there.</summary>
     internal static bool IsDrive(string path) => path.Length == 2 && char.IsAsciiLetter(path[0]) && path[1] == ':';
 
-    /// <summary><c>D:sub</c> depends on the app's own working folder; <c>\sub</c> is on the drive shown, and the list of drives is on none.</summary>
+    /// <summary><c>D:sub</c> depends on the app's working folder; <c>\sub</c> needs a drive shown, and the drive list has none.</summary>
     internal static bool LacksDrive(string path, string current) =>
         Path.IsPathRooted(path) && !Path.IsPathFullyQualified(path) && !IsDrive(path) && (path[0] is not ('\\' or '/') || current.Length == 0);
 
-    /// <summary>
-    /// <c>~</c>, <c>%APPDATA%</c> and the like filled in; not a name of the path that is there with its signs: Copy Path
-    /// writes it so, and it could not be reached in any other way.
-    /// </summary>
+    /// <summary>Fills in <c>~</c> and <c>%VARS%</c>, but keeps a name that exists with those signs: Copy Path writes it so.</summary>
     internal string Filled(string typed, string current)
     {
         string path = typed == "~" ? Home
@@ -82,7 +76,7 @@ public sealed class LocalFiles : IFileSide
         return filled.ToString();
     }
 
-    // Off the caller's thread, which may be the window's: a name with % is looked for.
+    // Off the UI thread: names with % are looked up on disk.
     public Task<string> ResolveAsync(string typed, string current) => Task.Run(() => Resolve(typed, current));
 
     private string Resolve(string typed, string current)
@@ -97,7 +91,7 @@ public sealed class LocalFiles : IFileSide
             throw new IOException(NotWhole);
         }
 
-        // Anywhere in the path, not only at its end; behind \\?\ Windows takes the names as they are.
+        // Check every name in the path; after \\?\ Windows takes names as they are.
         if (!path.StartsWith(@"\\?\", StringComparison.Ordinal) &&
             path.Split('\\', '/').FirstOrDefault(LeadsElsewhere) is { } name)
         {
@@ -115,14 +109,14 @@ public sealed class LocalFiles : IFileSide
         string name = typed[start..];
         if (LeadsElsewhere(name))
         {
-            // Asked by its path, Windows would answer for the neighbour: the folder's list has the names as they are.
+            // By path Windows would answer for the neighbour; the list has the real names.
             string folder = Resolve(start == 0 ? "." : typed[..start], current);
             return Enumerate(folder).FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } found ? null
                 : found.Kind == FileKind.Folder ? (Path.Combine(folder, name), null)
                 : (folder, name);
         }
 
-        // Asked once: a share that does not answer takes its time for every question.
+        // Ask only once: a share that does not answer is slow for every question.
         var there = new FileInfo(Resolve(typed, current));
         return there.Exists ? (there.DirectoryName!, there.Name)
             : (int)there.Attributes != -1 ? (there.FullName, null)
@@ -155,17 +149,17 @@ public sealed class LocalFiles : IFileSide
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Windows may hold it, for a drive that sleeps say: left alone, and what it ends with is nobody's fault to report.
+            // A sleeping drive may hold the listing; ignore how it ends.
             _ = listed.ContinueWith(static left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             throw;
         }
     }
 
-    /// <summary>What a folder holds, one by one as Windows gives it; not for the list of drives.</summary>
+    /// <summary>Not used for the list of drives.</summary>
     internal static IEnumerable<FileEntry> Enumerate(string folder) =>
         new DirectoryInfo(folder).EnumerateFileSystemInfos().Select(Entry);
 
-    /// <summary>One path's entry, as a list shows it; null when it is not there.</summary>
+    /// <summary>Returns null when the path is not there.</summary>
     public static FileEntry? Entry(string path)
     {
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
@@ -173,9 +167,8 @@ public sealed class LocalFiles : IFileSide
     }
 
     /// <summary>
-    /// A listed file with the size and time it has itself: Windows' list of a folder is behind for a
-    /// file a program still has open, or one changed through another hard link. A file that is gone
-    /// or cannot be asked stays as it was listed.
+    /// Windows' folder listing lags for open files and hard links, so this asks the file itself. A file that is gone or
+    /// cannot be asked stays as listed.
     /// </summary>
     internal static FileEntry Asked(string folder, FileEntry listed)
     {
@@ -200,9 +193,8 @@ public sealed class LocalFiles : IFileSide
     private const FileAttributes InCloud = (FileAttributes)0x441000;
 
     /// <summary>
-    /// What a name of 0 bytes with a reparse point is that .NET knows no target for: WSL's links, pipes, sockets and
-    /// devices on a Windows drive, and the Store's stand-ins for programs. None can be opened. The other files with
-    /// such a mark are files: those kept in the cloud, and deduplicated ones.
+    /// Finds 0-byte reparse points that cannot be opened: WSL's links, pipes, sockets and devices, and Store stand-ins.
+    /// Cloud and deduplicated files are real files and give null.
     /// </summary>
     private static FileKind? NotAFile(FileSystemInfo info)
     {
@@ -297,7 +289,7 @@ public sealed class LocalFiles : IFileSide
 
         bool made = false;
 
-        // Looked at first: making a file through a link that leads nowhere would make the link's target.
+        // Creating a file through a dangling link would create the link's target.
         if (Entry(path) is null)
         {
             try

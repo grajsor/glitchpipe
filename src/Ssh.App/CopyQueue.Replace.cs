@@ -5,17 +5,14 @@ using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
-// An upload over a file that is on the server: by a part that takes its place, or written into the file itself.
+// Uploading over a server file, by a part that replaces it or by writing into it.
 public sealed partial class CopyQueue
 {
     /// <summary>
-    /// Replaces the file that is there (V6). The new bytes go to the part file,
-    /// which takes the old file's permissions when it is made (and its owner and
-    /// group where the server allows), and a posix rename puts it in place in one step, so a
-    /// failure or a stop before that leaves the old file whole. The part that a lost connection
-    /// left is gone on with (<see cref="ContinueUploadAsync"/>). A link, an owner
-    /// the server will not set, or a server without posix rename is written in
-    /// place instead, as before.
+    /// The new bytes go to a part, which gets the old permissions when made (and owner and group where allowed). A
+    /// posix rename then replaces the file in one step, so a failure or stop before that leaves it whole. A part from a
+    /// lost connection is continued (<see cref="ContinueUploadAsync"/>). Links, owners the server will not set and
+    /// servers without posix rename are written in place.
     /// </summary>
     /// <param name="written">The file itself when <paramref name="found"/> is a link; null when that cannot be followed.</param>
     /// <param name="lookedAt">When <paramref name="found"/> was asked for (<see cref="Environment.TickCount64"/>).</param>
@@ -23,13 +20,13 @@ public sealed partial class CopyQueue
     /// <returns><see langword="false"/> when the copy was stopped before the rename, or skipped as the same file.</returns>
     private async Task<bool> ReplaceExistingAsync(string localPath, string destination, string? written, SftpFileAttributes found, long lookedAt, SftpFileAttributes there, string toFolder, FileEntry entry, FileWork work, (long Size, DateTime Changed)? before, (long Size, DateTime Changed)? expected, SeenThere? seen, Batch batch)
     {
-        // What has the part's name goes first: a server may not know "only a new one".
-        // Not between the look below and the making of the part, which are to follow each other.
+        // Whatever has the part's name is deleted first, as a server may not support "create only if new". Nothing may
+        // come between the look below and making the part.
         string part = destination + ".shh-part";
         bool wasCut = false;
         if (!found.IsSymbolicLink)
         {
-            // The question can have stood for long: the part gets the owner and permissions the file has now.
+            // The question may have been open long, so use the file's owner and permissions as they are now.
             (found, lookedAt) = await OldFileNowAsync(destination, found, lookedAt).ConfigureAwait(false);
             wasCut = _continued.TryGet(PlaceName(destination), out _);
             if (!wasCut)
@@ -38,9 +35,8 @@ public sealed partial class CopyQueue
             }
         }
 
-        // The destination must be writable at all before anything is sent:
-        // opening it without truncating changes nothing, and a refusal (a 444
-        // file) is the item's real reason, as before.
+        // Check that the file can be written before sending: opening it without truncating changes nothing, and a
+        // refusal (a 444 file) is the real reason.
         using (await Channel().OpenUploadAsync(destination, FileMode.Open, CancellationToken.None).ConfigureAwait(false))
         {
         }
@@ -48,19 +44,18 @@ public sealed partial class CopyQueue
         if (expected is not null && !_server.IsOpenSsh &&
             await RemoteAttributesAsync(destination).ConfigureAwait(false) is { IsRegularFile: true, Size: 0 } emptied)
         {
-            // A server that empties what is opened for writing has just done that: so it is still the one expected.
+            // A server that empties a file opened for writing has just done that, so this is still the expected file.
             expected = (0, emptied.LastWriteTimeUtc);
         }
 
         if (found.IsSymbolicLink)
         {
-            // A link keeps its identity as the path it is: write through it.
+            // Write through a link, so it stays a link.
             return await UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch).ConfigureAwait(false);
         }
 
-        // The empty part decides the path before a byte of the file is sent: a
-        // folder that cannot take a new file, or an owner the part cannot be
-        // given, means the old file is written into instead (V6's follow-up).
+        // The empty part decides before any byte is sent: if the folder refuses it or the owner cannot be set, the old
+        // file is written into.
         ServerTarget file;
         SftpFileAttributes? made = null;
         long madeAt = Environment.TickCount64;
@@ -109,18 +104,19 @@ public sealed partial class CopyQueue
                 return false;
             }
 
-            // The permissions once more, after the owner and the bytes: both clear the setuid bits.
+            // Set the permissions again: a new owner and new bytes both clear the setuid bits.
             EnsureSourceUnchanged(localPath, before);
             short mode = await ModeNowAsync(destination, found, lookedAt).ConfigureAwait(false);
             if (mode != ModeOf(found))
             {
-                // Only what differs from what was read is sent, and the part has had the old file's since then.
+                // Only what differs from what was read is sent, and the part has had the old file's permissions since
+                // then.
                 made = await AttributesOfAsync(file).ConfigureAwait(false);
             }
 
             bool timeKept = await FinishPartAsync(file, made, mode, before?.Changed ?? entry.Changed).ConfigureAwait(false);
             await file.CloseAsync().ConfigureAwait(false);
-            // The upload took its time: once more, right before the file there is replaced.
+            // The upload took a while, so check again right before the file is replaced.
             await EnsureAsSeenAsync(seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
             if (expected is not null && !IsExpected(expected, await RemoteAttributesAsync(destination).ConfigureAwait(false)))
             {
@@ -134,9 +130,8 @@ public sealed partial class CopyQueue
             catch (Exception ex) when (ex is SftpPermissionDeniedException or NotSupportedException ||
                 (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
             {
-                // A server without posix-rename@openssh.com, or one that refuses
-                // the rename here: the old file is written in place and keeps its
-                // own identity.
+                // Without posix-rename@openssh.com, or if the rename is refused, the old file is written in place and
+                // keeps its owner and permissions.
                 batch.StartsOver();
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
                 return await UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch).ConfigureAwait(false);
@@ -154,8 +149,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Runs a copy over a file that is there. Its look whether that file can be written at all has emptied it on a server
-    /// that empties what is opened for writing (Erlang's): when the copy then ends early, the file is a half one.
+    /// On a server that empties files opened for writing (Erlang's), the writability check has already emptied the
+    /// file, so a copy that ends early leaves it half.
     /// </summary>
     private async Task<bool> TellIfEmptiedAsync(Func<Task<bool>> replace, string? written, SftpFileAttributes there, Batch batch)
     {
@@ -177,7 +172,7 @@ public sealed partial class CopyQueue
         {
             bool emptied = false;
 
-            // It may not answer this either.
+            // The server may not answer this either.
             using var limit = new CancellationTokenSource(CurrentItem.Value?.Silence is null ? Timeout.InfiniteTimeSpan : StopWait);
             try
             {
@@ -185,7 +180,7 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
             {
-                // Nobody can tell: the copy's own reason stands.
+                // Nobody can tell, so the copy's own reason stands.
                 LeaveIfSilent(limit.IsCancellationRequested ? new TimeoutException() : ex);
             }
 
@@ -205,8 +200,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// The file that is to be replaced as it is now, when more than a second has passed since it was looked at, and when
-    /// that was. As it was then when it is gone or a link by now, or the server does not say.
+    /// The file to be replaced and when it was looked at, asked for again after a second. The old answer is kept if the
+    /// file is now gone or a link, or the server does not say.
     /// </summary>
     private async Task<(SftpFileAttributes File, long LookedAt)> OldFileNowAsync(string destination, SftpFileAttributes found, long lookedAt)
     {
@@ -222,7 +217,7 @@ public sealed partial class CopyQueue
             }
             catch (SftpException)
             {
-                // The copy itself finds out what is wrong there.
+                // The copy itself will find out what is wrong there.
             }
         }
 
@@ -230,9 +225,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// The permissions for a finished part: those the file it replaces has now, as they can have been changed while the
-    /// bytes went up. When its owner or group is another one by now, only what both sets allow: what somebody has taken
-    /// away stays away, and nobody gets more.
+    /// The replaced file's current permissions, as they may have changed during the upload. If its owner or group
+    /// changed, only what both sets allow, so nobody gets more.
     /// </summary>
     private async Task<short> ModeNowAsync(string destination, SftpFileAttributes found, long lookedAt)
     {
@@ -243,18 +237,16 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// The in-place path: writes into the file that is there, so its owner and
-    /// permissions stay (PLAN.md 7.1), for a link, a folder that cannot take the
-    /// part file, an owner the part cannot be given, or a rename the server
-    /// refuses. A longer file is cut to the new length first, so a server that refuses it leaves the old one whole, and
-    /// the new bytes go over the old ones: written onto itself under another name (a hard link in another folder) a file
-    /// keeps its content. A stop or a failure after the cut or the first byte leaves it incomplete, and the report says so.
-    /// Only the file that was seen there is written into (<see cref="OpenSeenAsync"/>).
+    /// Writes into the existing file, which keeps its owner and permissions (PLAN.md 7.1): for a link, a folder that
+    /// cannot take a part, an owner that cannot be set or a refused rename. A longer file is cut first, so a server
+    /// that refuses that leaves it whole. New bytes go over old ones, so a file written onto itself (a hard link) keeps
+    /// its content. A stop or failure after the cut or first byte leaves it incomplete, and the report says so. Only
+    /// the file that was seen is written into (<see cref="OpenSeenAsync"/>).
     /// </summary>
     /// <returns><see langword="false"/> when nothing was written: the two are one file, or the copy was stopped before.</returns>
     private async Task<bool> UploadIntoExistingAsync(string localPath, string destination, string? written, SftpFileAttributes there, string toFolder, FileEntry entry, FileWork work, (long Size, DateTime Changed)? before, Batch batch)
     {
-        // One file under two names has nothing to copy, and a server that empties what is opened would empty it.
+        // One file under two names has nothing to copy, and a server that empties opened files would empty it.
         LocalSameFile same = await CheckAcrossSidesAsync(localPath, written, batch).ConfigureAwait(false);
         if (same == LocalSameFile.Same ||
             (same == LocalSameFile.Unknown && await HasSameContentAsync(localPath, destination).ConfigureAwait(false)))
@@ -283,7 +275,7 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex) when (ex is SftpException or IOException)
             {
-                // Refused: it is what it was.
+                // Refused, so the file is as it was.
                 if (!wasHalf)
                 {
                     _continued.MarkWhole(real);
@@ -293,7 +285,7 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex)
             {
-                // The connection went: nobody can tell whether it was cut.
+                // The connection was lost, so nobody can tell whether the file was cut.
                 throw new IncompleteCopyException(ex);
             }
         }
@@ -314,7 +306,7 @@ public sealed partial class CopyQueue
                 throw new IncompleteCopyException(ex);
             }
 
-            // Nothing was sent: it is what it was.
+            // Nothing was sent, so the file is as it was.
             if (!wasHalf)
             {
                 _continued.MarkWhole(real);
@@ -351,10 +343,9 @@ public sealed partial class CopyQueue
         return true;
     }
 
-    /// <summary>
-    /// Sets the time of a file written in place, and closes it: only then has the server said that every byte is there.
-    /// </summary>
-    /// <returns><see langword="false"/> when the server refused the time, as for someone else's file: only its owner may set it. The bytes are there (review F031).</returns>
+    /// <summary>Sets the time of a file written in place and closes it. Only the close confirms that every byte is there.</summary>
+    /// <returns><see langword="false"/> if the time was refused, for example on someone else's file (only its owner may
+    /// set it). The bytes are there.</returns>
     private async Task<bool> StampAndCloseAsync(ServerTarget file, DateTime changed)
     {
         try
@@ -369,10 +360,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>
-    /// Whether a file here and one on the server hold the same bytes, read from both up to the first difference. Only
-    /// then can they be one file when their folders do not tell.
-    /// </summary>
+    /// <summary>Compares until the first difference. When the folders do not tell, only equal content can mean one file.</summary>
     private async Task<bool> HasSameContentAsync(string localPath, string serverPath)
     {
         await using var local = OpenToSend(localPath);

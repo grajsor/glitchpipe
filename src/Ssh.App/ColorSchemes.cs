@@ -15,10 +15,7 @@ public enum ColorScheme
     Light,
 }
 
-/// <summary>
-/// The palettes: background, foreground, selection and ANSI colours 0–15, as
-/// 0xRRGGBB (PLAN.md 6). The dark ones share one selection colour.
-/// </summary>
+/// <summary>The palettes as 0xRRGGBB: background, foreground, selection and ANSI colours 0–15 (PLAN.md 6).</summary>
 public static class ColorSchemes
 {
     public static string DisplayName(ColorScheme scheme) => scheme switch
@@ -42,7 +39,7 @@ public static class ColorSchemes
         _ => "xterm",
     };
 
-    /// <summary>The scheme a word names, in any case; null for a word this build does not know, and for none.</summary>
+    /// <summary>Ignores case. Null for no word or an unknown one.</summary>
     public static ColorScheme? Named(string? word) =>
         Enum.TryParse(word, ignoreCase: true, out ColorScheme scheme) && Enum.IsDefined(scheme) ? scheme : null;
 
@@ -86,7 +83,7 @@ public static class ColorSchemes
     };
 }
 
-/// <summary>An entry of a list of schemes: its name, its background and its six colours (Theme.xaml, <c>SchemeCombo</c>).</summary>
+/// <summary>One entry of a scheme list (Theme.xaml, <c>SchemeCombo</c>).</summary>
 public sealed class SchemeChoice(ColorScheme scheme, string? name = null)
 {
     public string Name { get; } = name ?? ColorSchemes.DisplayName(scheme);

@@ -30,14 +30,14 @@ public sealed record RdpConnection(
     /// </summary>
     public bool CredSspOnly { get; init; }
 
-    /// <summary>The login at <see cref="RdpSettings.Gateway"/>, when there is one: its own, or the computer's.</summary>
+    /// <summary>The login at <see cref="RdpSettings.Gateway"/>: the gateway's own, or the computer's.</summary>
     public string GatewayUser { get; init; } = string.Empty;
 
     public string GatewayDomain { get; init; } = string.Empty;
 
     public string GatewayPassword { get; init; } = string.Empty;
 
-    /// <summary>What <c>ToString</c> says: never the password, which a trace line or a message would then carry.</summary>
+    /// <summary><c>ToString</c> never includes the password, or a trace line or a message would carry it.</summary>
     private bool PrintMembers(StringBuilder builder)
     {
         _ = builder.Append(CultureInfo.InvariantCulture, $"{Server}:{Port}, {Size}");
@@ -112,10 +112,7 @@ public sealed record RdpConnection(
    and also when that event's handler disconnects or fails.
 */
 
-/// <summary>
-/// Windows' Remote Desktop ActiveX control, hosted by WinForms <see cref="AxHost"/>.
-/// It knows nothing about tabs: apply the connection, connect, resize.
-/// </summary>
+/// <summary>Windows' Remote Desktop ActiveX control. It knows nothing about tabs: apply the connection, connect, resize.</summary>
 public sealed class RdpControl : AxHost
 {
     private const string ProgId = "MsTscAx.MsTscAx";
@@ -136,8 +133,8 @@ public sealed class RdpControl : AxHost
     }
 
     /// <summary>
-    /// The system's own mstscax.dll, through the merged HKCR view COM uses.
-    /// Null when it is the system file; otherwise the line a tab shows.
+    /// Checks that the RDP control is the system's own mstscax.dll, in the merged HKCR view COM uses. Null when it is;
+    /// otherwise the line a tab shows.
     /// </summary>
     public static string? RdpServerProblem() => RdpServerProblem(ReadInprocServer);
 
@@ -191,7 +188,7 @@ public sealed class RdpControl : AxHost
     /// <remarks>Hides <see cref="System.ComponentModel.Component.Events"/>, which this class does not use.</remarks>
     public new RdpEvents Events { get; } = new();
 
-    /// <summary>Every setting and the password, before <see cref="Connect"/>.</summary>
+    /// <summary>Sets everything, the password too. Call it before <see cref="Connect"/>.</summary>
     public void Apply(RdpConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -231,14 +228,12 @@ public sealed class RdpControl : AxHost
         advanced.RedirectPrinters = connection.Settings.Printers;
         advanced.RedirectSmartCards = connection.Settings.SmartCards;
         advanced.AudioRedirectionMode = (int)connection.Settings.Audio;
-        // 1 sends Windows' key combinations to the remote; `here` and `fullScreen`
-        // keep them here (0), the app's own hook routes them in full screen
-        // (PLAN.md 3.13, review F065).
+        // 1 sends Windows' key combinations to the remote. `here` and `fullScreen` keep them here (0); the app's own
+        // hook routes them in full screen (PLAN.md 3.13).
         secured.KeyboardHookMode = connection.Settings.Keys == RdpKeys.Remote ? 1 : 0;
 
-        // The identity check stays on: 2 is "warn me". It is 0 only when the
-        // tab itself read and matched the certificate through the jump host,
-        // so the control would otherwise warn about its own 127.0.0.1.
+        // The identity check stays on: 2 is "warn me". 0 only when the tab itself read and matched the certificate
+        // through the jump host: else the control would warn about its own 127.0.0.1.
         advanced.EnableCredSspSupport = true;
         int level = connection.CertificateVerified ? 0 : 2;
         advanced.AuthenticationLevel = level;
@@ -246,17 +241,16 @@ public sealed class RdpControl : AxHost
         advanced.EnableAutoReconnect = true;
         advanced.MaxReconnectAttempts = MaxReconnectAttempts;
 
-        // A wrong password ends the tab with the control's message, and the
-        // form asks again; Windows' own credential prompt would also hold the
-        // app's UI thread while it is open.
+        // No credential prompt from Windows: it would hold the app's UI thread while open. A wrong password ends the
+        // tab with the control's message, and the form asks again.
         DisallowCredentialPrompts(ocx);
 
         var extended = (IMsRdpExtendedSettings)ocx;
         Marshal.ThrowExceptionForHR(extended.PutProperty("DesktopScaleFactor", connection.Size.DesktopScale));
         Marshal.ThrowExceptionForHR(extended.PutProperty("DeviceScaleFactor", connection.Size.DeviceScale));
 
-        // It stays for the control's own reconnects. A Windows before 11 24H2
-        // refuses the name, and its control goes on offering CredSSP first.
+        // The setting stays for the control's own reconnects. Windows before 11 24H2 refuses the name, and its control
+        // goes on offering CredSSP first.
         if (connection.CredSspOnly)
         {
             int held = extended.PutProperty("allowed security protocols", "CredSSP");
@@ -264,8 +258,8 @@ public sealed class RdpControl : AxHost
             RdpTrace.Write(held >= 0 ? "security protocols CredSSP" : $"security protocols not held 0x{held:X8}");
         }
 
-        // Ctrl+Alt with an arrow raises OnFocusReleased instead of going to the remote desktop, as it
-        // did by default before Windows 11 22H2. A control that does not know the name connects without it.
+        // Ctrl+Alt+arrow raises OnFocusReleased instead of going to the remote desktop, the default before Windows 11
+        // 22H2. A control that does not know the name connects without it.
         if (connection.Settings.LeaveKeys)
         {
             int left = extended.PutProperty("AllowAxToContainerEvents", true);
@@ -279,7 +273,10 @@ public sealed class RdpControl : AxHost
         ((IMsTscNonScriptable)ocx).ClearTextPassword = connection.Password;
     }
 
-    /// <summary>True when the control takes no other protocol than CredSSP (<see cref="RdpConnection.CredSspOnly"/>, on a Windows that knows it).</summary>
+    /// <summary>
+    /// True when the control takes only CredSSP (<see cref="RdpConnection.CredSspOnly"/>, on a Windows that knows the
+    /// setting).
+    /// </summary>
     public bool HeldToCredSsp { get; private set; }
 
     public void Connect() => Ocx().Connect();
@@ -287,10 +284,7 @@ public sealed class RdpControl : AxHost
     public void Disconnect() => Ocx().Disconnect();
 
 
-    /// <summary>
-    /// Whether the control's own auto-reconnect works for this session; false
-    /// when the control is not created or cannot answer.
-    /// </summary>
+    /// <summary>Also false when the control is not created or cannot answer.</summary>
     public bool CanAutoReconnect
     {
         get
@@ -307,7 +301,7 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    /// <summary>The extended disconnect reason, or 0 when the control cannot report it.</summary>
+    /// <summary>0 when the control cannot report it.</summary>
     public int ExtendedDisconnectReason
     {
         get
@@ -324,7 +318,7 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    /// <summary>The control's reported desktop size, or (0,0) when it cannot answer yet.</summary>
+    /// <summary>(0,0) when the control cannot answer yet.</summary>
     public (int Width, int Height) DesktopSize
     {
         get
@@ -362,11 +356,9 @@ public sealed class RdpControl : AxHost
     }
 
     /// <summary>
-    /// The older-server path: reconnect at the new size (the tunnel stays).
-    /// True when the control started (controlReconnectStarted); false when it
-    /// refused (controlReconnectBlocked) or could not be asked at all: a
-    /// server that refuses to reconnect is not the end of the tab, so every
-    /// failure is reported as blocked and traced, never thrown.
+    /// The resize path for older servers: reconnect at the new size (the tunnel stays). True when the control started
+    /// it; false when it refused or could not be asked. A refused reconnect must not end the tab, so every failure
+    /// counts as blocked and is traced, never thrown.
     /// </summary>
     public bool Reconnect(RdpFit fit)
     {
@@ -383,10 +375,8 @@ public sealed class RdpControl : AxHost
     }
 
     /// <summary>
-    /// Whether a <c>Reconnect</c> status is <c>controlReconnectStarted</c> (0,
-    /// an integral number). Anything else - <c>controlReconnectBlocked</c>, no
-    /// status, a string, a non-integral number - means the reconnect did not
-    /// start.
+    /// True only for <c>controlReconnectStarted</c>: 0 as an integral number. Anything else (blocked, null, a string, a
+    /// non-integral number) means the reconnect did not start.
     /// </summary>
     public static bool IsReconnectStarted(object? status) => status switch
     {
@@ -401,7 +391,6 @@ public sealed class RdpControl : AxHost
         _ => false,
     };
 
-    /// <summary>The control's own words for a disconnect reason.</summary>
     public string DescribeDisconnect(int reason)
     {
         try
@@ -416,9 +405,8 @@ public sealed class RdpControl : AxHost
     }
 
     /// <summary>
-    /// Sends scan-code key events to the remote desktop through the control's
-    /// <c>IMsRdpClientNonScriptable.SendKeys</c>; false when the control is
-    /// not connected, refuses the call or is not created.
+    /// Sends scan-code key events to the remote desktop through <c>IMsRdpClientNonScriptable.SendKeys</c>. False when
+    /// the control is not connected, not created or refuses.
     /// </summary>
     public bool SendKeys(IReadOnlyList<(ushort ScanCode, bool Extended, bool Up)> keys)
     {
@@ -445,8 +433,7 @@ public sealed class RdpControl : AxHost
 
                 var send = Marshal.GetDelegateForFunctionPointer<SendKeysFunc>(
                     Marshal.ReadIntPtr(vtable.Table, SendKeysSlot * IntPtr.Size));
-                // An unexpected code is a key not sent, never an exception
-                // that ends the app (review F064).
+                // An unexpected code is a key not sent, never an exception that ends the app.
                 int hr = send(vtable.Self, keys.Count, keyUp, keyData);
                 sent = hr >= 0;
             });
@@ -458,11 +445,8 @@ public sealed class RdpControl : AxHost
         }
     }
 
-    // IMsRdpClientNonScriptable5 is an IUnknown interface whose
-    // put_AllowPromptingForCredentials sits at vtable slot 63, after 60
-    // inherited ones; it is called through the vtable rather than declaring
-    // every slot before it. IMsRdpClientNonScriptable's SendKeys
-    // is slot 14.
+    // put_AllowPromptingForCredentials is vtable slot 63 of IMsRdpClientNonScriptable5 (IUnknown), after 60 inherited
+    // ones: called through the vtable, not by declaring them all. SendKeys of IMsRdpClientNonScriptable is slot 14.
     private static readonly Guid NonScriptable5Iid = new("4F6996D5-D7B1-412C-B0FF-063718566907");
     private static readonly Guid NonScriptableIid = new("2F079C4C-87B2-4AFD-97AB-20CDB43038AE");
     private const int PutAllowPromptingForCredentialsSlot = 63;
@@ -531,8 +515,8 @@ public sealed class RdpControl : AxHost
     private object? _systems;
 
     /// <summary>
-    /// The control COM made, once its code was seen to be the system's file's: every call goes through here, so
-    /// another program's gets nothing. The registry's path (<see cref="RdpServerProblem()"/>) does not show a class
+    /// The COM control, once its code is seen to be in the system's file. Every call goes through here, so another
+    /// program's control gets nothing. The registry's path (<see cref="RdpServerProblem()"/>) does not show a class
     /// that is sent on to another one (<c>TreatAs</c>).
     /// </summary>
     private dynamic Ocx()

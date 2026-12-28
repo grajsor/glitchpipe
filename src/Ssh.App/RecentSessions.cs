@@ -5,9 +5,8 @@ using System.Text.Json.Serialization;
 namespace Ssh.App;
 
 /// <summary>
-/// The most recently connected saved sessions, for the taskbar jump list
-/// (PLAN.md 7): newest first, case-insensitive, and the names the user removed
-/// from the list, which stay out until that session is connected again.
+/// The saved sessions connected last, for the taskbar jump list (PLAN.md 7): newest first, case-insensitive. Also the
+/// names the user removed from the list, which stay out until connected again.
 /// </summary>
 public sealed class RecentSessions
 {
@@ -30,12 +29,11 @@ public sealed class RecentSessions
 
     public IReadOnlyList<string> RemovedNames => _removed;
 
-    /// <summary>Another program had the file: the names are not known, and nothing is written.</summary>
+    /// <summary>True when another program had the file: the names are unknown and nothing is written.</summary>
     public bool Unread { get; private set; }
 
     public static RecentSessions Load(string? path = null) => new(path);
 
-    /// <summary>Whether the user removed this name from the taskbar menu.</summary>
     public bool IsRemoved(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -43,7 +41,7 @@ public sealed class RecentSessions
         return _removed.Any(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Takes a name out of the removed list; writes only when it was there.</summary>
+    /// <summary>Writes only if the name was on the removed list.</summary>
     public void Restored(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -51,7 +49,6 @@ public sealed class RecentSessions
         Change(() => _removed.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase)) > 0);
     }
 
-    /// <summary>A saved session connected: to the front, out of the removed list, at most twenty.</summary>
     public void Connected(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -70,7 +67,6 @@ public sealed class RecentSessions
         });
     }
 
-    /// <summary>Names the user removed from the jump list; left out until connected again.</summary>
     public void Removed(IEnumerable<string> names)
     {
         ArgumentNullException.ThrowIfNull(names);
@@ -82,7 +78,7 @@ public sealed class RecentSessions
         });
     }
 
-    /// <summary>The saved sessions the list still names, newest first; a renamed or deleted session drops out.</summary>
+    /// <summary>Newest first, without the removed names. A renamed or deleted session drops out.</summary>
     public IReadOnlyList<SavedSession> Visible(IReadOnlyList<SavedSession> all)
     {
         ArgumentNullException.ThrowIfNull(all);
@@ -128,10 +124,10 @@ public sealed class RecentSessions
     }
 
     /// <summary>
-    /// Reads, changes and writes the file as one step, or another copy of the app loses its change. One that another
-    /// program has stays as it is: what is in it is worth more than this one change.
+    /// Reads, changes and writes under one lock, or another copy of the app loses its change. A file another program
+    /// holds is left as it is: it is worth more than this change.
     /// </summary>
-    /// <param name="change">Whether there is something to write.</param>
+    /// <param name="change">Returns whether there is something to write.</param>
     private void Change(Func<bool> change)
     {
         if (Unread)
@@ -150,7 +146,7 @@ public sealed class RecentSessions
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The jump list is a convenience; a failed write leaves the old file.
+            // Only a convenience; a failed write keeps the old file.
         }
     }
 

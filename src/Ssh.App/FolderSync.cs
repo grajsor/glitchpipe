@@ -4,17 +4,19 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Lists one folder of the left (true) or the right side. An <see cref="IOException"/> says that it could not be read; anything else ends the reading.</summary>
+/// <summary>
+/// Lists a folder on the left (true) or right. <see cref="IOException"/> means it could not be read; anything else ends
+/// the reading.
+/// </summary>
 internal delegate Task<IReadOnlyList<FileEntry>> SyncLister(bool onLeft, string folder);
 
 /// <summary>
-/// Reads two folders and everything inside them and lists what differs (PLAN.md 7.1,
-/// synchronise). The same names in the same folder are paired and compared as
-/// <see cref="FolderCompare"/> does it. What is in doubt becomes a line that is left alone.
+/// Reads two folder trees and lists what differs (PLAN.md 7.1, synchronise). Equal names in a folder are paired and
+/// compared as <see cref="FolderCompare"/> does. Doubtful lines are left alone.
 /// </summary>
 internal sealed class FolderSync
 {
-    /// <summary>How often the folders read are reported.</summary>
+    /// <summary>In milliseconds: how often the number of folders read is reported.</summary>
     private const int ShownEvery = 250;
 
     private const string OnlyCase = "another name differs from it only in case";
@@ -35,22 +37,25 @@ internal sealed class FolderSync
     /// <summary>Names that are left out on both sides, before they are read.</summary>
     private readonly FileFilter _skip;
 
-    /// <summary>The two folders with every link in their paths followed, as a half file is remembered; links inside them are left out.</summary>
+    /// <summary>
+    /// The two folders with every link in their paths followed, which is how a half file is remembered. Links inside
+    /// the folders are left out.
+    /// </summary>
     private readonly (string Left, string Right) _real;
     private readonly bool _ignoreCase;
     private readonly StringComparer _names;
 
-    /// <summary>Folders are read side by side: it guards everything below.</summary>
+    /// <summary>Folders are read in parallel; this guards everything below.</summary>
     private readonly Lock _lock = new();
     private readonly List<SyncLine> _lines = [];
 
-    /// <summary>The folders to read next, both sides' or one's.</summary>
+    /// <summary>The folders to read next, on both sides or on one.</summary>
     private List<Func<Task>> _next = [];
 
-    /// <summary>Every folder only one side has, at any depth, each after the one it is in.</summary>
+    /// <summary>Every folder only one side has, at any depth, each listed after the folder it is in.</summary>
     private readonly List<SeenFolder> _seen = [];
 
-    /// <summary>Makes the lines for the highest of them, once all of it is counted.</summary>
+    /// <summary>For the highest of those folders: makes its line, once everything in it is counted.</summary>
     private readonly List<(SeenFolder Folder, Func<SyncLine> Line)> _alone = [];
     private int _same;
     private int _links;
@@ -68,7 +73,10 @@ internal sealed class FolderSync
         _names = _ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     }
 
-    /// <summary>Why two folders of one side cannot be made alike, whatever case or last separator they are written with; null when they can.</summary>
+    /// <summary>
+    /// Why two folders of one side cannot be made alike; null when they can. The case and a last separator they are
+    /// written with make no difference.
+    /// </summary>
     public static string? Problem(SyncSide left, SyncSide right, string leftFolder, string rightFolder)
     {
         if (left.Local != right.Local)
@@ -87,10 +95,9 @@ internal sealed class FolderSync
     }
 
     /// <summary>
-    /// Reads both sides, the server's over a channel of its own. It throws when one of the two
-    /// folders cannot be read, the connection is lost or it is stopped: half a list is none.
-    /// <paramref name="copies"/> knows the server's files that a copy left half written;
-    /// <paramref name="skip"/> has the names to leave out.
+    /// Reads both sides, the server over its own channel. Throws if either folder cannot be read, the connection is
+    /// lost or it is stopped: half a list is none. <paramref name="copies"/> knows half-written server files;
+    /// <paramref name="skip"/> the names to leave out.
     /// </summary>
     public static async Task<SyncList> ReadAsync(
         SyncSide left, SyncSide right, bool inside, RemoteFiles server, IProgress<int> progress, CancellationToken stop,
@@ -122,7 +129,7 @@ internal sealed class FolderSync
                 }
                 catch (SshException) when (server.HasConnection)
                 {
-                    // The folder as it is written has to do.
+                    // Then the folder as it is written has to do.
                 }
             }
 
@@ -152,7 +159,7 @@ internal sealed class FolderSync
             }
             catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
             {
-                // The connection is already gone: the list that was read is as good.
+                // The connection is already gone; the list that was read is still good.
             }
         }
     }
@@ -180,13 +187,13 @@ internal sealed class FolderSync
             await Parallel.ForEachAsync(now, together, async (read, _) => await read().ConfigureAwait(false)).ConfigureAwait(false);
         }
 
-        // From the bottom up: what could not be read or is a link holds for every folder above it.
+        // From the bottom up, so that an unreadable folder or a link counts for every folder above it.
         for (int i = _seen.Count - 1; i >= 0; i--)
         {
             _seen[i].AddToParent();
         }
 
-        // One that could not be read itself has its line already.
+        // An unreadable folder already has its line.
         _lines.AddRange(_alone.Where(alone => !alone.Folder.Unread).Select(alone => alone.Line()));
         _lines.Sort((one, other) => string.Compare(Place(one), Place(other), StringComparison.OrdinalIgnoreCase) is var order and not 0
             ? order
@@ -196,7 +203,7 @@ internal sealed class FolderSync
         static string Place(SyncLine line) => (line.Left.Entry is null ? line.Right : line.Left).Shown.Replace('\\', '/');
     }
 
-    /// <summary>One of the two folders themselves: without it there is nothing to compare.</summary>
+    /// <summary>Lists one of the two top folders, without which there is nothing to compare.</summary>
     private async Task<IReadOnlyList<FileEntry>> FirstAsync(bool onLeft)
     {
         string folder = (onLeft ? _left : _right).Folder;
@@ -327,7 +334,7 @@ internal sealed class FolderSync
 
         List<(int Left, int Right)> pairs = FolderCompare.Pairs(left, right, _ignoreCase);
 
-        // Before the lock: thousands of files are asked one by one, and the other folders go on meanwhile.
+        // Done before the lock: thousands of files are asked one by one, and the other folders go on meanwhile.
         List<(int Left, int Right)> asked = _skip.IsEmpty ? pairs : pairs.FindAll(pair => !IsSkipped(left[pair.Left]));
         (left, right) = FolderCompare.Asked(asked, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, LocalFiles.Asked, _stop);
         var leftDone = new bool[left.Count];
@@ -397,7 +404,7 @@ internal sealed class FolderSync
         }
     }
 
-    /// <summary>Two names that belong together and are no folders.</summary>
+    /// <summary>A pair of names that are not folders.</summary>
     private void AddPair(SyncPart left, SyncPart right, FileEntry one, FileEntry other)
     {
         if (one.Kind != FileKind.File || other.Kind != FileKind.File)
@@ -427,8 +434,8 @@ internal sealed class FolderSync
     }
 
     /// <summary>
-    /// A file here and a folder of its name there, or a link in the place of the file. What of the two could
-    /// go is held: the name is taken there, also by what is left out.
+    /// A file opposite a folder of its name, or a link instead of the file. What could be copied is held: the name is
+    /// taken there, even by something left out.
     /// </summary>
     private void AddOtherKind(SyncPart left, SyncPart right, FileEntry one, FileEntry other)
     {
@@ -452,8 +459,8 @@ internal sealed class FolderSync
     }
 
     /// <summary>
-    /// What found no partner. <paramref name="taken"/>: the other side has the name, for another one
-    /// of this side; <paramref name="twice"/>: this side has it again in another case, and this PC cannot hold both.
+    /// A name with no partner. <paramref name="taken"/>: the other side has the name, paired with another one of this
+    /// side. <paramref name="twice"/>: this side has it again in another case, and this PC cannot hold both.
     /// </summary>
     private void AddAlone(bool onLeft, SyncPart part, SyncPart nothing, FileEntry entry, bool taken, bool twice)
     {
@@ -491,14 +498,14 @@ internal sealed class FolderSync
     private void Hold(SyncPart left, SyncPart right, string why) =>
         _lines.Add(new SyncLine(left, right, PaneSign.None, held: why));
 
-    /// <summary>What <c>skip</c> names takes no part, on neither side.</summary>
+    /// <summary>What <c>skip</c> names is left out on both sides.</summary>
     private bool IsSkipped(FileEntry entry) => !_skip.Takes(entry.Name, entry.Kind == FileKind.Folder);
 
     private void CountLeftOut(FileEntry entry)
     {
         if (IsSkipped(entry))
         {
-            // Without the folders inside none of them takes part anyway.
+            // Without the folders inside, no folder takes part anyway, so it is not counted.
             _skipped += entry.Kind != FileKind.Folder || _inside ? 1 : 0;
         }
         else if (entry.Kind == FileKind.Link)
@@ -511,11 +518,11 @@ internal sealed class FolderSync
         }
     }
 
-    /// <summary>The copy writes and removes these names itself: such a file is not a file of the user's yet.</summary>
+    /// <summary>The copy writes and removes such names itself, so they are not yet the user's files.</summary>
     private static string? Reserved(FileEntry entry) =>
         entry.Kind == FileKind.File && CopyQueue.IsPartName(entry.Name) ? CopyQueue.PartOfCopy : null;
 
-    /// <summary>A file on the server that a copy began to write in place and did not finish: newer than the whole one, and not whole.</summary>
+    /// <summary>A server file that a copy began writing in place and never finished: newer than the whole one.</summary>
     private bool IsHalf(SyncPart part)
     {
         if (part.Side.Local || _copies is null)
@@ -529,7 +536,7 @@ internal sealed class FolderSync
 
     private static string PathOf(SyncPart part) => SeenFolder.Join(part.Side.Local, part.Folder, part.Entry!.Name);
 
-    /// <summary>The name after the folders shown before it; a folder's ends with its side's separator.</summary>
+    /// <summary>The name after the folders before it; a folder ends with its side's separator.</summary>
     private static string Shown(SyncSide side, string before, FileEntry entry) =>
         before + entry.Name + (entry.Kind == FileKind.Folder ? (side.Local ? "\\" : "/") : entry.Kind == FileKind.Link ? " →" : string.Empty);
 }

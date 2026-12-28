@@ -3,15 +3,12 @@ using System.Windows.Controls;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The permissions dialog's page (PLAN.md 7.1). It shows the boxes and the
-/// number and says what to change; FileView does it.
-/// </summary>
+/// <summary>The permissions dialog (PLAN.md 7.1); FileView makes the change.</summary>
 public partial class PermissionsPage : UserControl
 {
     private readonly PermissionBoxes _boxes;
 
-    /// <summary>The page itself writes into the boxes and the field now, not the user.</summary>
+    /// <summary>True while the page itself, not the user, writes into the boxes and the field.</summary>
     private bool _showing;
 
     /// <summary>The number in the field can be used.</summary>
@@ -38,12 +35,12 @@ public partial class PermissionsPage : UserControl
 
     public string Title { get; }
 
-    /// <summary>What to change, and whether what is inside the folders goes with it.</summary>
+    /// <summary>The change, and whether it also goes to what is inside the folders.</summary>
     internal event Action<PermissionChange, bool>? ChangeRequested;
 
     public event Action? CancelRequested;
 
-    /// <summary><c>owner · deploy</c>; without the name when the selected ones differ.</summary>
+    /// <summary>Such as <c>owner · deploy</c>; without the name when the selected ones differ.</summary>
     private static void ShowName(TextBlock label, IEnumerable<string> names)
     {
         string[] different = [.. names.Distinct(StringComparer.Ordinal).Take(2)];
@@ -87,8 +84,8 @@ public partial class PermissionsPage : UserControl
     }
 
     /// <summary>
-    /// A click, Space or a screen reader: Click is not raised for the last one.
-    /// WPF turns a box that is neither off, so what it shows is put right here.
+    /// Covers a click, Space and a screen reader, which raises no Click. WPF turns a half-checked box off, so the boxes
+    /// are shown right again here.
     /// </summary>
     private void Box_Changed(object sender, RoutedEventArgs e)
     {

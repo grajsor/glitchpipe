@@ -8,10 +8,7 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The window's normal bounds and maximized state, in <c>window.json</c> (state,
-/// not a setting). The test seam is <c>SSH_WINDOW</c>.
-/// </summary>
+/// <summary>Normal bounds and maximized state in <c>window.json</c> (state, not a setting). Test seam: <c>SSH_WINDOW</c>.</summary>
 public sealed record WindowPlacement(
     double Left,
     double Top,
@@ -33,7 +30,7 @@ public sealed record WindowPlacement(
     public const double MinWidth = 900;
     public const double MinHeight = 520;
 
-    /// <summary>What another version wrote and this one does not know: it goes back into the file.</summary>
+    /// <summary>Another version's unknown fields, written back.</summary>
     [JsonInclude, JsonExtensionData]
     internal Dictionary<string, JsonElement>? Others { get; init; }
 
@@ -69,8 +66,8 @@ public sealed record WindowPlacement(
     }
 
     /// <summary>
-    /// Writes the file with what <paramref name="change"/> makes of what is in it (null: there is none, or a damaged one),
-    /// as one step, whichever copy of the app does the same. One that cannot be read throws, and stays as it is: it holds more than this one change.
+    /// One step against all copies of the app; <paramref name="change"/> gets null for no or a damaged file. An
+    /// unreadable file throws and stays, as it holds more than this change.
     /// </summary>
     internal static void Change(Func<WindowPlacement?, WindowPlacement> change)
     {
@@ -88,21 +85,21 @@ public sealed record WindowPlacement(
         }
         catch (JsonException)
         {
-            text = JsonSerializer.Serialize(placement with { Others = null }); // half a character in one: it can be read, not written
+            text = JsonSerializer.Serialize(placement with { Others = null }); // half a character: readable, not writable
         }
 
         (path is null ? AppFile.Window : AppFile.Window.At(path)).Write(text);
     }
 
     /// <summary>
-    /// Whether the crash report was told of. The names are times: one before the report last told of is no news, also when that
-    /// one was deleted. What another copy of the app told of says nothing about this one's own reports.
+    /// Report names are times, so one older than the last told is no news, even if that was deleted. Another copy's
+    /// telling does not count for this one's reports.
     /// </summary>
     internal bool CrashTold(string report) => string.CompareOrdinal(
         report,
         CrashesNoticed is not null && CrashReport.NamesExe(report) ? CrashesNoticed.GetValueOrDefault(SingleInstance.ThisExe) : CrashNoticed) <= 0;
 
-    /// <summary>With the crash report told of by this copy; one that was, or an empty name, changes nothing.</summary>
+    /// <summary>No change for an empty or told report.</summary>
     internal WindowPlacement WithCrashTold(string report) => report.Length == 0 || CrashTold(report) ? this : this with
     {
         CrashNoticed = string.CompareOrdinal(CrashNoticed, report) > 0 ? CrashNoticed : report,
@@ -110,8 +107,8 @@ public sealed record WindowPlacement(
     };
 
     /// <summary>
-    /// Left and Top are in the units of the system's scaling, as Windows places its monitors in one; Width and Height in
-    /// those of the monitor the window is on (PLAN.md 5). With one scaling everywhere that is WPF's own Left to Height.
+    /// Left and Top are in system-scaling units, Width and Height in the monitor's (PLAN.md 5). With one scaling these
+    /// are WPF's own.
     /// </summary>
     public static WindowPlacement FromWindow(Window window)
     {
@@ -138,7 +135,7 @@ public sealed record WindowPlacement(
     /// <summary>The default size, <paramref name="steps"/> times 32 DIP down and right.</summary>
     internal WindowPlacement Beside(int steps) => new(Left + (32 * steps), Top + (32 * steps), DefaultWidth, DefaultHeight, false);
 
-    /// <summary>The same place, less than one unit apart: minimised and shown, a window's numbers are rounded in other ways.</summary>
+    /// <summary>Within one unit, as minimise and restore round differently.</summary>
     internal bool IsAt(WindowPlacement other) =>
         Maximized == other.Maximized &&
         Math.Abs(Left - other.Left) < 1 && Math.Abs(Top - other.Top) < 1 &&
@@ -153,18 +150,18 @@ public sealed record WindowPlacement(
         return Clamp(placement, VirtualScreen(), SystemParameters.WorkArea, areas, scales);
     }
 
-    /// <summary>Whether at least half of it is still on the monitors there are.</summary>
+    /// <summary>True when at least half is on a monitor.</summary>
     internal static bool IsOnScreens(WindowPlacement placement)
     {
         (List<Rect> areas, List<double> scales) = Monitors();
         return areas.Zip(scales, placement.ShareOn).Sum() >= 0.5;
     }
 
-    /// <summary>Puts a window, shown or not yet, on its place, maximised there if it was.</summary>
+    /// <summary>Also for a window not yet shown; maximised there if it was.</summary>
     internal static void Put(Window window, WindowPlacement placement)
     {
         window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.WindowState = WindowState.Normal; // a stale window.json may have started it maximised (M-4)
+        window.WindowState = WindowState.Normal; // a stale window.json may have maximised it
         if (Monitors().Scales.TrueForAll(scale => scale == 1))
         {
             window.Left = placement.Left;
@@ -199,10 +196,7 @@ public sealed record WindowPlacement(
         }
     }
 
-    /// <summary>
-    /// With monitors of different scaling Left and Top mean another place on each. A window that comes from one with another
-    /// scaling is first brought to its monitor, as small as it can be, and WPF scales it to that; then it gets its place and size.
-    /// </summary>
+    /// <summary>Across scalings, first move the window at no size to the target monitor so WPF rescales it, then place it.</summary>
     private static void PutOnPixels(Window window, WindowPlacement placement)
     {
         IntPtr hwnd = new WindowInteropHelper(window).Handle;
@@ -226,7 +220,7 @@ public sealed record WindowPlacement(
             SwpNoZOrder | SwpNoActivate);
     }
 
-    /// <summary>What a window on this place has room for: its own size, or the monitor's work area when it is maximised.</summary>
+    /// <summary>Its size, or the work area when maximised.</summary>
     internal Size ContentSize()
     {
         (List<Rect> areas, List<double> scales) = Monitors();
@@ -239,9 +233,7 @@ public sealed record WindowPlacement(
         return new Size(work.Width / scale, work.Height / scale);
     }
 
-    /// <summary>
-    /// Gives a minimised window the place it comes back on, maximised there if it was, and leaves it minimised.
-    /// </summary>
+    /// <summary>Sets where it restores to, keeping it minimised.</summary>
     internal static void PutMinimized(Window window, WindowPlacement placement)
     {
         IntPtr hwnd = new WindowInteropHelper(window).Handle;
@@ -273,7 +265,7 @@ public sealed record WindowPlacement(
         (List<Rect> areas, List<double> scales) = Monitors();
         if (areas.Count > 0 && Math.Abs(own - (placement.MostlyOn(areas, scales).Scale * SystemScale)) > 0.001)
         {
-            window.StateChanged += OnBack; // it comes back on a monitor with another scaling, where its size is another one
+            window.StateChanged += OnBack; // its size differs on that monitor
         }
 
         void OnBack(object? sender, EventArgs e)
@@ -292,10 +284,10 @@ public sealed record WindowPlacement(
         return GetWindowPlacement(new WindowInteropHelper(window).Handle, ref native) && (native.Flags & RestoreToMaximized) != 0;
     }
 
-    /// <summary>The rectangle in the system's units, on a monitor whose scaling against the system's is <paramref name="scale"/>.</summary>
+    /// <summary>In system units; <paramref name="scale"/> is the monitor's relative scaling.</summary>
     private Rect At(double scale) => new(Left, Top, Width * scale, Height * scale);
 
-    /// <summary>How much of it, 0 to 1, is on a monitor: not the area, as it is bigger on one with a bigger scaling.</summary>
+    /// <summary>0 to 1. A share, not an area, as the window is bigger on a monitor with bigger scaling.</summary>
     private double ShareOn(Rect area, double scale) => Shared(At(scale), area) / (Width * Height * scale * scale);
 
     /// <summary>The monitor that most of it is on, or the first one.</summary>
@@ -320,11 +312,10 @@ public sealed record WindowPlacement(
     private static double Shared(Rect one, Rect other) => Rect.Intersect(one, other) is { IsEmpty: false } shared ? shared.Width * shared.Height : 0;
 
     /// <summary>
-    /// Raises a tiny size to the minimum; a mostly visible rectangle is shrunk to
-    /// the work area of the monitor it is mostly on (<paramref name="workAreas"/>,
-    /// else <paramref name="workArea"/>) and kept inside it; else the default,
-    /// centred and fitted to the primary <paramref name="workArea"/>, maximised if it was (PLAN.md).
-    /// <paramref name="scales"/> is each monitor's scaling against the system's (1 without it).
+    /// Raises tiny sizes to the minimum. If mostly visible, shrinks into its monitor's work area
+    /// (<paramref name="workAreas"/>, else <paramref name="workArea"/>); else the default, centred on the primary
+    /// <paramref name="workArea"/>, keeping maximised (PLAN.md). <paramref name="scales"/> are relative to the system's
+    /// (default 1).
     /// </summary>
     public static WindowPlacement Clamp(WindowPlacement placement, Rect virtualScreen, Rect workArea, IReadOnlyList<Rect>? workAreas = null, IReadOnlyList<double>? scales = null)
     {
@@ -363,8 +354,8 @@ public sealed record WindowPlacement(
         room > 0 ? Math.Max(minimum, Math.Min(size, room)) : size;
 
     /// <summary>
-    /// Every monitor's work area in DIPs at the system DPI, the unit of
-    /// <see cref="SystemParameters.WorkArea"/>, and its own scaling against the system's; empty when Windows does not say.
+    /// Work areas in system-DPI DIPs, as <see cref="SystemParameters.WorkArea"/>, with relative scalings; empty when
+    /// Windows does not say.
     /// </summary>
     private static (List<Rect> Areas, List<double> Scales) Monitors()
     {

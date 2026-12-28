@@ -6,20 +6,16 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-// The tab and its saved session: filling the form from one, saving the form as one, a rename, and the recent list.
 public partial class SessionView
 {
-    /// <summary>
-    /// The tab is connected to another host or port than its session's (Connect with
-    /// unsaved edits): it is titled as a typed target (PLAN.md 3.1).
-    /// </summary>
+    /// <summary>Unsaved edits connected the tab to another host or port, so it is titled like a typed target (PLAN.md 3.1).</summary>
     private bool IsOneOff =>
         _linkedSession is { Name.Length: > 0 } linked && _titleHost.Length > 0 && !IsAt(linked, _titleHost, _titlePort);
 
     private static bool IsAt(SavedSession session, string host, int port) =>
         session.Port == port && string.Equals(session.Host.Trim(), host.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>One place that links a tab to a saved session, and tells its pill the colour it has on screen.</summary>
+    /// <summary>The one place that links a tab to a saved session. It also gives the pill its colour.</summary>
     private void SetLinkedSession(SavedSession? session, string? colourOnScreen = null)
     {
         _linkedSession = session;
@@ -28,15 +24,14 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// What Duplicate tab copies: the form, keeping the saved session's name
-    /// (so its saved password applies) while the target is unchanged. Null
-    /// when the form has no valid connection.
+    /// The copy keeps the session's name, and so its saved password, while the target is unchanged. Null when the form
+    /// cannot connect.
     /// </summary>
     public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
     {
         if (!TryReadForm("tab", out SavedSession session, out _))
         {
-            // As in ShowForm: a user with an @ cannot be saved, but it connects.
+            // A user with an @ cannot be saved, but it connects.
             if (FormIsRdp || !TryFormTarget(out _, out _))
             {
                 return (null, null);
@@ -47,13 +42,13 @@ public partial class SessionView
 
         if (session.Protocol == SessionProtocol.Rdp)
         {
-            // A copy asks for the rdp password again; the saved one is per session.
+            // The saved password belongs to the session, so the copy asks for the RDP password again.
             return (session with { Name = string.Empty }, null);
         }
 
         if (_tabForwards is { } tabForwards)
         {
-            // The copy starts with the tab's live set, not the saved session's.
+            // The copy starts with the tab's live forwards, not the saved ones.
             session = session with { Forwards = string.Join('\n', tabForwards.Select(forward => forward.ToLine())) };
         }
 
@@ -61,7 +56,7 @@ public partial class SessionView
             string.Equals(linked.Target, session.Target, StringComparison.OrdinalIgnoreCase);
         session = session with { Name = same ? _linkedSession!.Name : string.Empty };
 
-        // What was edited in this form and not saved is an edit in the copy's too.
+        // Unsaved edits in this form are unsaved edits in the copy too.
         SavedSession filled = session.Forwards == FormForwardsText ? _formFilled : _formFilled with { Forwards = session.Forwards };
         _forwardsGroup ??= new ForwardsGroup { Owner = this };
         s_copied.Add(session, new CopiedTab(filled, _formLogin, _forwardsGroup));
@@ -71,17 +66,16 @@ public partial class SessionView
     private const string SessionsUnread = "saved sessions could not be read · ";
 
     /// <summary>
-    /// Reads the sessions for the form's folder list, the jump hosts and the
-    /// name checks; a file that cannot be read leaves Save off (PLAN.md 4.1),
-    /// and the drawer shows its sentence.
+    /// Reads the sessions for the folder list, jump hosts and name checks. A file that cannot be read turns Save off,
+    /// and the drawer says why (PLAN.md 4.1).
     /// </summary>
     private void LoadSavedSessions()
     {
         SavedSessionLoadResult result = _savedStore.LoadIfChanged();
         if (!ReferenceEquals(result, _shownSaved))
         {
-            // The cache hands back the same result while the file is unchanged:
-            // then the list already shows it (2,000 sessions cost about 40 ms to refill).
+            // The cache returns the same result while the file is unchanged, so the list is not refilled. Refilling
+            // 2,000 sessions takes about 40 ms.
             _shownSaved = result;
             _savedSessions.Clear();
             foreach (SavedSession session in result.Sessions
@@ -160,7 +154,7 @@ public partial class SessionView
         _terminalType = session.Terminal;
         if (session.Font.Length > 0 && !FontCombo.Items.Contains(session.Font))
         {
-            FontCombo.Items.Add(session.Font); // not installed here: kept, the terminal falls back
+            FontCombo.Items.Add(session.Font); // not installed here: kept, and the terminal falls back
         }
 
         FontCombo.SelectedItem = session.Font.Length > 0 ? session.Font : DefaultFontItem;
@@ -194,23 +188,23 @@ public partial class SessionView
         OwnWindowCheck.IsChecked = session.OwnWindow;
         _passwordStateOf = session;
         UpdatePasswordState(session);
-        ProxyPasswordRow.Look(); // also when the proxy is the same: Save may have kept a password for it
+        ProxyPasswordRow.Look(); // even if unchanged, as Save may have kept a password for it
         GatewayPasswordRow.Look();
         UpdateHostKeyState();
         ApplyAuthVisibility();
         ApplyProtocolVisibility();
         _openingSaved = false;
-        _formFilled = FormAsItStands(session.Name); // read back, so that it is written as Save reads the form
+        _formFilled = FormAsItStands(session.Name); // read back, so it matches how Save reads the form
         _formLogin = _formFilled;
         if (s_copied.TryGetValue(session, out CopiedTab? from))
         {
             (_formFilled, _formLogin) = (from.Filled, from.Login);
         }
 
-        RecordChanged?.Invoke(); // last: whether the tab is its session's is read from the fields
+        RecordChanged?.Invoke(); // last, as it reads the fields
     }
 
-    /// <summary>An empty form, on <c>key</c> when there is a default key file, else on <c>password</c> (PLAN.md 2.3).</summary>
+    /// <summary>Picks <c>key</c> if there is a default key file, else <c>password</c> (PLAN.md 2.3).</summary>
     private void ClearForm()
     {
         ApplySavedSession(new SavedSession { Auth = Session.DefaultKeyFiles().Count > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password });
@@ -222,7 +216,7 @@ public partial class SessionView
         ShowMessage(string.Empty, "Dim");
     }
 
-    /// <summary>The drawer's Edit: fills the form from a saved session, without connecting.</summary>
+    /// <summary>The drawer's Edit fills the form and does not connect.</summary>
     public void EditSavedSession(SavedSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -231,7 +225,7 @@ public partial class SessionView
         LoadSavedSessions();
         ApplySavedSession(_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase))
             ?? session);
-        ShowMessage(string.Empty, "Dim"); // the form before this one may have left its own
+        ShowMessage(string.Empty, "Dim"); // an earlier message must not stay
         ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -240,7 +234,7 @@ public partial class SessionView
         });
     }
 
-    /// <summary>The drawer's New Session: an empty form, in that folder, host field first.</summary>
+    /// <summary>The drawer's New Session: an empty form in that folder, starting at the host field.</summary>
     public void StartNewSession(string folder)
     {
         _editsSaved = false;
@@ -253,10 +247,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A saved session was renamed from <paramref name="from"/> to
-    /// <paramref name="to"/>: this tab's jump host, and, when it is linked to the
-    /// session, its name, form, title and record follow (PLAN.md 3.1). The tab's
-    /// other fields stay: they are its connection.
+    /// Every tab's jump host follows the rename. A tab linked to the session also updates its name, form, title and
+    /// record (PLAN.md 3.1). The other fields stay, as they are its connection.
     /// </summary>
     internal void SessionRenamed(string from, SavedSession to)
     {
@@ -267,7 +259,7 @@ public partial class SessionView
             return;
         }
 
-        // Every tab, linked or not: a jump host by the old name is the new name now.
+        // This applies to every tab: a jump host with the old name now has the new one.
         bool jumps = string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase);
         if (jumps)
         {
@@ -358,14 +350,13 @@ public partial class SessionView
 
         if (IsConnected)
         {
-            // The save is done; replacing a live connection is asked first.
+            // The save is done, and replacing a live connection is asked first.
             AskReconnect();
             return;
         }
 
-        // Save & Connect connects as Open does: the form closes at once, and
-        // the tab carries progress, questions and failure (_connectFromForm is
-        // also what decides where a question is asked).
+        // This connects as Open does: the form closes at once, and the tab shows progress and failure. _connectFromForm
+        // also decides where questions are asked.
         _connectFromForm = false;
         HideForm();
         if (IsPending)
@@ -378,7 +369,7 @@ public partial class SessionView
         _ = await ConnectAsync();
     }
 
-    /// <summary>A connect from the form takes a tab whose box is ticked to its own window (PLAN.md 7.2).</summary>
+    /// <summary>Moves the tab to its own window after a connect from the form, if the box is ticked (PLAN.md 7.2).</summary>
     private void GoToOwnWindow()
     {
         if (WantsOwnWindow && Window.GetWindow(this) is MainWindow window)
@@ -388,10 +379,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Writes what was changed in the form into the tab's session (renamed if the
-    /// name changed) or, after New, the form as a new one, then the password
-    /// (PLAN.md 3.1). The form then shows what was written. With
-    /// <paramref name="keepPassword"/> the typed password stays for a connect.
+    /// Saves into the tab's session, or as a new one after New (PLAN.md 3.1). <paramref name="keepPassword"/> keeps the
+    /// typed password for a connect.
     /// </summary>
     private bool SaveForm(bool keepPassword)
     {
@@ -421,9 +410,8 @@ public partial class SessionView
             return false;
         }
 
-        LoadSavedSessions(); // the page or another tab may have changed the file
-        // The file's own order is the drawer's order; _savedSessions is sorted
-        // for the form's lists (PLAN.md 4.2).
+        LoadSavedSessions(); // another tab may have changed the file
+        // The file's order is the drawer's order. _savedSessions is sorted for the form's lists (PLAN.md 4.2).
         IReadOnlyList<SavedSession> before = _savedStore.LoadIfChanged().Sessions;
         var sessions = before.ToList();
         int index = originalName is null
@@ -437,8 +425,8 @@ public partial class SessionView
             session = SessionMerge.Merge(sessions[index], _formFilled, form);
             if (savesPassword)
             {
-                // A password typed to be saved is for the login the form shows,
-                // whoever put it there and wherever the session went meanwhile.
+                // A password being saved is for the login the form shows, even if the session has changed in the
+                // meantime.
                 session = session with
                 {
                     Host = form.Host,
@@ -447,7 +435,7 @@ public partial class SessionView
                     AskUser = form.AskUser,
                     Auth = form.Auth,
                     KeyPath = form.KeyPath,
-                    Jump = form.Protocol == SessionProtocol.Rdp ? form.Jump : session.Jump, // part of its password's name, as the gateway is
+                    Jump = form.Protocol == SessionProtocol.Rdp ? form.Jump : session.Jump, // part of the password's name, like the gateway
                     Rdp = session.Rdp with { Gateway = form.Rdp.Gateway, GatewayUser = form.Rdp.GatewayUser },
                 };
             }
@@ -455,7 +443,7 @@ public partial class SessionView
 
         if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out error))
         {
-            if (FormCanConnect()) // if not, it has named the field and gone to it
+            if (FormCanConnect()) // if it failed, it already showed the field
             {
                 ShowMessage(error, "Bad");
             }
@@ -466,7 +454,7 @@ public partial class SessionView
         if (savesPassword &&
             (session.Protocol == SessionProtocol.Rdp ? session.User.Trim().Length == 0 : session.EffectiveUser.Length == 0))
         {
-            // Saved passwords are kept per user@host; asking leaves no user.
+            // Passwords are saved per user@host, and a user who is asked for is empty.
             ShowMessage("a saved password needs a user", "Bad");
             UserField.Focus();
             return false;
@@ -503,9 +491,8 @@ public partial class SessionView
             sessions.Add(session);
         }
 
-        // A renamed jump host is renamed where it is used, in the same write
-        // (V25): import already does that, and nothing else would say so until
-        // the session through it failed to connect.
+        // A renamed jump host is renamed where it is used, in the same write, as import does. Else connects through it
+        // would fail later.
         if (originalName is { } previous && !string.Equals(previous, session.Name, StringComparison.OrdinalIgnoreCase))
         {
             for (int at = 0; at < sessions.Count; at++)
@@ -532,8 +519,7 @@ public partial class SessionView
         {
             SessionWindows.Renamed(previousName, session.Name);
 
-            // The open tabs follow the new name: their jump hosts, forms, pills
-            // and records; a Duplicate has the link too, so it follows.
+            // Open tabs follow the new name, a Duplicate too, as it has the link.
             foreach (MainWindow window in AppWindows.All)
             {
                 HashSet<SessionView> views = [];
@@ -545,8 +531,8 @@ public partial class SessionView
                     }
                     else if (tab is FileView file)
                     {
-                        // A file tab can outlive its terminal tab: the terminal is
-                        // then no longer in Tabs, so follow it through the file tab.
+                        // A file tab can stay open after its terminal tab has left Tabs, so the terminal is found
+                        // through it.
                         views.Add(file.Terminal);
                     }
                 }
@@ -590,14 +576,14 @@ public partial class SessionView
             }
             else
             {
-                // As the message says (review F044).
                 _font = session.Font;
                 _fontSize = session.FontSize;
                 ApplyTerminalFont();
                 bool newCommand = _session is { } live && live.FilesCommand != session.FilesCommand;
                 if (newCommand)
                 {
-                    // Files (SFTP) opens a channel of its own: no reason to end the shell for it. An open file tab keeps the old one's.
+                    // Files (SFTP) uses its own channel, so the shell need not end. An open file tab keeps the old
+                    // command.
                     _session!.FilesCommand = session.FilesCommand;
                 }
 
@@ -607,7 +593,7 @@ public partial class SessionView
 
         if (layoutsError is not null)
         {
-            // The session is saved all the same; only its layouts keep the old name.
+            // The session is saved, and only its layouts keep the old name.
             message += message.Contains(", but ", StringComparison.Ordinal)
                 ? $" · the layouts keep the old name · {layoutsError}"
                 : $", but the layouts keep the old name · {layoutsError}";
@@ -637,7 +623,7 @@ public partial class SessionView
         {
             // Cancel after Save keeps what was saved.
             _formSnapshot = (_formFilled, (_formFilled, _formLogin), _linkedSession, session.Protocol == SessionProtocol.Rdp ? session : null);
-            RecordChanged?.Invoke(); // the one that filling the form raised came before this
+            RecordChanged?.Invoke(); // the event raised while filling the form came too early
         }
 
         TabForwardsChanged?.Invoke();
@@ -649,9 +635,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The form after Save: the session as it was written, with the tab's own
-    /// forwards and the user typed in its terminal. For Save &amp; Connect the typed
-    /// passwords stay, when they are for the login that <paramref name="form"/> showed.
+    /// Refills the form after Save, keeping the tab's forwards and the user typed in the terminal. With
+    /// <paramref name="keepPassword"/>, typed passwords stay if they are still for the login that
+    /// <paramref name="form"/> showed.
     /// </summary>
     private void ShowSaved(SavedSession session, SavedSession form, bool keepPassword)
     {
@@ -663,7 +649,7 @@ public partial class SessionView
         SyncFormForwards();
         if (session is { Protocol: SessionProtocol.Ssh, AskUser: true, User.Length: 0 } && form.User.Length > 0)
         {
-            // Not asked for again when this tab reconnects.
+            // The tab does not ask for the user again when it reconnects.
             UserField.Text = form.User;
             _formFilled = _formFilled with { User = form.User };
             if (!IsConnected)
@@ -683,7 +669,7 @@ public partial class SessionView
         {
             if ((_formFilled.Auth, _formFilled.KeyPath) != (form.Auth, form.KeyPath))
             {
-                // This connect logs in with what was typed, so with the method it was typed for.
+                // This connect uses the typed password, so it must use the method it was typed for.
                 AuthCombo.SelectedIndex = (int)form.Auth;
                 ChooseKey(KeyPathField, _keys, form.KeyPath);
                 _formFilled = _formFilled with { Auth = form.Auth, KeyPath = form.KeyPath };
@@ -741,8 +727,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The saved session's name for tabs.json; empty for a typed tab, a shared shell, or a tab
-    /// whose unsaved edits go to another host or port than the session's (PLAN.md 3.1).
+    /// The session name for tabs.json. It is empty for a typed tab, a shared shell, or unsaved edits to another host or
+    /// port (PLAN.md 3.1).
     /// </summary>
     public string RecordSessionName
     {
@@ -760,10 +746,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>
-    /// The saved session a tab is linked to, a shared shell too: the record
-    /// marks a Duplicate with it (PLAN.md 3.6).
-    /// </summary>
+    /// <summary>The linked session, also for a shared shell. The record marks a Duplicate with it (PLAN.md 3.6).</summary>
     internal string LinkedSessionName =>
         _linkedSession is { Name.Length: > 0 } linked ? linked.Name : string.Empty;
 
@@ -775,7 +758,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>Not on the window's thread, which would wait for the disk at every connect.</summary>
+    /// <summary>Saved off the UI thread, which would otherwise wait for the disk at every connect.</summary>
     private async void AddRecent(string target)
     {
         RecordSavedSessionConnected();
@@ -791,7 +774,7 @@ public partial class SessionView
         TargetField.Text = typed;
     }
 
-    /// <summary>A saved session connected: the taskbar's Recent list has it first (PLAN.md 7).</summary>
+    /// <summary>Puts the connected session first in the taskbar's Recent list (PLAN.md 7).</summary>
     private void RecordSavedSessionConnected()
     {
         if (_linkedSession is { Name.Length: > 0 } savedSession && !IsOneOff)

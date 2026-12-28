@@ -1,9 +1,8 @@
 namespace Ssh.App;
 
 /// <summary>
-/// Header pill data. The tab strip cannot bind the tab objects directly: an
-/// ItemsControl treats a UIElement item as its own container and ignores the
-/// item template.
+/// Data for a header pill. The strip cannot bind the tabs themselves: an ItemsControl makes a UIElement item its own
+/// container and ignores the item template.
 /// </summary>
 public sealed class TabInfo(IAppTab view)
 {

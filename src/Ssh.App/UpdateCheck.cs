@@ -26,7 +26,7 @@ public enum NotOfferedKind
     NoKey,
     NoRelease,
 
-    /// <summary>A newer signed release is out and was not downloaded: the user is asked first (PLAN.md Updates).</summary>
+    /// <summary>A newer signed release is out but not downloaded: the user is asked first (PLAN.md Updates).</summary>
     Available,
     Other,
 }
@@ -52,13 +52,13 @@ public sealed record UpdateOffer(
 /// <summary>The result of one update check (PLAN.md Updates).</summary>
 public abstract record UpdateResult
 {
-    /// <summary>A signed newer release is downloaded and verified at <see cref="ExePath"/> with <see cref="Signature"/>.</summary>
+    /// <summary>A newer signed release, downloaded to <see cref="ExePath"/> and verified against <see cref="Signature"/>.</summary>
     public sealed record Ready(string Tag, string ExePath, string? PageUrl, string Signature) : UpdateResult;
 
     /// <summary>Nothing is offered, and <see cref="Reason"/> says why.</summary>
     public sealed record NotOffered(string Reason, NotOfferedKind Kind = NotOfferedKind.Other, string? Tag = null) : UpdateResult;
 
-    /// <summary>The check itself failed (network, disk), or the download the user clicked for; <see cref="Message"/> says how.</summary>
+    /// <summary>The check failed (network, disk), or the download the user clicked for; <see cref="Message"/> says how.</summary>
     public sealed record Failed(string Message, bool Download = false) : UpdateResult;
 }
 
@@ -68,22 +68,21 @@ public static class UpdateCheck
     private const string ForgejoBase = "https://scm.safehex.se/api/v1/repos/bmr/shh";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
-    /// <summary>For a server on this PC: a proxy set in the environment would send even that to another machine.</summary>
+    /// <summary>For a server on this PC: a proxy set in the environment would send even those requests to another machine.</summary>
     private static readonly HttpClient Direct = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromMinutes(10) };
 
     private static HttpClient For(string url) => IsOnThisPc(url) ? Direct : Http;
 
-    /// <summary>A release exe is about 80 MB; a larger answer is refused as it streams.</summary>
+    /// <summary>A release exe is about 80 MB; a larger download than this is refused as it streams in.</summary>
     private const long MaxDownload = 512L * 1024 * 1024;
 
-    /// <summary>The release JSON and the .sig are a few KB; a larger answer is refused as it streams.</summary>
+    /// <summary>The release JSON and the .sig are a few KB; a larger answer than this is refused as it streams in.</summary>
     private const int MaxMetadata = 1024 * 1024;
 
     /// <summary>
-    /// Picks the release in <paramref name="latestJson"/> when it is a
-    /// <c>YYMMDD.N</c> tag newer than <paramref name="current"/> (date, then
-    /// number) with both <c>GlitchPipe-&lt;tag&gt;.exe</c> and its <c>.sig</c>, or
-    /// else both under the name before, <c>Ssh.App-&lt;tag&gt;.exe</c>.
+    /// Picks the release in <paramref name="latestJson"/> if its <c>YYMMDD.N</c> tag is newer than
+    /// <paramref name="current"/> (date, then number) and it has <c>GlitchPipe-&lt;tag&gt;.exe</c> with its
+    /// <c>.sig</c>, or else both under the earlier name, <c>Ssh.App-&lt;tag&gt;.exe</c>.
     /// </summary>
     public static UpdateOffer Choose(string latestJson, string current)
     {
@@ -181,13 +180,12 @@ public static class UpdateCheck
         };
     }
 
-    /// <summary>A check and its download end by then: a body read that stalls has no other limit (review F037).</summary>
+    /// <summary>Limits a check and its download together: a body read that stalls has no other limit.</summary>
     private static readonly TimeSpan OverallLimit = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// Checks the latest release, downloads a newer signed one into
-    /// <see cref="AppFile.UpdatesFolder"/> and verifies it (PLAN.md Updates). With
-    /// <paramref name="download"/> off it only says that there is one.
+    /// Checks the latest release, and downloads a newer signed one into <see cref="AppFile.UpdatesFolder"/> and
+    /// verifies it (PLAN.md Updates). With <paramref name="download"/> off it only says that there is one.
     /// </summary>
     public static async Task<UpdateResult> RunAsync(bool download = true, CancellationToken cancellationToken = default)
     {
@@ -233,7 +231,8 @@ public static class UpdateCheck
             {
                 if (offer.Kind == NotOfferedKind.UpToDate && offer.Latest is { } latestTag)
                 {
-                    // The latest release's download stays: another build sharing updates\ may be about to install it.
+                    // Keep the latest release's download: another build that shares updates\ may be about to install
+                    // it.
                     PruneUpdates(updatesDir, Path.Combine(updatesDir, $"Ssh.App-{latestTag}.exe"));
                 }
 
@@ -256,7 +255,8 @@ public static class UpdateCheck
             }
 
             Directory.CreateDirectory(updatesDir);
-            // One name here, whatever the release calls it: copies of every version share this folder (PLAN.md Updates).
+            // The file has this one name whatever the release calls it, as copies of every version share this folder
+            // (PLAN.md Updates).
             string target = Path.Combine(updatesDir, $"Ssh.App-{tag}.exe");
             string part = target + ".part";
             if (File.Exists(target))
@@ -336,10 +336,9 @@ public static class UpdateCheck
     }
 
     /// <summary>
-    /// Deletes the <c>Ssh.App-*.exe</c> and <c>Ssh.App-*.exe.part</c> files in
-    /// <paramref name="folder"/> except <paramref name="keep"/>'s and its <c>.part</c>
-    /// (another build may be between closing that part and verifying it); never throws
-    /// (a missing folder or a file in use is left for the next check).
+    /// Deletes the <c>Ssh.App-*.exe</c> and <c>.exe.part</c> files in <paramref name="folder"/>, except
+    /// <paramref name="keep"/> and its <c>.part</c>, which another build may have closed and not yet verified. Never
+    /// throws: a missing folder or a file in use is left for the next check.
     /// </summary>
     internal static void PruneUpdates(string folder, string? keep)
     {
@@ -363,7 +362,7 @@ public static class UpdateCheck
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // In use (another build installing it): the next check deletes it.
+                    // In use (another build is installing it): the next check deletes it.
                 }
             }
         }
@@ -374,28 +373,33 @@ public static class UpdateCheck
     }
 
     /// <summary>
-    /// The signature covers the exe, not the release's tag: an old signed
-    /// release served under a new tag says its own version inside the signed
-    /// bytes (review F017). A test key (<c>SSH_UPDATE_KEY</c>) signs dev builds,
-    /// which carry no release version; whoever sets it picks the key anyway.
+    /// The signature covers the exe, not the tag, so the version inside the signed bytes must match: an old release
+    /// could be served under a new tag. Dev builds signed by a test key (<c>SSH_UPDATE_KEY</c>) have no version and
+    /// pass; whoever sets it picks the key anyway.
     /// </summary>
     internal static bool IsTag(string path, string tag) =>
         KeySwitch() is not null ||
         string.Equals(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion, tag, StringComparison.Ordinal);
 
-    /// <summary>The keys a release may be signed with: the tests' own (<see cref="KeySwitch"/>), else the built-in ones.</summary>
+    /// <summary>
+    /// The keys a release may be signed with: the test's own key (<see cref="KeySwitch"/>) if set, else the built-in
+    /// ones.
+    /// </summary>
     internal static IReadOnlyList<string> PublicKeys() =>
         KeySwitch() is { } key ? [key] : UpdateKey.PublicKeys;
 
-    /// <summary><c>SSH_UPDATE_URL</c>, when it is a server on this PC or the built-in one; any other address does not count (PLAN.md Updates).</summary>
+    /// <summary>
+    /// <c>SSH_UPDATE_URL</c>, only when it is a server on this PC or the built-in one; any other address is ignored
+    /// (PLAN.md Updates).
+    /// </summary>
     internal static string? ServerSwitch() =>
         Switch("SSH_UPDATE_URL") is { } url && (IsOnThisPc(url) || string.Equals(url.TrimEnd('/'), ForgejoBase, StringComparison.Ordinal))
             ? url
             : null;
 
     /// <summary>
-    /// <c>SSH_UPDATE_VERSION</c>, the version taken as the running one; only with a
-    /// server on this PC, or in a development build with the built-in one.
+    /// <c>SSH_UPDATE_VERSION</c>, the version to take as the running one. It counts only with a server on this PC, or
+    /// in a development build with the built-in server.
     /// </summary>
     internal static string? VersionSwitch() =>
         ServerSwitch() is { } url && (IsOnThisPc(url) || ReleaseTag().Length == 0) ? Switch("SSH_UPDATE_VERSION") : null;
@@ -418,7 +422,7 @@ public static class UpdateCheck
         return await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The running release's tag (without the header's <c>v</c>), or empty for a dev build.</summary>
+    /// <summary>The running release's tag, without the <c>v</c> the header shows; empty for a dev build.</summary>
     private static string ReleaseTag()
     {
         string label = AppVersion.Current();

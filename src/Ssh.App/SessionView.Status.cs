@@ -8,7 +8,6 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-// The status and message lines: the connected line, the latency, the agent's questions, passing words, the busy line, and full screen without them.
 public partial class SessionView
 {
     private readonly object _agentStatusGate = new();
@@ -18,13 +17,13 @@ public partial class SessionView
     private (Session Session, string Word)? _unseenRefusal;
     private int _latencyTicks;
 
-    /// <summary>Full screen has no status line: the strip carries it instead.</summary>
+    /// <summary>What full screen changes in the RDP card and the status line's row, to put it back afterwards.</summary>
     private Thickness _rdpCardPadding;
     private Thickness _rdpCardBorder;
     private Thickness _rdpCardMargin;
     private GridLength _statusRowHeight;
 
-    /// <param name="keepPassingWord">A passing word stays for its time; the new line stands under it.</param>
+    /// <param name="keepPassingWord">A passing word stays for its time, and the new line waits under it.</param>
     private void UpdateConnectedStatus(bool keepPassingWord = false)
     {
         if (_local is { } local)
@@ -82,7 +81,7 @@ public partial class SessionView
         string shared = !session.IsShared ? string.Empty
             : _sharedWith.Length > 0 ? $" · shared with {_sharedWith}"
             : $" · shared with {session.SharedCount - 1} more";
-        // The connecting line's own form, without its user prefix: one formatter.
+        // The same host format as the "connecting to" line, without the user.
         string hostDisplay = SavedSession.TargetOf(string.Empty, session.Host, session.Port)[1..];
         string visible = $"connected{(session.HasShell ? string.Empty : " · no shell")} · {hostDisplay}{shared}{warnings}{details}";
         string terminal = session.HasShell ? $" · {session.TerminalType} · {_columns}×{_rows}" : string.Empty;
@@ -106,16 +105,13 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Asks before a forwarded signature (PLAN.md 3.10): the question is posted
-    /// in this tab's card from the agent channel's thread, which waits for the
-    /// answer; 60 s without one is a deny, and so is the end of the program that
-    /// asked. "Allow for This Connection" stops the asking until the connection ends. A server whose
-    /// key is held (2.1) is asked about with the setting off too.
+    /// Asks before a forwarded signature (PLAN.md 3.10), while the agent channel's thread waits. No answer in 60 s is a
+    /// deny, and so is the end of the asking program. "Allow for This Connection" stops the asking until the connection
+    /// ends. A held key (2.1) is asked about even with the setting off.
     /// </summary>
     private bool AskAgentSign(Session session, SignQuestion question)
     {
-        // The setting is read at each signature, so turning it on (or off)
-        // applies to a connection that is already up.
+        // The setting is read each time, so a change applies to live connections.
         bool held = NewHostKeys.Holds(session.HostKeyId);
         if ((!AppSettings.Current.AskBeforeAgentSigns && !held) || session.AgentSigningAllowed)
         {
@@ -143,7 +139,7 @@ public partial class SessionView
                     if (AppSettings.Current.AgentForwarding)
                     {
                         NewHostKeys.Trust(session.HostKeyId);
-                        session.AllowAgentSigning(); // switched off meanwhile, it counts as Deny and leaves nothing behind
+                        session.AllowAgentSigning(); // if forwarding was switched off, this counts as Deny and keeps nothing
                     }
 
                     answer.TrySetResult(true);
@@ -159,7 +155,7 @@ public partial class SessionView
                 return;
             }
 
-            // The program or the tab is gone: deny.
+            // The program or the tab is gone, so it is denied.
             answer.TrySetResult(false);
         });
 
@@ -175,13 +171,13 @@ public partial class SessionView
             return false;
         }
 
-        // Forwarding can have been switched off while the question stood: then an Allow is none.
+        // An Allow does not count if forwarding was switched off while the question was open.
         return answer.Task.Result && AppSettings.Current.AgentForwarding;
     }
 
     /// <summary>
-    /// The tab closes: the question it shows for the agent is refused, and the next program's goes to another tab on the
-    /// connection. Before that answer, or the next would still be asked here, where nobody sees it.
+    /// The closing tab denies its agent question, and later ones go to another tab on the connection. The hook is
+    /// removed first, or the next question would be asked here, unseen.
     /// </summary>
     internal void LeaveAgentQuestions()
     {
@@ -194,21 +190,16 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A bracketed notice in the terminal: its reason may come from the server
-    /// (a disconnect description, before any host key is checked), so every
-    /// control character inside a line is shown as text, never acted on (review F010).
+    /// Shows a notice in the terminal. Its reason may come from the server before the host key is checked, so control
+    /// characters are shown as text and never obeyed.
     /// </summary>
     private void ShowNotice(string text) =>
         _bridge.Show(string.Join("\r\n", text.Split("\r\n").Select(FileWords.Visible)));
 
-    /// <summary>The terminal's input buffer filled: some input did not reach the server (PLAN.md 3.7).</summary>
+    /// <summary>The terminal's input buffer filled, so some input was not sent (PLAN.md 3.7).</summary>
     private void OnBacklogFull() => _bridge.Show("\r\n[input backlog full · some input was not sent]\r\n");
 
-    /// <summary>
-    /// At most four status rebuilds a second while the server asks for
-    /// signatures; a pending rebuild reads the newest count, so the last value
-    /// is what is shown (PLAN.md 3.10).
-    /// </summary>
+    /// <summary>Rebuilds the status at most four times a second, and always shows the newest count (PLAN.md 3.10).</summary>
     private void OnAgentSignatureUsed()
     {
         lock (_agentStatusGate)
@@ -231,7 +222,7 @@ public partial class SessionView
 
                     if (!IsClosed)
                     {
-                        // Programs busy with the agent raise the count all the time: a word that one was refused outlasts it.
+                        // Signatures can come all the time, so a passing word, such as a refusal, is kept.
                         Dispatcher.BeginInvoke(() => UpdateConnectedStatus(keepPassingWord: true), DispatcherPriority.Background);
                     }
                 },
@@ -239,7 +230,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>Too many agent or X11 connections at once: said in passing, in a hidden tab once it is shown (PLAN.md 3.10).</summary>
+    /// <summary>Says that there are too many agent or X11 connections. A hidden tab says it once it is shown (PLAN.md 3.10).</summary>
     private void OnChannelRefused(string word) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
     {
         if (IsClosed || _session is not { } session)
@@ -271,10 +262,8 @@ public partial class SessionView
             return;
         }
 
-        // Settings forbids forwarding: both boxes hidden, the note says why.
-        // Allowed: every key sits under forward agent, greyed while it is off
-        // and keeping its value; a save stores it only with forward agent on
-        // (DESIGNGUIDE 11).
+        // If Settings forbid forwarding, both boxes are hidden and the note says why. Else "every key" is greyed while
+        // "forward agent" is off. It keeps its value, but is saved only with forward agent on (DESIGNGUIDE 11).
         bool global = AppSettings.Current.AgentForwarding;
         bool on = ForwardAgentCheck.IsChecked == true;
         ForwardAgentCheck.Visibility = global ? Visibility.Visible : Visibility.Collapsed;
@@ -286,13 +275,12 @@ public partial class SessionView
     private const int LatencyEverySeconds = 5;
     private const int PingTimeoutMilliseconds = 4000;
 
-    /// <summary>From here on a late answer is no figure any more: the line and the tab's mark say that none comes.</summary>
+    /// <summary>After this long a late answer is no longer a figure: the line and the tab's mark say none comes.</summary>
     private static readonly TimeSpan SilentFrom = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Measures the connected tab's latency every 5 s and shows it every second,
-    /// so an answer that is late is seen growing. A tab behind goes on, so its
-    /// figure is right when it comes to the front.
+    /// Measures the latency every 5 s and shows it every second, so a late answer is seen growing. Background tabs are
+    /// measured too.
     /// </summary>
     private void StartLatencyTimer()
     {
@@ -335,7 +323,7 @@ public partial class SessionView
         ShowLatency();
     }
 
-    /// <summary>Shows the figure, or hides it when there is none.</summary>
+    /// <summary>An empty text hides the figure.</summary>
     private void SetLatency(string text, string help, Brush? brush = null)
     {
         StatusLatency.Text = text;
@@ -347,7 +335,7 @@ public partial class SessionView
 
     private void ShowLatency()
     {
-        ServerSilent = _session is { } own && own.NoAnswerFor >= SilentFrom; // a remote desktop's tab has no mark
+        ServerSilent = _session is { } own && own.NoAnswerFor >= SilentFrom; // an RDP tab has no mark
         if ((_session ?? _rdpTunnel?.Session) is { RoundTrip: { } roundTrip, LowestRoundTrip: { } lowest } session)
         {
             if (session.NoAnswerFor is var silent && silent >= SilentFrom)
@@ -384,17 +372,20 @@ public partial class SessionView
     private static string LatencyFigure(TimeSpan span) =>
         span < TimeSpan.FromMilliseconds(1) ? "<1 ms" : $"{span.TotalMilliseconds:0} ms";
 
-    /// <summary>What a copy, a paste, a link or Full Screen just now could not do, that the server set the clipboard or the screen was reset, or where the keyboard went: for a few seconds, then the line says again what it said (PLAN.md 6).</summary>
+    /// <summary>
+    /// Shows for a few seconds that a copy, paste, link or Full Screen failed, that the server set the clipboard or
+    /// reset the screen, or where the keyboard went (PLAN.md 6).
+    /// </summary>
     internal void SayInPassing(string text, Brush? brush = null)
     {
         var under = _underPassingWord ?? (StatusText.Text, StatusText.Foreground, AutomationProperties.GetHelpText(StatusText));
         SetStatus(text, brush ?? WarnBrush);
-        FindNote.Text = text; // the find bar stands where the line is
+        FindNote.Text = text; // the find bar is in the line's place
         _underPassingWord = under;
         _passingTimer.Start();
     }
 
-    /// <summary>Ends <paramref name="word"/> before its time, when it still stands there.</summary>
+    /// <summary>Ends <paramref name="word"/> early, if it still shows.</summary>
     internal void EndPassingWord(string word)
     {
         if (StatusText.Text == word)
@@ -413,7 +404,7 @@ public partial class SessionView
 
     private void SetStatus(string text, Brush brush, string? full = null)
     {
-        // Newer than a passing word, which does not come back over it.
+        // This text is newer than a passing word, which must not come back over it.
         _passingTimer.Stop();
         _underPassingWord = null;
         FindNote.Text = string.Empty;
@@ -425,7 +416,7 @@ public partial class SessionView
         StatusTextChanged?.Invoke();
     }
 
-    /// <summary>The full-screen strip's second line (PLAN.md 3.13).</summary>
+    /// <summary>The second line of the full-screen strip (PLAN.md 3.13).</summary>
     internal string FullScreenStatus => StatusText.Text;
 
     internal event Action? StatusTextChanged;
@@ -460,15 +451,14 @@ public partial class SessionView
             RdpCard.Margin = _rdpCardMargin;
         }
 
-        // The control is not told (its FullScreen property stays off): told, it
-        // shows its own connection bar whatever DisplayConnectionBar says, and
-        // that bar's "connection information" ends the process in this host
-        // (PLAN.md 3.13). Ctrl+Alt+Break asks to enter and to leave without it.
+        // The control's FullScreen property stays off. If set, it shows its own connection bar despite
+        // DisplayConnectionBar, and that bar's "connection information" ends the process (PLAN.md 3.13). Ctrl+Alt+Break
+        // toggles full screen without it.
     }
 
     internal event Action<bool>? FullScreenRequested;
 
-    /// <summary>Ctrl+Alt with an arrow in a remote desktop with <c>leaveKeys</c>.</summary>
+    /// <summary>Ctrl+Alt with an arrow in an RDP tab with <c>leaveKeys</c>.</summary>
     internal event Action<DropSide>? LeaveRequested;
 
     internal void FocusFullScreenDesktop()
@@ -490,8 +480,7 @@ public partial class SessionView
         };
         if (IsConnected && text.Length > 0 && !IsFormShown)
         {
-            // No form is on screen while connected: the message line is hidden,
-            // and the status line shows the text until the next status update.
+            // While connected no form is shown, so the status line shows the message until its next update.
             SetStatus(text, brush);
             return;
         }
@@ -504,17 +493,12 @@ public partial class SessionView
     private void StartBusy()
     {
         BusyLine.Visibility = Visibility.Visible;
-        SweepBusyLine(); // also when it was showing already
+        SweepBusyLine(); // restarts the sweep if it was already showing
     }
 
     /// <summary>
-    /// A Cylon sweep: the glowing segment runs from the line's left edge to
-    /// its right edge and back, easing at each end. The width is read again
-    /// whenever the line is resized: a tab not yet laid out when its connect
-    /// starts (a startup or background tab) has no width then, and the
-    /// window may be resized while it connects. It keeps running while a
-    /// login question waits: the tab is waiting to continue. A tab that is not
-    /// shown does not sweep; shown again, it starts anew.
+    /// A Cylon sweep. The width is read again at each resize, as a tab not yet laid out has none. It keeps running
+    /// during a login question, as the tab still waits. Hidden tabs do not sweep.
     /// </summary>
     private void SweepBusyLine()
     {
@@ -534,11 +518,11 @@ public partial class SessionView
 
         if (BusyLine.ActualWidth <= 0)
         {
-            // Not laid out yet: BusyLine_SizeChanged starts the sweep.
+            // The line is not laid out yet, so BusyLine_SizeChanged starts the sweep.
             return;
         }
 
-        // About 0.9 s per 600 DIP each way, so a wide window does not race.
+        // About 0.9 s per 600 DIP each way, so a wide window does not go too fast.
         double seconds = Math.Max(0.6, Math.Max(travel, 0) / 600 * 0.9);
         var animation = new DoubleAnimation(0, Math.Max(travel, 0), TimeSpan.FromSeconds(seconds))
         {

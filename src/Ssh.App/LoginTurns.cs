@@ -1,29 +1,29 @@
 namespace Ssh.App;
 
 /// <summary>
-/// At most eight logins at a time at one server (PLAN.md 3.6): OpenSSH drops connections at random once ten have
-/// not logged in yet. A tab on the screen may be the ninth, so that it does not wait behind background tabs that
-/// stand at a question. The rest wait here for their turn, for which no thread is held.
+/// At most eight logins at once per server (PLAN.md 3.6), as OpenSSH drops connections at random once ten have not
+/// logged in. A tab on the screen may be the ninth, so that it does not wait behind background tabs that stand at a
+/// question. The others wait for their turn without holding a thread.
 /// </summary>
 internal static class LoginTurns
 {
     public const int AtOnce = 8;
 
-    /// <summary>OpenSSH's LoginGraceTime: it has closed a login that took longer, and counts it no more.</summary>
+    /// <summary>OpenSSH's LoginGraceTime: it has closed a login that took longer, and no longer counts it.</summary>
     private static readonly TimeSpan Longest = TimeSpan.FromMinutes(2);
 
-    /// <summary>A server counts a login a moment longer than it lasts for us: the next one starts this much after it.</summary>
+    /// <summary>A server counts a login a moment longer than we do, so the next one starts this much later.</summary>
     private static readonly TimeSpan Between = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>The servers somebody logs in to now; nobody waits at one that has a place free for him. The lock too.</summary>
+    /// <summary>The servers with logins now; this is also the lock. Nobody waits at a server that has a free place.</summary>
     private static readonly Dictionary<string, Server> Servers = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Takes a place at <paramref name="server"/> (host:port), waiting for one when all are taken; disposing the answer
-    /// gives it back.
+    /// Takes a place at <paramref name="server"/> (host:port), waiting if all are taken. Disposing the result gives it
+    /// back.
     /// </summary>
-    /// <param name="order">Who started earlier (the lower) goes first.</param>
-    /// <param name="onScreen">Asked, on any thread: a tab on the screen goes before the others and may be the ninth.</param>
+    /// <param name="order">The one who started earlier (lower) goes first.</param>
+    /// <param name="onScreen">Asked on any thread. A tab on the screen goes first and may be the ninth.</param>
     /// <param name="waits">Told true when it has to wait, and false when its turn has come.</param>
     public static async Task<IDisposable> TakeAsync(
         string server, long order, Func<bool> onScreen, Action<bool> waits, CancellationToken cancellationToken)
@@ -64,14 +64,14 @@ internal static class LoginTurns
 
             if (!stillWaited)
             {
-                GiveBack(server); // its turn came as it was cancelled
+                GiveBack(server); // its turn came just as it was cancelled
             }
 
             throw;
         }
     }
 
-    /// <summary>A tab has come on the screen: when it waits, the ninth place may be free for it.</summary>
+    /// <summary>A tab came on the screen, so the ninth place may now be free for it.</summary>
     public static void LookAgain()
     {
         lock (Servers)
@@ -100,7 +100,6 @@ internal static class LoginTurns
         }
     }
 
-    /// <summary>Gives a free place to the one whose turn it is, if there are both.</summary>
     private static void CallNext(Server at)
     {
         if (at.Waiting.MinBy(waiter => (waiter.OnScreen() ? 0 : 1, waiter.Order)) is { } next && HasPlace(at, next.OnScreen))

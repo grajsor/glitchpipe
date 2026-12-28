@@ -4,34 +4,25 @@ using System.Text.Json.Serialization;
 
 namespace Ssh.App;
 
-/// <summary>
-/// A saved layout (design 2026-12-11): a name and the record the window's
-/// restore reads, as <c>layouts.json</c> keeps it.
-/// </summary>
+/// <summary>A layout's name and what the window's restore reads, as <c>layouts.json</c> keeps it.</summary>
 public sealed record SavedLayout(string Name, LastTabsFile Tabs);
 
 /// <summary>What a profile import adds, replaces and skips, and whether the file would be too large.</summary>
 public sealed record LayoutImportPlan(IReadOnlyList<string> Added, IReadOnlyList<string> Replaced, IReadOnlyList<string> Skipped, bool TooLarge);
 
 /// <summary>
-/// The named layouts, in <c>layouts.json</c> beside settings.json (design
-/// 2026-12-11). A layout is a copy of what <c>tabs.json</c> holds, so the
-/// restart's restore opens it. A missing, unreadable or over-size file reads as
-/// no layouts; a bad file is kept aside as <c>layouts.json.bad</c> before the
-/// next save replaces it, as <c>settings.json</c> does.
+/// <c>layouts.json</c> beside settings.json; each layout copies <c>tabs.json</c>'s shape. A missing, unreadable or too
+/// large file reads as empty. A bad one is kept as <c>layouts.json.bad</c> before a save replaces it.
 /// </summary>
 public sealed class SavedLayouts
 {
     /// <summary>The longest name, after trimming.</summary>
     public const int MaxName = 40;
 
-    /// <summary>How many layouts the store keeps.</summary>
     public const int MaxLayouts = 50;
 
-    /// <summary>What a bad name is told, word for word.</summary>
     public const string NameRule = "a layout name is 1 to 40 characters, no control characters";
 
-    /// <summary>What a save at <see cref="MaxLayouts"/> is told, word for word.</summary>
     public const string FullMessage = "at most 50 layouts: delete one first";
 
     private static readonly JsonSerializerOptions Options = new()
@@ -44,23 +35,23 @@ public sealed class SavedLayouts
 
     private readonly AppFile _file;
 
-    /// <summary>The store at <paramref name="path"/>, or <c>layouts.json</c> in <c>settings.json</c>'s folder when null.</summary>
+    /// <summary>Null: <c>layouts.json</c> beside <c>settings.json</c>.</summary>
     public SavedLayouts(string? path = null)
     {
         _file = path is null ? AppFile.Layouts : AppFile.Layouts.At(path);
     }
 
-    /// <summary>The saved layouts in name order, case ignored; a bad file is no layouts. For a list on screen: a held file is not waited for.</summary>
+    /// <summary>By name, ignoring case; empty for a bad file. For lists on screen, so never waits.</summary>
     public IReadOnlyList<SavedLayout> Read() => TryRead(TimeSpan.Zero) ?? [];
 
-    /// <summary>True when a layout named <paramref name="name"/> is saved, case ignored.</summary>
+    /// <summary>Ignores case.</summary>
     public bool Contains(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         return TryRead()?.Any(layout => Same(layout.Name, name)) == true;
     }
 
-    /// <summary>The lowest <c>layout &lt;n&gt;</c> (n ≥ 1) that is not taken, case ignored. Only a proposal: a held file is not waited for.</summary>
+    /// <summary>The lowest free <c>layout &lt;n&gt;</c>. Only a proposal, so never waits.</summary>
     public string NextName()
     {
         HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
@@ -92,8 +83,8 @@ public sealed class SavedLayouts
     }
 
     /// <summary>
-    /// Saves a layout, replacing a same-named one, case ignored; a failed write throws. False, and nothing is written, when
-    /// there is one and it may not be replaced: the file may have been held when the user was to be asked.
+    /// Replaces a layout of the same name, ignoring case; a failed write throws. False, writing nothing, when one
+    /// exists and <paramref name="replace"/> is false, as a held file may have prevented asking.
     /// </summary>
     public bool Save(SavedLayout layout, bool replace = true)
     {
@@ -103,7 +94,7 @@ public sealed class SavedLayouts
             throw new ArgumentException(error);
         }
 
-        // Read and write as one step against another window's (review F078).
+        // Read and write in one step against other windows.
         using IDisposable held = _file.Lock();
         List<SavedLayout> layouts = Load() ?? KeepBadFileAside();
         string name = layout.Name.Trim();
@@ -131,10 +122,7 @@ public sealed class SavedLayouts
         return true;
     }
 
-    /// <summary>
-    /// Gives a layout a new name under the save's rules; renaming onto another
-    /// saved name is refused.
-    /// </summary>
+    /// <summary>Refuses another layout's name.</summary>
     public void Rename(string from, string to)
     {
         ArgumentNullException.ThrowIfNull(from);
@@ -163,10 +151,8 @@ public sealed class SavedLayouts
     }
 
     /// <summary>
-    /// Follows a renamed saved session: every tab in every layout that names
-    /// <paramref name="from"/> as its session, or as a typed tab's jump host,
-    /// names <paramref name="to"/> instead, case ignored. Only a changed file is
-    /// written; a file that is not layouts is left as it is, with no bad copy made.
+    /// Follows a saved session's rename in every tab's session and jump host, ignoring case. Writes only changes; a bad
+    /// file is left, with no bad copy.
     /// </summary>
     public void SessionRenamed(string from, string to)
     {
@@ -211,7 +197,7 @@ public sealed class SavedLayouts
         string Follow(string name) => string.Equals(name, from, StringComparison.OrdinalIgnoreCase) ? to : name;
     }
 
-    /// <summary>Deletes the layout named <paramref name="name"/>, case ignored.</summary>
+    /// <summary>Ignores case.</summary>
     public void Delete(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -351,8 +337,8 @@ public sealed class SavedLayouts
     }
 
     /// <summary>
-    /// The saved layouts in name order, or null when the file is too big or not layouts. One that is held throws: the
-    /// next write builds on this read, and a backup tool's moment must not replace every layout (review F027).
+    /// Null when too large or not layouts. A held file throws: writes build on this read, and a backup tool's moment
+    /// must not wipe all layouts.
     /// </summary>
     private List<SavedLayout>? Load(TimeSpan? wait = null)
     {
@@ -362,23 +348,19 @@ public sealed class SavedLayouts
         return layouts;
     }
 
-    /// <summary>The bad file is kept beside the new one; losing that copy never blocks a save.</summary>
+    /// <summary>Losing this copy never blocks a save.</summary>
     private List<SavedLayout> KeepBadFileAside()
     {
         _ = _file.KeepBad();
         return [];
     }
 
-    /// <summary>
-    /// Writes every layout. A failed write throws (<see cref="IOException"/> or
-    /// <see cref="UnauthorizedAccessException"/>): a save the user asked for
-    /// must not say "saved" when nothing was written (2026-12-11).
-    /// </summary>
+    /// <summary>Throws on failure: a requested save must never falsely say "saved".</summary>
     private void Write(List<SavedLayout> layouts)
     {
         string text = ToText(layouts);
 
-        // Its own limit, for every save, not only an import (review F078).
+        // Checked at every save, not only imports.
         if (!_file.Fits(text))
         {
             throw new InvalidOperationException("the layouts would be larger than layouts.json can be");

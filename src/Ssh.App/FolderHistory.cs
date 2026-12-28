@@ -3,7 +3,6 @@ namespace Ssh.App;
 /// <summary>A folder a pane has shown, and the name of the row its keyboard was on there.</summary>
 public sealed class FolderPlace(bool local, string folder)
 {
-    /// <summary>This PC's folder, not the server's.</summary>
     public bool Local { get; } = local;
 
     public string Folder { get; } = folder;
@@ -11,7 +10,7 @@ public sealed class FolderPlace(bool local, string folder)
     /// <summary>Known once the pane has left the folder; <c>..</c> for the row that goes up.</summary>
     public string? Row { get; set; }
 
-    /// <summary>The same folder; this PC's names ignore case.</summary>
+    /// <summary>Ignores case for this PC's names.</summary>
     public bool Is(bool local, string folder) =>
         Local == local && string.Equals(Folder, folder, local ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 }
@@ -19,15 +18,15 @@ public sealed class FolderPlace(bool local, string folder)
 /// <summary>The folders one pane has shown, for back and forward (PLAN.md 7.1).</summary>
 public sealed class FolderHistory
 {
-    /// <summary>With the folder shown now.</summary>
+    /// <summary>Counts the folder shown now too.</summary>
     private const int Most = 50;
 
     private readonly List<FolderPlace> _places = [];
 
-    /// <summary>The folder shown now; null until the first one has opened.</summary>
+    /// <summary>Null until the first folder opens.</summary>
     public FolderPlace? Current { get; private set; }
 
-    /// <summary>The place before this one, or the one after it; null at the end.</summary>
+    /// <summary>Null at the end.</summary>
     public FolderPlace? Beside(FolderPlace? place, bool back)
     {
         int at = place is null ? -1 : _places.IndexOf(place);
@@ -35,7 +34,7 @@ public sealed class FolderHistory
         return at >= 0 && next >= 0 && next < _places.Count ? _places[next] : null;
     }
 
-    /// <summary>A folder opened in any other way than back or forward: the ones forward are forgotten.</summary>
+    /// <summary>For a folder opened other than by back or forward, so the forward places are dropped.</summary>
     public void Arrived(bool local, string folder)
     {
         if (Current is not null)
@@ -57,10 +56,9 @@ public sealed class FolderHistory
         }
     }
 
-    /// <summary>Back or forward has opened this place.</summary>
     public void Reached(FolderPlace place) => Current = place;
 
-    /// <summary>A place that does not open any more.</summary>
+    /// <summary>Removes a place that no longer opens.</summary>
     public void Forget(FolderPlace place)
     {
         int at = _places.IndexOf(place);
@@ -71,7 +69,7 @@ public sealed class FolderHistory
 
         _places.RemoveAt(at);
 
-        // Its neighbours may be one folder, and a step between them would change nothing.
+        // Equal neighbours would make a step that changes nothing.
         if (at > 0 && at < _places.Count && _places[at].Is(_places[at - 1].Local, _places[at - 1].Folder))
         {
             _places.RemoveAt(ReferenceEquals(_places[at], Current) ? at - 1 : at);

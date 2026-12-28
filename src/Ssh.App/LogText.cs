@@ -5,10 +5,8 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// The plain-text filter for a session log (PLAN.md 5): every escape sequence
-/// is removed (CSI, OSC, DCS, SOS/PM/APC and two-byte ESC), C0 controls except
-/// tab and line feed are removed, and so is CR. With timestamps, each line
-/// starts with the time its first character arrived.
+/// The text filter for a session log (PLAN.md 5). It removes all escape sequences, CR and the other control characters
+/// except tab and line feed. With timestamps, each line starts with the time its first character arrived.
 /// </summary>
 public sealed class LogText
 {
@@ -25,9 +23,8 @@ public sealed class LogText
     }
 
     /// <summary>
-    /// Every character the filter must look at: ESC, the C0 controls, DEL and
-    /// the C1 controls. A run between two of them is text the ground state
-    /// keeps whole (vetting I-4).
+    /// The characters the filter must look at (ESC, C0, DEL, C1): a run between two of them is text the ground state
+    /// keeps whole.
     /// </summary>
     private static readonly SearchValues<char> Special = BuildSpecial();
 
@@ -36,7 +33,7 @@ public sealed class LogText
     private State _state = State.Ground;
     private bool _lineStart = true;
 
-    /// <summary>The chunk's one stamp: every line of a chunk arrived together (vetting I-4).</summary>
+    /// <summary>One stamp per chunk: its lines arrived together.</summary>
     private string? _stamp;
 
     public LogText(Func<DateTime> clock, bool timestamps = false)
@@ -46,7 +43,7 @@ public sealed class LogText
         _timestamps = timestamps;
     }
 
-    /// <summary>The readable text of one chunk, with the parser's state carried between chunks.</summary>
+    /// <summary>The parser's state carries over from one chunk to the next.</summary>
     public string Write(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -55,8 +52,7 @@ public sealed class LogText
         int at = 0;
         while (at < text.Length)
         {
-            // In the ground state a run of ordinary text is kept whole: only
-            // the characters around an escape need the parser (vetting I-4).
+            // Plain text is added in one run; only the rest needs the parser.
             if (_state == State.Ground)
             {
                 int next = text.AsSpan(at).IndexOfAny(Special);
@@ -133,8 +129,8 @@ public sealed class LogText
                     }
 
                     break;
-                // Inside a title or a picture the terminal does not act on
-                // these; inside a CSI, or after an ESC, it does.
+                // The terminal ignores these inside a title or a picture, but acts on them inside a CSI or after an
+                // ESC.
                 case '\n' or '\t' when _state is not (State.Osc or State.String):
                     Emit(c, output);
                     break;
@@ -177,8 +173,7 @@ public sealed class LogText
                 }
                 else if (c is < ' ' or > '/')
                 {
-                    // The final byte of a three-byte escape (ESC ( B and so on):
-                    // it ends the sequence without being text.
+                    // This is the final byte of a sequence like ESC ( B. It ends the sequence and is not text.
                     _state = State.Ground;
                 }
 
@@ -237,8 +232,7 @@ public sealed class LogText
                 }
                 else if (c != '\u001b')
                 {
-                    // ESC ends the string as the terminal ends it; the next
-                    // character starts an escape, as after an OSC (review F047).
+                    // ESC ends the string, as in the terminal; the next character starts an escape, as after an OSC.
                     _state = State.Escape;
                     Step(c, output);
                 }

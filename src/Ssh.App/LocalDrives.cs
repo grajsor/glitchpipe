@@ -6,10 +6,7 @@ namespace Ssh.App;
 /// <summary>What the pane's menu says of a drive: its name, and its free space or why there is none.</summary>
 internal sealed record DriveNote(string Name, string Room);
 
-/// <summary>
-/// This PC's drives for the pane's menu (PLAN.md 7.1). Used from the UI thread
-/// only; the drives themselves are asked off it.
-/// </summary>
+/// <summary>This PC's drives (PLAN.md 7.1). Call on the UI thread only; the drives are asked off it.</summary>
 internal static class LocalDrives
 {
     private const int ErrorConnectionUnavailable = 1201;
@@ -17,16 +14,13 @@ internal static class LocalDrives
     private static readonly Dictionary<string, DriveNote> LastAnswers = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, Task<DriveNote>> Questions = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The drives' tops, <c>C:\</c>; no drive is touched.</summary>
+    /// <summary>The roots, such as <c>C:\</c>; no drive is touched.</summary>
     public static IReadOnlyList<string> Roots() => [.. DriveInfo.GetDrives().Select(drive => drive.Name)];
 
-    /// <summary>The drive's last answer, or null when it has not answered yet.</summary>
+    /// <summary>Null when it has not answered yet.</summary>
     public static DriveNote? Known(string root) => LastAnswers.GetValueOrDefault(root);
 
-    /// <summary>
-    /// Asks the drive. One that has not answered yet is not asked again: a network
-    /// drive that is gone holds one thread, however often the menu opens.
-    /// </summary>
+    /// <summary>A pending question is not repeated, so a vanished network drive holds only one thread.</summary>
     public static Task<DriveNote> AskAsync(string root)
     {
         if (!Questions.TryGetValue(root, out Task<DriveNote>? question) || question.IsCompleted)
@@ -40,7 +34,7 @@ internal static class LocalDrives
 
     private static async Task<DriveNote> AskAndKeepAsync(string root)
     {
-        // A thread of its own: a drive that is gone takes many seconds, and the pool's are for the copies.
+        // A vanished drive takes many seconds, and the pool's threads are for the copies.
         DriveNote note = await Task.Factory
             .StartNew(() => Ask(root), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
             .ConfigureAwait(true);

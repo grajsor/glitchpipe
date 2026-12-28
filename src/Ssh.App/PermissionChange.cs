@@ -1,19 +1,17 @@
 namespace Ssh.App;
 
 /// <summary>
-/// What is done to a name's permissions (PLAN.md 7.1): the bits to set, the bits
-/// to clear, and which of the nine go to what is inside a selected folder. A bit
-/// in neither is left as the server has it.
+/// A permission change (PLAN.md 7.1): bits to set, bits to clear, and which of the nine reach inside a selected folder.
+/// Other bits stay.
 /// </summary>
 internal readonly record struct PermissionChange(int Set, int Clear, int Inside)
 {
-    /// <summary>The nine bits of <c>rwxrwxrwx</c>.</summary>
+    /// <summary>The nine <c>rwxrwxrwx</c> bits.</summary>
     public const int Nine = 0x1FF;
 
-    /// <summary>The set-user, set-group and sticky bits: the first of four digits.</summary>
+    /// <summary>Set-user, set-group and sticky: the first of four digits.</summary>
     public const int Special = 0xE00;
 
-    /// <summary>The three <c>run</c> bits.</summary>
     public const int Run = 0x49;
 
     /// <summary>The mode a name gets that has <paramref name="mode"/> now.</summary>
@@ -23,18 +21,15 @@ internal readonly record struct PermissionChange(int Set, int Clear, int Inside)
         return (mode & ~(Clear & reach)) | (Set & reach);
     }
 
-    /// <summary>The bits that change inside a selected folder: a file there keeps its <c>run</c>.</summary>
+    /// <summary>A file inside keeps its <c>run</c> bits.</summary>
     public int ReachInside(bool folder) => Inside & (folder ? Nine : Nine & ~Run);
 
-    /// <summary>The mode's octal digits as a decimal number, as SSH.NET takes it: 0644 is 644.</summary>
+    /// <summary>As SSH.NET takes it: mode 0644 is the number 644.</summary>
     public static short Digits(int mode) =>
         (short)((((mode >> 9) & 7) * 1000) + (((mode >> 6) & 7) * 100) + (((mode >> 3) & 7) * 10) + (mode & 7));
 }
 
-/// <summary>
-/// The dialog's nine boxes and its number, which follow each other (PLAN.md 7.1).
-/// A box is on, off, or neither when the selected names differ in it.
-/// </summary>
+/// <summary>The dialog's nine boxes and number, kept in step (PLAN.md 7.1). A box is neither on nor off when the names differ.</summary>
 internal sealed class PermissionBoxes
 {
     private readonly int _was;
@@ -42,16 +37,16 @@ internal sealed class PermissionBoxes
     private int _now;
     private int _mixed;
 
-    /// <summary>The bits the user set, by a box or by the number.</summary>
+    /// <summary>Set by a box or the number.</summary>
     private int _touched;
 
-    /// <summary>A number was typed: it says all nine, also for what is inside a folder.</summary>
+    /// <summary>A typed number sets all nine, also inside folders.</summary>
     private bool _typed;
 
-    /// <summary>The first of four typed digits; null: those bits stay as they are on each name.</summary>
+    /// <summary>The first of four typed digits; null leaves those bits.</summary>
     private int? _special;
 
-    /// <param name="permissions">The selected names' <c>rwxr-xr-x</c>, from the listing.</param>
+    /// <param name="permissions">Each name's <c>rwxr-xr-x</c>, from the listing.</param>
     public PermissionBoxes(IEnumerable<string> permissions)
     {
         int all = PermissionChange.Nine;
@@ -70,7 +65,7 @@ internal sealed class PermissionBoxes
     /// <summary>Null: neither on nor off.</summary>
     public bool? IsOn(int bit) => (_mixed & bit) != 0 ? null : (_now & bit) != 0;
 
-    /// <summary>A click: a box that is neither goes on, then on and off.</summary>
+    /// <summary>A box that is neither goes on first, then on and off.</summary>
     public void Click(int bit)
     {
         _now = IsOn(bit) == true ? _now & ~bit : _now | bit;
@@ -78,15 +73,12 @@ internal sealed class PermissionBoxes
         _touched |= bit;
     }
 
-    /// <summary>Three octal digits, or the four that were typed; empty while a box is neither.</summary>
+    /// <summary>Three octal digits, or the four that were typed. Empty while a box is neither.</summary>
     public string Number =>
         _mixed != 0 ? string.Empty
         : (_special is { } special ? Convert.ToString(special, 8) : string.Empty) + Convert.ToString(_now, 8).PadLeft(3, '0');
 
-    /// <summary>
-    /// Takes a typed number, which sets all nine; false when it is none. Empty is
-    /// right while a box is neither: it changes nothing.
-    /// </summary>
+    /// <summary>False when not a number. Empty is fine only while a box is neither, and changes nothing.</summary>
     public bool Type(string text)
     {
         text = text.Trim();
@@ -112,23 +104,20 @@ internal sealed class PermissionBoxes
     /// <summary><c>rwxr-xr-x</c>, with a <c>?</c> for a box that is neither.</summary>
     public string Now => Text(_now, _mixed);
 
-    /// <summary>The same, as it was when the dialog opened.</summary>
+    /// <summary>As the dialog opened.</summary>
     public string Was => Text(_was, _wasMixed);
 
     /// <summary>The bits that are not as they were.</summary>
     private int Changed => _touched & (_wasMixed | (_now ^ _was));
 
-    /// <summary>
-    /// Something is to be done: a box is not as it was, four digits were typed, or a
-    /// number was typed and goes to what is <paramref name="inside"/> the folders too.
-    /// </summary>
+    /// <summary>A box changed, four digits were typed, or a typed number also goes <paramref name="inside"/> the folders.</summary>
     public bool HasChange(bool inside) => Changed != 0 || _special is not null || (inside && _typed);
 
     public PermissionChange Change
     {
         get
         {
-            // Four digits set the first three bits as well.
+            // Four digits also set the special bits.
             int touched = _touched | (_special is null ? 0 : PermissionChange.Special);
             int value = _now | ((_special ?? 0) << 9);
             return new PermissionChange(value & touched, ~value & touched, _typed ? PermissionChange.Nine : Changed);

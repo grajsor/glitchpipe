@@ -37,7 +37,6 @@ public static class RdpTrace
     public static string? Path { get; set; } =
         Environment.GetEnvironmentVariable("SSH_RDP_TRACE") is { Length: > 0 } path ? path : null;
 
-    /// <summary>Appends a timestamped line; a trace that cannot be written is ignored.</summary>
     public static void Write(string line)
     {
         string? path = Path;
@@ -53,15 +52,14 @@ public static class RdpTrace
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The trace is a diagnostic aid; it must never break a connection.
+            // Tracing must never break a connection.
         }
     }
 }
 
 /// <summary>
-/// The Remote Desktop control's event sink. It implements the connection
-/// point's dispinterface, so the control calls it through real COM marshalling;
-/// tests drive it the same way.
+/// The Remote Desktop control's event sink. It implements the connection point's dispinterface, so calls come through
+/// real COM marshalling; tests drive it the same way.
 /// </summary>
 [ComVisible(true)]
 [ClassInterface(ClassInterfaceType.None)]
@@ -69,28 +67,28 @@ public sealed class RdpEvents : IMsTscAxEvents
 {
     public static readonly Guid EventsIid = new("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6");
 
-    /// <summary>The session connected; DISPID 2.</summary>
+    /// <summary>DISPID 2.</summary>
     public event Action? Connected;
 
-    /// <summary>The logon finished; DISPID 3.</summary>
+    /// <summary>DISPID 3.</summary>
     public event Action? LoginComplete;
 
-    /// <summary>The control disconnected; DISPID 4, with the disconnect reason.</summary>
+    /// <summary>DISPID 4, with the disconnect reason.</summary>
     public event Action<int>? Disconnected;
 
-    /// <summary>The control failed; DISPID 10, with the error code.</summary>
+    /// <summary>DISPID 10, with the error code.</summary>
     public event Action<int>? FatalError;
 
-    /// <summary>DISPID 17: a reconnect attempt. The handler writes the continue status.</summary>
+    /// <summary>DISPID 17: a reconnect attempt, with its reason and number. The sink always lets the control go on.</summary>
     public event Action<int, int>? AutoReconnecting;
 
-    /// <summary>The control reconnected; DISPID 33.</summary>
+    /// <summary>DISPID 33.</summary>
     public event Action? AutoReconnected;
 
-    /// <summary>The control asks to go full screen; DISPID 8.</summary>
+    /// <summary>DISPID 8.</summary>
     public event Action? RequestGoFullScreen;
 
-    /// <summary>The control asks to leave full screen; DISPID 9.</summary>
+    /// <summary>DISPID 9.</summary>
     public event Action? RequestLeaveFullScreen;
 
     /// <summary>Ctrl+Alt with an arrow; DISPID 23, with the arrow: -1 left, 1 right, 2 up, -2 down.</summary>
@@ -102,17 +100,16 @@ public sealed class RdpEvents : IMsTscAxEvents
     /// <summary>That question is answered; DISPID 19.</summary>
     public event Action? WarningDismissed;
 
-    /// <summary>The control measured the round trip to the remote computer, in ms; DISPID 32.</summary>
+    /// <summary>The measured round trip to the remote computer, in ms; DISPID 32.</summary>
     public event Action<int>? RoundTripMeasured;
 
     // The sink is made on the thread the control lives on and calls it on.
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
     /// <summary>
-    /// Runs a handler inside the control's call. COM would turn its exception
-    /// into an error code that the control ignores, and the tab would go on half
-    /// done: it is thrown again on the dispatcher, outside the call, and goes the
-    /// way every other one does (the crash report, App).
+    /// Runs a handler inside the control's call. COM would turn its exception into an error code that the control
+    /// ignores, leaving the tab half done. So it is thrown again on the dispatcher, outside the call, and reaches the
+    /// crash report like any other (App).
     /// </summary>
     private void Handle(Action handler)
     {
@@ -156,8 +153,7 @@ public sealed class RdpEvents : IMsTscAxEvents
         RdpTrace.Write($"auto-reconnecting reason={disconnectReason} attempt={attemptCount}");
         Handle(() => AutoReconnecting?.Invoke(disconnectReason, attemptCount));
 
-        // autoReconnectContinueAutomatic: let the control keep reconnecting.
-        // 1 would be autoReconnectContinueStop, which is the old bug.
+        // 0 is autoReconnectContinueAutomatic: the control keeps reconnecting. 1 would be autoReconnectContinueStop.
         continueStatus = 0;
     }
 
@@ -210,8 +206,7 @@ public sealed class RdpEvents : IMsTscAxEvents
     void IMsTscAxEvents.OnNetworkStatusChanged(uint qualityLevel, int bandwidth, int rtt)
     {
         RdpTrace.Write($"rdp-network quality={qualityLevel} bandwidth={bandwidth} rtt={rtt}");
-        // A connection often starts with exactly these values, before anything
-        // is measured (real Windows hosts 1-2 ms away, nightlies 782 and 805).
+        // A connection often starts with exactly these values, before anything is measured.
         if (rtt >= 0 && (qualityLevel, bandwidth, rtt) != (1u, 512, 400))
         {
             Handle(() => RoundTripMeasured?.Invoke(rtt));
@@ -219,7 +214,6 @@ public sealed class RdpEvents : IMsTscAxEvents
     }
 }
 
-/// <summary>The connection point's dispinterface; internal because the sink is the public type.</summary>
 [ComImport]
 [Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
 [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]

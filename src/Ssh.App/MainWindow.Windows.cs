@@ -13,22 +13,21 @@ public partial class MainWindow
     /// <summary>True when a secondary window's first render opens its launcher.</summary>
     private bool _launcherOnFirstRender;
 
-    /// <summary>The window a drag is currently over, or null.</summary>
+    /// <summary>The window under the drag, or null.</summary>
     private MainWindow? _dropWindow;
 
     /// <summary>The last point the drag's Over carried.</summary>
     private Point _dropPoint;
 
-    /// <summary>What the last Over decided: target, none, modal, rdp or new.</summary>
+    /// <summary>What the last Over decided: target, none, modal or new.</summary>
     private string _dropOutcome = string.Empty;
 
-    /// <summary>The trace's target word for the last Over: strip, group, side, none, modal, rdp or new.</summary>
+    /// <summary>The trace's word for the last Over: strip, group, side, none, modal or new.</summary>
     private string _dropKind = string.Empty;
 
     /// <summary>The window number under the last Over (for the drop trace; 0 for none).</summary>
     private int _dropNumber;
 
-    /// <summary>Opens another window of the app with <paramref name="placement"/>; <paramref name="launcher"/> opens its launcher.</summary>
     internal static MainWindow OpenWindow(WindowPlacement placement, bool launcher)
     {
         ArgumentNullException.ThrowIfNull(placement);
@@ -42,18 +41,15 @@ public partial class MainWindow
         return window;
     }
 
-    /// <summary>New Window's place: default size, 32 DIP down and right from this window, clamped.</summary>
+    /// <summary>The default size, 32 DIP down and right of this window, kept on screen.</summary>
     private WindowPlacement NewWindowPlacement() => WindowPlacement.OnScreens(NormalPlacement.Beside(1));
 
-    /// <summary>New Window (the menu item and Ctrl+Shift+N): default size, 32 DIP down and right, clamped, launcher open.</summary>
+    /// <summary>Also Ctrl+Shift+N. The new window opens its launcher.</summary>
     private void OpenNewWindow() => _ = OpenWindow(NewWindowPlacement(), launcher: true);
 
     private void NewWindowMenu_Click(object sender, RoutedEventArgs e) => OpenNewWindow();
 
-    /// <summary>
-    /// Moves a live tab from one window to another in one dispatcher operation
-    /// with no await (PLAN.md 7.2). False refuses and changes nothing.
-    /// </summary>
+    /// <summary>Moves a live tab in one dispatcher operation, no await (PLAN.md 7.2). False changes nothing.</summary>
     internal static bool MoveTab(
         IAppTab tab,
         MainWindow from,
@@ -138,17 +134,15 @@ public partial class MainWindow
         to.IsEnabled &&
         AppWindows.IsNativeEnabled(to._hwnd);
 
-    /// <summary>Whether the tab may leave this window for a new one: the source's half of step 1.</summary>
+    /// <summary>Whether the tab may leave this window for a new one.</summary>
     private bool CanLeaveTab(IAppTab tab) =>
         Tabs.Contains(tab) &&
         !_closingTabs.Contains(tab) &&
         tab is not SessionView { IsFormShown: true };
 
     /// <summary>
-    /// A window torn off at <paramref name="screenPixels"/> (PLAN.md 7.2): the
-    /// monitor's work area under the point in DIP, the default size shrunk to
-    /// it (never below the minimum), and the top-left at the drop point shifted
-    /// the least the work area needs (never centred).
+    /// Where a torn-off window goes, in DIP (PLAN.md 7.2): default size shrunk to the work area (not below the
+    /// minimum), top-left at the drop point, shifted only as needed (never centred).
     /// </summary>
     private static WindowPlacement TearOffPlacement(Point screenPixels) => TearOffPlacement(screenPixels, out _);
 
@@ -216,8 +210,8 @@ public partial class MainWindow
         ArgumentNullException.ThrowIfNull(tab);
         if (!TearOffPopup.IsOpen)
         {
-            // Opened unseen at the drag's first move, inside the window: opening it
-            // later, outside, made WPF send a move at the real pointer that hid it again.
+            // Opened unseen, inside the window. Opening it later, outside, made WPF send a move at the real pointer
+            // that hid it again.
             TearOffBox.Opacity = 0;
             TearOffPopup.IsOpen = true;
         }
@@ -233,7 +227,7 @@ public partial class MainWindow
                 previous.ClearDropMarks();
             }
 
-            // ShowDropAt moves the open marks; closing them first on every move flickered.
+            // Closing the marks first would flicker.
             TearOffBox.Opacity = 0;
             _dropWindow = this;
             bool target = ShowDropAt(tab, screenPoint);
@@ -346,7 +340,7 @@ public partial class MainWindow
         }
         else
         {
-            KeyboardBackToTab(); // refused: the pressed pill still has it
+            KeyboardBackToTab(); // refused: the pressed pill still has the keyboard
         }
 
         ClearEveryMark();
@@ -365,7 +359,7 @@ public partial class MainWindow
 
     void ITabDragSink.Ended() => KeyboardBackToTab();
 
-    /// <summary>This window's drop target and its marks (today's Over body, plus the empty window's one group).</summary>
+    /// <summary>An empty window's target is its one group.</summary>
     private bool ShowDropAt(IAppTab tab, Point screenPoint)
     {
         Point at = TabHostsGrid.PointFromScreen(screenPoint);
@@ -379,8 +373,7 @@ public partial class MainWindow
             return true;
         }
 
-        // Over a strip — a top-row group's segment in the title bar too: into
-        // that group, at the slot under the pointer.
+        // Over a strip, the title bar's too: into that group at that slot.
         foreach (GroupStrip strip in AllStrips())
         {
             if (strip.Container.IsVisible && Contains(strip.Container, screenPoint) && rects.TryGetValue(strip.Group, out Rect over))
@@ -429,7 +422,6 @@ public partial class MainWindow
         return false;
     }
 
-    /// <summary>Closes this window's drop marks and forgets its target.</summary>
     private void ClearDropMarks(bool closeTearOff = true)
     {
         _dropTarget = null;
@@ -442,10 +434,7 @@ public partial class MainWindow
         }
         else
         {
-            // Keep the popup open while the pointer is still on a drag through
-            // another window: closing and reopening it makes WPF synchronise a
-            // move at the real pointer after each new popup. The box is hidden
-            // by opacity, which does not hide/show the popup window.
+            // Hidden by opacity, not closed: reopening makes WPF send a move at the real pointer.
             TearOffBox.Opacity = 0;
         }
     }

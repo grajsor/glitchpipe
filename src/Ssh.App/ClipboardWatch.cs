@@ -7,15 +7,11 @@ using System.Windows.Interop;
 namespace Ssh.App;
 
 /// <summary>
-/// The terminals' copy and paste, which do not wait long for a program that
-/// holds the clipboard (PLAN.md 6), and the clipboard's trace:
-/// <c>SSH_CLIPBOARD_TRACE=&lt;file&gt;</c>: one line for every clipboard change
-/// the main window is told about, with the sequence number, the owner window's
-/// process and class, and the text's length. The text itself is never written.
-/// The app's own writes already appear as <c>length= why=</c> lines
-/// (<see cref="SessionView"/>'s TraceClipboardWrite), so together the two say
-/// who changed the clipboard and when — the missing evidence when a copy
-/// test's clipboard comes back empty (2026-12-01).
+/// The terminals' copy and paste, which do not wait long for a program that holds the clipboard (PLAN.md 6). Also the
+/// clipboard's trace, <c>SSH_CLIPBOARD_TRACE=&lt;file&gt;</c>: one line per clipboard change the main window is told
+/// about, with the sequence number, the owner window's process and class, and the text's length, never the text. The
+/// app's own writes also appear as <c>length= why=</c> lines (<see cref="SessionView"/>'s TraceClipboardWrite), so the
+/// two together say who changed the clipboard and when.
 /// </summary>
 internal static class ClipboardWatch
 {
@@ -28,7 +24,7 @@ internal static class ClipboardWatch
     private static HwndSource? _source;
     private static bool _started;
 
-    /// <summary>False when another program holds the clipboard: nothing was copied.</summary>
+    /// <summary>False when another program holds the clipboard.</summary>
     internal static bool TryCopy(string text)
     {
         if (!CanOpen())
@@ -70,12 +66,11 @@ internal static class ClipboardWatch
     /// <summary>Counts the clipboard's changes, by any program.</summary>
     internal static uint Changes => GetClipboardSequenceNumber();
 
-    /// <summary>What is on the clipboard was put there by <paramref name="window"/>.</summary>
     internal static bool IsFrom(IntPtr window) => window != IntPtr.Zero && GetClipboardOwner() == window;
 
     /// <summary>
-    /// Asked before WPF is: to copy it tries for a second on the window's thread, and a paste may get an empty text from it
-    /// instead of an error. Most programs hold the clipboard for a few milliseconds only.
+    /// We ask before WPF does: its copy tries for a second on the window's thread, and its paste may get an empty text
+    /// instead of an error. Most programs hold the clipboard for only a few milliseconds.
     /// </summary>
     private static bool CanOpen()
     {
@@ -94,10 +89,7 @@ internal static class ClipboardWatch
         return true;
     }
 
-    /// <summary>
-    /// Listens on <paramref name="window"/>'s handle. Does nothing without
-    /// <c>SSH_CLIPBOARD_TRACE</c>, so an ordinary app registers no listener.
-    /// </summary>
+    /// <summary>Does nothing without <c>SSH_CLIPBOARD_TRACE</c>, so an ordinary app registers no listener.</summary>
     public static void Start(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
@@ -115,7 +107,7 @@ internal static class ClipboardWatch
         }
         else
         {
-            // The constructor has no handle yet: the source makes one on Show.
+            // There is no handle until Show.
             window.SourceInitialized += (_, _) => Attach(new WindowInteropHelper(window).Handle);
         }
     }
@@ -138,9 +130,6 @@ internal static class ClipboardWatch
 
     private static IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // The listener was registered against the main window, so every
-        // delivery is that window's: the sequence number and owner say whose
-        // write caused it.
         if (msg == WmClipboardUpdate)
         {
             Record();
@@ -188,9 +177,8 @@ internal static class ClipboardWatch
     }
 
     /// <summary>
-    /// Only the length: the trace never holds the text. Another process can
-    /// hold the clipboard for a moment, so a locked read is retried briefly
-    /// and then reported as no text (-1).
+    /// Only the length is read, so the trace never holds the text. A clipboard that another process holds is retried
+    /// briefly; the result is then -1, as for no text.
     /// </summary>
     private static int ClipboardTextLength()
     {

@@ -10,7 +10,6 @@ namespace Ssh.App;
 // and the small requests every copy makes.
 public sealed partial class CopyQueue
 {
-    /// <summary>Whether nothing has moved for so long.</summary>
     private bool IsQuiet(TimeSpan time) => Environment.TickCount64 - Interlocked.Read(ref _movedAt) > time.TotalMilliseconds;
 
     private void Moved() => Interlocked.Exchange(ref _movedAt, Environment.TickCount64);
@@ -31,14 +30,14 @@ public sealed partial class CopyQueue
                 Moved();
                 if (item?.Channel is { } own && _silent.Contains(own))
                 {
-                    // Another file had no answer on it; this one goes well.
+                    // Another file had no answer on this channel, but this one goes well on it.
                     return own;
                 }
             }
 
             if (_copy is { IsConnected: false } ended && _server.HasConnection)
             {
-                // The server closed this channel alone: what was asked on it fails, what comes now has another.
+                // The server closed only this channel: what was asked on it fails, and new requests get another one.
                 ForgetChannel();
                 _ = Task.Run(() => CloseChannel(ended));
             }
@@ -64,10 +63,10 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>Why a file failed that had no answer, or was cut off with the channel another one had none on.</summary>
+    /// <summary>For a file that had no answer, or was cut off with the channel on which another file had none.</summary>
     private const string NoAnswer = "the server did not answer";
 
-    /// <summary>The server did not answer in time, or the channel was closed under it because it did not answer another.</summary>
+    /// <summary>The server did not answer in time, or the channel was closed because it did not answer another request.</summary>
     private bool IsSilence(Exception ex)
     {
         ex = ex is IncompleteCopyException { InnerException: { } inner } ? inner : ex;
@@ -79,8 +78,8 @@ public sealed partial class CopyQueue
     private const string ConnectionLost = "connection lost";
 
     /// <summary>
-    /// The connection went under the current item, and not only its channel. Whoever waits for an answer hears of the end a
-    /// moment before the client says it. A refusal, or a failure of this PC, stays the reason, whatever became of the connection.
+    /// The whole connection was lost, not only the channel; a waiter learns of it just before the client says so. A
+    /// refusal or local failure stays the reason.
     /// </summary>
     private bool IsLost(Exception ex) =>
         ex is SshException and not SftpException or InvalidOperationException or System.Net.Sockets.SocketException &&
@@ -89,7 +88,6 @@ public sealed partial class CopyQueue
 
     private static bool HasLost(RemoteFiles server) => SpinWait.SpinUntil(() => !server.HasConnection, TimeSpan.FromMilliseconds(200));
 
-    /// <summary>Why the current item failed, on one line.</summary>
     private string ReasonOf(Exception ex) =>
         ex is IncompleteCopyException ? OneLine(ex.Message)
         : IsSilence(ex) ? NoAnswer
@@ -97,9 +95,8 @@ public sealed partial class CopyQueue
         : OneLine(ex.Message);
 
     /// <summary>
-    /// The words when a name is why the item failed; null for another reason. A name can be too long, also only with the
-    /// ending of its part: that is seen by its length, and only once it was refused, as each server says something else to
-    /// it and some take more.
+    /// The reason when a name made the item fail, else null. Length is checked only after a refusal, as servers word it
+    /// differently and some allow more. The part's ending can make a name too long.
     /// </summary>
     private static string? NameRefused(Exception ex, CopyItem item, bool moved)
     {
@@ -127,10 +124,9 @@ public sealed partial class CopyQueue
     private string OriginalNotRemoved(Exception ex) => $"copied, but the original could not be removed: {ReasonOf(ex)}";
 
     /// <summary>
-    /// A server answers a channel's requests one after the other: after one it does not answer nothing comes back there
-    /// any more. What the item still has to ask, and whoever comes after it, goes over a new channel. The silent one is
-    /// closed at once, or, when other small files are on it, once they have ended or nothing moves
-    /// (<see cref="WaitForLanesAsync"/>): a server that does answer side by side finishes them.
+    /// A server answers a channel's requests in order, so after an unanswered one nothing more comes back. Later
+    /// requests use a new channel. The silent one closes at once, or, if other small files use it, when they end or
+    /// nothing moves (<see cref="WaitForLanesAsync"/>): a server that answers in parallel finishes them.
     /// </summary>
     private void LeaveIfSilent(Exception ex)
     {
@@ -171,7 +167,8 @@ public sealed partial class CopyQueue
             _silent.Clear();
             if (_unanswered)
             {
-                // A little less than the wait: the last files may have been asked a little after the first.
+                // A little less than the full wait, because the last files may have been asked a little after the
+                // first.
                 _nothingMoved ??= Environment.TickCount64 - Interlocked.Read(ref _byteAt) > (RemoteFiles.AnswerWait - StopWait).TotalMilliseconds;
             }
         }
@@ -183,8 +180,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Nothing is under way on the channel any more: silent ones go, and the server is asked for a channel again. The
-    /// silence counts toward giving up when no byte moved meanwhile: on a slow line one file waits so long behind the others'.
+    /// Closes silent channels and allows a new one. The silence counts toward giving up only if no byte moved: on a
+    /// slow line one file can wait that long behind the others.
     /// </summary>
     private void EndSilence(Batch batch)
     {
@@ -212,8 +209,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// The parts of files that had no answer go when the batch ends, not at once: a server that only paused does what was
-    /// asked of it later, and would make a part after its delete. All have one short wait together, as it may still be silent.
+    /// Parts of unanswered files are removed when the batch ends: a paused server acts later and could make a part
+    /// after its delete. They share one short wait.
     /// </summary>
     private async Task RemovePartsLeftAsync(Batch batch)
     {
@@ -228,7 +225,7 @@ public sealed partial class CopyQueue
         await Task.WhenAll(parts.Select(RemoveAsync)).ConfigureAwait(false);
         if (_unanswered || limit.IsCancellationRequested)
         {
-            // The next batch asks for a channel of its own.
+            // The next batch opens a channel of its own.
             DropChannel();
             _nothingMoved = null;
             _unanswered = false;
@@ -242,7 +239,7 @@ public sealed partial class CopyQueue
                 SftpClient channel = Channel();
                 limit.CancelAfter(StopWait);
 
-                // Not one that another tab writes by now, or that the next copy goes on with.
+                // Not a part that another tab is writing, or that the next copy will continue.
                 using IDisposable? alone = await ClaimPlaceAsync(destination, batch).ConfigureAwait(false);
                 if (alone is not null && !_continued.TryGet(PlaceName(destination), out _))
                 {
@@ -251,12 +248,12 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex) when (ex is SshException or IOException or InvalidOperationException or OperationCanceledException)
             {
-                // It is not there, or it stays: the next copy of that file replaces it.
+                // It is not there, or it stays, and the next copy of that file replaces it.
             }
         }
     }
 
-    /// <summary>Under <see cref="_channelGate"/>: the next request opens another channel.</summary>
+    /// <summary>Call this under <see cref="_channelGate"/>. The next request opens another channel.</summary>
     private void ForgetChannel()
     {
         _copy = null;
@@ -266,7 +263,7 @@ public sealed partial class CopyQueue
 
     private async Task PingAsync()
     {
-        // The panes' channel may be held by the server: the copy, on its own, does not wait for that.
+        // The server may be holding the panes' channel, and the copy does not wait long for it.
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         try
         {
@@ -274,8 +271,8 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // A dead connection ends the copy; the copy itself reports it. Nothing may leave here:
-            // the batch is off the queue already, and whoever waits for it would wait for ever.
+            // A dead connection is reported by the copy itself. Nothing may escape here: the batch is off the queue
+            // already, and whoever waits for it would wait for ever.
         }
     }
 
@@ -301,13 +298,13 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // A dead channel is already gone. Nothing may leave here: the queue would stop for good, with nobody told.
+            // A dead channel is already gone. Nothing may escape here, or the queue stops for good and nobody is told.
         }
     }
 
     /// <summary>
-    /// A name's attributes and path, or for a link those of what it points at; the link's own and no path when it
-    /// cannot be followed.
+    /// For a link, these are the target's. If the link cannot be followed, they are the link's own, and the path is
+    /// null.
     /// </summary>
     private async Task<(SftpFileAttributes Attributes, string? Path)> BehindLinkAsync(string path, SftpFileAttributes found)
     {
@@ -328,8 +325,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// One name's attributes, or null when it is not there. It asks for the one
-    /// name: listing the whole folder for every file was round 1's cost.
+    /// Null when the name is not there. It asks for one name only, because listing the whole folder for every file
+    /// costs too much.
     /// </summary>
     private async Task<SftpFileAttributes?> RemoteAttributesAsync(string path)
     {
@@ -343,7 +340,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>Removes a part as the path it is: a planted link goes, its target stays.</summary>
+    /// <summary>Deletes the path itself: a planted link is removed and its target stays.</summary>
     private async Task DeleteRemoteFileAsync(string path)
     {
         try
@@ -352,11 +349,10 @@ public sealed partial class CopyQueue
         }
         catch (SftpPathNotFoundException)
         {
-            // Nothing to remove.
         }
     }
 
-    /// <summary>The connection itself is gone: nothing more can be copied on it.</summary>
+    /// <summary>Nothing more can be copied on this connection.</summary>
     private bool IsGone(Exception ex, CopyItem? item = null)
     {
         if (item is not null && !ItemUsesServer(item))
@@ -373,10 +369,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// A refusal or a local disk error leaves the copy channel usable, so the
-    /// next file does not pay a new channel (vetting F-3). A cut transfer, a
-    /// timeout or a connection error drops it, and so does any failure once a
-    /// byte of the item moved (CopyEntryAsync).
+    /// A refusal or local disk error keeps the channel, saving a new one. A cut transfer, timeout or connection error
+    /// drops it, as does any failure after a byte moved (CopyEntryAsync).
     /// </summary>
     private bool KeepsChannel(Exception ex, CopyItem? item = null) =>
         !IsGone(ex, item) &&
@@ -389,13 +383,13 @@ public sealed partial class CopyQueue
         return line.Length == 0 ? "the copy failed" : line;
     }
 
-    /// <summary>How the reason of a copy that left half a file on the server begins.</summary>
+    /// <summary>How the reason begins when half a file is left on the server.</summary>
     internal const string Incomplete = "incomplete on the server";
 
     private sealed class IncompleteCopyException(Exception inner, string? why = null)
         : Exception((why ?? Refusal(inner)) is { } reason ? $"{Incomplete} · {reason}" : Incomplete, inner)
     {
-        /// <summary>What the server said to it, when that says something.</summary>
+        /// <summary>The server's message, if it says anything.</summary>
         private static string? Refusal(Exception ex) => ex is SftpException refused && !IsBareFailure(refused) ? refused.Message : null;
     }
 }

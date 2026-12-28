@@ -2,12 +2,12 @@ using System.Buffers;
 
 namespace Ssh.App;
 
-/// <summary>The names Windows cannot hold (PLAN.md 7.1); the reason, or null when it can.</summary>
+/// <summary>The names Windows cannot hold (PLAN.md 7.1). The reason, or null when the name is fine.</summary>
 public static class FileNames
 {
     private static readonly SearchValues<char> Forbidden = SearchValues.Create("\\/:*?\"<>|");
 
-    /// <summary>Windows drops a dot or a blank at the end of a path: such a name opens its neighbour without it.</summary>
+    /// <summary>Windows drops a dot or a space at the end of a path, so such a name would open its neighbour without it.</summary>
     internal static string? LeadsToNeighbour(string name) =>
         name.EndsWith('.') || name.EndsWith(' ') ? "the name ends with a dot or a space" : null;
 

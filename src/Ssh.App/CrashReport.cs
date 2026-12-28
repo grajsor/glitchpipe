@@ -12,7 +12,7 @@ public static class CrashNotice
         ? $"the last session ended with an error · report in {report}"
         : $"the last session ended with an error · {tabs} {(tabs == 1 ? "tab was" : "tabs were")} open · report in {report}";
 
-    /// <summary>After <paramref name="runs"/> runs that ended without a report (<see cref="RunMark"/>).</summary>
+    /// <summary>The notice after <paramref name="runs"/> runs that ended without a report (<see cref="RunMark"/>).</summary>
     public static string WithoutReport(int runs, int tabs) =>
         $"the last {(runs == 1 ? "session" : $"{runs} sessions")} ended without closing · {tabs} {(tabs == 1 ? "tab was" : "tabs were")} open";
 
@@ -20,8 +20,8 @@ public static class CrashNotice
 }
 
 /// <summary>
-/// A file that stands while the app runs (PLAN.md, When the app fails): one whose process is gone tells of an end that could
-/// write no report, a crash in native code or a power cut.
+/// Exists while the app runs (PLAN.md, When the app fails). Left by a gone process, it means no report could be
+/// written: a native crash or power cut.
 /// </summary>
 public static class RunMark
 {
@@ -44,7 +44,7 @@ public static class RunMark
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // Without the file the next start cannot tell, as before there was one. What an old one says could never be answered.
+            // Without the file the next start cannot tell, and what an old file says could never be answered.
             Ended = 0;
             s_told = true;
         }
@@ -53,10 +53,10 @@ public static class RunMark
     /// <summary>The user has answered, or there is nothing to say.</summary>
     public static void Told() => s_told = true;
 
-    /// <summary>The app fails and cannot write its report: the mark stays, and the next start says so.</summary>
+    /// <summary>The app fails and cannot write its report: the mark stays for the next start.</summary>
     public static void Leave() => s_path = null;
 
-    /// <summary>The app ends properly. What the user was not told yet stays for the next start.</summary>
+    /// <summary>The app ends properly; what the user was not told yet stays for the next start.</summary>
     public static void End()
     {
         if (Interlocked.Exchange(ref s_path, null) is not { } path)
@@ -68,7 +68,7 @@ public static class RunMark
         {
             if (!File.ReadAllText(path).StartsWith($"{Environment.ProcessId} ", StringComparison.Ordinal))
             {
-                return; // another copy's by now
+                return; // the file is another copy's by now
             }
 
             if (s_told)
@@ -82,7 +82,7 @@ public static class RunMark
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The next start says that this one did not close.
+            // The next start says that this run did not close.
         }
     }
 
@@ -122,7 +122,7 @@ public static class RunMark
     private static long StartOf(Process process) => process.StartTime.ToUniversalTime().Ticks;
 }
 
-/// <summary>A crash report with the exception only: no session, environment or window data.</summary>
+/// <summary>Holds the exception only: no session, environment or window data.</summary>
 public static class CrashReport
 {
     public static string DirectoryPath
@@ -134,19 +134,16 @@ public static class CrashReport
         }
     }
 
-    /// <summary>The report's name says which copy of the app failed: only that one has its tabs (PLAN.md, When the app fails).</summary>
+    /// <summary>The name says which copy of the app failed, as only that copy has its tabs (PLAN.md, When the app fails).</summary>
     public static string Write(Exception exception) => WriteCore(exception, "crash", $"-{SingleInstance.ThisExe}");
 
-    /// <summary>Whether a report's name says which copy failed; an older version's does not.</summary>
+    /// <summary>Whether the report's name says which copy failed; older versions' names do not.</summary>
     internal static bool NamesExe(string name) => name.Contains("-exe-", StringComparison.Ordinal);
 
-    /// <summary>
-    /// An unobserved task's fault is reported, but it is not a crash: the
-    /// notice reads <c>crash-*.txt</c> only (vetting B-7).
-    /// </summary>
+    /// <summary>For an unobserved task's fault. It is not a crash: the crash notice reads <c>crash-*.txt</c> only.</summary>
     public static string WriteFault(Exception exception) => WriteCore(exception, "fault", string.Empty);
 
-    /// <summary>The files the start clears: crash and fault reports alike, and the marks of programs that are gone.</summary>
+    /// <summary>The files the start clears: crash and fault reports, and the marks of programs that are gone.</summary>
     private static readonly string[] ReportPatterns = ["crash-*.txt", "fault-*.txt", "running-*.txt"];
 
     private static string WriteCore(Exception exception, string prefix, string exe)
@@ -170,8 +167,8 @@ public static class CrashReport
     }
 
     /// <summary>
-    /// Another folder's reports come here (PLAN.md 4.7): this copy's own, those that name no copy, and marks and reports so
-    /// old that the start clears them. The others wait for the copy they are of. Never throws.
+    /// Moves another folder's reports here (PLAN.md 4.7): this copy's, unnamed ones, and those so old the start clears
+    /// them. The rest wait for their copy. Never throws.
     /// </summary>
     internal static void TakeFrom(string folder)
     {
@@ -193,13 +190,13 @@ public static class CrashReport
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // Open in another program: the next start.
+                    // Open in another program: try again at the next start.
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // It is gone, or away.
+            // The folder is gone or out of reach.
         }
     }
 
@@ -221,7 +218,7 @@ public static class CrashReport
         }
     }
 
-    /// <summary>The fault reports, oldest first: their names begin with the time.</summary>
+    /// <summary>The fault reports, oldest first: their names sort by time.</summary>
     public static string[] Faults()
     {
         try
@@ -237,10 +234,8 @@ public static class CrashReport
     }
 
     /// <summary>
-    /// Moves every report older than <paramref name="age"/> to the Recycle Bin
-    /// (PLAN.md 7), but not <paramref name="told"/>, which the start's notice
-    /// names; one that cannot be moved is left for the next start. Never
-    /// throws: the start schedules it off the caller's thread.
+    /// Recycles reports older than <paramref name="age"/> (PLAN.md 7), except <paramref name="told"/>, named by the
+    /// start's notice. A failure waits for the next start. Never throws; runs off the caller's thread.
     /// </summary>
     public static void RemoveOld(TimeSpan age, string? told = null)
     {
@@ -270,7 +265,7 @@ public static class CrashReport
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                     {
-                        // A report that cannot be moved is left; the next start tries again.
+                        // Left for the next start.
                     }
                 }
             }

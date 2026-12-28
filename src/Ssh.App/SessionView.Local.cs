@@ -4,24 +4,17 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-// A tab with a program of this PC (PLAN.md 3.15).
+// A tab that runs a program on this PC (PLAN.md 3.15).
 public partial class SessionView
 {
-    /// <summary>
-    /// Makes this tab the drawer's local entry and starts the local program in
-    /// it (PLAN.md 3.15): the entry, a Duplicate of a local tab and a reopened
-    /// one come here. False when the program did not start.
-    /// </summary>
+    /// <summary>Used by the local entry, a Duplicate and a reopened tab (PLAN.md 3.15). False when the program did not start.</summary>
     public Task<bool> StartLocalTabAsync()
     {
         MakeLocal();
         return StartLocalAsync();
     }
 
-    /// <summary>
-    /// Marks this tab local before its program starts, so tabs.json records it
-    /// as local even while it waits or if the program does not start.
-    /// </summary>
+    /// <summary>Done before the program starts, so tabs.json records the tab as local even if it waits or fails.</summary>
     internal void MakeLocal()
     {
         _connectFromForm = false;
@@ -33,10 +26,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Starts the settings' local program under a pseudo console in this tab
-    /// (PLAN.md 3.15), read again at every start so r and Restart use an
-    /// edited one. <c>%VAR%</c> is expanded; empty is pwsh.exe, else
-    /// powershell.exe, else cmd.exe. It starts in the user's profile folder.
+    /// Starts the local program under a pseudo console, in the user's profile folder (PLAN.md 3.15). The setting is
+    /// read at each start, so r and Restart use an edited one. <c>%VAR%</c> is expanded. Empty means pwsh.exe, else
+    /// powershell.exe, else cmd.exe.
     /// </summary>
     private async Task<bool> StartLocalAsync()
     {
@@ -84,7 +76,7 @@ public partial class SessionView
 
         if (IsClosed)
         {
-            // The tab closed while its terminal was being made: start nothing.
+            // The tab closed while its terminal was being made, so nothing is started.
             return false;
         }
 
@@ -102,9 +94,8 @@ public partial class SessionView
                 return false;
             }
 
-            // A local tab has no form to go back to: it ends as an exit does,
-            // with the reason in the terminal, Restart, r, and Edit Session…
-            // for the program's box (PLAN.md 3.15).
+            // A local tab has no form to go back to. It ends as after an exit, with the reason in the terminal, and
+            // Edit Session… opens the program's box (PLAN.md 3.15).
             StopBusy();
             ShowNotice($"\r\n[{ex.Message} · press r to restart]\r\n");
             ShowEnded(ex.Message, "failed", BadBrush);
@@ -113,8 +104,8 @@ public partial class SessionView
 
         if (IsClosed)
         {
-            // The tab closed while the program started: DisposeSession found no
-            // shell to close, so this one is closed here, or it would run on.
+            // The tab closed while the program started. DisposeSession found no shell, so this one is closed here, or
+            // it would keep running.
             _ = shell.DisposeAsync().AsTask();
             return false;
         }
@@ -129,7 +120,7 @@ public partial class SessionView
         _bridge.Shell = shell;
         if (columns != _columns || rows != _rows)
         {
-            shell.Resize(_columns, _rows); // the window changed while the program started
+            shell.Resize(_columns, _rows); // the window was resized during the start
         }
 
         _life.Connected();
@@ -138,13 +129,13 @@ public partial class SessionView
         StopBusy();
         shell.StartReading();
 
-        // The tab is titled by the program's name, whatever the title mode.
+        // The program's name is the title, whatever the title mode.
         _titleUser = string.Empty;
         _titleHost = shell.ProgramName;
         _titleName = string.Empty;
         RefreshTitle();
 
-        // The log is the tab's own Log to File: a start keeps what this tab chose.
+        // A start keeps the tab's own Log to File choice.
         _logFailure = string.Empty;
         _clipboardBlocked = false;
         StartLogIfWanted();
@@ -159,10 +150,7 @@ public partial class SessionView
         return true;
     }
 
-    /// <summary>
-    /// The local program ended: the terminal keeps its text, the tab says how it
-    /// ended, and r or Restart starts it again (PLAN.md 3.15).
-    /// </summary>
+    /// <summary>The terminal keeps its text, and r or Restart starts the program again (PLAN.md 3.15).</summary>
     private void OnLocalExited(LocalShell shell, int code)
     {
         if (!Dispatcher.CheckAccess())

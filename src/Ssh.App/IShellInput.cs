@@ -1,11 +1,8 @@
 namespace Ssh.App;
 
-/// <summary>
-/// What <see cref="TerminalBridge"/> writes input to: an SSH <see cref="Session"/>
-/// or a <see cref="LocalShell"/>.
-/// </summary>
+/// <summary>What <see cref="TerminalBridge"/> writes input to: an SSH <see cref="Session"/> or a <see cref="LocalShell"/>.</summary>
 public interface IShellInput
 {
-    /// <summary>Queues input bytes; false once there is nowhere to write them.</summary>
+    /// <summary>Queues input bytes. False when there is nowhere to write them any more.</summary>
     bool Write(byte[] data, bool takeOwnership = false);
 }

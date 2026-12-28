@@ -8,15 +8,14 @@ namespace Ssh.App;
 public sealed record LastTab(string Session, string Target, string Protocol)
 {
     /// <summary>
-    /// A Duplicate's second shell (PLAN.md 3.6): it reopens on the nearest
-    /// earlier tab of the same session, sharing its connection. Written only
-    /// when true, so an old or plain entry stays short.
+    /// A Duplicate's second shell (PLAN.md 3.6): reopens sharing the connection of the nearest earlier tab of that
+    /// session. Written only when true.
     /// </summary>
     public bool Duplicate { get; init; }
 
     /// <summary>
-    /// How a typed target was connected, as <c>sessions.json</c> writes it
-    /// (PLAN.md 3.6); empty is the default. Never a password.
+    /// A typed target's sign-in, as <c>sessions.json</c> writes it (PLAN.md 3.6); empty is the default. Never a
+    /// password.
     /// </summary>
     public string Auth { get; init; } = string.Empty;
 
@@ -49,9 +48,8 @@ public sealed record LastTab(string Session, string Target, string Protocol)
     public static LastTab OfTarget(string target, bool rdp) => new(string.Empty, target, rdp ? "rdp" : "ssh");
 
     /// <summary>
-    /// The entry of a tab with no saved session, or null when it could not open
-    /// again: a proxy or a host the rule for a session refuses, a proxy with a
-    /// password in it included, never reaches a file.
+    /// Null when the tab could not open again. What a session's rule refuses, such as a proxy with a password, never
+    /// reaches a file.
     /// </summary>
     public static LastTab? OfTyped(SavedSession typed)
     {
@@ -59,7 +57,7 @@ public sealed record LastTab(string Session, string Target, string Protocol)
         bool rdp = typed.Protocol == SessionProtocol.Rdp;
         string host = typed.Host.Trim();
 
-        // An empty rdp user is asked for (PLAN.md 3.13); ssh takes the Windows user.
+        // An empty rdp user is asked for (PLAN.md 3.13).
         LastTab tab = OfTarget(SavedSession.TargetOf(rdp ? typed.User.Trim() : typed.EffectiveUser, host, typed.Port), rdp) with
         {
             Auth = rdp || typed.Auth == SavedSessionAuth.Key ? string.Empty : SavedSession.AuthName(typed.Auth),
@@ -73,18 +71,17 @@ public sealed record LastTab(string Session, string Target, string Protocol)
             return tab;
         }
 
-        // A user the rule refuses (`name:password`) is not written but asked for.
+        // A refused user (`name:password`) is asked for, not written.
         tab = tab with { Target = SavedSession.TargetOf(string.Empty, host, typed.Port) };
         return Opens(tab) ? tab : null;
 
-        // The host too: `me@there` still unsplit in the host field is no host.
+        // `me@there` unsplit in the host field is no host.
         bool Opens(LastTab entry) => entry.ToSession([], out _) is { } session && session.Host == host;
     }
 
     /// <summary>
-    /// The unnamed session a typed entry connects with, or null and the reason.
-    /// It passes the store's own rule for a session, so an edited or imported
-    /// entry brings in no more than <c>sessions.json</c> could.
+    /// Null with the reason when refused. The store's session rule applies, so an edited entry brings in no more than
+    /// <c>sessions.json</c> could.
     /// </summary>
     public SavedSession? ToSession(IReadOnlyList<SavedSession> saved, out string error)
     {
@@ -92,7 +89,7 @@ public sealed record LastTab(string Session, string Target, string Protocol)
         SavedSessionAuth auth = rdp ? SavedSessionAuth.Password : SavedSessionAuth.Key;
         if (!rdp && Auth.Length > 0)
         {
-            // A name that is none of them is refused below, by the rule.
+            // An unknown name is refused by the rule below.
             auth = Enum.GetValues<SavedSessionAuth>()
                 .Where(value => string.Equals(SavedSession.AuthName(value), Auth, StringComparison.OrdinalIgnoreCase))
                 .DefaultIfEmpty((SavedSessionAuth)(-1))
@@ -116,7 +113,7 @@ public sealed record LastTab(string Session, string Target, string Protocol)
 
         SavedSession session = new SavedSession
         {
-            // The rule wants a name, and not the jump host's.
+            // The rule wants a name other than the jump host's.
             Name = string.Equals(Jump.Trim(), "tab", StringComparison.OrdinalIgnoreCase) ? "typed tab" : "tab",
             Host = host,
             Port = port,
@@ -132,13 +129,10 @@ public sealed record LastTab(string Session, string Target, string Protocol)
         return SavedSession.TryValidate(session, saved, out error) ? session with { Name = string.Empty } : null;
     }
 
-    /// <summary>The built-in local tab (PLAN.md 3.15): its program comes from settings, so it records nothing else.</summary>
+    /// <summary>PLAN.md 3.15: the program comes from settings, so nothing else is recorded.</summary>
     public static LastTab OfLocal() => new(string.Empty, string.Empty, "local");
 
-    /// <summary>
-    /// An entry that names nothing: it keeps its place so the layout's indexes
-    /// still name the tabs they were written for (vetting C-4).
-    /// </summary>
+    /// <summary>Names nothing, but holds its place, so the layout's indexes stay right.</summary>
     public static LastTab Missing { get; } = new(string.Empty, string.Empty, string.Empty);
 }
 
@@ -166,13 +160,13 @@ public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Acti
     /// <summary>The exe that wrote it; null from an older version.</summary>
     public string? Exe { get; init; }
 
-    /// <summary>The PC it ran on: the settings folder may travel with a roaming profile.</summary>
+    /// <summary>The settings folder may roam between PCs.</summary>
     public string? Pc { get; init; }
 
-    /// <summary>Whether a tab of a saved session is in it, which only the saved sessions can open.</summary>
+    /// <summary>Only the saved sessions can open such tabs.</summary>
     public bool NamesSessions => Windows.Any(window => window.Tabs.Tabs.Any(tab => tab.Session.Length > 0));
 
-    /// <summary>Without the tabs that are open already, one entry for each; the others keep their places.</summary>
+    /// <summary>Each open tab takes out one entry; the rest keep their places.</summary>
     public LastWindowsFile Without(IEnumerable<LastTab> open)
     {
         List<LastTab> gone = [.. open];
@@ -199,8 +193,8 @@ public sealed record LastWindowsFile(IReadOnlyList<LastWindow> Windows, int Acti
 }
 
 /// <summary>
-/// The windows, their tabs, layout and keyboard tab in <c>tabs.json</c> beside
-/// settings.json and in this exe's own record (PLAN.md 3.6, 7.2). A file tab is not recorded.
+/// Tabs, layout and keyboard tab per window (PLAN.md 3.6, 7.2), in <c>tabs.json</c> beside settings.json and in this
+/// exe's own record. File tabs are not recorded.
 /// </summary>
 public static class LastTabs
 {
@@ -219,9 +213,9 @@ public static class LastTabs
     public static string FilePath => AppFile.Tabs.FilePath;
 
     /// <summary>
-    /// The recorded windows: this exe's own record, or <c>tabs.json</c> when there is no own one to read, or when it is newer
-    /// and not another copy's. It then holds the same, or what only it got: an older version, which names no exe, writes no
-    /// other, and the own one may have been held. Missing or unreadable files are nothing.
+    /// This exe's own record, or <c>tabs.json</c> when there is no own one, or when it is newer and not another copy's.
+    /// It then holds the same, or what only it got: an older version, which names no exe, writes no other, and the own
+    /// one may have been held. Unreadable files count as empty.
     /// </summary>
     public static LastWindowsFile ReadAll()
     {
@@ -232,7 +226,7 @@ public static class LastTabs
         return own.Windows.Count == 0 || (shared.Windows.Count > 0 && ours && sharedWritten > ownWritten) ? shared : own;
     }
 
-    /// <param name="watch">Since the first of the records was asked for: both are waited for within one second.</param>
+    /// <param name="watch">Both records share one second of waiting.</param>
     private static (LastWindowsFile File, DateTime Written) Read(AppFile file, System.Diagnostics.Stopwatch watch)
     {
         try
@@ -247,8 +241,8 @@ public static class LastTabs
     }
 
     /// <summary>
-    /// Moves the own records of copies that are gone to the Recycle Bin once they were not written for <paramref name="age"/>.
-    /// Never throws: the start schedules it off the caller's thread.
+    /// Moves own records of gone copies to the Recycle Bin, once unwritten for <paramref name="age"/>. Never throws:
+    /// runs off the caller's thread.
     /// </summary>
     public static void RemoveGone(TimeSpan age)
     {
@@ -269,15 +263,15 @@ public static class LastTabs
         }
     }
 
-    /// <summary>
-    /// Whether the exe that wrote it is gone for good. Only a fixed drive of this PC can tell: a stick or a share may be away,
-    /// or its letter another one's by now.
-    /// </summary>
+    /// <summary>Only a fixed drive of this PC can tell: a stick or share may be away, or its letter reused.</summary>
     private static bool IsGone(LastWindowsFile record) =>
         record.Exe is { } exe && record.Pc == Environment.MachineName && !File.Exists(exe) &&
         Path.GetPathRoot(exe) is [_, ':', '\\'] and var root && new DriveInfo(root) is { DriveType: DriveType.Fixed, IsReady: true };
 
-    /// <summary>The entries as a record, dropping ones with no session or target (shared with layouts.json).</summary>
+    /// <summary>
+    /// The entries as a record (shared with layouts.json). One with neither a session nor a target becomes
+    /// <see cref="LastTab.Missing"/>.
+    /// </summary>
     internal static LastTabsFile FromEntries(IReadOnlyList<TabEntry>? entries, LayoutRecord? layout, int? keyboard)
     {
         List<LastTab> tabs = [];
@@ -302,9 +296,8 @@ public static class LastTabs
             }
             else if (target is { Length: > 0 })
             {
-                // An older build wrote the user as typed, `name:password`
-                // included, and put the Windows user before a target it had not
-                // split (`me@you@host`): the user is asked for instead.
+                // Older builds wrote `name:password` as typed, and the Windows user before an unsplit `me@you@host`.
+                // Ask for the user instead.
                 bool isRdp = string.Equals(entry.Protocol, "rdp", StringComparison.OrdinalIgnoreCase);
                 int at = target.LastIndexOf('@');
                 if (at > 0 && target.IndexOf('[', 0, at) < 0 &&
@@ -320,7 +313,7 @@ public static class LastTabs
                 }
                 catch (JsonException)
                 {
-                    // Never the defaults, which share the clipboard; and never the whole file.
+                    // Never the defaults, which share the clipboard, nor lose the whole file.
                     tabs.Add(LastTab.Missing);
                     continue;
                 }
@@ -337,8 +330,7 @@ public static class LastTabs
             }
             else
             {
-                // Its place is kept: dropping it would shift every later index
-                // the layout names (vetting C-4).
+                // Keeps its place for the layout's indexes.
                 tabs.Add(LastTab.Missing);
             }
         }
@@ -346,7 +338,7 @@ public static class LastTabs
         return new LastTabsFile(tabs, layout, keyboard);
     }
 
-    /// <summary>The record's tabs as entries, each session or target once (shared with layouts.json).</summary>
+    /// <summary>The record's tabs as entries (shared with layouts.json).</summary>
     internal static List<TabEntry> ToEntries(IReadOnlyList<LastTab> tabs)
     {
         return
@@ -373,7 +365,7 @@ public static class LastTabs
         static string? OrNull(string value) => value.Length > 0 ? value : null;
     }
 
-    /// <summary>The JSON text: version 3, every window, the first window copied to the version 2 fields.</summary>
+    /// <summary>Version 3; the first window is also in the version 2 fields.</summary>
     internal static string Serialize(LastWindowsFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
@@ -405,7 +397,7 @@ public static class LastTabs
         return JsonSerializer.Serialize(written, Options);
     }
 
-    /// <summary>The file's windows; bad JSON and missing files are nothing (PLAN.md 7.2).</summary>
+    /// <summary>Bad JSON gives no windows (PLAN.md 7.2).</summary>
     internal static LastWindowsFile Parse(string json)
     {
         try
@@ -420,7 +412,7 @@ public static class LastTabs
                 List<LastWindow> windows = [];
                 foreach (WindowFile? window in file.Windows)
                 {
-                    // A null window is skipped, not a start that ends the app (review F075).
+                    // A null window must not end the app at start.
                     if (window is null)
                     {
                         continue;
@@ -459,10 +451,7 @@ public static class LastTabs
         }
     }
 
-    /// <summary>
-    /// Writes every window's record, the own one first: a shared one that is newer then never holds an older list. A write
-    /// failure never breaks the app.
-    /// </summary>
+    /// <summary>The own record goes first, so a newer shared one is never older. Failures are ignored.</summary>
     public static void Write(LastWindowsFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
@@ -480,10 +469,8 @@ public static class LastTabs
     }
 
     /// <summary>
-    /// Writes the tabs on a background task, latest list wins: a list replaced
-    /// before its write began is never written. The UI thread does not wait
-    /// (about 15 ms per tab change, 2026-12-10); exit and a crash flush with
-    /// <see cref="Flush"/>.
+    /// Writes in the background, latest list wins. This spares the UI thread about 15 ms per tab change; exit and crash
+    /// use <see cref="Flush"/>.
     /// </summary>
     public static void WriteLater(LastWindowsFile file)
     {
@@ -495,14 +482,10 @@ public static class LastTabs
         }
     }
 
-    /// <summary>
-    /// Waits for the writer, then writes any list still pending, on the calling
-    /// thread: the window's close and a crash must not lose the last tabs.
-    /// </summary>
+    /// <summary>Waits for the writer, then writes what is pending on this thread, so close and crash lose no tabs.</summary>
     public static void Flush()
     {
-        // The newest list is taken first, so the running write (an older list)
-        // finishes before it and the newest is always written last.
+        // Take the pending list first, so the older running write ends before it.
         Task? writer;
         LastWindowsFile? pending;
         lock (PendingLock)

@@ -1,9 +1,8 @@
 namespace Ssh.App;
 
 /// <summary>
-/// The names a pane's filter shows (PLAN.md 7.1): plain text fits anywhere in a
-/// name, a word with <c>*</c> or <c>?</c> is for the whole name, one that ends in
-/// a separator is for folders alone, and one of several with <c>;</c> between is enough.
+/// A pane's filter (PLAN.md 7.1). Plain text fits anywhere in a name, a word with <c>*</c> or <c>?</c> must fit the
+/// whole name, and one ending in a separator is for folders only. Of words split by <c>;</c>, one is enough.
 /// </summary>
 public sealed class NameFilter
 {

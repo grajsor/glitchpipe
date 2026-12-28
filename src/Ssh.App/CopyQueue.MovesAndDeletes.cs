@@ -5,10 +5,10 @@ using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
-// Moves and deletes: the original goes once its copy is whole, and a delete here goes to the Recycle Bin.
+// An original is removed only once its copy is whole, and local deletes go to the Recycle Bin.
 public sealed partial class CopyQueue
 {
-    /// <summary>The most local deletes one Recycle Bin call takes; Stop is checked between calls.</summary>
+    /// <summary>The most one Recycle Bin call takes. Stop is checked between calls.</summary>
     private const int RecycleChunk = 100;
 
     private async Task MoveEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
@@ -49,7 +49,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>The entry's kind now: the list that chose it can be old.</summary>
+    /// <summary>The kind is asked again, because the list may be old.</summary>
     private async Task<FileKind> FreshKindAsync(CopyItem item)
     {
         if (item.Direction == CopyDirection.ToHere)
@@ -71,15 +71,14 @@ public sealed partial class CopyQueue
         return LocalFiles.Entry(Path.Combine(item.FromFolder, item.Entry.Name))?.Kind ?? item.Entry.Kind;
     }
 
-    /// <summary>A plain file on the server that F8 deletes. Not a synchronise's: that is looked at first, and goes in its order.</summary>
+    /// <summary>A server file that F8 deletes. Synchronise deletes are not included: they are checked first and run in order.</summary>
     private static bool IsMarkedServerFile(CopyItem item) =>
         item is { Work: FileWork.Delete, Direction: CopyDirection.ToHere, Entry.Kind: FileKind.File, Seen: null, NotRead: null };
 
     /// <summary>
-    /// Deletes the marked server files that follow each other from <paramref name="at"/> on, up to <see cref="Lanes"/> at a
-    /// time, and then tells of those that failed in their order. The server's OK is enough here: no file is looked for again.
-    /// After Stop those under way still get their answer, as they are done all the same: a server that has none to give
-    /// loses its channel (<see cref="EndHeldAsync"/>).
+    /// Deletes the marked server files that follow each other from <paramref name="at"/> on, <see cref="Lanes"/> at a
+    /// time, then reports the failures in order. The server's OK is enough. After Stop the ones already sent are still
+    /// waited for, because they happen anyway; a silent server loses its channel (<see cref="EndHeldAsync"/>).
     /// </summary>
     /// <returns>Where the batch goes on: at the first one that was not asked for.</returns>
     private async Task<int> DeleteServerFilesAsync(int at, Batch batch, CancellationToken stop)
@@ -92,7 +91,7 @@ public sealed partial class CopyQueue
         {
             if (_continued.HasHalf)
             {
-                // Now, and once for each folder: MarkWholeAsync then asks a server that is gone by the end nothing.
+                // Resolved now, once for each folder, because the server may be gone when MarkWholeAsync needs it.
                 foreach (string path in paths.DistinctBy(_server.Parent))
                 {
                     _ = await RealPathAsync(path, batch).ConfigureAwait(false);
@@ -104,13 +103,13 @@ public sealed partial class CopyQueue
                 paths,
                 i => Report(files[i].Entry.Name, string.Empty, 0, 0, FileWork.Delete, Stopwatch.StartNew()),
                 Moved,
-                ex => ex is not SftpException || IsGone(ex), // no answer about the file: the others would have none either
+                ex => ex is not SftpException || IsGone(ex), // no answer about this file: the others would get none either
                 stop,
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            // No channel: the first one fails, and the next one asks for another, as any item does.
+            // No channel: the first file fails, and the next one asks for a channel again, as usual.
             run = new(1, [ex], ex);
         }
 
@@ -160,7 +159,7 @@ public sealed partial class CopyQueue
         Recycled? earlier = !remote && _recycled is not null && _recycled.Remove(path, out Recycled found) ? found : null;
         if (earlier == Recycled.Counted)
         {
-            // It went with an earlier item's chunk and was counted then.
+            // It was counted with an earlier item's chunk.
             return;
         }
 
@@ -192,7 +191,7 @@ public sealed partial class CopyQueue
                     path,
                     item.Entry.Name,
                     item.Entry.Kind == FileKind.Folder,
-                    ex => IsGone(ex) || IsSilence(ex), // else each name in it would wait out its minute
+                    ex => IsGone(ex) || IsSilence(ex), // else every name would wait out its minute
                     (name, ex) =>
                     {
                         told |= name == item.Entry.Name;
@@ -204,8 +203,8 @@ public sealed partial class CopyQueue
             }
             catch (OperationCanceledException)
             {
-                // The last ones asked for may still be under way, and a late one would take a new file away. A server that
-                // answers in order, as OpenSSH does, has done them when it answers this; without an answer the places are held.
+                // A delete still pending could remove a new file. A server that answers in order (OpenSSH) has done
+                // them all once it answers this. Without an answer the places stay held.
                 try
                 {
                     _ = await Channel().GetAttributesAsync(path, CancellationToken.None).ConfigureAwait(false);
@@ -279,8 +278,7 @@ public sealed partial class CopyQueue
             return;
         }
 
-        // The item's own call, as before the chunks: an item gone before its
-        // chunk, one a failed chunk left, or one alone.
+        // The item gets its own call: it was gone before its chunk, a failed chunk left it, or it is alone.
         string? reason = await RecycleBin.SendAsync(path, Owner).ConfigureAwait(false);
         if (reason is null)
         {
@@ -293,14 +291,10 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Sends this item and up to <see cref="RecycleChunk"/> − 1 of the batch's
-    /// next local deletes to the Recycle Bin in one shell operation (vetting
-    /// F-5). Only items the per-item path would send go: a name Windows cannot
-    /// hold is left out (the shell would take <c>foo.</c> for <c>foo</c>), and so
-    /// is one that is a link now or is gone. Stop is checked between chunks, as
-    /// it was between items. Each item is counted by whether it is gone after
-    /// the call; one still there gets its own call on its turn, with its own
-    /// reason and its own question. True when this item's result is recorded.
+    /// Recycles this item and up to <see cref="RecycleChunk"/> − 1 of the next local deletes in one shell operation.
+    /// Leaves out names Windows cannot hold (the shell takes <c>foo.</c> for <c>foo</c>), links and missing items. Stop
+    /// is checked between chunks. An item counts if it is gone afterwards; one still there gets its own call, reason
+    /// and question on its turn. True if this item's result is recorded.
     /// </summary>
     private async Task<bool> RecycleChunkAsync(CopyItem item, string path, Batch batch)
     {
@@ -340,7 +334,6 @@ public sealed partial class CopyQueue
         _recycleScan = next;
         if (chunk.Count == 1)
         {
-            // Alone: the item's own call.
             return false;
         }
 
@@ -359,8 +352,8 @@ public sealed partial class CopyQueue
             }
             else if (reason == RecycleBin.Declined && !declinedOne)
             {
-                // The shell asked and was told no: the first item still there is the
-                // one asked about; the others ask again on their own turns.
+                // The shell asked and was told no. That answer counts for the first item still there; the others ask
+                // again on their own turns.
                 declinedOne = true;
                 outcome = Recycled.Declined;
             }
@@ -388,8 +381,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Throws unless the place is as a synchronise's list showed it: the same file, a folder that holds
-    /// the same at every depth, or nothing at all. Other work (<see langword="null"/>) is not looked at.
+    /// For Synchronise only: throws unless the place is as its list showed it (the same file, a folder with the same
+    /// content at all depths, or nothing at all). <see langword="null"/> means there is nothing to check.
     /// </summary>
     private async Task EnsureAsSeenAsync(SeenThere? seen, bool remote, string path, CancellationToken stop)
     {
@@ -414,7 +407,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>What the per-item path would send to the Recycle Bin (vetting R3-1).</summary>
+    /// <summary>The same rule as for a single item.</summary>
     internal static bool Recyclable(CopyItem item, string path)
     {
         if (FileNames.WindowsProblem(item.Entry.Name) is not null)
@@ -424,8 +417,8 @@ public sealed partial class CopyQueue
 
         try
         {
-            // A synchronise's file goes along only while it is the one its list showed, and its folder goes
-            // alone, right after everything in it was looked at.
+            // A Synchronise file must still be as listed. Its folder goes alone, right after everything in it was
+            // checked.
             return LocalFiles.Entry(path) is { Kind: not FileKind.Link } now &&
                 (item.Seen is not { } seen || (seen.Entry is { } was && SeenFolder.IsSameFile(was, now)));
         }
@@ -435,16 +428,16 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>What a local delete's own turn does after an earlier item's chunk sent it.</summary>
+    /// <summary>What an item does on its turn after an earlier chunk sent it.</summary>
     private enum Recycled
     {
-        /// <summary>Gone, and counted with the chunk.</summary>
+        /// <summary>It is gone and was counted with the chunk.</summary>
         Counted,
 
-        /// <summary>Still there after the chunk: its own call, as before the chunks.</summary>
+        /// <summary>It is still there and gets its own call.</summary>
         OwnCall,
 
-        /// <summary>The one the shell's question was declined for.</summary>
+        /// <summary>The shell's question was declined for this one.</summary>
         Declined,
     }
 
@@ -454,7 +447,7 @@ public sealed partial class CopyQueue
         long copied = new FileInfo(destination).Length;
         if (after is null && copied == before?.Size)
         {
-            return true; // somebody else removed it meanwhile: the file is here, and not there
+            return true; // removed by someone else: it is here now and not there
         }
 
         if (before is not { } from || after is not { } to || from.Size != to.Size || from.Changed != to.Changed || copied != to.Size)
@@ -481,7 +474,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <param name="targetHere">The folder here it was moved to, when that was there before: the two can be one.</param>
+    /// <param name="targetHere">The local folder it was moved to, if that existed before: the two can be one.</param>
     /// <returns>Whether it is gone.</returns>
     private async Task<bool> RemoveRemoteFolderAsync(string remotePath, FileEntry entry, Batch batch, string? targetHere = null)
     {
@@ -516,7 +509,7 @@ public sealed partial class CopyQueue
 
     private async Task<bool> MoveLocalSourceAsync(string localPath, FileEntry entry, (long Size, DateTime Changed)? before, string destination, Batch batch)
     {
-        // The one here last: nothing but the delete follows it.
+        // The local file is checked last, so only the delete follows.
         SftpFileAttributes? copied = await RemoteAttributesAsync(destination).ConfigureAwait(false);
         (long Size, DateTime Changed)? after = LocalSource(localPath);
         if (before is not { } from || after is not { } to || from.Size != to.Size || from.Changed != to.Changed ||
@@ -553,7 +546,8 @@ public sealed partial class CopyQueue
             marks = File.GetAttributes(localPath);
             if (marks.HasFlag(FileAttributes.ReadOnly))
             {
-                // Windows marks a folder with an icon of its own so, and then does not delete it. For what is in it the mark means nothing.
+                // Windows marks folders with a custom icon read-only and then will not delete them; it means nothing
+                // for the contents.
                 File.SetAttributes(localPath, marks & ~FileAttributes.ReadOnly);
             }
 
@@ -580,7 +574,7 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // It keeps its files, and loses only its icon.
+            // The folder keeps its files and loses only its icon.
         }
     }
 }

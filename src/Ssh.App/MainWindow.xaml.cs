@@ -47,31 +47,31 @@ public partial class MainWindow : Window, ITabDragSink
     private bool _ownWindow;
     private WindowPlacement? _placeOfOwn; // where it stood when it stopped being a session's own
 
-    /// <summary>On a session's place, not the app's: its own window, or one that was and has not been moved since (PLAN.md 7.2).</summary>
+    /// <summary>True for a session's own window, or one that was and has not moved since (PLAN.md 7.2).</summary>
     private bool OnSessionPlace => _ownWindow || (_placeOfOwn is { } place && NormalPlacement.IsAt(place));
 
     private static readonly HashSet<SessionView> s_filesOpening = [];
     private readonly QuestionLine _questions = new();
     private bool _closeConfirmed;
 
-    /// <summary>Restart Now's swap is running: a close waits for it (the process must not exit mid-swap).</summary>
+    /// <summary>While true, a close waits, as the process must not exit mid-swap.</summary>
     private static bool _updating;
 
-    /// <summary>Why the last Restart Now failed, in every window's card until the next one.</summary>
+    /// <summary>Why Restart Now failed. Every window's card shows it until the next try.</summary>
     private static string? _updateFailed = UpdateSwap.TakeFailure();
     private bool _sendToAll;
     private LastWindowsFile? _reopenAfterCrash;
 
-    /// <summary>Counts what makes a running build of recorded tabs stop: a layout opened in its place, or the window's end.</summary>
+    /// <summary>A change stops a running build of recorded tabs: a layout opened instead, or the window's end.</summary>
     private int _tabsBuild;
 
     /// <summary>
-    /// What the last run left and this one has not opened: a notice is still up, or the saved sessions cannot be read. It
-    /// stays in the record, behind the windows that are open (PLAN.md 3.6).
+    /// What the last run left, unopened: a notice is up or the sessions are unreadable. It stays in the record (PLAN.md
+    /// 3.6).
     /// </summary>
     private static LastWindowsFile? s_toReopen;
 
-    /// <summary><c>Reopen</c> was answered while the saved sessions could not be read: the crash is told once the tabs are open.</summary>
+    /// <summary><c>Reopen</c> was answered with sessions unreadable: the crash is told once the tabs open.</summary>
     private static Action? s_crashTold;
     private static bool s_tabsRecordable;
     private static bool s_startGone;
@@ -79,14 +79,14 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>The start waits for the answer to the crash notice.</summary>
     private static bool s_startHeld;
     private bool _openingOverlay;
-    private bool _cardWaits; // for this window to come forward: then the card gets the keyboard
-    private Question? _cardKeyboardFor; // the question that has had it
-    private bool _cardGuarded; // what is typed on does not answer it (PLAN.md 7)
-    private long _cardKeyboardAt; // for a second from here,
-    private long _cardKeyAt; // and until half a second without a key
-    private bool _cardMoved; // a Tab among those keys was held back
-    private bool _cardFollows; // the next question of the copy that _cardAnswered was about
-    private Question? _cardAnswered; // and no key went elsewhere since
+    private bool _cardWaits; // waits for this window to come forward, then gets the keyboard
+    private Question? _cardKeyboardFor; // the question whose card has had the keyboard
+    private bool _cardGuarded; // keys still being typed do not answer it (PLAN.md 7)
+    private long _cardKeyboardAt; // such keys are held back for 1 s from here,
+    private long _cardKeyAt; // and until 500 ms pass without one
+    private bool _cardMoved; // a Tab or arrow among them was held back
+    private bool _cardFollows; // the next question of the copy just answered
+    private Question? _cardAnswered; // the last question answered; null once it was cancelled or a key went elsewhere
     private long _cardAnsweredAt;
     private IntPtr _hwnd;
     private static string _crashNoticed = string.Empty;
@@ -102,10 +102,10 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>What this window subscribed to each tab, so a move can hand it to the new window.</summary>
     private readonly Dictionary<IAppTab, (TabHooks Hooks, List<Action> Removals)> _detach = [];
 
-    /// <summary>Tabs whose Save and Close is running: a second close does nothing (T67-14).</summary>
+    /// <summary>Their Save and Close is running, and a second close does nothing.</summary>
     private readonly HashSet<IAppTab> _closingTabs = [];
 
-    /// <summary>The window's Save and Close or the layout's Save and Open is running: a second one does nothing (F6-5).</summary>
+    /// <summary>True during the window's Save and Close or a layout's Save and Open; a second one does nothing.</summary>
     private bool _savingForWindow;
     private static bool _rdpClipboardNoticed;
     private readonly IReadOnlyList<CommandTarget> _commandTargets;
@@ -114,10 +114,8 @@ public partial class MainWindow : Window, ITabDragSink
     internal ParsedCommandLine? StartupCommand { get; set; }
 
     /// <summary>
-    /// Every pill title's width for one strip, set from
-    /// <see cref="TabStripLayout.TitleWidth"/> on the strip's container; it is
-    /// inheritable, so the strip's pills and their titles read their own
-    /// value (PLAN.md 7: pill title width is worked out per strip).
+    /// This property is inherited. It is set on each strip's container, so the pills read their own strip's width
+    /// (PLAN.md 7).
     /// </summary>
     public static readonly DependencyProperty PillTitleWidthProperty = DependencyProperty.RegisterAttached(
         "PillTitleWidth",
@@ -225,19 +223,15 @@ public partial class MainWindow : Window, ITabDragSink
         };
     }
 
-    /// <summary>Done once the startup tabs are built, or wait for a notice; a handoff before that waits for it.</summary>
+    /// <summary>Done once the startup tabs are built or wait for a notice; an earlier handoff waits for it.</summary>
     private readonly TaskCompletionSource _startupBegun = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Done while no recorded tabs are being built: a tab in the middle would keep a terminal from loading.</summary>
+    /// <summary>Done while no recorded tabs are being built: a tab added then would keep a terminal from loading.</summary>
     private static Task s_restoring = Task.CompletedTask;
 
     /// <summary>
-    /// The window's first drawing: the key trace's <c>window-shown</c> phase.
-    /// Only then the start's own work begins (PLAN.md 7): the crash notice,
-    /// the settings notice, the startup tabs, and at idle the jump list, so the window is on screen
-    /// before its first tab is built. <c>first-idle</c> is queued at the idle
-    /// priority after it: the earliest moment the app is on screen and has no
-    /// queued work left (nightly 259).
+    /// The start's work waits for the first drawing (<c>window-shown</c>), so the window shows before any tab is built
+    /// (PLAN.md 7). <c>first-idle</c> is the earliest moment with no queued work left.
     /// </summary>
     private async void OnFirstContentRendered(object? sender, EventArgs e)
     {
@@ -273,13 +267,13 @@ public partial class MainWindow : Window, ITabDragSink
         Question? crash = _questions.Current;
         s_startHeld = crash is not null;
 
-        // Only now, or a report the notice tells of could be gone before it is read (PLAN.md 7).
+        // Only now, or the report the notice tells of could be gone before it is read (PLAN.md 7).
         string? told = crash is null ? null : CrashReport.Newest();
         _ = Task.Run(() => CrashReport.RemoveOld(TimeSpan.FromDays(30), told));
         _ = Task.Run(() => LastTabs.RemoveGone(TimeSpan.FromDays(30)));
         if (_updateFailed is { } failed)
         {
-            AskNotice(failed, "OK", () => { }); // the old version, back after an update: it would look like the new one
+            AskNotice(failed, "OK", () => { }); // unsaid, the old version would look like the new one
         }
 
         ShowOtherSettingsNotice();
@@ -310,11 +304,7 @@ public partial class MainWindow : Window, ITabDragSink
 
     public ObservableCollection<TabInfo> TabInfos { get; } = [];
 
-    /// <summary>
-    /// The window's groups (PLAN.md 7): group 1's tabs are the title bar's
-    /// strip (kept in <see cref="TabInfos"/>), every other group has its own
-    /// strip in its rectangle. One group behaves exactly as before groups.
-    /// </summary>
+    /// <summary>A top-row group's strip is in the title bar, a lower group's in its rectangle (PLAN.md 7).</summary>
     internal TabLayout<IAppTab> Layout { get; private set; } = new();
 
     private readonly Dictionary<IAppTab, TabInfo> _infos = [];
@@ -344,7 +334,6 @@ public partial class MainWindow : Window, ITabDragSink
         return view;
     }
 
-    /// <summary>A view becomes a tab: its pill, its host, selected, and the empty state goes.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Performance",
         "CA1859:Use concrete types when possible for improved performance",
@@ -374,7 +363,6 @@ public partial class MainWindow : Window, ITabDragSink
         RecomputeInputTargets();
     }
 
-    /// <summary>Unsubscribes what <see cref="Attach"/> hung on a tab and forgets it.</summary>
     private void DropHooks(IAppTab view)
     {
         if (_detach.Remove(view, out (TabHooks Hooks, List<Action> Removals) entry))
@@ -386,10 +374,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    /// <summary>
-    /// Subscribes what this window hangs on a tab and records every removal,
-    /// so moving the tab to another window hands the same handlers over.
-    /// </summary>
+    /// <summary>Records every removal, so a moved tab gets the same handlers in its new window.</summary>
     private void Attach(IAppTab view, TabHooks hooks)
     {
         var removals = new List<Action>();
@@ -421,11 +406,8 @@ public partial class MainWindow : Window, ITabDragSink
 
         if (view is SessionView anyTab)
         {
-            // Every session tab, the connection dialog's too (review F080).
-            // Ctrl+Alt+Break in the remote desktop: the control asks to go or to
-            // leave from its own idea of full screen, which is wrong when full
-            // screen came from the menu or the app's key. Each press toggles the
-            // app's own full screen instead (PLAN.md 3.13).
+            // Ctrl+Alt+Break: the control's own idea of full screen is wrong after the menu or app key entered it, so
+            // each press toggles the app's (PLAN.md 3.13). The dialog's tab too.
             Action<bool> full = _ =>
             {
                 if (ReferenceEquals(anyTab, _active))
@@ -543,8 +525,6 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.SendCommand,
     ];
 
-    // -------------------------------------------------------------- caption
-
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && !IsInsideButton(e.OriginalSource))
@@ -601,9 +581,8 @@ public partial class MainWindow : Window, ITabDragSink
     }
 
     /// <summary>
-    /// The maximised window's margin (its frame lies past the screen's edges), grip and
-    /// caption button. Also at the window's creation: a window that starts maximised
-    /// raises no StateChanged, and its edges were drawn off screen.
+    /// A maximised window's frame lies off screen, so add a margin. Also at creation: a window starting maximised
+    /// raises no StateChanged.
     /// </summary>
     private void ApplyStateLook()
     {
@@ -637,9 +616,7 @@ public partial class MainWindow : Window, ITabDragSink
             // the menu button does, instead of Windows' window menu (PLAN.md 7);
             // Alt+Space still opens that one.
             handled = true;
-            // The click's own screen position: WPF does not track the mouse
-            // over the title bar, so after a menu has closed it no longer knows
-            // where it is and "at the mouse" lands in the top-left corner.
+            // WPF does not track the mouse over the title bar, so "at the mouse" would be the top-left corner.
             long position = lParam.ToInt64();
             OpenTabMenuAt(new Point((short)(position & 0xFFFF), (short)((position >> 16) & 0xFFFF)));
             return IntPtr.Zero;

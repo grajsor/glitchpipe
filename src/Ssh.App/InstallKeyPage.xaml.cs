@@ -61,7 +61,7 @@ public partial class InstallKeyPage : UserControl
     /// <summary>New Key… was picked; the owner shows the new key box.</summary>
     public event Action? NewKeyRequested;
 
-    /// <summary>Cancel or Close was pressed; the owner closes the box.</summary>
+    /// <summary>Cancel or Close; the owner closes the box.</summary>
     public event Action? CloseRequested;
 
     /// <summary>A key made with New Key…: picked in the list.</summary>
@@ -73,7 +73,7 @@ public partial class InstallKeyPage : UserControl
         KeyField.Focus();
     }
 
-    /// <summary>Another key was picked after an install: it can be installed too.</summary>
+    /// <summary>Another key picked after an install can be installed too.</summary>
     private void OfferInstall()
     {
         string chosen = SessionView.ChosenKey(KeyField);

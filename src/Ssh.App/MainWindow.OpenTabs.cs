@@ -49,7 +49,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Tabs appear on Connect: the pending form's view becomes a tab, then connects.</summary>
+    /// <summary>Tabs appear on Connect.</summary>
     private void PromotePending(SessionView view)
     {
         if (!ReferenceEquals(_pendingView, view))
@@ -62,14 +62,13 @@ public partial class MainWindow
         RegisterTab(view);
     }
 
-    /// <summary>No tabs: the quiet empty state with the two ways back in (design 10).</summary>
+    /// <summary>Shows the quiet empty state, with its two ways back in, while there are no tabs.</summary>
     private void ShowEmptyState() =>
         EmptyState.Visibility = Tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
-    /// No startup sessions, or a new tab (<paramref name="newTab"/>: <c>+</c>,
-    /// <c>Ctrl+Shift+T</c>): the drawer launcher when there are saved sessions,
-    /// else the dialog. Only a new tab's launcher follows drawerPlacement.
+    /// Opens the drawer launcher when there are saved sessions, else the dialog, for a start without startup sessions
+    /// or for a new tab. Only a new tab's launcher (<paramref name="newTab"/>) follows drawerPlacement.
     /// </summary>
     private void OpenLauncherOrDialog(bool newTab = false)
     {
@@ -93,15 +92,14 @@ public partial class MainWindow
         OpenNewConnection(null);
     }
 
-    /// <summary>The connection form is already up: bring it forward instead of stacking another modal (vetting J-2).</summary>
+    /// <summary>Brings the open form forward instead of stacking another modal.</summary>
     private void BringForwardConnectionForm()
     {
         SessionView? form = _pendingView is { IsFormShown: true } pending
             ? pending
             : Tabs.OfType<SessionView>().FirstOrDefault(tab => tab.IsFormShown);
 
-        // A form that stepped aside for a question stays aside: activating its
-        // hidden window would take the keyboard from the question (F12-3).
+        // Activating a form hidden for a question would take the keyboard from the question.
         if (form is null || form.IsFormSuspended)
         {
             return;
@@ -121,7 +119,7 @@ public partial class MainWindow
         return !Tabs.OfType<SessionView>().Any(tab => !ReferenceEquals(tab, view) && tab.IsFormShown);
     }
 
-    /// <summary>The pending form's dialog: a new empty one, or the drawer's filled-in Edit.</summary>
+    /// <summary>The dialog opens empty, or filled in for the drawer's Edit.</summary>
     internal void OpenNewConnection(SavedSession? fill)
     {
         LeaveFullScreen();
@@ -159,10 +157,7 @@ public partial class MainWindow
         return view;
     }
 
-    /// <summary>
-    /// Cancel closes the dialog. A tab this dialog added but never connected
-    /// goes with it; an ended tab (it has connected before) stays.
-    /// </summary>
+    /// <summary>A tab that this dialog added but never connected goes too; an ended one stays.</summary>
     private void OnFormCancelled(SessionView view)
     {
         if (!view.IsPending && !view.HasConnected && Tabs.Contains(view))
@@ -172,7 +167,7 @@ public partial class MainWindow
 
         ShowEmptyState();
 
-        // The dialog gives the window back the button that opened it, + or the menu's.
+        // The dialog returns the keyboard to the button that opened it.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, KeyboardBackToTab);
     }
 
@@ -214,7 +209,7 @@ public partial class MainWindow
         _drawerContent.FocusFilter();
     }
 
-    /// <summary>The session's own place, in session-windows.json, for the tab this window was opened for (PLAN.md 7.2).</summary>
+    /// <summary>Saves this window's place in session-windows.json, for the session it was opened for (PLAN.md 7.2).</summary>
     private void RememberOwnPlacement()
     {
         if (_ownTab is { RecordSessionName.Length: > 0 } tab)
@@ -223,7 +218,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Its session's tab has gone and the window stays: an ordinary one again (PLAN.md 7.2).</summary>
+    /// <summary>This is an ordinary window again once its session's tab is gone (PLAN.md 7.2).</summary>
     private void EndOwnWindow()
     {
         if (_ownWindow)
@@ -233,10 +228,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// A strip's + (PLAN.md 7): the new tab opens in that strip's group, so the
-    /// group takes the keyboard first, then the launcher opens as + always did.
-    /// </summary>
+    /// <summary>The new tab opens in that strip's group, so the group takes the keyboard first (PLAN.md 7).</summary>
     private void NewTabIn(TabGroup<IAppTab> group)
     {
         if (group.Front is { } front && !ReferenceEquals(front, _active))
@@ -334,7 +326,7 @@ public partial class MainWindow
         _questions.Current is null &&
         !_closeConfirmed;
 
-    /// <summary>This window becomes a session's: the app's place is kept in window.json, then it goes to the session's, if it has one.</summary>
+    /// <summary>Keeps the app's place in window.json, then moves to the session's, if it has one.</summary>
     private void MoveToOwnPlace(string session)
     {
         if (!OnSessionPlace && AppWindows.All.Count(window => !window.OnSessionPlace) == 1)
@@ -349,9 +341,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A tab whose form says `open in its own window` goes there, live (PLAN.md 7.2):
-    /// alone in its window it stays and the window is its own from now on, else it
-    /// moves to a new one at the session's place.
+    /// Gives a live tab its own window (PLAN.md 7.2): alone, it stays and the window becomes its own; else it moves to
+    /// a new one at the session's place.
     /// </summary>
     internal void GiveOwnWindow(SessionView tab)
     {
@@ -423,11 +414,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Opens a saved session where PLAN.md 4.2 and 7.2 say: its open tab, its
-    /// disconnected tab, its own window, or a new tab. With <paramref name="pending"/>
-    /// (several targets) the terminal is prepared and the connect left to the
-    /// caller; without it (the drawer) the tab connects at once, and a new one
-    /// takes the place of an ended tab in front.
+    /// Opens the session in its open tab, disconnected tab, own window or a new tab (PLAN.md 4.2, 7.2). With
+    /// <paramref name="pending"/> (several targets), the caller connects. Without it (the drawer), the tab connects at
+    /// once and replaces an ended tab in front.
     /// </summary>
     private async Task OpenSavedWhereItBelongsAsync(SavedSession session, PendingOpens? pending)
     {
@@ -542,13 +531,12 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Files for a terminal: its tab menu's item and its key (PLAN.md 5).</summary>
+    /// <summary>Opens Files for the menu item and its key (PLAN.md 5).</summary>
     private static async void OpenFiles(SessionView terminal) => await OpenFilesAsync(terminal);
 
     /// <summary>
-    /// Opens the file tab beside a connected terminal (PLAN.md 7.1): the
-    /// terminal's connection, no second login. A refusal opens no tab and says
-    /// so under the terminal's pill.
+    /// Opens Files on the terminal's own connection, with no second login (PLAN.md 7.1). A refusal opens no tab and
+    /// shows under the terminal's pill.
     /// </summary>
     private static async Task OpenFilesAsync(SessionView terminal)
     {
@@ -571,7 +559,7 @@ public partial class MainWindow
         {
             string? refusal = null;
             RemoteFiles? files = await Task.Run(() => terminal.OpenFiles(out refusal));
-            if (AppWindows.Holding(terminal) is not { } holder) // another window's by now, perhaps
+            if (AppWindows.Holding(terminal) is not { } holder) // it may be in another window by now
             {
                 // The tab was closed while Files opened: no file tab for a gone terminal.
                 if (files is not null)
@@ -584,7 +572,7 @@ public partial class MainWindow
 
             if (files is null && FilesCommand.IsRefusal(refusal))
             {
-                // Never the server's own SFTP in its place: those would be the user's files, not root's.
+                // Never fall back to the server's own SFTP: it shows the user's files, not root's.
                 _ = holder.Ask(
                     $"{terminal.TabTitle}: {refusal}",
                     "Edit Session…",
@@ -627,10 +615,8 @@ public partial class MainWindow
             return;
         }
 
-        // A copy connects like the original: same target, auth, key and
-        // terminal type; a typed password or unlocked key is reused from
-        // memory (never written), and an RDP copy asks again. A connected SSH
-        // tab shares its connection: the copy gets a second shell on it.
+        // Same target, auth, key and terminal type. A typed password or unlocked key is reused from memory (never
+        // written); RDP asks again. A connected SSH tab shares its connection.
         (SavedSession? settings, LoginReuse? reuse) = view.DuplicateSettings();
         if (view.CanShareShell)
         {
@@ -644,9 +630,8 @@ public partial class MainWindow
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
                 {
-                    // TryShareShellAsync already counted this shell; without a
-                    // reader it releases its count here, so the connection
-                    // outlives every tab only if it is forgotten (V14).
+                    // TryShareShellAsync counted this shell, and no reader will release it: dispose, or the connection
+                    // outlives every tab.
                     await shared.DisposeAsync();
                     copy.ShowSharedFailure(ex.Message);
                     view.RefreshSharedStatus();
@@ -700,7 +685,6 @@ public partial class MainWindow
         RecordTabs();
     }
 
-    /// <summary>Puts a new tab right after another, in that tab's group.</summary>
     private bool PlaceAfter(IAppTab tab, IAppTab after)
     {
         if (TryGroupOf(after) is not { } group || TryGroupOf(tab) is null)

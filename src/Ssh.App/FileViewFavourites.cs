@@ -7,13 +7,13 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>The favourite folders' menu (PLAN.md 7.1).</summary>
+/// <summary>The menu of favourite folders (PLAN.md 7.1).</summary>
 public partial class FileView
 {
     /// <summary>A longer path is cut in its middle.</summary>
     private const int FavouriteLength = 48;
 
-    /// <summary>The menu opened last.</summary>
+    /// <summary>The menu that was opened last.</summary>
     private ContextMenu? _favourites;
 
     private void InitFavourites()
@@ -31,10 +31,9 @@ public partial class FileView
     private void ShowStar(FilePane pane) =>
         pane.ShowStar(FavouriteFolders.Shared.Contains(FavouriteServer(pane), pane.Folder));
 
-    /// <summary>Whose favourites the pane's folder belongs to: the server, or null for this PC.</summary>
+    /// <summary>Returns the server, or null for this PC.</summary>
     private string? FavouriteServer(FilePane pane) => pane.Side is LocalFiles ? null : _files.Server;
 
-    /// <summary>Opens the favourites under the pane's star.</summary>
     private void OpenFavourites(FilePane pane)
     {
         if (_disposed || _favourites is { IsOpen: true })
@@ -42,8 +41,8 @@ public partial class FileView
             return;
         }
 
-        // Before the menu, which gives the keyboard back to where it was: the command
-        // line's window would take the menu's keys, and the other pane is not the one meant.
+        // This is done first, because the menu gives the keyboard back where it was. The command line would take the
+        // menu's keys, or the other pane would be used.
         pane.KeepKeyboard();
         if (FavouriteFolders.Shared.Reload() is { } notice)
         {
@@ -68,7 +67,7 @@ public partial class FileView
         menu.IsOpen = true;
     }
 
-    /// <summary>The menu's lines, anew also while it is open.</summary>
+    /// <summary>Also refills the menu while it is open.</summary>
     private void FillFavourites(ContextMenu menu, FilePane pane)
     {
         menu.Items.Clear();
@@ -87,7 +86,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>One side's favourites under its name; nothing when it has none.</summary>
+    /// <summary>Adds nothing if that side has no favourites.</summary>
     private void AddFavourites(ContextMenu menu, FilePane pane, string name, string? server)
     {
         IReadOnlyList<string> folders = FavouriteFolders.Shared.Of(server);
@@ -112,10 +111,10 @@ public partial class FileView
         }
     }
 
-    /// <summary>What Delete takes out on a favourite's line; a server of null means this PC.</summary>
+    /// <summary>What Delete removes on a favourite's line. A null server means this PC.</summary>
     private sealed record Favourite(string? Server, string Folder);
 
-    /// <summary>A line to read: disabled, so that neither the arrows nor the mouse stop on it, but not faded.</summary>
+    /// <summary>The line is disabled so that arrows and mouse skip it, but it is not faded.</summary>
     private void AddNote(ContextMenu menu, string text)
     {
         var note = new MenuItem
@@ -128,14 +127,14 @@ public partial class FileView
         _ = menu.Items.Add(note);
     }
 
-    /// <summary>The last item: adds the pane's folder, or takes it out when it is a favourite.</summary>
+    /// <summary>The last item adds the pane's folder, or removes it if it is already a favourite.</summary>
     private void AddChange(ContextMenu menu, FilePane pane)
     {
         string? server = FavouriteServer(pane);
         string folder = pane.Folder;
         if (folder.Length == 0)
         {
-            // The list of drives is no folder.
+            // The list of drives is not a folder.
             AddItem(menu, pane, "FavouriteAdd", "Add ", "this folder", "A", () => { }).IsEnabled = false;
         }
         else if (FavouriteFolders.Shared.Contains(server, folder))
@@ -154,7 +153,7 @@ public partial class FileView
         string shown = FileText.Shortened(whole, FavouriteLength);
         var item = new MenuItem
         {
-            // Add and Remove have their first letter as an access key; a folder's name has none, and keeps its _.
+            // Add and Remove get an access key. A folder name has none and keeps its _.
             Header = verb.Length > 0
                 ? new AccessText { Text = "_" + verb + shown.Replace("_", "__", StringComparison.Ordinal), Margin = new Thickness(16, 0, 0, 0) }
                 : new TextBlock { Text = shown, Margin = new Thickness(16, 0, 0, 0) },
@@ -173,7 +172,7 @@ public partial class FileView
         return item;
     }
 
-    /// <summary>The items' keys, 1 to 9, A and R, pick them while the menu is open; Delete takes out the favourite it is on.</summary>
+    /// <summary>The keys 1 to 9, A and R pick an item, and Delete removes the favourite the keyboard is on.</summary>
     private void FavouritesKey(ContextMenu menu, FilePane pane, KeyEventArgs e)
     {
         if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
@@ -201,7 +200,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>Takes out the favourite the keyboard is on; the one that takes its place has the keyboard then.</summary>
+    /// <summary>Removes the favourite the keyboard is on. The one that takes its place gets the keyboard.</summary>
     private void RemoveFavourite(ContextMenu menu, FilePane pane)
     {
         MenuItem[] Lines() => [.. menu.Items.OfType<MenuItem>().Where(item => item.Tag is Favourite)];
@@ -218,17 +217,17 @@ public partial class FileView
         MenuItem[] left = Lines();
         if (!(left.Length > 0 ? left[Math.Min(at, left.Length - 1)] : menu.Items.OfType<MenuItem>().First()).Focus())
         {
-            // The greyed Add of the list of drives: the menu keeps the keys, Escape among them.
+            // The greyed Add on the list of drives cannot take focus, so the menu keeps the keys, also Escape.
             _ = menu.Focus();
         }
     }
 
-    /// <summary>Shows a favourite in the pane; one that does not open leaves it as it was, and the status says why.</summary>
+    /// <summary>If it does not open, the pane stays as it was and the status says why.</summary>
     private async Task OpenFavouriteAsync(FilePane pane, bool local, string folder)
     {
         if (IsSide(pane.Side, local) && FavouriteFolders.Same(local, pane.Folder, folder))
         {
-            // Shown already: read again, which keeps the marks and gives up a folder on its way.
+            // The folder is already shown, so it is read again. This keeps the marks and gives up a folder on its way.
             _ = await pane.GoAsync(pane.Folder).ConfigureAwait(true);
             return;
         }

@@ -10,10 +10,9 @@ using Renci.SshNet.Security.Cryptography;
 namespace Ssh.App;
 
 /// <summary>
-/// Makes an ed25519 key in OpenSSH's own format, as <c>ssh-keygen -t ed25519</c>
-/// does, in the app: no passphrase is ever on a command line (PLAN.md 2.3,
-/// New Key…). With a passphrase the private part is <c>aes256-ctr</c> under
-/// <c>bcrypt</c> (SSH.NET's, public since fkshh.20) with 16 rounds.
+/// Makes an ed25519 key in OpenSSH's own format, as <c>ssh-keygen -t ed25519</c> does, inside the app, so no passphrase
+/// is ever on a command line (PLAN.md 2.3, New Key…). With a passphrase the private part is <c>aes256-ctr</c> under
+/// <c>bcrypt</c> with 16 rounds.
 /// </summary>
 public static class KeyMaker
 {
@@ -23,9 +22,8 @@ public static class KeyMaker
     private const string KeyType = "ssh-ed25519";
 
     /// <summary>
-    /// The first free name in <paramref name="folder"/>: <c>id_ed25519</c>, then
-    /// <c>id_ed25519_2</c>, <c>_3</c>… (a name is taken when the key or its
-    /// <c>.pub</c> exists).
+    /// The first free name of <c>id_ed25519</c>, <c>id_ed25519_2</c>, …; a name is taken when the key or its
+    /// <c>.pub</c> exists.
     /// </summary>
     public static string FreeName(string folder)
     {
@@ -73,14 +71,13 @@ public static class KeyMaker
     }
 
     /// <summary>
-    /// Writes a new key and its <c>.pub</c> to <paramref name="path"/>: the key
-    /// file readable by the Windows user alone, neither file written over
-    /// (<see cref="IOException"/> when one exists). Returns the public line.
+    /// Returns the public line. Only the Windows user can read the key file. Neither file is written over; an existing
+    /// one gives an <see cref="IOException"/>.
     /// </summary>
     public static string Write(string path, string? passphrase, string comment) =>
         Write(path, passphrase, comment, static (stream, bytes) => stream.Write(bytes));
 
-    /// <summary><see cref="Write(string, string?, string)"/> with the key file's write given: a test makes it fail.</summary>
+    /// <summary>Lets a test make the key file's write fail.</summary>
     internal static string Write(string path, string? passphrase, string comment, Action<FileStream, byte[]> writePrivate)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -109,8 +106,7 @@ public static class KeyMaker
         }
         catch
         {
-            // Neither a partial key nor a key without its .pub is left behind;
-            // CreateNew made both files ours.
+            // Leave no partial key and no key without its .pub. CreateNew made both files ours.
             if (pubMade)
             {
                 File.Delete(path + ".pub");
@@ -132,10 +128,9 @@ public static class KeyMaker
     }
 
     /// <summary>
-    /// <see cref="Write"/> off the caller's thread, its folder created; back on the
-    /// caller's context, a key nobody wants any more (<paramref name="stillWanted"/>
-    /// false: the box was cancelled meanwhile) is deleted with its <c>.pub</c> and
-    /// false returned (D24).
+    /// <see cref="Write"/> off the caller's thread, creating the folder. Back on the caller's context: if
+    /// <paramref name="stillWanted"/> is false (the box was cancelled meanwhile), the key and its <c>.pub</c> are
+    /// deleted and false is returned.
     /// </summary>
     public static async Task<bool> WriteAsync(string path, string? passphrase, string comment, Func<bool> stillWanted)
     {
@@ -171,8 +166,8 @@ public static class KeyMaker
     }
 
     /// <summary>
-    /// The key file's ASCII bytes (the caller zeroes them) and its public line
-    /// (<c>ssh-ed25519 AAAA… comment</c>). Every plaintext buffer is zeroed (D9).
+    /// The key file's ASCII bytes (the caller zeroes them) and its public line (<c>ssh-ed25519 AAAA… comment</c>).
+    /// Every plaintext buffer is zeroed.
     /// </summary>
     public static (byte[] PrivateFile, string PublicLine) Make(string? passphrase, string comment)
     {
@@ -259,10 +254,7 @@ public static class KeyMaker
         }
     }
 
-    /// <summary>
-    /// The OpenSSH armor of <paramref name="blob"/> as ASCII bytes: the header,
-    /// base64 in lines of 70, the footer; built without a <see cref="string"/>.
-    /// </summary>
+    /// <summary>The OpenSSH armor as ASCII bytes, with base64 lines of 70. It is built without a <see cref="string"/>.</summary>
     internal static byte[] Armor(ReadOnlySpan<byte> blob)
     {
         ReadOnlySpan<byte> header = "-----BEGIN OPENSSH PRIVATE KEY-----\n"u8;
@@ -292,7 +284,7 @@ public static class KeyMaker
         }
     }
 
-    /// <summary>The comment ssh-keygen gives a new key: the Windows user at this computer.</summary>
+    /// <summary>The comment ssh-keygen gives: the Windows user at this computer.</summary>
     public static string DefaultComment() => $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
 
     /// <summary>Full control for the Windows user alone, nothing inherited.</summary>

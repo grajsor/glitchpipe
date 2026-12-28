@@ -5,9 +5,8 @@ using Renci.SshNet.Sftp;
 namespace Ssh.App;
 
 /// <summary>
-/// Changes the permissions of names on the server, and of what is inside them when
-/// asked (PLAN.md 7.1). Each name's mode is read right before it is written: the
-/// listing can be old. A link is never followed and never changed, at any depth.
+/// Changes permissions on the server, inside folders too when asked (PLAN.md 7.1). Each mode is read just before
+/// writing, as the listing can be old. Links are never followed or changed.
 /// </summary>
 internal sealed class RemotePermissions(
     PermissionChange change,
@@ -16,10 +15,10 @@ internal sealed class RemotePermissions(
     IProgress<int> progress,
     CancellationToken stop)
 {
-    /// <summary>How often the names done are reported.</summary>
+    /// <summary>Milliseconds between progress reports.</summary>
     private const int ShownEvery = 250;
 
-    /// <summary>Without these two its owner cannot walk into a folder.</summary>
+    /// <summary>Needed to walk into a folder.</summary>
     private const int OwnerReadRun = 0x140;
 
     private readonly Lock _lock = new();
@@ -28,24 +27,22 @@ internal sealed class RemotePermissions(
     private long _shown = Environment.TickCount64;
     private int _done;
 
-    /// <summary>One worker met the end: the others take no more names.</summary>
+    /// <summary>Set when a worker throws (stop or lost connection): the others take no more names.</summary>
     private volatile bool _over;
 
-    /// <summary>How many names were written to.</summary>
     public int Changed { get; private set; }
 
-    /// <summary>The last of them.</summary>
     public string LastChanged { get; private set; } = string.Empty;
 
     public IReadOnlyList<CopyProblem> Failed => _failed;
 
-    /// <summary>The selected names that turned out to be links.</summary>
+    /// <summary>Selected names that are links.</summary>
     public IReadOnlyList<string> Links => _links;
 
-    /// <summary>Throws when it was stopped or the connection is gone; a name's own failure is in <see cref="Failed"/>.</summary>
+    /// <summary>Throws on stop or lost connection; a name's own failure is in <see cref="Failed"/>.</summary>
     public Task RunAsync(ISftpClient channel, IReadOnlyList<Target> selected) => VisitAllAsync(channel, selected, selected: true);
 
-    /// <summary>The files with up to <see cref="CopyQueue.Lanes"/> workers over one index, then the folders one by one.</summary>
+    /// <summary>Files side by side, then folders one by one.</summary>
     private async Task VisitAllAsync(ISftpClient channel, IReadOnlyList<Target> targets, bool selected)
     {
         Target[] files = [.. targets.Where(target => !target.Folder)];
@@ -67,7 +64,7 @@ internal sealed class RemotePermissions(
             }
         }
 
-        // Each on a thread of its own: SSH.NET writes attributes only synchronously.
+        // SSH.NET writes attributes only synchronously, hence the threads.
         await Task.WhenAll(Enumerable.Range(0, Math.Min(CopyQueue.Lanes, files.Length)).Select(_ => Task.Run(WorkAsync))).ConfigureAwait(false);
         foreach (Target folder in targets.Where(target => target.Folder))
         {
@@ -98,7 +95,7 @@ internal sealed class RemotePermissions(
 
             if (!SaysWhatItIs(found))
             {
-                // It could be a link, and writing to that would change what it points to.
+                // Writing to a link would change its target.
                 throw new IOException("the server does not say what it is");
             }
 
@@ -106,7 +103,7 @@ internal sealed class RemotePermissions(
             int wanted = change.NewMode(was, found.IsDirectory, selected);
             bool walk = found.IsDirectory && inside && change.Inside != 0;
 
-            // What the owner loses goes after the content, what it gains before it.
+            // Rights the owner loses are removed after the content, rights it gains are added before it.
             int loses = walk ? was & ~wanted & OwnerReadRun : 0;
             if (loses == 0 || (wanted & ~was & OwnerReadRun) != 0)
             {
@@ -115,7 +112,7 @@ internal sealed class RemotePermissions(
                     written = Write(channel, target.Path, found, wanted | loses);
                     if (written)
                     {
-                        // Now, not after what is inside: a stop there would forget it.
+                        // Count now, or a stop inside would forget it.
                         CountChanged(target.Name);
                     }
                 }
@@ -163,7 +160,7 @@ internal sealed class RemotePermissions(
         CountDone(target.Name, problem);
     }
 
-    /// <summary>A folder's names but for the links and the files nothing would change in.</summary>
+    /// <summary>Without links, and without files nothing would change in.</summary>
     private async Task<List<Target>> ListAsync(ISftpClient channel, Target folder)
     {
         var children = new List<Target>();
@@ -181,7 +178,7 @@ internal sealed class RemotePermissions(
         return children;
     }
 
-    /// <summary>False when the name has this mode already: nothing is sent then.</summary>
+    /// <summary>False, sending nothing, when the mode is already right.</summary>
     private static bool Write(ISftpClient channel, string path, SftpFileAttributes found, int mode)
     {
         if (ModeOf(found) == mode)
@@ -224,7 +221,7 @@ internal sealed class RemotePermissions(
 
     private bool IsFailure(Exception ex) => ex is not OperationCanceledException && !gone(ex);
 
-    /// <summary>A server may leave the mode, or the kind in it, out of what it answers.</summary>
+    /// <summary>A server may leave out the mode or the file kind.</summary>
     private static bool SaysWhatItIs(SftpFileAttributes found) =>
         found.IsDirectory || found.IsRegularFile || found.IsSocket || found.IsNamedPipe || found.IsBlockDevice || found.IsCharacterDevice;
 
@@ -234,6 +231,9 @@ internal sealed class RemotePermissions(
         (found.GroupCanRead ? 0x20 : 0) | (found.GroupCanWrite ? 0x10 : 0) | (found.GroupCanExecute ? 0x8 : 0) |
         (found.OthersCanRead ? 0x4 : 0) | (found.OthersCanWrite ? 0x2 : 0) | (found.OthersCanExecute ? 0x1 : 0);
 
-    /// <summary>A name to change, one in a folder with the folders before it; <c>Folder</c> is the listing's word, and only decides what runs side by side.</summary>
+    /// <summary>
+    /// <c>Name</c> includes the folders before it. <c>Folder</c> is the listing's word and only decides what runs side
+    /// by side.
+    /// </summary>
     internal sealed record Target(string Path, string Name, bool Folder);
 }

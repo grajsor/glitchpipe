@@ -17,7 +17,7 @@ public partial class FilePane
     private readonly DispatcherTimer _markHold = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _markScroll = new() { Interval = TimeSpan.FromMilliseconds(50) };
 
-    /// <summary>The row the right button is held on, or null when no press is on.</summary>
+    /// <summary>Null when the right button is not held on a row.</summary>
     private FileRow? _markRow;
     private int _markFrom;
 
@@ -26,7 +26,7 @@ public partial class FilePane
     private bool _markOn;
     private Point _markAt;
 
-    /// <summary>Where the rows are in the list: under the headings, beside the scroll bar.</summary>
+    /// <summary>The rows' area, without the headings and the scroll bar.</summary>
     private Rect _markArea;
 
     /// <summary>The next right release belongs to a press handled here: it opens no menu and picks no item.</summary>
@@ -100,7 +100,7 @@ public partial class FilePane
             return false;
         }
 
-        // All set before the capture: WPF sends a mouse move while it is taken.
+        // Set everything before the capture, because the capture sends a mouse move.
         _markRow = row;
         _markFrom = _rows.IndexOf(row);
         _markLast = -1;
@@ -118,10 +118,7 @@ public partial class FilePane
         return true;
     }
 
-    /// <summary>
-    /// The keyboard goes to this row without changing the selection, and the list
-    /// stays where it is: a row cut off at the edge is not scrolled away from the pointer.
-    /// </summary>
+    /// <summary>The selection stays, and the list does not scroll, so a cut-off row stays under the pointer.</summary>
     private void FocusMark(int index)
     {
         _cursor = _rows[index];
@@ -203,7 +200,7 @@ public partial class FilePane
 
     private void PaintToPointer()
     {
-        // Beside the list or past an edge counts as the nearest row, below the last row as the last.
+        // Outside the list counts as the nearest row, below the last as the last.
         double x = Math.Max(_markArea.Left, Math.Min(_markAt.X, _markArea.Right - 1));
         double y = Math.Max(_markArea.Top, Math.Min(_markAt.Y, _markArea.Bottom - 1));
         int index;
@@ -228,7 +225,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>Does to every row up to this one what a click does to the pressed row; a fast move skips rows.</summary>
+    /// <summary>A fast move skips rows, so this fills them in, doing what a click does to the pressed row.</summary>
     private void PaintTo(int index)
     {
         _syncing = true;
@@ -344,11 +341,7 @@ public partial class FilePane
         RightUsed?.Invoke(true);
     }
 
-    /// <summary>
-    /// The pointer is on the menu's own edge, in whichever corner the screen has
-    /// room for: a release there is over no item, and not outside the menu, which
-    /// would close it. Sizes are in screen pixels.
-    /// </summary>
+    /// <summary>The pointer is on the menu's edge: a release there picks no item and does not close the menu. Screen pixels.</summary>
     private CustomPopupPlacement[] PlaceHeldMenu(Size menu, Size target, Point offset)
     {
         double edge = 2 * VisualTreeHelper.GetDpi(List).DpiScaleX;
@@ -365,7 +358,7 @@ public partial class FilePane
 
     private void RowMenu_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e) => _markRelease = false;
 
-    /// <summary>The release of the press that opened the menu: WPF takes a right release on an item as a click.</summary>
+    /// <summary>WPF takes a right release on an item as a click, so swallow the opening press's.</summary>
     private void RowMenu_PreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_markRelease)
@@ -375,7 +368,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The menu key places the menu itself; the held button's rectangle must not move it.</summary>
+    /// <summary>Without this, the held button's placement would move a menu opened by the menu key.</summary>
     private void RowMenu_Closed(object sender, RoutedEventArgs e)
     {
         RowMenu.ClearValue(ContextMenu.PlacementTargetProperty);

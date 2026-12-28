@@ -7,10 +7,8 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// The taskbar jump list (PLAN.md 7): the two tasks, the favorites in the
-/// drawer's order and the five latest non-favorite sessions, newest first.
-/// A session the user removes stays away until it is connected or marked
-/// again; a removed favorite loses its mark on the next refresh.
+/// PLAN.md 7: two tasks, favourites in drawer order and the five latest others. A session the user removes stays away
+/// until connected or marked again, and a removed favourite loses its mark.
 /// </summary>
 public static class JumpListBuilder
 {
@@ -26,10 +24,8 @@ public static class JumpListBuilder
         Environment.ProcessPath ?? "ssh");
 
     /// <summary>
-    /// Windows keeps one jump list per taskbar ID, and every start rewrites
-    /// it. Each exe file has its own ID, so a test build never takes over the
-    /// stable build's list. Named instances (tests) share one ID: a list file
-    /// per test run would pile up in the user's profile.
+    /// Every start rewrites the list of its taskbar ID, so each exe file has its own and a test build never takes the
+    /// stable one's. Test instances share one, or each run would leave a list file in the profile.
     /// </summary>
     public static string AppIdFor(string? instanceName, string exePath) =>
         string.IsNullOrWhiteSpace(instanceName)
@@ -63,8 +59,7 @@ public static class JumpListBuilder
             ApplicationPath = applicationPath,
         });
 
-        // WPF hands the custom categories to Windows in reverse, so the last
-        // category added here is the one on top of the menu.
+        // WPF reverses the categories: the last one added is on top.
         foreach (SavedSession session in recent.Visible(all).Where(session => !session.Favorite).Take(RecentSessions.Shown))
         {
             list.JumpItems.Add(new JumpTask
@@ -116,7 +111,7 @@ public static class JumpListBuilder
         return list;
     }
 
-    /// <summary>The session names a Windows jump list reports removed; tasks are not sessions.</summary>
+    /// <summary>Tasks are not sessions.</summary>
     public static IReadOnlyList<string> RemovedNames(IEnumerable<JumpItem> removed)
     {
         ArgumentNullException.ThrowIfNull(removed);
@@ -155,10 +150,7 @@ public static class JumpListBuilder
         return changed ? updated : null;
     }
 
-    /// <summary>
-    /// Rebuilds the list from the store and the recent file, on the running app. False when another program has the
-    /// recent file: Windows then keeps the list it has.
-    /// </summary>
+    /// <summary>False when another program has the recent file: Windows then keeps its list.</summary>
     public static bool Refresh()
     {
         if (Application.Current is null)
@@ -177,8 +169,7 @@ public static class JumpListBuilder
             !AppWindows.All.Any(window => window.DrawerIsOpen) &&
             WithoutRemoved(loaded.Sessions, recent) is not null)
         {
-            // A store of its own keeps the two locks in the same order as every
-            // other save (SavedSessionStore.Shared would take them in reverse).
+            // A store of its own takes the two locks in the usual order; Shared would take them in reverse.
             var store = new SavedSessionStore();
             SavedSessionLoadResult current = store.Load();
             if (current.Error is null && WithoutRemoved(current.Sessions, recent) is { } cleaned)
@@ -191,7 +182,7 @@ public static class JumpListBuilder
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
-                    // Build still leaves the removed name out; a later refresh tries the save again.
+                    // Build still leaves it out, and a later refresh retries the save.
                 }
             }
         }
@@ -201,10 +192,8 @@ public static class JumpListBuilder
     }
 
     /// <summary>
-    /// Takes a connected saved session for the recent lists and the jump list,
-    /// updated once the app is idle: the tab has its first frame before either
-    /// write runs (2026-12-10). Several connections before then make one update,
-    /// in order. With no application (unit tests) it runs at once, as before.
+    /// Updates the recent and jump lists once idle, so the tab paints first. Connections until then make one update, in
+    /// order. Without an application (unit tests) it runs at once.
     /// </summary>
     public static void RecordConnected(string name)
     {
@@ -230,9 +219,7 @@ public static class JumpListBuilder
         app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ApplyPending));
     }
 
-    /// <summary>
-    /// A saved-sessions write (rename, delete, import, Undo, a backup used): the list is built again once the app is idle, so a renamed or deleted session leaves it.
-    /// </summary>
+    /// <summary>After any saved-sessions write the list is rebuilt once idle, so renamed or deleted sessions leave it.</summary>
     public static void RequestRefresh()
     {
         if (Application.Current is not { } app)
@@ -254,7 +241,7 @@ public static class JumpListBuilder
         app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ApplyPending));
     }
 
-    /// <summary>Applies a connection still waiting for the idle update; the window's close calls it.</summary>
+    /// <summary>Called by the window's close.</summary>
     public static void FlushPending() => ApplyPending();
 
     private static void ApplyPending()
@@ -275,9 +262,8 @@ public static class JumpListBuilder
             return;
         }
 
-        // Windows reports a removal only when the list is next written; collect
-        // it before the user's newer action is recorded. Each read of a file that
-        // another program has waits for it, on the window's thread: one is enough.
+        // Windows reports removals only at the next write, so collect them before recording. Each read of a held file
+        // blocks the window's thread: one failure is enough.
         if (names.Length > 0 && !Refresh())
         {
             return;
@@ -298,10 +284,8 @@ public static class JumpListBuilder
     }
 
     /// <summary>
-    /// <paramref name="name"/> as one Windows command-line argument, by the rules
-    /// <c>CommandLineToArgvW</c> parses: wrapped in quotes, a run of backslashes
-    /// doubled only where a quote (or the closing quote) follows it, and each
-    /// quote escaped.
+    /// By <c>CommandLineToArgvW</c>'s rules: in quotes, quotes escaped, backslashes doubled only before a quote, the
+    /// closing one too.
     /// </summary>
     public static string Quote(string name)
     {
@@ -319,7 +303,7 @@ public static class JumpListBuilder
 
             if (c == '"')
             {
-                // 2n+1 backslashes then the quote: n literal backslashes and a quote.
+                // 2n+1 backslashes and a quote mean n backslashes and a quote.
                 _ = quoted.Append('\\', (2 * backslashes) + 1).Append('"');
             }
             else
@@ -330,11 +314,11 @@ public static class JumpListBuilder
             backslashes = 0;
         }
 
-        // The run before the closing quote is doubled too, so it stays literal.
+        // Doubled, so they stay literal before the closing quote.
         return quoted.Append('\\', 2 * backslashes).Append('"').ToString();
     }
 
-    /// <summary>The inverse of <see cref="Quote"/>: one Windows argument read back.</summary>
+    /// <summary>Reverses <see cref="Quote"/>.</summary>
     public static string Unquote(string? argument)
     {
         if (string.IsNullOrEmpty(argument))

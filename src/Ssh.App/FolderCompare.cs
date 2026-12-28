@@ -11,7 +11,7 @@ public enum PaneSign
     /// <summary>The other one is newer. It has no sign, but it is not the same.</summary>
     Older,
 
-    /// <summary>The same time, and not the same content.</summary>
+    /// <summary>Same time, but different content.</summary>
     Differs,
     Same,
 }
@@ -19,15 +19,15 @@ public enum PaneSign
 /// <summary>How many of each there are; a pair counts once, <paramref name="OneSide"/> adds up both sides.</summary>
 public readonly record struct FolderCounts(int OneSide, int Newer, int Differs, int Same)
 {
-    /// <summary>Files a cut copy left half written: they have no sign, but they are not the same.</summary>
+    /// <summary>Files that an interrupted copy left half written. They have no sign, but they are not the same.</summary>
     public int Half { get; init; }
 
     public bool AllSame => OneSide + Newer + Differs + Half == 0;
 }
 
 /// <summary>
-/// What a comparison was told by this PC's files. Kept while its signs are shown: only a file that is
-/// new or listed differently is asked then. One thread at a time.
+/// What this PC's files told a comparison, kept while its signs show: only new or changed listings are asked again. One
+/// thread at a time.
 /// </summary>
 internal sealed class CompareAnswers
 {
@@ -44,7 +44,7 @@ internal sealed class CompareAnswers
         return known.Now;
     }
 
-    /// <summary>The answer there is, without asking; else the file as it is listed.</summary>
+    /// <summary>Does not ask; returns the listed entry when there is no stored answer.</summary>
     public FileEntry Known(string folder, FileEntry listed) =>
         _files.TryGetValue(SeenFolder.Join(local: true, folder, listed.Name), out (FileEntry Listed, FileEntry Now) known) && known.Listed == listed
             ? known.Now
@@ -55,8 +55,8 @@ internal sealed class CompareAnswers
 public static class FolderCompare
 {
     /// <summary>
-    /// A sign for every entry of both lists, in their order. What <paramref name="isHalf"/> names (the
-    /// left side's when true) has none: it is newer than the whole one, and must not be copied.
+    /// One sign per entry, in order. What <paramref name="isHalf"/> names (true: left) gets none: it is newer than the
+    /// whole file and must not be copied.
     /// </summary>
     public static (PaneSign[] Left, PaneSign[] Right, FolderCounts Counts) Compare(
         IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right, bool ignoreCase, Func<bool, FileEntry, bool>? isHalf = null)
@@ -64,7 +64,7 @@ public static class FolderCompare
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
 
-        // What finds no partner keeps this.
+        // Entries without a partner keep OnlyHere.
         var leftSigns = new PaneSign[left.Count];
         var rightSigns = new PaneSign[right.Count];
         Array.Fill(leftSigns, PaneSign.OnlyHere);
@@ -137,8 +137,8 @@ public static class FolderCompare
     }
 
     /// <summary>
-    /// Only a file has a size that says something. Two links are the same when both
-    /// targets are known (this PC's are) and equal; anything else could differ, so it does.
+    /// Only a file's size says something. Links are the same when both targets are known (this PC's are) and equal.
+    /// Anything else may differ, so it does.
     /// </summary>
     private static bool SameContent(FileEntry left, FileEntry right) =>
         left.Kind == right.Kind && left.Kind switch
@@ -149,9 +149,8 @@ public static class FolderCompare
         };
 
     /// <summary>
-    /// The places of what belongs together, each at most once. A server can have
-    /// <c>a</c> and <c>A</c>: the name spelled alike comes first, then the first one
-    /// by its letters, so that the order of the rows changes nothing.
+    /// Index pairs, each entry at most once. With <c>a</c> and <c>A</c> on a server, equal spelling pairs first, then
+    /// letter order, so row order changes nothing.
     /// </summary>
     internal static List<(int Left, int Right)> Pairs(IReadOnlyList<FileEntry> left, IReadOnlyList<FileEntry> right, bool ignoreCase)
     {
@@ -206,9 +205,8 @@ public static class FolderCompare
     }
 
     /// <summary>
-    /// Both lists with every file of this PC that has a partner asked itself: <paramref name="ask"/> is
-    /// <see cref="LocalFiles.Asked"/> or answers in its place. A folder is null for a side that is a server.
-    /// Asking can take a while: never on the window's thread.
+    /// Asks this PC's paired files with <paramref name="ask"/> (<see cref="LocalFiles.Asked"/> or a stand-in). A server
+    /// side's folder is null. Slow: never on the UI thread.
     /// </summary>
     internal static (IReadOnlyList<FileEntry> Left, IReadOnlyList<FileEntry> Right) Asked(
         List<(int Left, int Right)> pairs,
@@ -243,6 +241,6 @@ public static class FolderCompare
         return (leftNow, rightNow);
     }
 
-    /// <summary>A folder and a file of one name are two things, each only on its side. No name has a slash.</summary>
+    /// <summary>Keeps a folder and a file of one name apart; no name has a slash.</summary>
     private static string Key(FileEntry entry) => entry.Kind == FileKind.Folder ? "/" + entry.Name : entry.Name;
 }

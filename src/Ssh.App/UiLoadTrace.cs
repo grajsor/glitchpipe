@@ -7,20 +7,17 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// <c>SSH_KEY_TRACE</c>'s <c>ui-load</c> line: once a second, how much of the UI
-/// thread went to answering UI Automation calls and to top-level dispatcher
-/// operations, so one full nightly can say whether the tests' own queries are
-/// what keeps the UI thread busy (nightly 257). Installed only when the key
-/// trace is on; a trace that cannot be written never breaks the app.
+/// <c>SSH_KEY_TRACE</c>'s <c>ui-load</c> line: each second, UI thread time spent on UI Automation calls and top-level
+/// operations, to show whether tests' queries keep it busy. Only with the key trace; a failed write never breaks the
+/// app.
 /// </summary>
 internal static class UiLoadTrace
 {
-    /// <summary>The operations WPF posted to answer UI Automation, until they complete.</summary>
+    /// <summary>The operations WPF posted to answer UI Automation, until they complete or are aborted.</summary>
     private static readonly ConcurrentDictionary<DispatcherOperation, byte> AutomationCalls = new();
 
-    // Times are kept in Stopwatch ticks and turned into milliseconds once per
-    // second: a single UI Automation call is usually well under a millisecond,
-    // and truncating each one would report zero for thousands of them.
+    // Times are kept in Stopwatch ticks and made into milliseconds once a second. A UI Automation call usually takes
+    // well under a millisecond, so truncating each one would report zero for thousands of them.
     private static long _uiaCalls;
     private static long _uiaTicks;
     private static long _uiTicks;
@@ -29,18 +26,17 @@ internal static class UiLoadTrace
     private static Timer? _timer;
 
     /// <summary>
-    /// Starts counting: a UI Automation call is a <c>Send</c> operation posted
-    /// from another thread by WPF's Automation namespaces, timed like any other
-    /// operation; <c>ui-ms</c> is the time spent in top-level operations (raw
-    /// window messages are not counted). Call once, with the UI dispatcher.
+    /// Starts counting. A UI Automation call is a <c>Send</c> operation posted from another thread by WPF's Automation
+    /// namespaces. <c>ui-ms</c> is time in top-level operations, not raw window messages. Call once, with the UI
+    /// dispatcher.
     /// </summary>
     public static void Install(Dispatcher dispatcher, string path)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(path);
 
-        // Posted from the automation thread; started, completed and aborted on
-        // the dispatcher's thread. Cross-thread state is only the table.
+        // Posted runs on the automation thread; started, completed and aborted run on the dispatcher's. Only
+        // AutomationCalls is shared between threads.
         dispatcher.Hooks.OperationPosted += (_, args) =>
         {
             DispatcherOperation operation = args.Operation;
@@ -49,16 +45,15 @@ internal static class UiLoadTrace
                 return;
             }
 
-            // Nothing else walks a stack: only a Send operation posted from
-            // another thread can be UI Automation.
+            // Only a Send operation posted from another thread can be UI Automation, so no other operation has its
+            // stack walked.
             if (PostsFromAutomation())
             {
                 AutomationCalls[operation] = 0;
             }
         };
 
-        // Timing is UI thread only: a start and its completion cannot overlap
-        // each other, and an operation that runs inside another is nested.
+        // Timing runs on the UI thread only, so an operation that starts before another has completed runs inside it.
         var started = new Dictionary<DispatcherOperation, (long At, bool Top)>();
         int depth = 0;
 
@@ -71,9 +66,8 @@ internal static class UiLoadTrace
         dispatcher.Hooks.OperationCompleted += (_, args) =>
         {
             DispatcherOperation operation = args.Operation;
-            // The remembered entry goes first: a completion the start hook did
-            // not see (it cannot, both are subscribed together) still leaves
-            // nothing behind in the table.
+            // Removed before the check below, so that even a completion whose start was not seen leaves nothing in the
+            // table. That cannot happen, as both hooks are added together.
             bool automation = AutomationCalls.TryRemove(operation, out byte _);
             if (!started.Remove(operation, out (long At, bool Top) entry))
             {
@@ -115,9 +109,8 @@ internal static class UiLoadTrace
     }
 
     /// <summary>
-    /// The posting stack of a <c>Send</c> operation from another thread: WPF's
-    /// Automation namespaces answer a UI Automation request by invoking onto the
-    /// UI thread, so one of their frames is on the stack.
+    /// Whether WPF's Automation namespaces are on the stack that posts a <c>Send</c> operation: they answer a UI
+    /// Automation request by invoking onto the UI thread.
     /// </summary>
     private static bool PostsFromAutomation()
     {
@@ -135,10 +128,10 @@ internal static class UiLoadTrace
         return false;
     }
 
-    /// <summary>Stopwatch ticks as whole milliseconds (the total, not each call).</summary>
+    /// <summary>Stopwatch ticks as whole milliseconds; use on a total, not on each call.</summary>
     private static long ToMilliseconds(long ticks) => ticks * 1000 / Stopwatch.Frequency;
 
-    /// <summary>Once a second: swap the counters to zero and write the line when any was non-zero.</summary>
+    /// <summary>Once a second: takes the counters, sets them to zero and writes the line if any was above zero.</summary>
     private static void Tick()
     {
         long calls = Interlocked.Exchange(ref _uiaCalls, 0);

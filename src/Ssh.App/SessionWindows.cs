@@ -4,9 +4,8 @@ using System.Text.Json;
 namespace Ssh.App;
 
 /// <summary>
-/// The places of saved sessions' own windows, in <c>session-windows.json</c>
-/// beside settings.json (PLAN.md 7.2). Per-PC state: a missing, unreadable or
-/// oversized file is no places.
+/// The places of saved sessions' own windows, in <c>session-windows.json</c> in the folder of this PC (PLAN.md 7.2). A
+/// missing, unreadable or oversized file counts as no places.
 /// </summary>
 internal static class SessionWindows
 {
@@ -69,7 +68,7 @@ internal static class SessionWindows
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A window place is a convenience; failing to write it changes nothing.
+            // A window place is only a convenience.
         }
     }
 
@@ -121,7 +120,7 @@ internal static class SessionWindows
         }
     }
 
-    /// <summary>One that another program holds throws: what is written builds on it.</summary>
+    /// <summary>A held file throws, as writes build on this read.</summary>
     private static List<SessionWindowEntry> ReadEntries(TimeSpan? wait = null)
     {
         try

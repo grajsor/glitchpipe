@@ -3,16 +3,16 @@ using System.Windows.Controls;
 
 namespace Ssh.App;
 
-/// <summary>The signs a comparison puts before the names (PLAN.md 7.1). They belong to the rows and go along when the panes swap.</summary>
+/// <summary>Comparison signs (PLAN.md 7.1); they go with the rows when panes swap.</summary>
 public partial class FilePane
 {
-    /// <summary>A folder is being read, this one again or another, or none has been read yet.</summary>
+    /// <summary>Also true during a reread, and before the first folder is read.</summary>
     internal bool IsReading => _listing || _builtSide is null;
 
-    /// <summary>The folder's entries without <c>..</c>, also those a filter hides, in the order of the rows.</summary>
+    /// <summary>The entries in row order, without <c>..</c> but with those a filter hides.</summary>
     internal List<FileEntry> Entries => [.. EveryRow.Where(row => !row.IsUp).Select(row => row.Entry)];
 
-    /// <summary>Shows a sign per entry of <see cref="Entries"/>; no mark changes.</summary>
+    /// <summary>Shows the signs; no mark changes.</summary>
     internal void ShowSigns(IReadOnlyList<PaneSign> signs)
     {
         int at = 0;
@@ -31,9 +31,8 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// What has a sign is marked, and nothing else: the keyboard stays where it is, and
-    /// its row is not selected either, as F5 would take it when there is no mark. A mark
-    /// the filter hides goes too, and what it hides gets none.
+    /// Only signed rows are marked. The keyboard's row is not selected, or F5 would take it with no mark. Hidden marks
+    /// are dropped, and hidden rows get none.
     /// </summary>
     internal void MarkSigned()
     {
@@ -45,7 +44,7 @@ public partial class FilePane
     }
 }
 
-/// <summary>A sign beside a name: a screen reader gets the row's words instead.</summary>
+/// <summary>Screen readers skip this text and get the row's words instead.</summary>
 public sealed class SignText : TextBlock
 {
     protected override AutomationPeer OnCreateAutomationPeer() => null!;

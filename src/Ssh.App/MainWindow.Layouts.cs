@@ -8,11 +8,7 @@ namespace Ssh.App;
 // Saved layouts, and the arrange picker.
 public partial class MainWindow
 {
-    /// <summary>
-    /// Opens a saved layout in place of what is open (PLAN.md 4.5): one
-    /// question when anything open would ask before closing, then every tab
-    /// closes and the layout is the window's arrangement.
-    /// </summary>
+    /// <summary>Replaces what is open with a saved layout (PLAN.md 4.5), with one question if anything would ask before closing.</summary>
     private void OpenLayout(SavedLayout layout)
     {
         CloseDrawer();
@@ -26,7 +22,7 @@ public partial class MainWindow
             {
                 Text = question.Text,
                 Action = question.Action,
-                // Looked at again: an editor may have saved while the question was up.
+                // An editor may have saved meanwhile.
                 OnYes = () => _ = OpenFileViews().Any(view => view.HasUnsentEdits) ? OpenLayoutWithSaveAsync(layout) : OpenLayoutAsync(layout),
                 Source = QuestionSource.User,
                 More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
@@ -42,7 +38,7 @@ public partial class MainWindow
     /// <summary>The file tabs, in the order they came to this window.</summary>
     private IEnumerable<FileView> OpenFileViews() => TabInfos.Select(info => info.View).OfType<FileView>();
 
-    /// <summary>The layout's Save and Open: each file tab's edits first; one left keeps the layout closed (T67-7).</summary>
+    /// <summary>An edit left unsaved keeps the layout from opening.</summary>
     private async Task OpenLayoutWithSaveAsync(SavedLayout layout)
     {
         if (_savingForWindow)
@@ -70,11 +66,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// The layout's Close Without Saving: the unsent edits stay as copies and
-    /// are listed for the next start, as logoff lists them; then the layout
-    /// opens (F6-1).
-    /// </summary>
+    /// <summary>The unsent edits are kept as copies and listed for the next start, as at logoff.</summary>
     private async Task OpenLayoutWithoutSavingAsync(SavedLayout layout)
     {
         if (_savingForWindow)
@@ -98,10 +90,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// Closes every open tab, then opens the layout into the empty window. A
-    /// layout none of whose tabs could open says so in the drawer's message line.
-    /// </summary>
+    /// <summary>If none of the layout's tabs could open, the drawer's message line says so.</summary>
     private async Task OpenLayoutAsync(SavedLayout layout)
     {
         SavedSessionLoadResult saved = SavedSessionStore.Shared.Read();
@@ -154,9 +143,8 @@ public partial class MainWindow
             return;
         }
 
-        // Opened once the tab menu that asked has closed, so its closing cannot
-        // take the picker's capture; an outside click closes it, and the
-        // keyboard is on its first shape, so Escape and the arrows reach it.
+        // Opened after the tab menu closes, so that cannot take the picker's capture. An outside click closes it;
+        // Escape and arrows reach its first shape.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             ArrangePopup.IsOpen = true;
@@ -170,10 +158,7 @@ public partial class MainWindow
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, KeyboardBackToTab);
     }
 
-    /// <summary>
-    /// Arranges every open tab into a ready-made shape: the tabs in reading
-    /// order, the keyboard tab first, and the picker closes.
-    /// </summary>
+    /// <summary>Arranges every open tab, in reading order with the keyboard tab first.</summary>
     private void ApplyPreset(LayoutPreset preset)
     {
         ArrangePopup.IsOpen = false;
@@ -202,10 +187,7 @@ public partial class MainWindow
 
     private void ArrangeBigAndTwo_Click(object sender, RoutedEventArgs e) => ApplyPreset(LayoutPreset.BigAndTwo);
 
-    /// <summary>
-    /// The arrow a group key takes its direction from; null for other keys.
-    /// The chords are modifiers alone, as Go to tab's are (PLAN.md 5, 7).
-    /// </summary>
+    /// <summary>Null for other keys. The chords are modifiers alone, as Go to tab's (PLAN.md 5, 7).</summary>
     private static DropSide? ArrowSide(Key key) => key switch
     {
         Key.Left => DropSide.Left,

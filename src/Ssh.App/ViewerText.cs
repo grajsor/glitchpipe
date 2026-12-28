@@ -14,9 +14,10 @@ public enum ViewerEncoding
     Utf16Be,
 }
 
-/// <param name="Text">What the row shows, one place a cell: the second cell of a wide character is <see cref="ViewerText.SecondCell"/>.</param>
-/// <param name="Lead">The spaces the row starts with that are the rest of a tab the row before it holds.</param>
-/// <param name="Marks">The accents that stand on a character, by the cell it starts in; null: none in this row.</param>
+/// <param name="Text">What the row shows, one place per cell: a wide character's second cell is
+/// <see cref="ViewerText.SecondCell"/>.</param>
+/// <param name="Lead">Leading spaces left over from the previous row's tab.</param>
+/// <param name="Marks">Accents, by the start cell of their character. Null if none.</param>
 public readonly record struct ViewerLine(
     long Offset, int Bytes, string Text, int Lead = 0, IReadOnlyList<(int Cell, string Text)>? Marks = null);
 
@@ -30,12 +31,12 @@ public static class ViewerText
     /// <summary>No decoded text has a pair's second half without its first.</summary>
     internal const char SecondCell = '\uDC00';
 
-    /// <summary>More on one character are made up to draw over the rows around it: they get cells of their own.</summary>
+    /// <summary>Accents beyond this get their own cells, so they cannot draw over other rows.</summary>
     private const int MostMarks = 8;
 
     /// <summary>
-    /// The characters of 16 bits that take two cells: wide and fullwidth in Unicode's EastAsianWidth.txt. A gap between two of
-    /// these with nothing assigned in it is left out. A surrogate pair is taken for wide always, as emoji and rare ideographs are.
+    /// Wide and fullwidth 16-bit characters (Unicode's EastAsianWidth.txt), merged across unassigned gaps. Surrogate
+    /// pairs always count as wide.
     /// </summary>
     private static readonly (char First, char Last)[] Wide =
     [
@@ -133,7 +134,7 @@ public static class ViewerText
         return DecodeUnits(bytes[MarkLength(bytes, encoding)..], encoding);
     }
 
-    /// <summary>The bytes of the byte-order mark a file starts with; it is not text.</summary>
+    /// <summary>The length of the file's byte-order mark, or 0 without one.</summary>
     internal static int MarkLength(ReadOnlySpan<byte> head, ViewerEncoding encoding) => encoding switch
     {
         ViewerEncoding.Utf16Le when HasPrefix(head, 0xFF, 0xFE) => 2,
@@ -169,10 +170,8 @@ public static class ViewerText
     }
 
     /// <summary>
-    /// How many bytes at the head of a window that starts at file offset
-    /// <paramref name="start"/> belong to a line that began before it, read in
-    /// whole units (UTF-16 from an even file offset). No line end: only the
-    /// alignment, and the whole window is the line.
+    /// Bytes at the window's start that belong to an earlier line (UTF-16 units start at even file offsets). Without a
+    /// line end, only the alignment.
     /// </summary>
     public static int PartialLineLength(ReadOnlySpan<byte> window, long start, ViewerEncoding encoding)
     {
@@ -315,7 +314,7 @@ public static class ViewerText
         return lines;
     }
 
-    /// <summary>What one character on the screen is made of: its own units, those with the accents that stand on it, and its cells.</summary>
+    /// <summary>One character: its own UTF-16 units, those with its accents, and its cells.</summary>
     private static (int Own, int All, int Cells) CharacterAt(string text, int at)
     {
         int own = char.IsHighSurrogate(text[at]) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1]) ? 2 : 1;
@@ -328,10 +327,7 @@ public static class ViewerText
         return (own, all, own == 2 || IsWide(text[at]) ? 2 : 1);
     }
 
-    /// <summary>
-    /// The cells of a character on the command line, from <paramref name="start"/> up to <paramref name="end"/>, by the
-    /// same rule. More than two it never takes: the terminal draws an emoji that is joined of several as one.
-    /// </summary>
+    /// <summary>By the same rule, on the command line. At most two: the terminal draws a joined emoji as one.</summary>
     internal static int Cells(string text, int start, int end)
     {
         int cells = 0;
@@ -387,7 +383,7 @@ public static class ViewerText
         return false;
     }
 
-    /// <summary>A part of a row as text, from one cell on and so many wide.</summary>
+    /// <summary>The text of <paramref name="cells"/> cells from <paramref name="from"/>.</summary>
     internal static string Shown(ViewerLine row, int from, int cells)
     {
         int end = (int)Math.Min(row.Text.Length, (long)from + cells);
@@ -404,7 +400,7 @@ public static class ViewerText
                 text.Append(character);
             }
 
-            // Behind both halves of a pair.
+            // Marks go behind both halves of a surrogate pair.
             int start = char.IsLowSurrogate(character) && at > 0 && char.IsHighSurrogate(row.Text[at - 1]) ? at - 1 : at;
             if (row.Marks is { } marks && !char.IsHighSurrogate(character))
             {
@@ -421,10 +417,7 @@ public static class ViewerText
         return text.ToString();
     }
 
-    /// <summary>
-    /// The offset of the piece to read around <paramref name="top"/>: a piece
-    /// of 64 KiB behind and 64 KiB ahead (PLAN.md 7.1).
-    /// </summary>
+    /// <summary>64 KiB behind and ahead of <paramref name="top"/> (PLAN.md 7.1).</summary>
     public static (long Start, int Count) Window(long top, long length)
     {
         long start = Math.Max(0, top - LookBack);
@@ -453,9 +446,8 @@ public static class ViewerText
     }
 
     /// <summary>
-    /// Where the characters of a row are: for each in <paramref name="bytes"/> (the row's own) the byte and the cell it
-    /// starts at, the end last. An accent belongs to its letter, and a line end is one character; counted as
-    /// <see cref="Lines"/> counts.
+    /// Byte and cell of each character in the row's <paramref name="bytes"/>, the end last, counted as
+    /// <see cref="Lines"/> does.
     /// </summary>
     internal static (List<int> ByteAt, List<int> CellAt) Columns(ReadOnlySpan<byte> bytes, ViewerLine row, ViewerEncoding encoding)
     {
@@ -492,10 +484,7 @@ public static class ViewerText
     /// <summary>UTF-8 as the viewer shows it, a broken byte as one U+FFFD, and the byte each character starts at; the array may be longer than the text.</summary>
     internal static (string Text, int[] ByteAt) Utf8WithOffsets(ReadOnlySpan<byte> bytes, int skip)
     {
-        // The characters and their byte offsets are written into buffers: one
-        // string per character was most of the viewer's work a step (G-5). A
-        // decoded character never takes more bytes than the input has, so the
-        // input length bounds both arrays.
+        // Arrays, as a string per character was most of the viewer's work. Decoded text is never longer than the input.
         char[] characters = new char[bytes.Length - skip];
         int[] starts = new int[bytes.Length - skip + 1];
         starts[0] = skip;
@@ -529,7 +518,7 @@ public static class ViewerText
         return (new string(characters, 0, count), starts);
     }
 
-    /// <summary>A part of the file as text to copy: as the file has it, but every line end is CR LF, and a NUL, where the clipboard's text would end, is a space.</summary>
+    /// <summary>Line ends become CR LF. NUL would end the clipboard text, so it becomes a space.</summary>
     public static string Selected(ReadOnlySpan<byte> bytes, ViewerEncoding encoding) =>
         DecodeUnits(bytes, encoding)
             .Replace('\0', ' ')
@@ -537,7 +526,7 @@ public static class ViewerText
             .Replace('\r', '\n')
             .Replace("\n", "\r\n", StringComparison.Ordinal);
 
-    /// <param name="part">The file has more than this, and only so much of it is here.</param>
+    /// <param name="part">Only part of the file is held.</param>
     public static string Status(string name, long size, long shownEnd, ViewerEncoding encoding, bool wrap, bool part = false)
     {
         long percent = size <= 0 ? 100 : Math.Min(100, (shownEnd * 100) / size);

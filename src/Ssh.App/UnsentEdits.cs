@@ -3,19 +3,19 @@ using System.Text.Json;
 
 namespace Ssh.App;
 
-/// <summary>One server edit that was still unsent when the session ended (PLAN.md 7.1).</summary>
+/// <summary>One server edit that has not been sent, or is still open (PLAN.md 7.1).</summary>
 public sealed record UnsentEdit(string Host, string ServerPath, string Copy)
 {
-    /// <summary>The app that listed it while it still had the edit open; null once it had let go of it.</summary>
+    /// <summary>The app that still has the edit open, or null once it let go.</summary>
     public int? Process { get; init; }
 
-    /// <summary>When that one started: a later program can have its number.</summary>
+    /// <summary>Its start time, as process ids are reused.</summary>
     public DateTime? Started { get; init; }
 }
 
 /// <summary>
-/// The list of edits that are only here, for the next start, beside the edit copies: a save that failed or was
-/// cancelled, from then until it is saved, and what logoff, a crash and Close Without Saving leave.
+/// Edits that exist only here, for the next start: failed or cancelled saves until saved, and what logoff, a crash or
+/// Close Without Saving leave.
 /// </summary>
 public static class UnsentEditStore
 {
@@ -27,13 +27,13 @@ public static class UnsentEditStore
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>A close or a crash does not wait longer for another copy of the app to finish with the list.</summary>
+    /// <summary>Longest a close or crash waits for another app instance.</summary>
     private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(2);
 
-    /// <summary>The listed edits; an entry with no copy path (a hand-edited or damaged file) is skipped (F6-9).</summary>
+    /// <summary>Skips entries without a copy path (damaged or hand-edited).</summary>
     public static IReadOnlyList<UnsentEdit> Read() => TryRead() ?? [];
 
-    /// <summary>The same, or null when the list is damaged or another program keeps it open: what is on it is not known then.</summary>
+    /// <summary>Null when damaged or held open: the content is unknown.</summary>
     internal static IReadOnlyList<UnsentEdit>? TryRead()
     {
         try
@@ -46,16 +46,13 @@ public static class UnsentEditStore
         }
     }
 
-    /// <summary>What a start has to tell: not the edits that another copy of the app still has open.</summary>
+    /// <summary>What a start has to tell: not the edits another app instance has open.</summary>
     public static IReadOnlyList<UnsentEdit> ReadToTell() => [.. Read().Where(edit => !IsHeld(edit))];
 
-    /// <summary>
-    /// A list that is damaged, here or in another folder of this PC, for the start to tell of (PLAN.md 7.1); null when there
-    /// is none. One that another program holds is none.
-    /// </summary>
+    /// <summary>A damaged list, here or in another folder, for the start to report (PLAN.md 7.1). A held one does not count.</summary>
     internal static string? DamagedList() => OldFolders.EarlierEdits.Select(ListIn).Prepend(AppFile.UnsentEdits).FirstOrDefault(IsDamaged)?.FilePath;
 
-    /// <summary>It was told of: it is kept as .bad, and so are the copies it may have named, for a week.</summary>
+    /// <summary>Keeps it as .bad, and the copies it may name for a week.</summary>
     internal static void DamagedListTold(string path)
     {
         try
@@ -102,9 +99,9 @@ public static class UnsentEditStore
     }
 
     /// <summary>
-    /// The edits on another folder's list come on this one too, and their copies stay where they are (PLAN.md 4.7). They leave
-    /// that list when the user was told (<see cref="Told"/>): this version can end before, and the older one that comes back
-    /// deletes old copies that are not on its list. Those that a running copy of the app has open are its own.
+    /// Copies another folder's edits here; the files stay (PLAN.md 4.7). They leave that list only after
+    /// <see cref="Told"/>: else an older version that returns would delete the copies. Edits a running app holds are
+    /// skipped.
     /// </summary>
     internal static void TakeFrom(string folder)
     {
@@ -125,7 +122,7 @@ public static class UnsentEditStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The next start.
+            // The next start tries again.
         }
     }
 
@@ -149,7 +146,7 @@ public static class UnsentEditStore
         }
     }
 
-    /// <summary>The copy, or the one beside the list when they moved together: on a stick that has another letter now, or with the exe.</summary>
+    /// <summary>Or the copy beside the list, when both moved (stick with a new letter, or with the exe).</summary>
     private static string CopyNow(string copy, string folder) =>
         !File.Exists(copy) && Path.Combine(folder, Path.GetFileName(Path.GetDirectoryName(copy)) ?? string.Empty, Path.GetFileName(copy)) is var beside && File.Exists(beside)
             ? beside
@@ -174,11 +171,9 @@ public static class UnsentEditStore
     }
 
     /// <summary>
-    /// Adds edits to the list, after the ones already there (a copy listed
-    /// twice is listed once): Close Without Saving and logoff in one run both
-    /// reach the next start (F6-1).
+    /// Adds edits after those already listed, so Close Without Saving and logoff in one run both reach the next start;
+    /// a copy is listed once. <param name="held">Still open here: other app instances do not report them.</param>
     /// </summary>
-    /// <param name="held">The edits are still open in this app: another copy of it that starts meanwhile does not tell of them.</param>
     public static void Add(IEnumerable<UnsentEdit> edits, bool held = false)
     {
         UnsentEdit[] added = [.. edits];
@@ -215,7 +210,7 @@ public static class UnsentEditStore
             }
         });
 
-    /// <summary>These copies' bytes are on the server now.</summary>
+    /// <summary>Removes copies whose bytes are on the server now.</summary>
     public static void Remove(params IReadOnlyCollection<string> copies)
     {
         if (copies.Count > 0 && File.Exists(FilePath))
@@ -224,7 +219,7 @@ public static class UnsentEditStore
         }
     }
 
-    /// <summary>What the start's notice says: how many, and the first three by name.</summary>
+    /// <summary>The notice's text: the count and the first three names.</summary>
     public static string NoticeText(IReadOnlyList<UnsentEdit> edits)
     {
         string text = edits.Count == 1
@@ -234,7 +229,7 @@ public static class UnsentEditStore
         return $"{text}: {string.Join(", ", names)}{(edits.Count > 3 ? $" and {edits.Count - 3} more" : string.Empty)}";
     }
 
-    /// <summary>What <c>Open Folder</c> selects: the one copy, or the list of them all, as their folders' names say nothing.</summary>
+    /// <summary>The one copy, or the list of them, as folder names say nothing.</summary>
     public static string FileToShow(IReadOnlyList<UnsentEdit> edits)
     {
         string list = Path.Combine(ServerEdits.Root, ServerEdits.NotSavedList);
@@ -242,8 +237,8 @@ public static class UnsentEditStore
     }
 
     /// <summary>
-    /// For the user to read, also after the notice is gone: each edit's place on its server and its copy here. Earlier ones
-    /// stay as long as their copies do; it goes with the old copies (<see cref="ServerEdits.CleanOld"/>).
+    /// Writes a list for the user that outlasts the notice. Entries stay while their copies do
+    /// (<see cref="ServerEdits.CleanOld"/>).
     /// </summary>
     private static void WriteForUser(IReadOnlyList<UnsentEdit> edits)
     {
@@ -268,8 +263,8 @@ public static class UnsentEditStore
     private static bool IsCopy(UnsentEdit listed, string copy) => string.Equals(listed.Copy, copy, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Reads, changes and writes the list as one step, whichever tab or copy of the app does the same. A list that cannot be
-    /// read for a moment is no empty one: what it holds must not go with it. False when it could not be written.
+    /// Read, change and write as one step across tabs and app instances. An unreadable list is not an empty one. False
+    /// when not written.
     /// </summary>
     private static bool Change(AppFile file, Action<List<UnsentEdit>> change)
     {
@@ -297,8 +292,8 @@ public static class UnsentEditStore
     }
 
     /// <summary>
-    /// A damaged list is kept beside the new one, or stays the list. Which copies it named nobody knows: each one here is
-    /// kept for a week from now, as the start would delete the old ones that are on no list.
+    /// Keeps a damaged list aside, or throws so it stays. Its copies are unknown, so all get a week, or the start would
+    /// delete unlisted old ones.
     /// </summary>
     private static List<UnsentEdit> KeepBadList(AppFile file)
     {
@@ -315,7 +310,7 @@ public static class UnsentEditStore
         return [];
     }
 
-    /// <summary><see cref="ServerEdits.CleanOld"/> goes by the folder's time.</summary>
+    /// <summary>Sets the folder's time, which <see cref="ServerEdits.CleanOld"/> goes by.</summary>
     private static void KeepForAWeek(string folder)
     {
         try
@@ -328,10 +323,7 @@ public static class UnsentEditStore
         }
     }
 
-    /// <summary>
-    /// The start tells about them: they leave the list, and each copy is kept for a week from
-    /// now, however long ago it was made.
-    /// </summary>
+    /// <summary>The start has told of them: they leave the lists, and each copy is kept a week from now.</summary>
     public static void Told(IEnumerable<UnsentEdit> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);

@@ -10,28 +10,22 @@ namespace Ssh.App;
 public sealed partial class Session
 {
     /// <summary>
-    /// True while a tunnel opened by <see cref="OpenTunnelAsync"/> still has its
-    /// jump connection. The tab asks it when the RDP control ends a tunneled
-    /// connection: when the jump is already gone, the end belongs to the jump
-    /// host, whatever message the control produced.
+    /// Whether the tunnel from <see cref="OpenTunnelAsync"/> still has its jump connection. If it is gone when the RDP
+    /// control ends, the jump host is the cause, whatever the control says.
     /// </summary>
     internal bool TunnelConnected => _jumpClient is { IsConnected: true };
 
-    /// <summary>The one line a lost tunnel is reported with.</summary>
     internal string TunnelLostReason => _lastError is { Length: > 0 } error ? error : "connection lost";
 
     /// <summary>
-    /// Why the jump host last refused to open the tunnel's way on, as the
-    /// server said it (<c>administratively prohibited: open failed</c>,
-    /// <c>connect failed: Connection refused</c>); empty when it never did.
-    /// The RDP control only sees its connection close, so the tab reports this
-    /// instead of the control's generic message.
+    /// The jump host's last refusal to open the tunnel (<c>administratively prohibited: open failed</c>, <c>connect
+    /// failed: Connection refused</c>), or empty. The tab shows it, as the RDP control only sees its connection close.
     /// </summary>
     internal string TunnelRefusal => Volatile.Read(ref _tunnelRefusal) ?? string.Empty;
 
     private string? _tunnelRefusal;
 
-    /// <summary>A jump chain's earlier hops, closed last first.</summary>
+    /// <summary>Closes the last hop first.</summary>
     private static void DisposeHops(List<(SshClient Client, List<PrivateKeyFile> Keys)> hops)
     {
         for (int i = hops.Count - 1; i >= 0; i--)
@@ -50,10 +44,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// A tunnel's only connection is its jump host, and it has no shell whose
-    /// Closed event would say the connection is gone: poll the jump client so a
-    /// dead jump host ends the tab at once instead of leaving the RDP control
-    /// to retry a tunnel that cannot come back.
+    /// A tunnel has no shell that would report its loss. So the jump client is polled, and a dead jump host ends the
+    /// tab at once; the RDP control would keep retrying.
     /// </summary>
     private async Task MonitorTunnelAsync(SshClient jump, CancellationToken token)
     {
@@ -69,8 +61,8 @@ public sealed partial class Session
                     continue;
                 }
 
-                // A newer tunnel replaced this one (OpenTunnelAsync disposes the
-                // old jump connection itself): its own watch owns the outcome.
+                // A newer tunnel replaced this one (OpenTunnelAsync disposes the old jump connection): its own watch
+                // owns the outcome.
                 if (!ReferenceEquals(jump, _jumpClient))
                 {
                     return;
@@ -97,10 +89,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// Opens a local forward on <paramref name="through"/> for
-    /// <paramref name="host"/>:<paramref name="port"/> and returns its bound
-    /// 127.0.0.1 port. The tunnel lives until this Session is disposed; errors
-    /// are worded like the jump host's.
+    /// Opens a tunnel through <paramref name="through"/> to <paramref name="host"/>:<paramref name="port"/> and returns
+    /// its local port on 127.0.0.1. It lives until this Session is disposed. Errors are worded like the jump host's.
     /// </summary>
     public async Task<int> OpenTunnelAsync(
         JumpHost through,
@@ -131,9 +121,7 @@ public sealed partial class Session
             .ConfigureAwait(false);
         JumpDisplay = string.Join(" → ", _jumpNames);
 
-        // A tunnel has no shell and no Closed event: watch its jump connection
-        // so a dead jump host reaches the tab instead of leaving the control to
-        // retry a tunnel that cannot come back.
+        // A tunnel has no shell and no Closed event, so watch the jump connections.
         if (_jumpLinks.Count > 0)
         {
             _tunnelMonitor?.Cancel();
@@ -148,7 +136,7 @@ public sealed partial class Session
         return bound;
     }
 
-    /// <summary>The jump chain's own connections, nearest first, each through the one before it.</summary>
+    /// <summary>Connects the jump hosts, nearest first, each through the one before it.</summary>
     private async Task<int> ConnectJumpAsync(
         JumpHost jump,
         string host,
@@ -180,9 +168,8 @@ public sealed partial class Session
             Volatile.Write(ref _tunnelRefusal, null);
             tunnel.Exception += (_, e) => Volatile.Write(ref _tunnelRefusal, ServerClosed(e.Exception) ?? Cut(OneLine(e.Exception.Message), MostRefusal));
 
-            // Recorded as soon as it is logged in: whatever fails next — even
-            // AddForwardedPort on a jump host that just closed — the catch's
-            // DisposeJump closes this client too (vetting D-8/T67-10).
+            // Added as soon as it is logged in, so DisposeJump also closes it when a later step fails, even
+            // AddForwardedPort on a jump host that just closed.
             _jumpLinks.Add((jumpClient, jumpKeys));
             jumpClient.AddForwardedPort(tunnel);
             await Task.Run(tunnel.Start, cancellationToken).ConfigureAwait(false);
@@ -239,8 +226,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// The failure of a connect that the jump host before it could not carry on, in that host's own words when it
-    /// gave any (PLAN.md 3.9); null for any other failure, also one of a server that was reached.
+    /// The error when the jump host could not reach the next host, with its words if it gave any (PLAN.md 3.9). Null
+    /// for any other failure, also when the server was reached.
     /// </summary>
     private SshConnectException? NotReachedThroughJump(SshConnectException ex, string host, int port)
     {
@@ -253,7 +240,7 @@ public sealed partial class Session
         return new SshConnectException(
             $"jump host {string.Join(" → ", _jumpNames)} could not reach {DisplayHost(host, port)}: {(refusal.Length > 0 ? refusal : ex.Message)}", ex)
         {
-            // Not allowed there is not allowed the next time either.
+            // What is not allowed will not be allowed next time either.
             Retryable = !refusal.StartsWith("administratively prohibited", StringComparison.Ordinal),
         };
     }

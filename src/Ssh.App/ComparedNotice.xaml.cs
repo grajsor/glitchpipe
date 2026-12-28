@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>The file tab's row for a comparison of the panes (PLAN.md 7.1): what the signs in the lists add up to.</summary>
+/// <summary>The file tab's row that totals the signs of a comparison of the panes (PLAN.md 7.1).</summary>
 public partial class ComparedNotice : UserControl
 {
     public ComparedNotice()
@@ -19,10 +19,7 @@ public partial class ComparedNotice : UserControl
 
     public event Action? SynchroniseRequested;
 
-    /// <summary>
-    /// The signs take their colour from effects over one Text and not from Runs: a
-    /// TextBlock made of Runs has an empty Text, and the announcement reads that.
-    /// </summary>
+    /// <summary>Coloured by effects on one Text: a TextBlock made of Runs has an empty Text, which the announcement reads.</summary>
     public void Show(FolderCounts counts)
     {
         var text = new StringBuilder();
@@ -72,7 +69,7 @@ public partial class ComparedNotice : UserControl
         Visibility = Visibility.Visible;
     }
 
-    /// <summary>Says the line to a screen reader; <paramref name="onlyNews"/>: not when it said the same last.</summary>
+    /// <summary>Says the line to a screen reader. With <paramref name="onlyNews"/>, it stays silent if it said the same last.</summary>
     public void Announce(bool onlyNews)
     {
         if (!onlyNews)

@@ -3,12 +3,9 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-// A second shell on one connection (Duplicate), the file tab beside it, and a server that gives no shell.
 public partial class SessionView
 {
-    /// <summary>A connected SSH tab can give Duplicate a second shell on its connection; a shared tab falls back.</summary>
-    // A shared tab shares too: every tab on the connection can open one more
-    // shell, so a copy of a copy never logs in again (login-prompts goal 11).
+    /// <summary>Every tab on a connection can open one more shell, a shared one too, so a copy of a copy never logs in again.</summary>
     internal bool CanShareShell => !IsRdp && IsConnected && _session is { IsConnected: true };
 
     internal async Task<(Session? Shared, string? Refusal)> TryShareShellAsync()
@@ -18,8 +15,7 @@ public partial class SessionView
             return (null, "not connected");
         }
 
-        // Only the channel work runs off the UI thread (A-10/D-2): the members
-        // above are read here, on the UI thread.
+        // Only the channel work runs off the UI thread. The members above are read here, on the UI thread.
         uint columns = _columns;
         uint rows = _rows;
         return await Task.Run(() =>
@@ -29,19 +25,18 @@ public partial class SessionView
         }).ConfigureAwait(true);
     }
 
-    /// <summary>A Duplicate on the shared connection: its own terminal, no login.</summary>
+    /// <summary>A Duplicate gets its own terminal and no login.</summary>
     internal void AdoptSharedShell(Session shared, string firstTitle, LoginReuse? reuse, SavedSession? settings, TypedSecretKind typedSecret)
     {
         ArgumentNullException.ThrowIfNull(shared);
         _sharedWith = firstTitle;
-        // The window's record marks a Duplicate: it now shares a connection.
+        // tabs.json records that this Duplicate shares a connection.
         RecordChanged?.Invoke();
-        // The copy's form holds the original's settings, as a Duplicate's
-        // does: its own Duplicate, Reconnect and Edit Session need them.
+        // The copy's form holds the original's settings, which its own Duplicate, Reconnect and Edit Session need.
         if (settings is not null)
         {
             ApplySavedSession(settings);
-            _rdpSession = settings.Protocol == SessionProtocol.Rdp ? settings : null; // saved as rdp since: Reconnect connects that
+            _rdpSession = settings.Protocol == SessionProtocol.Rdp ? settings : null; // saved as RDP since, so Reconnect connects that
             if (settings.Name.Length == 0)
             {
                 SetLinkedSession(null);
@@ -56,27 +51,22 @@ public partial class SessionView
             }
         }
 
-        // The copy keeps what logged its connection on, in memory, so its own
-        // Duplicate never asks even when it must fall back to a new connection.
+        // The copy keeps the login secrets in memory, so its own Duplicate never asks, even on a new connection.
         _loginReuse?.Dispose();
         _loginReuse = reuse?.Copy();
         _session = shared;
         _ranRdp = false;
-        // The copy's sign question is registered on the connection: the one
-        // agent handler asks the newest live tab, not the first one forever
-        // (A-9).
+        // The one agent handler on the connection then asks the newest live tab, not always the first.
         shared.AgentSignQuestion = question => AskAgentSign(shared, question);
-        // A copy takes the original's own typed-secret rule, not the shared
-        // session's stored password (T-1): a saved-password original retries
-        // alone; a typed jump/proxy secret keeps asking.
+        // The copy takes the original's typed-secret rule, not the shared session's password. So a saved-password
+        // original retries by itself, and a typed jump host or proxy secret keeps asking.
         _typedSecret = typedSecret;
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         shared.ChannelRefused += OnChannelRefused;
         shared.SharedLeft += OnSharedLeft;
         _loginCommands = settings?.LoginCommands ?? string.Empty;
 
-        // What a connect takes from the form, the copy takes too: its font, its
-        // colours, its log and the X11 line on its status (review F102).
+        // The copy takes from the form what a connect takes: font, colours, log and X11.
         _font = FormFont();
         _fontSize = FormFontSize();
         UseTerminalColours(FormTerminalColours());
@@ -92,10 +82,10 @@ public partial class SessionView
         shared.ShellEndedAtOnce += OnShellEndedAtOnce;
         shared.Backlog.Full += OnBacklogFull;
         _bridge.Shell = shared;
-        // The shell has waited for these subscriptions: start its reader now (A-11).
+        // The shell's reader starts only after these subscriptions.
         shared.StartSharedShell();
         SendSize(shared);
-        _life.Paused(); // a connect from the copy's own form may have failed while the shell was on its way
+        _life.Paused(); // a connect from the copy's own form may have failed meanwhile
         _life.Connected();
         HasConnected = true;
         StartLatencyTimer();
@@ -108,8 +98,7 @@ public partial class SessionView
         UpdateConnectedStatus();
         NoteMissingShell(shared);
         StartLoginCommands(shared, _loginCommands);
-        // The view was added and selected a moment ago; showing the terminal
-        // before its first layout leaves the native control hidden.
+        // The view was just added. Showing the terminal before its first layout leaves the native control hidden.
         UpdateLayout();
         HideForm();
         FocusTerminal();
@@ -126,19 +115,18 @@ public partial class SessionView
         });
     }
 
-    /// <summary>The server refused another shell: the copy connected anew, and says so.</summary>
+    /// <summary>The server refused another shell, so the copy made a new connection and says so.</summary>
     internal void ShowSharedFallback(string reason)
     {
-        if (IsConnected) // else the line says why that one failed
+        if (IsConnected) // else the line says why the new one failed
         {
             SetStatus($"new connection: {reason}", WarnBrush);
         }
     }
 
-    /// <summary>A diagnostic line when a shared copy cannot adopt its shell.</summary>
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
-    /// <summary>An account without a shell (PLAN.md 3.16): the terminal, which has at most what the shell printed as it ended, says why.</summary>
+    /// <summary>Says in the terminal why an account has no shell (PLAN.md 3.16).</summary>
     private void NoteMissingShell(Session session)
     {
         if (!session.HasShell && !session.MissingShellNoted)
@@ -155,10 +143,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>
-    /// The server ended the shell at once and the connection goes on: the tab is one whose account has no shell
-    /// (PLAN.md 3.16). A tab that is still connecting sees that itself when it takes its session.
-    /// </summary>
+    /// <summary>The connection goes on, so the account has no shell (PLAN.md 3.16). A connecting tab finds this out itself.</summary>
     private void OnShellEndedAtOnce() => _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
     {
         if (IsClosed || IsConnecting || _session is not { HasShell: false } session)
@@ -173,10 +158,10 @@ public partial class SessionView
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasShell))); // the window's input to all tabs
     });
 
-    /// <summary>The first tab's status counts its shared copies again.</summary>
+    /// <summary>The first tab counts its shared copies again.</summary>
     internal void RefreshSharedStatus() => UpdateConnectedStatus();
 
-    /// <summary>Another tab on the connection closed: this one no longer says it is shared with it.</summary>
+    /// <summary>Another tab on the connection closed, so this one may no longer say it is shared.</summary>
     private void OnSharedLeft() => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
     {
         if (!IsClosed && IsConnected)
@@ -185,13 +170,13 @@ public partial class SessionView
         }
     });
 
-    /// <summary>Whether the live connection is to the server a file tab's files are of.</summary>
+    /// <summary>Whether the live connection goes to the server of a file tab's files.</summary>
     internal bool IsOnServerOf(RemoteFiles files) => files.IsServerOf(_session);
 
-    /// <summary>The same server, and the command the session has for its files is the one they were opened with.</summary>
+    /// <summary>The same server, and the session's files command is the one the files were opened with.</summary>
     internal bool OpensFilesOf(RemoteFiles files) => IsOnServerOf(files) && _session?.FilesCommand == files.Command;
 
-    /// <summary>The server's files on this tab's connection, for the file tab (PLAN.md 7.1).</summary>
+    /// <summary>Opens the server's files on this tab's connection, for the file tab (PLAN.md 7.1).</summary>
     internal RemoteFiles? OpenFiles(out string? refusal) => OpenFiles(_session?.FilesCommand ?? string.Empty, out refusal);
 
     /// <summary>The same with a given command, for a file tab that opens its files again.</summary>

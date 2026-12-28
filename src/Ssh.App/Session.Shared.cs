@@ -5,8 +5,7 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-// What else runs on this connection without another login: a Duplicate's shell,
-// the files, and installing a public key.
+// What else uses this connection without a new login: a Duplicate's shell, the files and installing a key.
 public sealed partial class Session
 {
     /// <summary>Raised off the UI thread when another tab on the connection has let go of it: <see cref="SharedCount"/> is lower.</summary>
@@ -30,8 +29,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// Starts a shared shell's reader, writer and monitor, once. A shared shell
-    /// opened for a Duplicate waits for it until that tab has subscribed.
+    /// Starts a shared shell's reader, writer and monitor, once. A Duplicate's shell waits for this until that tab has
+    /// subscribed.
     /// </summary>
     public void StartSharedShell()
     {
@@ -44,10 +43,9 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// A second shell on this session's connection (PLAN.md 3.6): its own pty
-    /// and channels, no login and no jump host crossed again. Null with
-    /// <paramref name="refusal"/> when the server will not open another. A session
-    /// without a shell has asked for one: its copy has none either (PLAN.md 3.16).
+    /// A second shell on this connection (PLAN.md 3.6), with its own pty and channels and no new login or jump. Null
+    /// with <paramref name="refusal"/> when the server will not open one. A session without a shell already asked, so
+    /// its copy has none either (PLAN.md 3.16).
     /// </summary>
     public Session? OpenSharedShell(uint columns, uint rows, out string? refusal)
     {
@@ -60,8 +58,7 @@ public sealed partial class Session
             return null;
         }
 
-        // The test seam (PLAN.md 3.6): OpenSSH's MaxSessions refuses the extra
-        // shell; the setting forces that answer on a fixture that allows it.
+        // For tests (PLAN.md 3.6): gives the refusal of OpenSSH's MaxSessions on a server that would allow the shell.
         int max = int.TryParse(Environment.GetEnvironmentVariable("SSH_MAX_SHARED_SHELLS"), out int limit) && limit > 0
             ? limit
             : int.MaxValue;
@@ -71,9 +68,8 @@ public sealed partial class Session
             return null;
         }
 
-        // Count the new user before the shell opens: once the last other user
-        // releases (count 0) the connection is disposed, so a shell opened
-        // after that would sit on a connection that is going away (Task 1).
+        // Count the new user before the shell opens. When the count reaches 0 the connection is disposed, and a later
+        // shell would sit on it.
         if (!owner.TryAdd())
         {
             refusal = "the connection is gone";
@@ -147,16 +143,15 @@ public sealed partial class Session
     private const string NoMoreShells = "the server allows no more shells on one";
 
     /// <summary>
-    /// Opens the server's files on this session's connection (PLAN.md 7.1): no
-    /// login, no jump host crossed again. Blocks while the SFTP channel opens;
-    /// call it off the UI thread. Null with <paramref name="refusal"/> when the
-    /// server will not offer files.
+    /// Opens the server's files on this connection (PLAN.md 7.1), with no new login or jump. It blocks while the
+    /// channel opens, so call it off the UI thread. Null with <paramref name="refusal"/> when the server offers no
+    /// files.
     /// </summary>
     public RemoteFiles? OpenFiles(out string? refusal) => OpenFiles(FilesCommand, out refusal);
 
     /// <summary>
-    /// The same with a given command, for a file tab that opens its files again: with the rights it had. A command
-    /// that fails is a refusal; the server's own SFTP is never asked in its place.
+    /// The same with a given command, so that a file tab that reopens its files keeps its rights. A failing command is
+    /// a refusal; the server's own SFTP is never used instead.
     /// </summary>
     internal RemoteFiles? OpenFiles(string command, out string? refusal)
     {
@@ -169,8 +164,7 @@ public sealed partial class Session
             return null;
         }
 
-        // The file tab counts as a user of the connection before its channel
-        // opens, so the last tab on it cannot close it under us.
+        // The file tab counts as a user before its channel opens, so the last tab cannot close the connection under us.
         if (!owner.TryAdd())
         {
             refusal = "the connection is gone";
@@ -193,11 +187,9 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// Install Public Key… (PLAN.md 2.3): runs <see cref="PublicKeyInstall.Command"/>
-    /// for <paramref name="line"/> over this connection, a command channel of
-    /// its own, never typed into the shell. True when it added the line, false
-    /// when the key was there already; null with <paramref name="refusal"/>
-    /// (the server's first error line) when it could not.
+    /// Install Public Key… (PLAN.md 2.3): runs <see cref="PublicKeyInstall.Command"/> on its own command channel, never
+    /// in the shell. True means added, false already there. Null means it failed, and <paramref name="refusal"/> has
+    /// the server's first error line.
     /// </summary>
     public bool? InstallPublicKey(string line, out string? refusal)
     {

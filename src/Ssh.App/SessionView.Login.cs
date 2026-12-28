@@ -5,20 +5,17 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-// What a login asks in the terminal: passwords, codes, host keys; and what is typed after it.
+// The questions a login asks in the terminal, and the lines typed after login.
 public partial class SessionView
 {
-    /// <summary>This attempt has asked the user something.</summary>
     internal void NoteAsked() => _attemptAsked = true;
 
-    /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
+    /// <summary>The original's reconnect rule, which a Duplicate gets.</summary>
     internal TypedSecretKind TypedSecret => _typedSecret;
 
     /// <summary>
-    /// A keyboard-interactive question in this tab's terminal: the connection
-    /// dialog steps aside, the terminal takes the keyboard when this tab is
-    /// active, and the question's own timer ends it. A timer timeout is a
-    /// <see cref="TimeoutException"/>; Cancel/Escape returns null.
+    /// Asks a keyboard-interactive question in this tab's terminal. When the question's timer runs out it throws
+    /// <see cref="TimeoutException"/>. Cancel or Escape returns null.
     /// </summary>
     private string? AskTimed(string text, bool hidden, CancellationToken connectToken)
     {
@@ -43,11 +40,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A shell of this tab started: its AFTER LOGIN lines are typed once the
-    /// shell has printed something (or 2 s after it started, for a slow login
-    /// banner), one at a time, 200 ms apart, queued like typed keys
-    /// (PLAN.md 3.4). The first waits 200 ms too: a server that gives no shell
-    /// prints that and has ended it by then (3.16). Once per shell.
+    /// Types the lines once per shell (PLAN.md 3.4), after its first output, or after 2 s for a slow login banner. They
+    /// go one at a time, 200 ms apart, queued like typed keys. The first one waits 200 ms too, so a server with no
+    /// shell has ended it by then (3.16).
     /// </summary>
     private void StartLoginCommands(Session session, string commands)
     {
@@ -85,14 +80,12 @@ public partial class SessionView
         });
     }
 
-    /// <summary>The shell printed: AFTER LOGIN need not wait out its 2 s window.</summary>
+    /// <summary>The shell has printed, so AFTER LOGIN need not wait the full 2 s.</summary>
     private void NoteShellFirstOutput(ReadOnlySpan<byte> data) => _firstOutput?.TrySetResult();
 
     /// <summary>
-    /// A changed host key, after its failure line: the stored and the new
-    /// fingerprint, Replace or Cancel (the default, as every question). Replace
-    /// forgets that host's stored key of that type, saves the new one and
-    /// connects again (PLAN.md 2.1).
+    /// Cancel is the default. Replace forgets the host's stored key of that type, saves the new one and connects again
+    /// (PLAN.md 2.1).
     /// </summary>
     private void AskReplaceChangedHostKey(ChangedHostKey changed)
     {
@@ -110,7 +103,7 @@ public partial class SessionView
             {
                 if (!IsFormShown)
                 {
-                    // Kept for Replace alone.
+                    // The passwords were kept only for Replace.
                     PasswordField.Clear();
                     ProxyPasswordField.Clear();
                 }
@@ -119,14 +112,13 @@ public partial class SessionView
             source: QuestionSource.App);
     }
 
-    /// <summary>Replace: the stored key of that type becomes the server's, then connect again.</summary>
     private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
     {
         string path = KnownHostsPath;
-        NewHostKeys.Note(Session.HostKeyIdOf(changed.Host, changed.Port, changed.Offered)); // before the file has it: another tab may connect at once
+        NewHostKeys.Note(Session.HostKeyIdOf(changed.Host, changed.Port, changed.Offered)); // noted before the file has it, as another tab may connect at once
         try
         {
-            // Off the window's thread: the write waits a moment for a program that has the file open.
+            // Off the UI thread, as the write may wait for a program that has the file open.
             await Task.Run(() => KnownHosts.For(path).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -138,7 +130,7 @@ public partial class SessionView
             }
             else
             {
-                EndWithoutDialog(failed); // the form is closed: its message line is not on screen
+                EndWithoutDialog(failed); // the form is closed, so its message line is not shown
             }
 
             return;
@@ -149,7 +141,7 @@ public partial class SessionView
             return; // the tab went on meanwhile
         }
 
-        // Connects again as Reconnect does from the status line.
+        // This connects again as Reconnect on the status line does.
         _life.Paused();
         ShowPhase();
         _endSaid = true;
@@ -160,8 +152,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Says on the status line that the login waits for its turn at a server (PLAN.md 3.6), and
-    /// once it has come what stands there now.
+    /// The status line says that the login waits for its turn at a server (PLAN.md 3.6). When the turn comes, the
+    /// earlier status is put back.
     /// </summary>
     private Action<string?> LoginTurnLine(CancellationToken connect)
     {
@@ -184,7 +176,7 @@ public partial class SessionView
         });
     }
 
-    /// <summary>The lines above a question for a password: whose login asks.</summary>
+    /// <summary>The lines above a password question, which say whose login asks.</summary>
     private static string LoginLines(string host, string user) =>
         $"Please enter login information for {host}.\r\n" + (user.Length > 0 ? $"Username: {user}\r\n" : string.Empty);
 
@@ -195,7 +187,7 @@ public partial class SessionView
     private void ShowServerText(string text) =>
         _login.ShowServerText(text.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n");
 
-    /// <summary>The login question was cancelled: the terminal stays, the tab ends as any cancel does.</summary>
+    /// <summary>The terminal stays, and the tab ends as after any cancel.</summary>
     internal bool CancelLogin()
     {
         if (IsClosed)
@@ -207,7 +199,7 @@ public partial class SessionView
         DisposeRdpTunnel();
         if (IsRdp)
         {
-            // Save & Connect may have typed the computer's before the gateway's was asked.
+            // Save & Connect may have typed the computer's password before the gateway's was asked.
             PasswordField.Clear();
             GatewayPasswordField.Clear();
             ForgetRdpGatewayLogin();
@@ -217,10 +209,7 @@ public partial class SessionView
         return false;
     }
 
-    /// <summary>
-    /// A question in the terminal: the tab's pill says <c>asks</c> while the
-    /// connect thread waits, then it is connecting again.
-    /// </summary>
+    /// <summary>The tab's pill says <c>asks</c> while the connect thread waits for the answer.</summary>
     private string? AskLogin(string question, bool hidden, CancellationToken cancel, string? login = null, bool serversWords = false)
     {
         _attemptAsked = true;
@@ -231,7 +220,7 @@ public partial class SessionView
         }
         finally
         {
-            if (!_login.IsAsking) // one that the next question ended leaves the badge to it
+            if (!_login.IsAsking) // if the next question ended this one, the badge stays with that one
             {
                 SetBadgeOnUi("connecting", AccBrush);
             }
@@ -239,10 +228,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// An SSH tab asks its host-key question in its terminal, as OpenSSH does:
-    /// the answer is echoed, <c>y</c>/<c>yes</c> accepts, <c>n</c>/<c>no</c>
-    /// declines, anything else asks again, and Escape/Ctrl+C declines. There
-    /// is no timer: the server's own grace time applies.
+    /// As in OpenSSH: <c>y</c>/<c>yes</c> accepts, <c>n</c>/<c>no</c> or Escape/Ctrl+C declines, anything else asks
+    /// again. There is no timer, as the server's grace time applies.
     /// </summary>
     private bool AskHostKeyInTerminal(HostKeyQuestion question, CancellationToken cancel)
     {
@@ -283,8 +270,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Whether a password that nobody is typing now may go to the server with the key <paramref name="key"/> (PLAN.md
-    /// 2.4): asked while the key is held, in this tab's terminal. Null when the question ended without an answer.
+    /// Whether a password that nobody is typing now may go to the server with the host key <paramref name="key"/>
+    /// (PLAN.md 2.4). If that key is held, this tab's terminal asks. Null means the question got no answer.
     /// </summary>
     private bool? MaySendPassword(string key, string target, string lines, CancellationToken cancel)
     {
@@ -307,8 +294,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A y/n question in the terminal below what <paramref name="introduce"/> prints; anything else asks again. Null
-    /// when it ended without an answer: Escape, Ctrl+C, a cancelled connect, a closed tab.
+    /// Prints <paramref name="introduce"/> and asks until the answer is y or n. Returns null on Escape, Ctrl+C, a
+    /// cancelled connect or a closed tab.
     /// </summary>
     private bool? AskYesNo(string question, Action introduce, CancellationToken cancel)
     {

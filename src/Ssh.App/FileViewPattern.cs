@@ -3,19 +3,19 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>Marking by pattern, and the counted folders in the status (PLAN.md 7.1).</summary>
+/// <summary>Marks files by pattern, and shows counted folders in the status (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>The pattern's window while it is open, and what it was opened for.</summary>
+    /// <summary>The pattern window while it is open, or null.</summary>
     private PatternWindow? _pattern;
 
     /// <summary>The key that closed a dialog or the favourites may still be held.</summary>
     private bool _closingKeyHeld;
 
-    /// <summary>The status <see cref="UpdateStatus"/> wrote last; a count renews only that, never a message.</summary>
+    /// <summary>The status <see cref="UpdateStatus"/> wrote last. A count updates only that line, never a message.</summary>
     private string _selectionStatus = string.Empty;
 
-    /// <summary>The line is the selection's: no command's word, edit or viewer stands there.</summary>
+    /// <summary>True if the line shows the selection, not a message, an edit or the viewer.</summary>
     private bool SelectionShown => StatusLine.Text == _selectionStatus;
 
     private sealed record PatternWindow(ModalDialog Dialog, PatternPage Page, FilePane Pane, bool Local, string Folder, bool Mark);
@@ -44,7 +44,7 @@ public partial class FileView
         dialog.ShowOver();
     }
 
-    /// <summary>Marks, or unmarks, every row that fits, and closes the window; a pattern that cannot be used keeps it open.</summary>
+    /// <summary>A pattern that cannot be used keeps the window open.</summary>
     private void MarkPattern(string pattern)
     {
         if (_pattern is not { } window)
@@ -52,7 +52,8 @@ public partial class FileView
             return;
         }
 
-        // Read as the pane's filter; but that takes every text, and a path would only fit nothing.
+        // The pattern is read as the pane's filter reads it, but that accepts any text and a path would match nothing.
+        // So it is checked too.
         NameFilter filter = NameFilter.Parse(pattern);
         if (!FileFilter.TryParse(string.Empty, pattern, out _, out string? problem) || filter.IsEmpty)
         {
@@ -64,7 +65,7 @@ public partial class FileView
         FilePane pane = window.Pane;
         if (!IsSide(pane.Side, window.Local) || !string.Equals(pane.Folder, window.Folder, StringComparison.Ordinal))
         {
-            // A folder that was still opening, or a reconnect that went home.
+            // A folder was still opening, or a reconnect took the pane home.
             ShowStatus("the pane shows another folder now · nothing was marked", "Warn");
             return;
         }
@@ -81,12 +82,12 @@ public partial class FileView
 
         if (_viewerOpen)
         {
-            // Marking took the keyboard to a row behind it.
+            // Marking moved the keyboard to a row behind the viewer.
             FocusViewer();
         }
     }
 
-    /// <summary>Closes the pattern's window; the keyboard goes back to the pane it was opened over.</summary>
+    /// <summary>The keyboard goes back to the pane the window was opened over.</summary>
     private void ClosePattern(bool focus = true)
     {
         if (_pattern is not { } window)
@@ -112,10 +113,7 @@ public partial class FileView
         window.Pane.FocusRow();
     }
 
-    /// <summary>
-    /// The Enter or Escape that closed a dialog or the favourites, still held: it neither
-    /// opens the row's file nor stops a copy.
-    /// </summary>
+    /// <summary>The Enter or Escape that closed a dialog or the favourites, while still held, opens no file and stops no copy.</summary>
     private bool StillCloses(KeyEventArgs e)
     {
         _closingKeyHeld &= e.IsRepeat;

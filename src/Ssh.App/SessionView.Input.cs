@@ -10,10 +10,10 @@ namespace Ssh.App;
 // What is typed in the tab: relaying it to other tabs, saved commands, the session log, and the tab's keys.
 public partial class SessionView
 {
-    /// <summary>Which log start is current; a stale one closes what it opened (vetting I-5).</summary>
+    /// <summary>Which log start is current; a stale one closes what it opened.</summary>
     private int _logGeneration;
 
-    /// <summary>The generation of the log being opened off the window's thread; 0 when none (vetting R45-2).</summary>
+    /// <summary>The generation of the log being opened off the window's thread; 0 when none.</summary>
     private int _logOpening;
 
     /// <summary>Whether this tab is writing a log now (PLAN.md 5).</summary>
@@ -22,7 +22,6 @@ public partial class SessionView
     /// <summary>Typed keys, a saved command or a paste (its raw text), for relay to the other tabs.</summary>
     public event Action<string, InputKind>? UserTyped;
 
-    /// <summary>Left out of Send Input to All Tabs (PLAN.md 5).</summary>
     public bool LeftOut
     {
         get => _leftOut;
@@ -45,8 +44,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The pill's input mark is a button while sending is on and this tab can
-    /// take part: a click leaves it out or takes it back (PLAN.md 5).
+    /// While sending is on and this tab can take part, the pill's mark is a button to leave it out or back in (PLAN.md
+    /// 5).
     /// </summary>
     public bool ShowsInputToggle
     {
@@ -60,10 +59,8 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The dimmed mark of a tab left out while sending is on.</summary>
     public bool ShowsLeftOutMark => _showsInputToggle && _leftOut;
 
-    /// <summary>The input mark's tooltip says what a click does.</summary>
     public string InputToggleTip => _leftOut
         ? "left out of the input sent to all tabs · click to take it back"
         : "receives the input sent to all tabs · click to leave it out";
@@ -78,7 +75,6 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The session's own commands, parsed; empty when it has none.</summary>
     public IReadOnlyList<SavedCommand> SavedCommandList =>
         SavedCommands.TryParse(_linkedSession?.Commands ?? string.Empty, out IReadOnlyList<SavedCommand> commands, out _)
             ? commands
@@ -123,8 +119,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Input relayed from another tab; a paste goes through this tab's own filter,
-    /// and Windows key records only to a shell that asked for them too.
+    /// Input from another tab. A paste goes through this tab's own filter, and Windows key records go only to a shell
+    /// that asked for them.
     /// </summary>
     public void ReceiveOtherInput(string text, InputKind kind)
     {
@@ -146,9 +142,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A typed tab's entry for tabs.json, marked on a shared shell; null for a saved session
-    /// or a form that could not connect as it stands. While Edit Session…
-    /// is open the tab is still what it was before.
+    /// The typed tab's entry for tabs.json, marked if it is a shared shell. Null for a saved session or a form that
+    /// cannot connect. During Edit Session… it is what it was before.
     /// </summary>
     public LastTab? RecordTyped
     {
@@ -169,13 +164,11 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The tab menu's Log to File.</summary>
     public void ToggleLog()
     {
         if (LogOpening)
         {
-            // The first click's log is still being opened: a second click does
-            // not start another (vetting R45-2).
+            // The first click's log is still being opened: a second click does not start another.
             return;
         }
 
@@ -199,7 +192,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>A log is being opened for this tab, and no stop came since (vetting R45-2).</summary>
+    /// <summary>A log is being opened for this tab, and no stop came since.</summary>
     private bool LogOpening => _logOpening != 0 && _logOpening == _logGeneration;
 
     private async void StartLog()
@@ -237,9 +230,8 @@ public partial class SessionView
             string folder = AppSettings.Current.EffectiveLogFolder;
             bool timestamps = AppSettings.Current.LogTimestamps;
 
-            // Opening a log makes and reads its folder; on an unreachable share
-            // that waits out the SMB timeout, so it is done off the window's
-            // thread (vetting I-5).
+            // Opening a log makes and reads its folder; on an unreachable share that waits out the SMB timeout, so it
+            // is done off the window's thread.
             SessionLog log = await Task.Run(() => SessionLog.Start(folder, name, header, timestamps)).ConfigureAwait(true);
             if (generation != _logGeneration || _log is not null || IsRdp || !HasShell)
             {
@@ -283,11 +275,10 @@ public partial class SessionView
         UpdateConnectedStatus();
     }
 
-    /// <summary>Stops the log, whose own thread writes its last text and the stopped line (vetting I-5).</summary>
+    /// <summary>Stops the log; its own thread writes its last text and the stopped line.</summary>
     private void StopLog(bool update = true)
     {
-        // A start still in flight must not attach to a tab that stopped wanting
-        // a log (vetting I-5).
+        // A start still in flight must not attach to a tab that stopped wanting a log.
         _logGeneration++;
         _bridge.Log = null; // with what is held for a log that is not open yet
         _log?.Close();
@@ -302,7 +293,7 @@ public partial class SessionView
     {
         int before = KeyTracePath is null ? 0 : ScrolledBack();
 
-        // The find bar and the paste box, their buttons too: what is typed there is not the terminal's.
+        // Typing in the find bar or paste box, buttons included, is not for the terminal.
         TextBox? field = FindBar.IsKeyboardFocusWithin ? FindField : PasteBox.Child is { IsKeyboardFocusWithin: true } ? PasteBoxText : null;
         if (IsConnecting && e.Key == Key.Escape && !_login.IsAsking && field is null)
         {
@@ -312,8 +303,7 @@ public partial class SessionView
             return;
         }
 
-        // WPF sees keys before the native terminal does; copy and paste are
-        // ours (their keys are the Keyboard page's, PLAN.md 5).
+        // WPF sees keys first; copy and paste are ours (keys on the Keyboard page, PLAN.md 5).
         KeyMap keys = AppSettings.Current.KeyMap;
         bool copy = keys.Matches(KeyCommand.Copy, e);
         if (field is not null)
@@ -361,9 +351,8 @@ public partial class SessionView
             return;
         }
 
-        // Font zoom, as Windows Terminal: plus, minus (numpad or main row) or
-        // 0 to reset, Ctrl by default; zoom in also with Shift, for a US "+".
-        // As the copy above, also when the connection has ended.
+        // Font zoom as in Windows Terminal: Ctrl with plus, minus or 0 by default; Shift allowed for a US "+". Works
+        // after the connection ended too.
         if (_terminal is not null && ZoomStep(keys, e) is int step)
         {
             e.Handled = true;

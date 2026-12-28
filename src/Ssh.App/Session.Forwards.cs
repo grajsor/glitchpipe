@@ -8,10 +8,7 @@ namespace Ssh.App;
 // and what is known about each.
 public sealed partial class Session
 {
-    /// <summary>
-    /// The session's forwards, one entry per configured line, in the order
-    /// they started. A snapshot; safe to read from any thread.
-    /// </summary>
+    /// <summary>One entry per configured line, in the order they started. It is a copy, safe to read on any thread.</summary>
     public IReadOnlyList<ForwardState> Forwards
     {
         get
@@ -24,20 +21,19 @@ public sealed partial class Session
         }
     }
 
-    /// <summary>Raised on any thread after a forward starts, stops, refuses or recovers.</summary>
+    /// <summary>Raised on any thread when a forward starts, stops, is refused or recovers.</summary>
     public event Action? ForwardsChanged;
 
-    /// <summary>The forwards that are listening, short form (<c>L 8080</c>).</summary>
+    /// <summary>The listening forwards, in short form (<c>L 8080</c>).</summary>
     public IReadOnlyList<string> ActiveForwards =>
         [.. Forwards.Where(forward => forward.Status is ForwardStatus.Listening or ForwardStatus.Refused)
             .Select(forward => forward.Forward.Display)];
 
-    /// <summary>The forwards that could not start, with the reason.</summary>
     public IReadOnlyList<string> FailedForwards =>
         [.. Forwards.Where(forward => forward.Status == ForwardStatus.Failed)
             .Select(forward => $"{forward.Forward.Display} ({forward.Reason})")];
 
-    /// <summary>Active forwards whose bind is not loopback: the status line must say so.</summary>
+    /// <summary>Listening or refused forwards that are not bound to loopback. The status line must say so.</summary>
     public IReadOnlyList<string> ExposedForwards =>
         [.. Forwards.Where(forward => forward.Status is ForwardStatus.Listening or ForwardStatus.Refused &&
                 !PortForward.IsLoopback(forward.Forward.BindHost))
@@ -48,7 +44,7 @@ public sealed partial class Session
         var runtimes = new List<ForwardRuntime>(_options.Forwards.Count);
         runtimes.AddRange(_options.Forwards.Select(forward => new ForwardRuntime(forward)));
 
-        // One on localhost last: it takes both loopbacks, and leaves the one that another line of its port names.
+        // Lines on localhost go last. They take both loopbacks, except one that another line of the same port names.
         foreach (ForwardRuntime runtime in runtimes.OrderBy(runtime => IsLocalhost(runtime.Forward)))
         {
             Started started = StartForward(client, runtime);
@@ -68,8 +64,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// Asks again for each R that the server refused at the login (PLAN.md 3.5), until it listens, is removed, or the
-    /// connection ends. A Duplicate has none: they are its original's.
+    /// Asks again for each R that the server refused at login (PLAN.md 3.5), until it listens, is removed or the
+    /// connection ends. A Duplicate has none, as they belong to its original.
     /// </summary>
     private async Task AskForForwardsAgainAsync(SshClient? client, CancellationToken token)
     {
@@ -125,7 +121,7 @@ public sealed partial class Session
             started = StartForward(client, runtime);
             lock (_forwardsGate)
             {
-                // The tab closed while the server was asked, and has stopped the ones it knew.
+                // The tab closed while the server was asked, and it only stopped the forwards it knew.
                 gone = _disposed;
                 if (!gone)
                 {
@@ -148,9 +144,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// Adds a started forward to the connected session. The caller runs this
-    /// off the UI thread (like <see cref="StartForwards"/>); null means it is
-    /// listening, else the reason it could not start and the set is unchanged.
+    /// Adds a forward while connected; call it off the UI thread. Null means it is listening, otherwise the reason it
+    /// could not start, and nothing has changed.
     /// </summary>
     public string? AddForward(PortForward forward)
     {
@@ -197,7 +192,7 @@ public sealed partial class Session
         bool closed;
         lock (_forwardsGate)
         {
-            // The tab closed while the forward started, and has stopped the ones it knew.
+            // The tab closed while the forward started, and it only stopped the forwards it knew.
             closed = _disposed;
             if (!closed)
             {
@@ -216,7 +211,7 @@ public sealed partial class Session
         return null;
     }
 
-    /// <summary>Stops and forgets a forward; the caller runs this off the UI thread.</summary>
+    /// <summary>Call it off the UI thread.</summary>
     public bool RemoveForward(PortForward forward)
     {
         ArgumentNullException.ThrowIfNull(forward);
@@ -259,14 +254,14 @@ public sealed partial class Session
     };
 
     /// <summary>
-    /// What came of a start: the ports that listen, with what the row adds to `listening`; or none, with why, and
-    /// whether the server may allow it later: an R that it refused, or did not answer in time.
+    /// The result of a start: the listening ports and a note for the row, or no ports and why. <c>AskAgain</c> is set
+    /// when the server may allow an R later, after it refused it or did not answer.
     /// </summary>
     private sealed record Started(IReadOnlyList<ForwardedPort> Ports, string Reason, bool AskAgain = false);
 
     /// <summary>
-    /// Starts a forward. An L or D on <c>localhost</c> is two ports, one for each loopback, as for ssh(1): it listens
-    /// when one of them does. The library asks the server for an R's <c>localhost</c> by that name.
+    /// Starts a forward. An L or D on <c>localhost</c> is two ports, one per loopback, as in ssh(1), and it listens if
+    /// either does. For an R, SSH.NET sends the name <c>localhost</c> to the server.
     /// </summary>
     private Started StartForward(SshClient client, ForwardRuntime runtime)
     {
@@ -298,7 +293,7 @@ public sealed partial class Session
                     StopPort(client, port);
                 }
 
-                // A PC without IPv6 has only the one loopback, and nothing is said.
+                // A PC without IPv6 has only one loopback, so that is not reported.
                 if (ex is not SocketException { SocketErrorCode: SocketError.AddressNotAvailable or SocketError.AddressFamilyNotSupported })
                 {
                     string address = $"{PortForward.Bracket(bindHost)}:{forward.BindPort}";
@@ -314,10 +309,9 @@ public sealed partial class Session
         string.Equals(forward.BindHost, "localhost", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The refusal signal (spec 2): RequestReceived comes before the channel
-    /// opens and, with fkshh.5, the server's open failure raises Exception, so
-    /// a good connection clears and a refused one sets it again at once. No
-    /// timer.
+    /// How a refusal is noticed, without a timer: RequestReceived comes before the channel opens, and our SSH.NET patch
+    /// raises Exception when the server cannot open it. So a good connection clears the refusal and a refused one sets
+    /// it again.
     /// </summary>
     private void Attach(ForwardRuntime runtime, ForwardedPort port)
     {
@@ -358,7 +352,7 @@ public sealed partial class Session
         ForwardsChanged?.Invoke();
     }
 
-    /// <summary>Stops ports side by side: on a dead line each waits for its connections and for the server.</summary>
+    /// <summary>Stops the ports in parallel, as on a dead line each waits for its connections and for the server.</summary>
     private static void StopPorts(SshClient? client, IEnumerable<ForwardedPort> ports) =>
         Task.WaitAll([.. ports.Select(port => Task.Factory.StartNew(
             () => StopPort(client, port),
@@ -383,23 +377,23 @@ public sealed partial class Session
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // It asked the server to stop listening on a connection that is gone.
+            // The port failed to tell a gone connection to stop listening.
         }
     }
 
-    /// <summary>One configured forward and its live ports; guarded by <see cref="_forwardsGate"/>.</summary>
+    /// <summary>One configured forward and its ports, guarded by <see cref="_forwardsGate"/>.</summary>
     private sealed class ForwardRuntime(PortForward forward)
     {
         public PortForward Forward { get; } = forward;
 
-        /// <summary>What listens for it: two for <c>localhost</c> here, one for any other.</summary>
+        /// <summary>The ports that listen: two for <c>localhost</c>, otherwise one.</summary>
         public IReadOnlyList<ForwardedPort> Ports { get; private set; } = [];
 
         public ForwardStatus Status { get; set; } = ForwardStatus.Failed;
 
         public string Reason { get; set; } = string.Empty;
 
-        /// <summary>The loopback it listens on alone, and why; empty for one that listens on all it was asked for.</summary>
+        /// <summary>Says which loopback it listens on alone, and why. Empty when it listens on all that was asked for.</summary>
         public string Partly { get; private set; } = string.Empty;
 
         public DateTimeOffset? RefusedAt { get; set; }

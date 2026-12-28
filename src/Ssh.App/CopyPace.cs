@@ -3,21 +3,17 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>
-/// How many bytes a copy may have on the way, from how fast the connection answers
-/// (PLAN.md 7.1). Thread-safe: the copy's thread reports, the reader reads.
-/// </summary>
+/// <summary>How many bytes a copy may have on the way, judged by how fast the connection answers (PLAN.md 7.1). Thread-safe.</summary>
 public sealed class CopyPace
 {
     public const int Least = 64 * 1024;
     public const int Most = 4 * 1024 * 1024;
 
-    /// <summary>What a copy begins with.</summary>
     private const int First = 128 * 1024;
 
     private static readonly TimeSpan Slow = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>For so many ms at the least and slow all the same: then the line itself has become slower.</summary>
+    /// <summary>If answers are still slow after this many ms at the least limit, the line itself has become slower.</summary>
     private const int Slower = 2000;
 
     /// <summary>What <see cref="PerSecond"/> looks at, in ms.</summary>
@@ -27,7 +23,7 @@ public sealed class CopyPace
     private int _limit = First;
     private TimeSpan? _fastest;
 
-    /// <summary>The fastest of the slow answers since <see cref="_leastSince"/>, when the limit came down to <see cref="Least"/>.</summary>
+    /// <summary>The fastest of the slow answers since <see cref="_leastSince"/>, while the limit is at <see cref="Least"/>.</summary>
     private TimeSpan? _fastestAtLeast;
 
     private long _leastSince;
@@ -35,7 +31,7 @@ public sealed class CopyPace
     private long _came;
     private double _before;
 
-    /// <summary>What the line brought a second in the last seconds; 0 before the first byte of this copy.</summary>
+    /// <summary>Bytes a second over the last seconds; 0 before the first byte of this copy.</summary>
     public double PerSecond
     {
         get
@@ -47,7 +43,6 @@ public sealed class CopyPace
         }
     }
 
-    /// <summary>So many bytes of a file came.</summary>
     public void Came(int bytes)
     {
         lock (_gate)
@@ -62,7 +57,7 @@ public sealed class CopyPace
         }
     }
 
-    /// <summary>Over the whole window at least: one block alone says nothing about a second.</summary>
+    /// <summary>It divides by a whole window at least: one block alone says nothing about a second.</summary>
     private double Speed() => _came * 1000.0 / Math.Max(Window, Environment.TickCount64 - _since);
 
     public int Limit
@@ -76,7 +71,7 @@ public sealed class CopyPace
         }
     }
 
-    /// <summary>One round trip on the same connection.</summary>
+    /// <summary>A round trip on the same connection.</summary>
     public void Report(TimeSpan answer)
     {
         lock (_gate)
@@ -99,9 +94,9 @@ public sealed class CopyPace
     }
 
     /// <summary>
-    /// A slow answer. The copy's own bytes are what it waited behind, unless there are as few of them as there can be and
-    /// the answers stay slow: then the line has become slower, and the copy would crawl to its end for nothing. Only the
-    /// least is measured so, or the lag that the copy makes itself would become the normal, step by step.
+    /// A slow answer usually waited behind the copy's own bytes. But if answers stay slow at the least limit, the line
+    /// has become slower, and the copy would crawl for nothing. It is measured only there, or the lag that the copy
+    /// makes itself would slowly become the normal.
     /// </summary>
     private void LearnAtLeast(TimeSpan answer)
     {
@@ -113,7 +108,7 @@ public sealed class CopyPace
         }
         else if (_fastestAtLeast is not { } fastest)
         {
-            // It may have waited behind what was sent under the higher limit: the next one tells.
+            // May have waited behind bytes sent under the higher limit: the next one tells.
             _fastestAtLeast = answer;
         }
         else
@@ -128,7 +123,7 @@ public sealed class CopyPace
         }
     }
 
-    /// <summary>A copy begins, maybe over another line: how fast the last one's was says nothing about now.</summary>
+    /// <summary>A new copy may use another line, so the last copy's speed says nothing about it.</summary>
     public void Forget()
     {
         lock (_gate)
@@ -141,7 +136,7 @@ public sealed class CopyPace
         }
     }
 
-    /// <summary>Pings every 100 ms until the token stops: one loop per copy or drag.</summary>
+    /// <summary>Pings every 100 ms until stopped. There is one loop per copy or drag.</summary>
     public void Start(Func<Task<TimeSpan>> ping, CancellationToken stop) => _ = LoopAsync(ping, stop);
 
     private async Task LoopAsync(Func<Task<TimeSpan>> ping, CancellationToken stop)
@@ -159,7 +154,7 @@ public sealed class CopyPace
             }
             catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
             {
-                // A dead connection ends the copy; the copy itself reports it.
+                // A dead connection is reported by the copy itself.
             }
         }
     }

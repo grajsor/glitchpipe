@@ -1,6 +1,6 @@
 namespace Ssh.App;
 
-/// <summary>The last patterns files were marked or unmarked by, for every file tab until the app closes (PLAN.md 7.1).</summary>
+/// <summary>The last mark patterns, shared by all file tabs until the app closes (PLAN.md 7.1).</summary>
 internal static class LastPatterns
 {
     private const int Most = 5;

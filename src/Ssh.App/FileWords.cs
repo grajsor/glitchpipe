@@ -5,29 +5,23 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// One word of the command line: its text, whether any of it was quoted, where it
-/// starts and ends, what of it stood outside quotes (each quoted part is only its
-/// opening quote there), and whether its last quote was never closed.
+/// <c>Bare</c> is the text outside quotes, where each quoted part is only its opening quote. <c>Open</c> means that the
+/// last quote was never closed.
 /// </summary>
 public sealed record FileWord(string Text, bool Quoted, int Start, int End = 0, string Bare = "", bool Open = false);
 
-/// <summary>
-/// The command line's words, wildcards, quoting and the safe text it prints
-/// (PLAN.md 7.1). A backslash is an ordinary character, as it is in a Windows
-/// path; only spaces and tabs separate words.
-/// </summary>
+/// <summary>A backslash is an ordinary character, as in a Windows path, and only spaces and tabs separate words (PLAN.md 7.1).</summary>
 public static class FileWords
 {
-    /// <summary>Why a server file that is there did not open, when the server only said "Failure".</summary>
+    /// <summary>A server file is there but did not open, and the server only said "Failure".</summary>
     public const string CouldNotOpen = "the server could not open it, it may be in use";
 
-    /// <summary>Why an upload ended when the server only said "Failure" to a write or to the close: SFTP has no code for a full disk.</summary>
+    /// <summary>The server only said "Failure" to a write or a close during an upload. SFTP has no code for a full disk.</summary>
     public const string CouldNotWrite = "the server could not write it, its disk may be full or your quota used up";
 
     /// <summary>
-    /// The sign in the word that a shell reads as its own, or null: what follows it is
-    /// another command or a file there, and would be a name here. <c>a&amp;b</c> is a name;
-    /// <c>a&gt; b</c> is a shell's too.
+    /// The shell sign in the word, or null. A shell would read what follows as a command or file, not part of a name.
+    /// <c>a&amp;b</c> is a name; <c>a&gt; b</c> is shell syntax.
     /// </summary>
     public static string? ShellSign(FileWord word)
     {
@@ -57,16 +51,16 @@ public static class FileWords
                 break;
             }
 
-            // A word runs to the next blank, as in a shell: `"my dir"/*` is one word,
-            // never `my dir` and `/*`. Any quoted part makes the whole word literal.
+            // As in a shell, a word ends at a blank, so `"my dir"/*` is one word. Any quoted part makes the whole word
+            // literal.
             int start = i;
             var text = new StringBuilder();
             var bare = new StringBuilder();
             bool quoted = false;
             bool open = false;
 
-            // A quoted ~ alone is a name, not home: "~" is ./~ (review F021).
-            // "~/my dir" (and "~\my dir" of this PC), as Tab writes a home path with a blank, stays home; "~"/x does not.
+            // A quoted ~ is a name (./~) and not home. "~/my dir" ("~\my dir" on this PC), as Tab writes it, is home,
+            // but "~"/x is not.
             bool tildeQuoted = line[i] is '"' or '\'' && i + 1 < line.Length && line[i + 1] == '~';
             while (i < line.Length && line[i] != ' ' && line[i] != '\t')
             {
@@ -87,7 +81,8 @@ public static class FileWords
                     }
                     else
                     {
-                        // Blanks after a name whose quote is still open are nobody's: a name that ends in one is closed.
+                        // Blanks at the end of a quote left open are dropped, because a name that really ends in one is
+                        // closed.
                         while (text.Length > 0 && text[^1] is ' ' or '\t')
                         {
                             text.Length--;
@@ -108,7 +103,7 @@ public static class FileWords
         return words;
     }
 
-    /// <summary><c>*</c> or <c>?</c> in the last part of the path; never in a quoted word.</summary>
+    /// <summary>True for <c>*</c> or <c>?</c> in the last part of the path, but never in a quoted word.</summary>
     public static bool HasWildcard(FileWord word)
     {
         ArgumentNullException.ThrowIfNull(word);
@@ -122,7 +117,7 @@ public static class FileWords
         return last.IndexOfAny('*', '?') >= 0;
     }
 
-    /// <summary><c>*</c> and <c>?</c> only; a leading dot is matched only by a dot.</summary>
+    /// <summary>Only <c>*</c> and <c>?</c> are wildcards, and only a dot in the pattern matches a leading dot.</summary>
     public static bool Matches(string pattern, string name, bool ignoreCase)
     {
         ArgumentNullException.ThrowIfNull(pattern);
@@ -135,10 +130,7 @@ public static class FileWords
         return Match(pattern, name, ignoreCase);
     }
 
-    /// <summary>
-    /// <c>*</c> and <c>?</c> over the whole name; a leading dot is an ordinary
-    /// character, as a copy filter takes names (PLAN.md 7.1).
-    /// </summary>
+    /// <summary>Unlike Matches, a leading dot is an ordinary character, as in a copy filter (PLAN.md 7.1).</summary>
     public static bool MatchesWhole(string pattern, string name, bool ignoreCase)
     {
         ArgumentNullException.ThrowIfNull(pattern);
@@ -146,7 +138,7 @@ public static class FileWords
         return Match(pattern, name, ignoreCase);
     }
 
-    /// <summary>The name as it may be typed: no quotes when it needs none, else <c>"</c> or <c>'</c>.</summary>
+    /// <summary>Gives the name without quotes if possible, else in <c>"</c> or <c>'</c>.</summary>
     public static string? Quote(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -158,7 +150,7 @@ public static class FileWords
             }
         }
 
-        // Not "~": with a / after it, as Tab leaves a folder, that is home (review FT-1).
+        // "~" with a / after it, as Tab leaves a folder, would mean home.
         if (name == "~")
         {
             return "./~";
@@ -186,23 +178,22 @@ public static class FileWords
             return "\"\"";
         }
 
-        // Quoted, too, when bare it would be a wildcard or an option (review F022),
-        // or a line with it would be refused.
+        // The name is also quoted if it would be a wildcard or an option without quotes, or make the line be refused.
         bool needs = name.Contains(' ') || name.AsSpan().IndexOfAny('*', '?') >= 0 || name[0] == '-' ||
             FileCommands.Refusal($"rm {name} ", Split($"rm {name} ")) is not null;
         return needs ? "\"" + name + "\"" : name;
     }
 
     /// <summary>
-    /// The line that takes a shell to a server's folder, or null for a folder that no quotes make safe. Nobody knows
-    /// which shell reads it, so it is one that sh, bash, zsh, fish, csh, PowerShell and cmd all read alike: double
-    /// quotes, and in them nothing that any of these acts on (PLAN.md 7.1).
+    /// The line that takes a shell to the folder, or null if no quoting is safe. It uses double quotes and nothing
+    /// inside them that sh, bash, zsh, fish, csh, PowerShell or cmd acts on (PLAN.md 7.1).
     /// </summary>
     public static string? ShellLine(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
 
-        // PowerShell ends a string at the curly double quotes too; a name with U+FFFD is not UTF-8 there, and has another name.
+        // PowerShell also ends a string at curly double quotes. A name with U+FFFD is not UTF-8 on the server and has
+        // another name there.
         const string Refused = "\"$`\\!%\u201C\u201D\u201E\uFFFD";
         if (!folder.StartsWith('/') || folder.Any(c => char.IsControl(c) || Refused.Contains(c)))
         {
@@ -214,27 +205,25 @@ public static class FileWords
             return $"cd \"{folder}\"";
         }
 
-        // A Windows server's /C:/…: cd stays on the drive it is on in cmd, pushd does not. PowerShell takes [ ] for a pattern.
+        // For a Windows server's /C:/… path, cmd's cd does not change the drive but pushd does. PowerShell reads [ ] as
+        // a pattern.
         return folder.AsSpan().IndexOfAny('[', ']') >= 0 ? null
             : $"pushd \"{folder[1..]}{(folder.Length == 3 ? "/" : string.Empty)}\"";
     }
 
     /// <summary>
-    /// A character that takes no room or looks like none: two names that differ only in one look alike. Not U+200C and
-    /// U+200D, which Persian names and joined emoji need.
+    /// Characters that take no room or look like nothing, so two names that differ only in one look alike. U+200C and
+    /// U+200D are not included, because Persian names and joined emoji need them.
     /// </summary>
     private static bool IsUnseen(char c) => c is '\u200B' or '\u2060' or '\uFEFF' or '\u00AD' or '\u3164';
 
-    /// <summary>
-    /// Whether <paramref name="c"/> is a direction mark: the bidi overrides and
-    /// the line and paragraph separators that reorder what is read next (V10).
-    /// </summary>
+    /// <summary>The bidi overrides and line and paragraph separators, which reorder what is read next.</summary>
     public static bool IsDirectionMark(char c) =>
         c is '\u2028' or '\u2029' or '\u200E' or '\u200F' or '\u061C' ||
         (c >= '\u202A' && c <= '\u202E') ||
         (c >= '\u2066' && c <= '\u2069');
 
-    /// <summary><c>5 marked files</c>, <c>3 marked files and 2 folders</c>; a link counts as a file.</summary>
+    /// <summary>Gives text such as <c>5 marked files</c> or <c>3 marked files and 2 folders</c>. A link counts as a file.</summary>
     internal static string Marked(IReadOnlyList<FileEntry> entries)
     {
         string items = CopyDialogPage.ItemsText(entries, size: false);
@@ -242,8 +231,8 @@ public static class FileWords
     }
 
     /// <summary>
-    /// Control characters, direction marks and characters nobody sees are shown, never obeyed: <c>\x1B</c>,
-    /// <c>\u202E</c>, <c>\u200B</c>.
+    /// Control characters, direction marks and invisible characters are shown as escapes, such as <c>\x1B</c> or
+    /// <c>\u202E</c>, and never obeyed.
     /// </summary>
     public static string Visible(string text)
     {
@@ -268,12 +257,12 @@ public static class FileWords
         return builder.ToString();
     }
 
-    /// <summary>What Windows' refusal of a name is called; a copy that knows more says that instead.</summary>
+    /// <summary>The words for Windows refusing a name. A copy that knows more says that instead.</summary>
     internal const string NoSuchName = "Windows takes no such name";
 
     internal const string PathTooLong = "the path is too long";
 
-    /// <summary>What .NET says, without the path it puts between quotes, and what Windows says, each with the words for it here.</summary>
+    /// <summary>Short words for the messages of .NET, without the quoted path, and of Windows.</summary>
     private static readonly Dictionary<string, string> ShortReasons = MakeShortReasons();
 
     private static Dictionary<string, string> MakeShortReasons()
@@ -300,7 +289,7 @@ public static class FileWords
             ["Client not connected"] = "connection lost",
         };
 
-        // Windows' own sentences are in its language, so they are asked of it by their numbers (winerror.h).
+        // Windows writes its messages in its own language, so they are looked up by error number (winerror.h).
         foreach ((int error, string words) in new[]
         {
             (2, NotThere), (3, NotThere), (15, NotThere), (5, NotAllowed), (32, OpenElsewhere), (33, OpenElsewhere),
@@ -316,10 +305,9 @@ public static class FileWords
     }
 
     /// <summary>
-    /// Why something did not work, on one line and for a line that has named the file or folder already: the sentences of
-    /// .NET and SSH.NET say the path once more, and the reason after it is what a narrow line cuts off. The common ones are
-    /// said shortly; one that is not known stays as it came, but for a path hung on its end. By its text and not by its
-    /// kind, as many a reason has been through another exception on its way here.
+    /// A one-line reason for a line that already names the file. .NET and SSH.NET repeat the path, which would cut the
+    /// reason off on a narrow line. Common reasons are shortened; others stay, without a path at the end. It matches
+    /// text, as many reasons came through other exceptions.
     /// </summary>
     public static string Reason(string message)
     {
@@ -334,7 +322,8 @@ public static class FileWords
             string after = line[(close + 1)..];
             if (after is "" or "." && Array.Find([" :", " Path:"], end => before.EndsWith(end, StringComparison.Ordinal)) is { } hung)
             {
-                // The sentence stands whole before it: "The device is not ready. : 'E:\'", "No such file. Path: '/x'."
+                // The sentence is already complete before the path, as in "The device is not ready. : 'E:\'" and "No
+                // such file. Path: '/x'."
                 line = before[..^hung.Length].TrimEnd('.', ' ');
                 bare = line;
             }
@@ -352,8 +341,8 @@ public static class FileWords
         int p = 0;
         int n = 0;
 
-        // Only the last * is gone back to, each time one letter further on: what the ones before it took can stay
-        // as short as it is. Trying every place of each of them took seconds for one long name.
+        // Only the last * is retried, one letter further each time. Trying every position for every * took seconds on
+        // long names.
         int afterStar = -1;
         int from = 0;
         while (n < name.Length)

@@ -8,7 +8,6 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-// The find bar.
 public partial class SessionView
 {
     internal void OpenFind()
@@ -43,7 +42,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The arrow of the direction looks switched on, and has the key that goes on that way.</summary>
+    /// <summary>The current direction's arrow looks switched on, and shows the key that goes on that way.</summary>
     private void ShowFindDirection()
     {
         KeyMap keys = AppSettings.Current.KeyMap;
@@ -85,9 +84,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Runs one of the terminal's own find or select-all calls. They turn the
-    /// control's HRESULT into an exception, which used to reach the dispatcher
-    /// and end the app; a failure is reported in the bar or ignored (V21).
+    /// Runs one of the terminal's own find or select-all calls. They turn the control's HRESULT into an exception,
+    /// which would end the app; a failure is reported in the bar or ignored.
     /// </summary>
     private static bool TerminalCall(Action call)
     {
@@ -116,7 +114,7 @@ public partial class SessionView
             return;
         }
 
-        // One press is one search, as in the viewer's bar: what was just typed, or else the next match of it.
+        // One press is one search: of what was just typed, else for the next match.
         if (_findTimer.IsEnabled)
         {
             _findTimer.Stop();
@@ -143,8 +141,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The text the matches stand in changed (output, a reset, the alternate
-    /// screen, a new size), or the tab is on screen again: search again soon.
+    /// The searched text changed (output, a reset, the alternate screen, a new size), or the tab is on screen again:
+    /// search again soon.
     /// </summary>
     private void FollowFind()
     {
@@ -156,11 +154,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Searches again, without moving the view, once nothing was printed for
-    /// 100 ms, or once a second while output does not pause. The search holds the
-    /// terminal's lock, so output and this thread wait for it (up to 30 ms with
-    /// 10,000 lines, 90 with 32,000): the next one comes at the soonest after
-    /// twenty times as long.
+    /// Searches again, without moving the view, once nothing was printed for 100 ms, or once a second while output does
+    /// not pause. The search holds the terminal's lock, so output and this thread wait for it (up to 30 ms with 10,000
+    /// lines, 90 with 32,000): the next search comes at least twenty times that long after.
     /// </summary>
     private void FollowFindTick()
     {
@@ -212,8 +208,8 @@ public partial class SessionView
             return;
         }
 
-        // Alt+C toggles the case option and Alt+R the pattern while the bar has the
-        // keyboard (PLAN.md 5); WPF reports an Alt chord's key as Key.System.
+        // Alt+C toggles the case option and Alt+R the pattern (PLAN.md 5). WPF reports an Alt chord's key as
+        // Key.System.
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key is Key.C or Key.R && Keyboard.Modifiers == ModifierKeys.Alt)
         {
@@ -223,8 +219,8 @@ public partial class SessionView
             return;
         }
 
-        // Find next goes on the last arrow's way, up the scrollback at first; find previous the other.
-        // Only from the field: Enter on a focused bar button still presses it (D31).
+        // Find next goes the last arrow's way (at first up the scrollback), find previous the other. Only from the
+        // field: Enter on a focused bar button still presses it.
         if (!FindField.IsKeyboardFocusWithin)
         {
             return;
@@ -238,7 +234,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The case and pattern toggles re-run the current search, as typing does (PLAN.md 5).</summary>
+    /// <summary>The case and pattern toggles search again, as typing does (PLAN.md 5).</summary>
     private void FindToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (!_findOpen || FindField.Text.Length == 0)
