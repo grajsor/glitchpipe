@@ -19,7 +19,7 @@ public sealed class UpdateTests
         Directory.CreateDirectory(folder);
         try
         {
-            string exe = Path.Combine(folder, "Ssh.App.exe");
+            string exe = Path.Combine(folder, "GlitchPipe.exe");
             File.Copy(typeof(UpdateKey).Assembly.Location, exe);
             Assert.AreEqual(0, RunScript("new-update-key.ps1", folder, TestPassphrase), "new-update-key.ps1 exits 0");
             Assert.AreEqual(
@@ -38,7 +38,7 @@ public sealed class UpdateTests
             // An empty passphrase: a plain key, and signing asks nothing, so it can run unattended.
             string plain = Path.Combine(folder, "plain");
             Directory.CreateDirectory(plain);
-            string plainExe = Path.Combine(plain, "Ssh.App.exe");
+            string plainExe = Path.Combine(plain, "GlitchPipe.exe");
             File.Copy(typeof(UpdateKey).Assembly.Location, plainExe);
             Assert.AreEqual(0, RunScript("new-update-key.ps1", plain, string.Empty), "new-update-key.ps1 with an empty passphrase exits 0");
             StringAssert.Contains(File.ReadAllText(Path.Combine(plain, "glitchpipe-update.key")), "BEGIN PRIVATE KEY", "an empty passphrase writes a plain key");
@@ -247,7 +247,7 @@ public sealed class UpdateTests
     private static (string Folder, string Current, string Cached, byte[] Running, byte[] Release, string Signature, string PublicKey) NewSwap()
     {
         string folder = Directory.CreateTempSubdirectory("shh-swap-").FullName;
-        string current = Path.Combine(folder, "Ssh.App.exe");
+        string current = Path.Combine(folder, "GlitchPipe.exe");
         byte[] running = "running"u8.ToArray();
         byte[] release = RandomNumberGenerator.GetBytes(300_000); // several copy buffers: the hash spans chunks
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);

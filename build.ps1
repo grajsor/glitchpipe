@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
-# build.ps1 - test, publish, and put Ssh.App.exe in this folder.
+# build.ps1 - test, publish, and put GlitchPipe.exe in this folder.
 #
-#   .\build.ps1              # build, the unit/live tests, then publish .\Ssh.App.exe
+#   .\build.ps1              # build, the unit/live tests, then publish .\GlitchPipe.exe
 #   .\build.ps1 -NoTest      # publish only
 #   .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 #   .\build.ps1 -ReuseBuild        # CI: keep the build of this same commit from the last run (artifacts\built.txt)
@@ -298,7 +298,7 @@ $reuse = $false
 if ($ReuseBuild -and -not $Version -and $headCommit -and (Test-Path $builtMarker)) {
     $reuse = ((Get-Content $builtMarker -Raw).Trim() -eq $headCommit) -and
         (-not $compress -or -not (Test-Path $plainMarker)) -and
-        (Test-Path (Join-Path $PSScriptRoot 'Ssh.App.exe')) -and
+        (Test-Path (Join-Path $PSScriptRoot 'GlitchPipe.exe')) -and
         (Test-Path (Join-Path $PSScriptRoot 'tests\Ssh.Tests\bin\Release\net11.0-windows\Ssh.Tests.dll')) -and
         -not (git -C $PSScriptRoot status --porcelain --untracked-files=no)
 }
@@ -378,7 +378,7 @@ if (-not $NoTest) {
 
 Invoke-Phase 'publish' {
     if ($reuse) {
-        $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
+        $script:target = Join-Path $PSScriptRoot 'GlitchPipe.exe'
         Write-Host "reused $script:target"
         return
     }
@@ -406,7 +406,8 @@ Invoke-Phase 'publish' {
     if ($compress) { Remove-Item $plainMarker -ErrorAction SilentlyContinue }
     else { Set-Content -Path $plainMarker -Value 'a focused run' -Encoding ascii }
 
-    $exes = @(Get-ChildItem $publish -Filter *.exe)
+    # Ssh.App.exe: the exe's name before, left in the folder by an older build.
+    $exes = @(Get-ChildItem $publish -Filter *.exe | Where-Object Name -ne 'Ssh.App.exe')
     if ($exes.Count -ne 1) { throw "expected exactly one exe in $publish, found $($exes.Count)" }
 
     # What a release was built from, for its page. A release goes on without it.
@@ -416,7 +417,7 @@ Invoke-Phase 'publish' {
         catch { Write-Warning "no build record: $($_.Exception.Message)" }
     }
 
-    $script:target = Join-Path $PSScriptRoot 'Ssh.App.exe'
+    $script:target = Join-Path $PSScriptRoot 'GlitchPipe.exe'
     $rootBusy = $false
     try { Copy-Item $exes[0].FullName $script:target -Force }
     catch [IO.IOException] {

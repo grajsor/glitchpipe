@@ -82,7 +82,7 @@ public static class Shot
 [void][Shot]::SetProcessDpiAwarenessContext([IntPtr]-4)
 [Shot]::Relay($port, (Get-InfraValue 'FIXTURE_HOST'))
 
-$app = Start-Process "$repo\Ssh.App.exe" -PassThru
+$app = Start-Process "$repo\GlitchPipe.exe" -PassThru
 try {
     for ($i = 0; $i -lt 60 -and $app.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $app.Refresh() }
     Start-Sleep -Seconds 24 # btop's graphs fill

@@ -976,7 +976,7 @@ public sealed class Benchmarks
 
     private static string AppExe => Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published
         ? published
-        : Path.Combine(RepoRoot, "src", "Ssh.App", "bin", "Release", "net11.0-windows", "win-x64", "Ssh.App.exe");
+        : Path.Combine(RepoRoot, "src", "Ssh.App", "bin", "Release", "net11.0-windows", "win-x64", "GlitchPipe.exe");
 
     /// <summary>
     /// Connects to the fixture and answers the host-key question where the app

@@ -29,7 +29,7 @@ try {
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
     $env:SSH_ACCEPTANCE = '1'
     # Not the root's copy: that one stays an older build while somebody runs it.
-    $env:SSH_ACCEPTANCE_EXE = "$PWD\artifacts\publish\Ssh.App.exe"
+    $env:SSH_ACCEPTANCE_EXE = "$PWD\artifacts\publish\GlitchPipe.exe"
     $env:SSH_FIXTURE_REMOTE = "$fixtureUser@$fixtureHost"
     $env:SSH_TEST_HOST = $fixtureHost
     $env:SSH_FIXTURE_UP = '1'

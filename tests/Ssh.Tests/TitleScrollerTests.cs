@@ -43,7 +43,7 @@ public sealed class TitleScrollerTests
 
     private const string Template = """
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                      xmlns:local="clr-namespace:Ssh.App;assembly=Ssh.App">
+                      xmlns:local="clr-namespace:Ssh.App;assembly=GlitchPipe">
           <Button>
             <StackPanel Orientation="Horizontal">
               <Grid MaxWidth="{Binding Slot}" ClipToBounds="True" VerticalAlignment="Center">

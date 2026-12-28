@@ -47,7 +47,7 @@ public sealed class Screenshots
         Directory.CreateDirectory(images);
         string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") is { Length: > 0 } published
             ? published
-            : Path.Combine(repo, "Ssh.App.exe");
+            : Path.Combine(repo, "GlitchPipe.exe");
         string fixtureOut = Path.Combine(repo, "tests", "sshd", "out");
         string key = Path.Combine(fixtureOut, "client_ed25519");
         string directory = Path.Combine(Path.GetTempPath(), "ssh-shots-" + Guid.NewGuid().ToString("N"));

@@ -13,8 +13,9 @@
     -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <RootNamespace>Ssh.App</RootNamespace>
-    <AssemblyName>Ssh.App</AssemblyName>
-    <!-- What Windows shows for the exe (Properties, Task Manager); the assembly and file names stay. -->
+    <!-- The exe's name; the project, its folder and the namespace keep theirs. -->
+    <AssemblyName>GlitchPipe</AssemblyName>
+    <!-- What Windows shows for the exe (Properties, Task Manager). -->
     <AssemblyTitle>GlitchPipe</AssemblyTitle>
     <Product>GlitchPipe</Product>
     <Company>GlitchPipe</Company>
@@ -29,7 +30,7 @@
   </PropertyGroup>
 
   <!--
-    The app's own symbols are inside Ssh.App.dll, so a crash report names the
+    The app's own symbols are inside GlitchPipe.dll, so a crash report names the
     line; the files in them are named from the repository's root, not with the
     build machine's folder.
   -->

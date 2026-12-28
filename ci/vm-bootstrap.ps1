@@ -80,7 +80,7 @@ try {
                         Out-File $statusFile -Append -Encoding utf8
                     # Only this run's processes (its build, tests and apps: the
                     # task's descendants), never another testhost, dotnet or
-                    # Ssh.App on the machine; not this watchdog's own process.
+                    # GlitchPipe on the machine; not this watchdog's own process.
                     $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
                     $born = ($all | Where-Object ProcessId -eq $parent).CreationDate
                     $tree = [System.Collections.Generic.HashSet[int]]::new()

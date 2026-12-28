@@ -61,7 +61,7 @@ review notes there (`docs/vetting/G.md`).
   wakes it and keeps it and the PC awake while it runs (the first block of
   `ci\vm-bootstrap.ps1` and `ci\vm-focus.ps1`). Defender stays on, with the
   repo, NuGet and `.net` temp folders and `dotnet.exe`, `testhost.exe` and
-  `Ssh.App.exe` excluded. The display runs at 150%; tests that measure pixels
+  `GlitchPipe.exe` excluded. The display runs at 150%; tests that measure pixels
   scale by the window's DPI. Clipboard watchers on it (clipboard history,
   password managers, screenshot and remote-desktop tools) can hold the
   clipboard open and fail a copy test now and then. The release tests took
@@ -120,7 +120,7 @@ review notes there (`docs/vetting/G.md`).
   but cannot start the WSL fixture, so live and acceptance tests are skipped
   there (Inconclusive, not failed). Its outbound firewall blocks by default;
   allowed are `dotnet.exe`, `pwsh.exe`, Windows' and Git's `ssh.exe`, the
-  published `Ssh.App.exe` at the repository root (not the `bin\` build) and
+  published `GlitchPipe.exe` at the repository root (not the `bin\` build) and
   `tests\Ssh.Tests\bin\Release\net11.0-windows\testhost.exe`. Loopback is
   exempt. Publish with `.\build.ps1 -NoTest -NoUpdateCheck` before anything
   that leaves the machine.
@@ -191,13 +191,13 @@ to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
   CR LF and the remote shell fails on `fi\r`. Pass the script as ssh's command
   argument, or base64-encode it and decode on the other side.
 - In scripts and tests, stop only the processes you started (find them by
-  parent process). Killing every `Ssh.App.exe` or `ssh.exe` also ends the
+  parent process). Killing every `GlitchPipe.exe` or `ssh.exe` also ends the
   user's own sessions.
 
 ## Build
 
 ```powershell
-.\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
+.\build.ps1                    # build, the unit/live tests, then publish .\GlitchPipe.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
 .\build.ps1 -Acceptance        # then the release UI acceptance tests (opens windows)
@@ -210,9 +210,9 @@ to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
 Release`), runs the unit/live tests when `-Acceptance` is not given (before
 publishing, so a failing test stops the build before an exe is made),
 publishes the single-file exe, checks the publish folder holds
-exactly one `.exe`, copies it to the repository root as `Ssh.App.exe`
+exactly one `.exe`, copies it to the repository root as `GlitchPipe.exe`
 (gitignored), sets it to Medium integrity and prints its size. When that
-`Ssh.App.exe` is running, it stays, and the new build is the one in
+`GlitchPipe.exe` is running, it stays, and the new build is the one in
 `artifacts\publish`, as the script says. The app makes a folder `GlitchPipe` beside the exe
 that is started (PLAN.md 4.7): here `GlitchPipe\` in the repository root, or in `artifacts\publish`, both
 gitignored. It has that copy's window places, last tabs and downloads, and its settings when it was
@@ -243,7 +243,7 @@ ssh.slnx -c Release` works too.
   framework is named once (`SshTfm`, `net11.0-windows`), `TreatWarningsAsErrors`
   with `AnalysisMode` Recommended (so an analyzer finding fails the build; a
   suppression needs a one-line reason beside it), no Release symbols
-  but the app's own (in `Ssh.App.dll`, so that a crash report names the line), and the
+  but the app's own (in `GlitchPipe.dll`, so that a crash report names the line), and the
   version (`Version`, shown in About; a tagged build takes the tag).
 - **Packages:** `SSH.NET` comes only from `external/sshnet/packages`
   (`nuget.config` maps it there): upstream 2026.0.1, fetched by commit, with
@@ -323,7 +323,7 @@ dotnet publish src\Ssh.App\Ssh.App.csproj -c Release -r win-x64 --self-contained
   "-p:BuildTime=$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" `
   -o artifacts\publish
 
-icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
+icacls artifacts\publish\GlitchPipe.exe /setintegritylevel Medium
 ```
 
 - What cleans up `artifacts`: `build.ps1` removes builds put aside there (`look`,
@@ -345,14 +345,14 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   (upstream [dotnet/wpf#11842](https://github.com/dotnet/wpf/issues/11842), open,
   Priority:1, not fixed as of 2026-11-25). It also carries the terminal's
   native `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
-  `%TEMP%\.net\<the exe's name>\<hash>` (`Ssh.App` for the exe built here) on the first start of a build, about 162 MB
+  `%TEMP%\.net\<the exe's name>\<hash>` (`GlitchPipe` for the exe built here) on the first start of a build, about 162 MB
   each, and .NET never deletes old ones. Each start of the app deletes the
   copies no one has started for a day (`UnpackedCopies`), on the build machine
   too. The SDK warns (`NETSDK1244`); that is expected. If the
   bug is fixed in a runtime pack update, drop the property and republish,
   keeping in mind that the cheap manifest fix would leave two or three DLLs
   beside the exe.
-- The folder then holds exactly one file, `Ssh.App.exe`: about 78 MB
+- The folder then holds exactly one file, `GlitchPipe.exe`: about 78 MB
   compressed, about 162 MiB without compression. Both are worked out, not
   measured: the build of 2026-12-26 (83,785,929 bytes; 178.4 MiB without
   compression) less .NET's texts in 13 other languages, which are no longer in
@@ -410,7 +410,7 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
   stored, and the token is never printed. A release without a `.sig` is never
   offered by the app (PLAN.md Updates).
 - **The build record, `GlitchPipe-<tag>.build.txt`:** `build.ps1 -Version` writes `artifacts\publish\build.txt` with `ci\build-record.ps1` right after the publish,
-  from the publish's own list of parts (`obj\…\win-x64\Ssh.App.deps.json`, which is in the exe) and the files that say what SSH.NET and the terminal control were built from. Both ways to
+  from the publish's own list of parts (`obj\…\win-x64\GlitchPipe.deps.json`, which is in the exe) and the files that say what SSH.NET and the terminal control were built from. Both ways to
   publish attach it when it names the SHA-256 of the exe they publish. When it cannot be made or attached, the release goes on without it and the log has a warning. Releases are
   public: every value is checked for its form, so no machine's name, user's name or path gets in.
 - **The old name, `Ssh.App-<tag>.exe`,** is on the pages up to 261227.1 (PLAN.md Updates). A release is whole when it has an exe and its
@@ -669,7 +669,7 @@ One UI test, against the published exe:
 
 ```powershell
 .\build.ps1 -NoTest -NoUpdateCheck
-$env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_ACCEPTANCE = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\GlitchPipe.exe"
 dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --filter "Name=<Test>"
 ```
 
@@ -1168,11 +1168,11 @@ A sandbox that writes to the workspace again applies the Low label again.
 RDP host shows; ACCEPTANCE.md lists them. They are skipped unless the host is
 named. The host's session is logged off and reconnected over and over: use a
 test account nobody works in. A `TcpRelay` in front of the host makes the
-network drops, so both `Ssh.App.exe` and `testhost.exe` must reach the host.
+network drops, so both `GlitchPipe.exe` and `testhost.exe` must reach the host.
 
 ```powershell
 .\build.ps1 -NoTest -NoUpdateCheck
-$env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_ACCEPTANCE_EXE = "$PWD\GlitchPipe.exe"
 $env:SSH_WINRDP_HOST = '<host>'; $env:SSH_WINRDP_USER = '<user>'; $env:SSH_WINRDP_PASSWORD = '<password>'
 $env:SSH_WINRDP_DOMAIN_USER = '<DOMAIN or COMPUTERNAME>\<user>'   # optional
 $env:SSH_WINRDP_JUMP = '<user>@<ssh host>'                        # optional, with:
@@ -1235,7 +1235,7 @@ fixture is the container.
 ### Benchmarks
 
 ```powershell
-$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\GlitchPipe.exe"
 $env:SSH_BENCH_PUTTY = "C:\path\to\putty.exe"   # optional: portable PuTTY
 dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
 ```
@@ -1302,7 +1302,7 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 | `SSH_READ_KIB=64` | measuring only: terminal reads of 64 KiB instead of the 32 KiB default, for the read-size comparison |
 | `SSH_BENCH_READ_AB=1` | with `SSH_BENCH=1`, `Benchmarks.Terminal_this_app` starts the exe twice (64 and 32 KiB reads) and alternates four runs of each file; it prints medians, every run's CPU and peak memory, and gen 2 collections. This one benchmark also runs against the fixture container (`SSH_FIXTURE_REMOTE`) |
 | `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
-| `Ssh.App.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
+| `GlitchPipe.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
 | `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | renders the screen catalogue to `<n>-<state>.png` (see [The screen catalogue](#the-screen-catalogue-and-the-layout-tests)); every UI change is looked at through it |
 
 ### Profiling the app
@@ -1573,7 +1573,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      the VM to be free), and a run the runner started (its request says
      `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
      writes `… done … failed: cancelled`, stops the run's own processes (the
-     task's descendants, no other `testhost`, `Ssh.App` or `dotnet`), releases
+     task's descendants, no other `testhost`, `GlitchPipe` or `dotnet`), releases
      the fixture lock when its holder is that run, and ends the task. Runs
      started by `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:

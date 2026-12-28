@@ -14,7 +14,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Ssh.Tests;
 
 /// <summary>
-/// Drives the real Ssh.App.exe for the acceptance tests. WPF controls go
+/// Drives the real GlitchPipe.exe for the acceptance tests. WPF controls go
 /// through UI Automation patterns. The native terminal is read through its
 /// UI Automation TextPattern and driven with window messages posted to its
 /// own window: no SendInput, which only <see cref="RealInput"/> uses, on the

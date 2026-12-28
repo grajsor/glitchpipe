@@ -144,7 +144,7 @@ public partial class AboutPage : UserControl
         string? path = Environment.ProcessPath;
         if (path is null || !File.Exists(path))
         {
-            return "Ssh.App.exe";
+            return "GlitchPipe.exe";
         }
 
         long megabytes = new FileInfo(path).Length / (1024 * 1024);
