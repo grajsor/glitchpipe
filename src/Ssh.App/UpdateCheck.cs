@@ -429,7 +429,7 @@ public static class UpdateCheck
         return label.StartsWith('v') ? label[1..] : string.Empty;
     }
 
-    private static bool TryParseTag(string? tag, out int date, out int number)
+    internal static bool TryParseTag(string? tag, out int date, out int number)
     {
         date = 0;
         number = 0;

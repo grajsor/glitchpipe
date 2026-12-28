@@ -12,7 +12,9 @@ public static class UnpackedCopies
     private const string Doomed = ".old";
     private static readonly TimeSpan Keep = TimeSpan.FromDays(1);
 
-    /// <summary>Deletes the old copies beside <paramref name="ownDirectory"/> and returns how many.</summary>
+    /// <summary>
+    /// Deletes the old copies beside <paramref name="ownDirectory"/> and those under the exe's other names, and returns how many.
+    /// </summary>
     public static int Clean(string ownDirectory, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(ownDirectory);
@@ -29,19 +31,53 @@ public static class UnpackedCopies
         try
         {
             own.LastWriteTimeUtc = nowUtc;
-            foreach (DirectoryInfo copy in copies.GetDirectories())
+            foreach (DirectoryInfo folder in copies.Parent!.GetDirectories())
             {
-                if (!string.Equals(copy.Name, own.Name, StringComparison.OrdinalIgnoreCase) &&
-                    nowUtc - copy.LastWriteTimeUtc > Keep &&
-                    TryDelete(copy))
+                if (string.Equals(folder.Name, copies.Name, StringComparison.OrdinalIgnoreCase) || IsOtherName(folder.Name))
                 {
-                    deleted++;
+                    deleted += CleanFolder(folder, own, nowUtc);
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Retried at next start.
+        }
+
+        return deleted;
+    }
+
+    /// <summary>The exe was Ssh.App.exe before, and a release is downloaded with its tag in the name.</summary>
+    private static bool IsOtherName(string folder) => folder.Split('-') switch
+    {
+        ["Ssh.App"] => true,
+        ["GlitchPipe" or "Ssh.App", var tag] => UpdateCheck.TryParseTag(tag, out _, out _),
+        _ => false,
+    };
+
+    private static int CleanFolder(DirectoryInfo folder, DirectoryInfo own, DateTime nowUtc)
+    {
+        int deleted = 0;
+        try
+        {
+            foreach (DirectoryInfo copy in folder.GetDirectories())
+            {
+                if (!string.Equals(copy.FullName, own.FullName, StringComparison.OrdinalIgnoreCase) &&
+                    nowUtc - copy.LastWriteTimeUtc > Keep &&
+                    TryDelete(copy))
+                {
+                    deleted++;
+                }
+            }
+
+            if (folder.GetFileSystemInfos().Length == 0)
+            {
+                folder.Delete();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Retried at next start; the other folders are still cleaned.
         }
 
         return deleted;

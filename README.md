@@ -264,7 +264,7 @@ beside its exe (settings that somebody put there are then read until you have yo
 | copies of server files opened in an editor or viewer, and files dropped from a mail or a zip folder | `edit` and `view` in the same folder as the windows' places, deleted when the file tab closes, dropped ones as soon as they are copied; what a program still has open or was changed here goes after about a week, and edits that never reached the server are kept longer |
 | downloaded updates, crash reports | `updates` and `crash-<time>-exe-….txt` in that folder too (the exception only) |
 | that `ssh://` links may open here, only while that box in Settings is ticked | the registry, `HKEY_CURRENT_USER\Software`: `Classes\GlitchPipe.ssh`, `GlitchPipe\Capabilities` and the value `GlitchPipe` in `RegisteredApplications` |
-| the app itself, unpacked by the first start of each build | `%TEMP%\.net\<the exe's name>` (without `.exe`); a start deletes the ones there that were not used for a day |
+| the app itself, unpacked by the first start of each build | `%TEMP%\.net\<the exe's name>` (without `.exe`); a start deletes the ones there, and those of older versions in `%TEMP%\.net\Ssh.App`, that were not used for a day |
 
 **To move the app,** close it and move the exe and the folder `GlitchPipe` beside it together.
 After Windows was installed anew, that folder belongs to your old account and the app does not use it: close the app, rename the folder, make a new `GlitchPipe` beside the exe and copy the files into it (Windows may ask for an administrator).
