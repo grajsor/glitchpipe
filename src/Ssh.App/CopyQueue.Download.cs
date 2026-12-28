@@ -68,7 +68,7 @@ public sealed partial class CopyQueue
             }
 
             Directory.CreateDirectory(target);
-            IReadOnlyList<FileEntry> children = await AskForFolderAsync(() => _server.ListAsync(remotePath, Channel(), askToken)).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await AskForFolderAsync(batch, () => _server.ListAsync(remotePath, Channel(), askToken)).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,

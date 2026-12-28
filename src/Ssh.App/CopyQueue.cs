@@ -888,10 +888,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 Interlocked.Add(ref _asked, asks);
                 folder?.Began();
                 int place = lanes.Next();
-                if (item.Direction == CopyDirection.ToHere)
+                if (item is { Work: FileWork.Copy, Direction: CopyDirection.ToHere or CopyDirection.ToServer })
                 {
-                    // Before its lane runs, for a folder right behind it whose name is the same here (RunsOn).
-                    _ = batch.Claims.TryClaim(Path.Combine(item.ToFolder, item.ToName ?? item.Entry.Name), PathOf(item));
+                    // Before its lane runs, for a folder right behind it with the same name there (RunsOn).
+                    (Claims claims, string claimed) = ClaimsAt(item, batch);
+                    _ = claims.TryClaim(claimed, PathOf(item));
                 }
 
                 lanes.Running.Add(Task.Run(() => CopyInLaneAsync(place, item, asks, batch, askToken)));
@@ -1090,7 +1091,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return true;
             }
 
-            if (item.Direction is CopyDirection.ToHere or CopyDirection.ToServer && !await AskForFolderAsync(() => GuardAcrossSidesAsync(item, batch)).ConfigureAwait(false))
+            if (item.Direction is CopyDirection.ToHere or CopyDirection.ToServer && !await AskForFolderAsync(batch, () => GuardAcrossSidesAsync(item, batch)).ConfigureAwait(false))
             {
                 return true;
             }

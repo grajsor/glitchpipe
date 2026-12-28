@@ -57,26 +57,46 @@ public sealed partial class CopyQueue
         !lanes.HasAside && !_laneFailed && !_unanswered &&
         Interlocked.Read(ref _asked) <= 15 * _pace.PerSecond &&
 
-        // A server's "x" and "X" are one name here, and the file that came first keeps it.
-        !(item.Direction == CopyDirection.ToHere && batch.Claims.Has(Path.Combine(item.ToFolder, item.ToName ?? item.Entry.Name)));
+        // A file that came first keeps its name: a server's "x" and "X" are one here, and marked items can share one.
+        !ClaimsAt(item, batch).Claims.Has(ClaimsAt(item, batch).Place);
+
+    /// <summary>Where a download or an upload claims its place, and the place.</summary>
+    private (Claims Claims, string Place) ClaimsAt(CopyItem item, Batch batch) => item.Direction == CopyDirection.ToHere
+        ? (batch.Claims, Path.Combine(item.ToFolder, item.ToName ?? item.Entry.Name))
+        : (batch.ServerClaims, PlaceName(_server.Join(item.ToFolder, item.ToName ?? item.Entry.Name)));
 
     /// <summary>Others use the copy channel now: this is a lane, or a folder entered beside small files.</summary>
     private static bool HasCompany => InLane.Value || CurrentItem.Value?.Lanes is { Running.Count: > 0 };
 
     /// <summary>
     /// A folder's own request. Beside small files it is watched as they are, and on another task, as a send the server
-    /// does not take would hold the walk.
+    /// does not take would hold the walk. When it had no answer it may only have waited behind a file the server hangs
+    /// on, so it is asked once more, alone and on a new channel.
     /// </summary>
-    private async Task<T> AskForFolderAsync<T>(Func<Task<T>> ask)
+    private async Task<T> AskForFolderAsync<T>(Batch batch, Func<Task<T>> ask)
     {
-        if (CurrentItem.Value?.Lanes is not { Running.Count: > 0 })
+        if (CurrentItem.Value?.Lanes is not { Running.Count: > 0 } lanes)
         {
             return await ask().ConfigureAwait(false);
         }
 
-        Task<T> asked = Task.Run(ask);
-        await WaitForLanesAsync(asked).ConfigureAwait(false);
-        return await asked.ConfigureAwait(false);
+        try
+        {
+            Task<T> asked = Task.Run(ask);
+            await WaitForLanesAsync(asked).ConfigureAwait(false);
+            return await asked.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsSilence(ex) && !_stopped)
+        {
+            LeaveChannel(CurrentItem.Value);
+            _ = await EndLanesAsync(lanes, batch).ConfigureAwait(false);
+            if (batch.GivesUp || _stopped)
+            {
+                throw;
+            }
+
+            return await ask().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Records the lanes that have ended, without waiting; false when the connection is gone.</summary>

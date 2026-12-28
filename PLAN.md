@@ -4659,8 +4659,8 @@ of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes (marked files on a server are deleted six at a time for the same reason, and what could
 not be deleted is named in their order), while a link or a bigger file waits for them
 and keeps its place. A folder copied between this PC and a server does not wait: its small files go beside the last ones of the folder before it. It does wait, as any other folder does (a move's,
-Synchronise's, one copied within the server or this PC), while a file is still to be asked about, when a file of the same copy has its name here (`x` and `X` on the server), and on a line where what the small files asked for
-takes more than 15 s. A file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
+Synchronise's, one copied within the server or this PC), while a file is still to be asked about, after one that failed in a way that needs a new file channel or had no answer, when a file of the same copy has its name there (`x` and `X` on the server are one name here), and in a download
+on a line where what the small files asked for takes more than 15 s. A file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
 aside when it turns out that it has to be copied. Together the files going up have no more sent and not yet confirmed than one big file has, so typing in
 the terminal stays quick. How much that is follows the server's answers: less when they come more than 100 ms later than the fastest, and when it is
 already the least and they stay slow for 2 s, the line has become slower and their time is the new normal. A new run, and one after a
