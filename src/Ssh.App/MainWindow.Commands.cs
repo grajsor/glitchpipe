@@ -16,7 +16,10 @@ public partial class MainWindow
 
     private void TabMenuSearchCommands_Click(object sender, RoutedEventArgs e) => OpenCommandList();
 
-    private void OpenCommandList()
+    private void OpenCommandList() => OpenList(() => new CommandList(CommandRows()), KeyCommand.SearchCommands);
+
+    /// <summary><paramref name="own"/> is the key that opens this list, and closes it.</summary>
+    private void OpenList(Func<CommandList> make, KeyCommand own)
     {
         if (QuestionCardOpen || TabsCovered)
         {
@@ -30,11 +33,17 @@ public partial class MainWindow
             _forwardsCard?.Close();
             _updateCard?.Close();
             _commandList?.Close();
+            if (QuestionCardOpen)
+            {
+                return; // it waited for the other list to close
+            }
+
             LeaveFullScreen();
-            var content = new CommandList(CommandRows()) { Width = Math.Min(660, Math.Max(0, ContentArea.ActualWidth - 12)) };
+            CommandList content = make();
+            content.Width = Math.Min(660, Math.Max(0, ContentArea.ActualWidth - 12));
             var card = new Overlay(this, ContentArea, content, OverlayKind.Card)
             {
-                Shortcuts = HandleCommandListKey,
+                Shortcuts = e => HandleListKey(e, own),
                 CardLeft = () => (ContentArea.ActualWidth - content.Width) / 2,
             };
             card.Closed += OnOverlayClosed;
@@ -65,13 +74,29 @@ public partial class MainWindow
     }
 
     /// <summary>The window's keys work in the list too; one that did something closes it.</summary>
-    private bool HandleCommandListKey(KeyEventArgs e)
+    private bool HandleListKey(KeyEventArgs e, KeyCommand own)
     {
-        if (AppSettings.Current.KeyMap.Matches(KeyCommand.SearchCommands, e))
+        foreach (KeyCommand list in new[] { KeyCommand.SearchCommands, KeyCommand.TabList })
         {
+            if (!AppSettings.Current.KeyMap.Matches(list, e))
+            {
+                continue;
+            }
+
             if (!FileView.IsHeld(e))
             {
-                _commandList?.Close();
+                if (list == own)
+                {
+                    _commandList?.Close();
+                }
+                else if (list == KeyCommand.TabList)
+                {
+                    OpenTabList();
+                }
+                else
+                {
+                    OpenCommandList();
+                }
             }
 
             e.Handled = true;
@@ -160,7 +185,7 @@ public partial class MainWindow
             {
                 Here = here,
                 On = here && item.IsChecked, // an item this tab does not have keeps the tick of the last tab that had it
-                Saved = item.Tag is (_, string), // a saved command and its text
+                Below = item.Tag is (_, string), // a saved command and its text
             });
         }
     }

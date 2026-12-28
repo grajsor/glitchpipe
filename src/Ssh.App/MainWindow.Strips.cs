@@ -142,6 +142,11 @@ public partial class MainWindow
             SetPillTitleWidth(strip.Container, titleWidth);
         }
 
+        if (scrolls)
+        {
+            ShowArrows(strip); // a tab moved or got another name: neither scrolls
+        }
+
         return StripFit.Fits;
     }
 
@@ -192,14 +197,60 @@ public partial class MainWindow
     private const double TabScrollStep = 120;
 
     /// <summary>
-    /// Dimmed (Tag and ItemStatus "end") but still enabled: a disabled button passes clicks to the header, whose
-    /// double-click maximizes.
+    /// At its end an arrow is dimmed (Tag and ItemStatus "end") but still enabled: a disabled button passes clicks to
+    /// the header, whose double-click maximizes. Else it has the colour of what the pills out of sight on its side
+    /// want: "asks" is Warn, "bell" is Acc (PLAN.md 7).
     /// </summary>
-    private static void SetArrowAtEnd(Button arrow, bool atEnd)
+    private static void ShowArrows(GroupStrip strip)
     {
-        string state = atEnd ? "end" : string.Empty;
-        arrow.Tag = state;
-        AutomationProperties.SetItemStatus(arrow, state);
+        double from = strip.Scroller.HorizontalOffset;
+        double to = from + strip.Scroller.ViewportWidth;
+        var left = new List<(string Title, string Wants)>();
+        var right = new List<(string Title, string Wants)>();
+        foreach (TabInfo info in strip.Infos)
+        {
+            if (WantsOf(info.View) is { } wants &&
+                strip.Items.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement { IsLoaded: true } pill)
+            {
+                // The mark is what must be in sight: 10 px wide, 10 px from the pill's edge, 8 more after a colour.
+                double at = pill.TranslatePoint(new Point(info.View.HasColour ? 18 : 10, 0), strip.Items).X;
+                if (at < from - 0.5)
+                {
+                    left.Add((info.View.TabTitle, wants));
+                }
+                else if (at + 10 > to + 0.5)
+                {
+                    right.Add((info.View.TabTitle, wants));
+                }
+            }
+        }
+
+        Show(strip.Left, from <= 0.5, left, "scroll the tabs left");
+        Show(strip.Right, from >= strip.Scroller.ScrollableWidth - 0.5, right, "scroll the tabs right");
+
+        static void Show(Button arrow, bool atEnd, List<(string Title, string Wants)> hidden, string tip)
+        {
+            string state = atEnd ? "end" : hidden.Count == 0 ? string.Empty : hidden.Exists(tab => tab.Wants != "bell") ? "asks" : "bell";
+            arrow.Tag = state;
+            arrow.ToolTip = string.Join('\n', hidden.Select(tab => $"{tab.Title} · {tab.Wants}").Prepend(tip));
+            AutomationProperties.SetItemStatus(arrow, state);
+        }
+    }
+
+    /// <summary>What a tab's mark says when the user should look at it; null for a quiet tab or one with new output only.</summary>
+    private static string? WantsOf(IAppTab tab) =>
+        tab.ShowsAsksMark || tab.ShowsQuestionMark ? "asks"
+        : tab.ShowsFailedMark ? "not saved"
+        : tab is SessionView { ServerSilent: true } ? "no answer"
+        : tab.ShowsBellMark ? "bell"
+        : null;
+
+    private void ShowArrowsFor(IAppTab tab)
+    {
+        if (TryGroupOf(tab) is { } group && _strips.TryGetValue(group, out GroupStrip? strip) && strip.Left.IsVisible)
+        {
+            ShowArrows(strip);
+        }
     }
 
     /// <summary>The wheel over a strip scrolls it (PLAN.md 7).</summary>
@@ -322,13 +373,6 @@ public partial class MainWindow
         Button right = StripArrow("M0,0 L4,4 L0,8", "scroll the tabs right");
         right.Click += (_, _) => scroller.ScrollToHorizontalOffset(Math.Min(scroller.ScrollableWidth, scroller.HorizontalOffset + TabScrollStep));
 
-        scroller.ScrollChanged += (_, _) =>
-        {
-            SetArrowAtEnd(left, scroller.HorizontalOffset <= 0.5);
-            SetArrowAtEnd(right, scroller.HorizontalOffset >= scroller.ScrollableWidth - 0.5);
-            RequestQuestionCardPlacement();
-        };
-
         AutomationProperties.SetName(left, "Scroll tabs left");
         AutomationProperties.SetName(right, "Scroll tabs right");
 
@@ -358,7 +402,7 @@ public partial class MainWindow
         var drag = new TabStripDrag(items, (from, to) => MoveWithinGroup(group, from, to), index => group.Tabs[index], this);
         _drags.Add(drag);
 
-        return new GroupStrip
+        var strip = new GroupStrip
         {
             Group = group,
             Infos = infos,
@@ -370,6 +414,12 @@ public partial class MainWindow
             Plus = plus,
             Drag = drag,
         };
+        scroller.ScrollChanged += (_, _) =>
+        {
+            ShowArrows(strip);
+            RequestQuestionCardPlacement();
+        };
+        return strip;
     }
 
     /// <summary>The glyph takes the button's foreground, so dimming and hover show (PLAN.md 7).</summary>

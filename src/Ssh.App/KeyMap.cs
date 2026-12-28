@@ -7,6 +7,7 @@ public enum KeyCommand
 {
     Sessions,
     SearchCommands,
+    TabList,
     NewTab,
     NewWindow,
     CloseTab,
@@ -104,6 +105,7 @@ public static class KeyCommands
     [
         new(KeyCommand.Sessions, KeyPlace.Everywhere, "sessions", "sessions", new(ModifierKeys.Shift, Key.Tab)),
         new(KeyCommand.SearchCommands, KeyPlace.Everywhere, "searchCommands", "search commands", new(ModifierKeys.Control | ModifierKeys.Shift, Key.P)),
+        new(KeyCommand.TabList, KeyPlace.Everywhere, "tabList", "go to tab (list)", new(ModifierKeys.Control | ModifierKeys.Shift, Key.A)),
         new(KeyCommand.NewTab, KeyPlace.Everywhere, "newTab", "new tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.T)),
         new(KeyCommand.NewWindow, KeyPlace.Everywhere, "newWindow", "new window", new(ModifierKeys.Control | ModifierKeys.Shift, Key.N)),
         new(KeyCommand.CloseTab, KeyPlace.Everywhere, "closeTab", "close tab", new(ModifierKeys.Control | ModifierKeys.Shift, Key.W)),

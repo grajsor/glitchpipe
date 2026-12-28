@@ -102,6 +102,7 @@ public partial class MainWindow
         SetTabItemKey(menu, "TabMenuJoin", keys.Text(KeyCommand.JoinAllTabs));
         SetTabItemKey(menu, "TabMenuArrange", keys.Text(KeyCommand.ArrangeTabs));
         SetTabItemKey(menu, "TabMenuSearchCommands", keys.Text(KeyCommand.SearchCommands));
+        SetTabItemKey(menu, "TabMenuGoToTab", keys.Text(KeyCommand.TabList));
         SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
         SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
         SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
@@ -129,6 +130,8 @@ public partial class MainWindow
         SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, "already together");
         SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), "nothing to reconnect");
         SetTabItem(menu, "TabMenuSearchCommands", !QuestionCardOpen, "answer the question first");
+        bool others = AppWindows.All.Sum(window => window.Tabs.Count) > (_active is null ? 0 : 1);
+        SetTabItem(menu, "TabMenuGoToTab", !QuestionCardOpen && others, others ? "answer the question first" : "no other tab is open");
         if (fileTab)
         {
             // A file tab's own menu has only what applies to it; ≡ also has what acts on the window (PLAN.md 7.1).
@@ -162,6 +165,7 @@ public partial class MainWindow
             ShowTabItem(menu, "TabMenuLayouts", menuButton);
             ShowTabItem(menu, "TabMenuSessions", menuButton);
             ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
+            ShowTabItem(menu, "TabMenuGoToTab", menuButton);
             ShowTabItem(menu, "TabMenuNewWindow", menuButton);
             ShowTabItem(menu, "TabMenuReopenClosed", menuButton);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -228,6 +232,7 @@ public partial class MainWindow
         ShowTabItem(menu, "TabMenuLayouts", tab || menuButton);
         ShowTabItem(menu, "TabMenuSessions", menuButton);
         ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
+        ShowTabItem(menu, "TabMenuGoToTab", menuButton);
         ShowTabItem(menu, "TabMenuNewWindow", menuButton);
         ShowTabItem(menu, "TabMenuReopenClosed", menuButton);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
@@ -546,6 +551,9 @@ public partial class MainWindow
     {
         switch (command)
         {
+            case KeyCommand.TabList:
+                OpenTabList();
+                break;
             case KeyCommand.ReopenClosed:
                 ReopenClosed(null);
                 break;

@@ -47,6 +47,21 @@ public partial class SessionView
         }
     }
 
+    public string TabAddress
+    {
+        get
+        {
+            if (IsLocal || _titleHost.Length == 0)
+            {
+                return _titleHost;
+            }
+
+            // TargetOf leaves out port 22: a remote desktop's usual port stays out the same way.
+            string address = SavedSession.TargetOf(_titleUser, _titleHost, IsRdp && _titlePort == 3389 ? 22 : _titlePort).TrimStart('@');
+            return IsRdp ? $"{address} · rdp" : address;
+        }
+    }
+
     private void PillTitleChanged()
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillTitle)));

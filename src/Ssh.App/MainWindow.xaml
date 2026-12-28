@@ -150,10 +150,13 @@
             <MenuItem Header="Searc_h Commands…"
                       Click="TabMenuSearchCommands_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSearchCommands" />
+            <!-- This one and Reopen Closed have no letter: every one of their names is taken (PLAN.md 7). -->
+            <MenuItem Header="Go to Tab…"
+                      Click="TabMenuGoToTab_Click"
+                      automation:AutomationProperties.AutomationId="TabMenuGoToTab" />
             <MenuItem Header="_New Window"
                       Click="NewWindowMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
-            <!-- No letter: every one of its name is taken (PLAN.md 7). -->
             <MenuItem Header="Reopen Closed"
                       automation:AutomationProperties.AutomationId="TabMenuReopenClosed" />
             <MenuItem Header="Settin_gs…"
