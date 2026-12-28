@@ -774,6 +774,7 @@
                 <Grid x:Name="BusyLine"
                       Grid.Row="0"
                       SizeChanged="BusyLine_SizeChanged"
+                      IsVisibleChanged="BusyLine_IsVisibleChanged"
                       ClipToBounds="True"
                       Background="Transparent"
                       Visibility="Collapsed">

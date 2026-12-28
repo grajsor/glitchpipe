@@ -165,7 +165,7 @@ table header and the version; a tab title is 12 px in the tab font, `Dim` /
 160 px glow (a light core in dark, none in light, fading to nothing on both
 sides) runs from the left edge to the right and back, easing at each end, about
 0.9 s per 600 DIP each way. It runs the whole time the tab connects, including
-while a login question waits for an answer.
+while a login question waits for an answer, but only in a tab that is shown.
 
 ### The modal dialog and the sheets
 
