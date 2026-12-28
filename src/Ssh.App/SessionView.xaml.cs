@@ -3652,7 +3652,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HostKeyStateRow.Visibility = known.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private const string ForgetCertificate = "Forget Certificate";
+    internal const string ForgetCertificate = "Forget Certificate";
 
     /// <summary>The form's remote desktop and its jump host's address, as a certificate is pinned for them (PLAN.md 3.13).</summary>
     private bool TryPinnedTarget(out string host, out int port, out string jumpHost, out int jumpPort)
@@ -7355,139 +7355,36 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return EndCancelledRdp();
             }
 
-            (_, string jumpAddress, int jumpPort) = Session.ParseTarget(jump.Target);
-            var pins = new RdpPins(RdpPins.DefaultPath);
-            bool TryPin(out RdpServerCertificate? pin)
+            RdpPinResult pin = await RdpPinCheck.RunAsync(
+                read,
+                session,
+                jump,
+                new RdpPins(RdpPins.DefaultPath),
+                (question, action) => AskRdpCertificateAsync($"{TabTitle}: {question}", action),
+                () => !IsClosed && ReferenceEquals(tunnel, _rdpTunnel),
+                cancel);
+            if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
-                try
-                {
-                    pin = pins.Find(session.Host, session.Port, jumpAddress, jumpPort);
-                    return true;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    pin = null;
-                    OnRdpEnded(new RdpEnd($"rdp_known_hosts could not be read: {ex.Message}", Failed: true));
-                    return false;
-                }
+                return false; // as above
             }
 
-            if (!TryPin(out RdpServerCertificate? stored))
+            if (cancel.IsCancellationRequested)
+            {
+                return EndCancelledRdp();
+            }
+
+            if (pin.Answer == RdpPinAnswer.Ended)
+            {
+                OnRdpEnded(new RdpEnd(pin.Reason, Failed: true));
+                return false;
+            }
+
+            if (pin.Answer == RdpPinAnswer.Stopped)
             {
                 return false;
             }
 
-            if (read.Certificate is null && stored is not null)
-            {
-                // A pinned server whose certificate could not be read is not
-                // treated as never pinned: breaking the probe must not skip the
-                // pin (PLAN.md 3.13, review F015).
-                string server = $"{session.Host}:{session.Port}";
-                OnRdpEnded(new RdpEnd(
-                    read.Answer switch
-                    {
-                        RdpProbeAnswer.None => $"{server} did not answer through {jump.Name}",
-                        RdpProbeAnswer.NoTls => $"{server} offers no TLS any more · the password could be read on the way · not connecting · {ForgetCertificate} in Edit Session… lets it connect all the same",
-                        _ => $"the certificate of {server} could not be read · it is pinned · not connecting",
-                    },
-                    Failed: true));
-                return false;
-            }
-
-            if (read.Certificate is { } certificate)
-            {
-                string server = $"{session.Host}:{session.Port} through {jump.Name}";
-
-                // The handshake has shown that the server holds its certificate's key: with
-                // the pinned one it is the same server, with a renewed certificate.
-                bool IsSame() => stored?.Fingerprint == certificate.Fingerprint;
-                bool IsKnown() => IsSame() || stored?.KeyFingerprint == certificate.KeyFingerprint;
-
-                // The choice is made before the handshake, so nothing vouches for it: less
-                // than the pin remembers is for the user to take.
-                bool IsLess() => stored is { CredSsp: true } && !certificate.CredSsp;
-                bool lost = IsLess();
-                while (!IsKnown() || lost)
-                {
-                    (string question, string action, string declined) =
-                        stored is null
-                            ? ($"first connection to {server} · certificate {certificate.Fingerprint} · trust it?",
-                                "Trust",
-                                "certificate not trusted")
-                        : IsKnown()
-                            ? ($"{server} offers no protected login (CredSSP) any more · the password could be read on the way · connect without it?",
-                                "Connect",
-                                "the login is not protected any more · not connecting")
-                            : ($"the certificate of {server} changed · stored {stored.Fingerprint}, now {certificate.Fingerprint}"
-                                + (lost ? " · it offers no protected login (CredSSP) any more, the password could be read on the way" : string.Empty)
-                                + " · replace the stored certificate?",
-                                "Replace",
-                                "certificate changed · not connecting");
-                    bool accepted = await AskRdpCertificateAsync($"{TabTitle}: {question}", action);
-                    if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
-                    {
-                        return false; // as above: its end took the question away
-                    }
-
-                    if (cancel.IsCancellationRequested)
-                    {
-                        return EndCancelledRdp();
-                    }
-
-                    if (!accepted)
-                    {
-                        OnRdpEnded(new RdpEnd(declined, Failed: true));
-                        return false;
-                    }
-
-                    // Another tab may have pinned it while this question was up: then the answer was
-                    // to another pin than the one there is now.
-                    RdpServerCertificate? asked = stored;
-                    if (!TryPin(out stored))
-                    {
-                        return false;
-                    }
-
-                    if (stored == asked)
-                    {
-                        break;
-                    }
-
-                    lost = IsLess();
-                }
-
-                if (certificate != stored)
-                {
-                    string? unsaved = null;
-                    try
-                    {
-                        await Task.Run(() => pins.Save(session.Host, session.Port, jumpAddress, jumpPort, certificate)); // it may wait for the file
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-                    {
-                        unsaved = ex.Message;
-                    }
-
-                    if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
-                    {
-                        return false; // as above
-                    }
-
-                    if (cancel.IsCancellationRequested)
-                    {
-                        return EndCancelledRdp();
-                    }
-
-                    // The pinned certificate itself, only its CredSSP not noted: the pin holds as it did.
-                    if (unsaved is not null && (!IsSame() || lost))
-                    {
-                        OnRdpEnded(new RdpEnd($"the certificate pin could not be saved: {unsaved}", Failed: true));
-                        return false;
-                    }
-                }
-
-                _rdpCertificatePinned = true;
-            }
+            _rdpCertificatePinned = pin.Answer == RdpPinAnswer.Pinned;
 
             // The probe and the question wait: the jump may have dropped
             // meanwhile, and its loopback port gone to anything. The password
