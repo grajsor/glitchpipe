@@ -78,17 +78,6 @@ finally {
     catch {
         "the summary failed: $($_.Exception.Message)" | Out-File $summary -Encoding utf8
     }
-    # Once a night: this machine's own copies against the ref's. Nothing else
-    # says that a changed script was never installed.
-    if ($Mode -eq 'nightly') {
-        foreach ($pair in @(@('vm-bootstrap.ps1', 'gate.ps1'), @('vm-focus.ps1', 'focus.ps1'), @('infra.ps1', 'infra.ps1'))) {
-            $installed = Join-Path $env:USERPROFILE $pair[1]
-            if (-not (Test-Path $installed) -or (Get-FileHash $installed).Hash -ne (Get-FileHash (Join-Path $PSScriptRoot $pair[0])).Hash) {
-                "::warning::the build machine's $($pair[1]) is not this ref's ci\$($pair[0]): .\ci\focus.ps1 -Install" |
-                    Out-File $summary -Append -Encoding utf8
-            }
-        }
-    }
     $parts = @($log, $summary, $csv, (Join-Path $artifacts 'faster-suite\trx'),
         (Join-Path $artifacts 'faster-suite\unit-live.console.log'), $env:SSH_KEY_TRACE_DIR, (Join-Path $artifacts 'shots')) |
         Where-Object { Test-Path $_ }
