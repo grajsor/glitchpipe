@@ -401,6 +401,13 @@ public partial class SessionView
 
             StopBusy();
             ForgetRdpPendingSave();
+            if (!IsFormShown)
+            {
+                // Not kept for a later r to send, as after any failed connect.
+                PasswordField.Clear();
+                ProxyPasswordField.Clear();
+            }
+
             if (retrying)
             {
                 _retryFailure = new SshConnectException(reason, ex) { Retryable = false };
@@ -409,6 +416,7 @@ public partial class SessionView
 
             StopReconnect();
             _life.Ended();
+            SetStatus("not connected", DimBrush);
             SetBadge("failed", BadBrush);
             ShowMessage(reason, "Bad");
             ShowConnectScreen();
@@ -1128,6 +1136,13 @@ public partial class SessionView
             await session.DisposeAsync();
             StopBusy();
             ForgetRdpPendingSave();
+            if (!IsFormShown)
+            {
+                // Not kept for a later r to send, as in ConnectFailedAsync.
+                PasswordField.Clear();
+                ProxyPasswordField.Clear();
+            }
+
             if (retrying)
             {
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = expected };

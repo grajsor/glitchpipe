@@ -2435,6 +2435,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private async Task ReopenAsync()
     {
         _reopening = true;
+        RemoteFiles before = _files;
         try
         {
             string? refusal = null;
@@ -2513,6 +2514,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _editStatus = null;
                 UpdateStatus();
             }
+        }
+        catch (Exception) when (!ReferenceEquals(_files, before))
+        {
+            // Half on the new channel: without it the tab counts as lost, and the next look opens another.
+            RemoteFiles half = _files;
+            _ = Task.Run(async () =>
+            {
+                await half.DisposeAsync().ConfigureAwait(false);
+                await before.DisposeAsync().ConfigureAwait(false);
+            });
+            throw;
         }
         finally
         {

@@ -66,10 +66,10 @@ public sealed class CrashReportTests
         string[] files = Directory.GetFiles(Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App"), "*.cs");
         string[] found =
         [
-            .. files.SelectMany(file => File.ReadLines(file)
-                .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))
-                .Select(line => System.Text.RegularExpressions.Regex.Match(line, @"\basync void (\w+)|\+= *async\b"))
-                .Where(match => match.Success)
+            .. files.SelectMany(file => System.Text.RegularExpressions.Regex
+                .Matches(
+                    string.Join('\n', File.ReadLines(file).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))),
+                    @"\basync void (\w+)\(|\+=\s*async\b")
                 .Select(match => $"{Path.GetFileName(file)} {match.Groups[1].Value}")),
         ];
         CollectionAssert.AreEquivalent(allowed.ToArray(), found, string.Join(", ", found));

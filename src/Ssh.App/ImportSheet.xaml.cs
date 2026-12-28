@@ -1051,7 +1051,7 @@ public partial class ImportSheet : UserControl
     /// <summary>True when the sheet had the keyboard and lost it, but not when the user is in another window by now.</summary>
     private bool LostKeyboard() => !IsKeyboardFocusWithin && Window.GetWindow(this) is { IsActive: true };
 
-    /// <summary>The sessions are saved already, whatever comes after.</summary>
+    /// <summary>A write has begun, so what fails from here on may leave a part behind.</summary>
     private bool _importBegun;
 
     private void ImportSessions_Click(object sender, RoutedEventArgs e) =>
@@ -1126,8 +1126,8 @@ public partial class ImportSheet : UserControl
                 : null;
             try
             {
-                _store.Save(sessions, colours);
                 _importBegun = true;
+                _store.Save(sessions, colours);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -1153,6 +1153,7 @@ public partial class ImportSheet : UserControl
             try
             {
                 (IReadOnlyDictionary<string, string> taken, int unused, int leftOut) = SessionImport.PasswordsFor(outcome, planned, passwords);
+                _importBegun = true;
                 (int written, List<string> kept, List<string> failed) = WritePasswords(taken);
                 if (onlyPasswords && written > 0)
                 {
@@ -1210,6 +1211,7 @@ public partial class ImportSheet : UserControl
                 bool failed = false;
                 try
                 {
+                    _importBegun = true;
                     written = AppSettings.Update(latest =>
                     {
                         after = AppSettings.WithProfile(
@@ -1262,6 +1264,7 @@ public partial class ImportSheet : UserControl
                         ],
                     },
                 })];
+                _importBegun = true;
                 LayoutImportPlan plan = new SavedLayouts().Import(layouts);
                 if (plan.Added.Count > 0 || plan.Replaced.Count > 0)
                 {

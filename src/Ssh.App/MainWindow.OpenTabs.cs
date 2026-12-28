@@ -650,11 +650,30 @@ public partial class MainWindow
         if (view.CanShareShell)
         {
             (Session? shared, string? refusal) = await view.TryShareShellAsync();
-            if (shared is not null && AddTab() is { } copy)
+            if (shared is not null)
             {
-                PlaceDuplicate(copy, view);
-                await GiveShellAsync(shared, copy, view, reuse, settings);
-                return;
+                SessionView? copy = null;
+                try
+                {
+                    copy = AddTab();
+                    if (copy is not null)
+                    {
+                        PlaceDuplicate(copy, view);
+                    }
+                }
+                catch (Exception)
+                {
+                    await shared.DisposeAsync(); // no tab has it yet
+                    throw;
+                }
+
+                if (copy is not null)
+                {
+                    await GiveShellAsync(shared, copy, view, reuse, settings);
+                    return;
+                }
+
+                await shared.DisposeAsync();
             }
 
             if (settings is not null && refusal is { Length: > 0 } && refusal != "not connected" && refusal != "the connection is gone")

@@ -1036,7 +1036,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                         !(_shellFailedAtOnce && _shellExited.IsSet && HasShell) && // the reader ends that one
                         !(_shell is { DataAvailable: true } || _delivering); // the last output comes first, for the log and the modes it leaves (PLAN.md 5, 6)
                 }
-                catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+                catch (Exception ex) when (!token.IsCancellationRequested && ex is not (OutOfMemoryException or OperationCanceledException))
                 {
                     if (!told)
                     {

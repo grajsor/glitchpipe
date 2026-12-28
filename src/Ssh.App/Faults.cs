@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows.Threading;
 
 namespace Ssh.App;
@@ -56,9 +55,9 @@ internal static class Faults
         {
             return CrashReport.WriteFault(fault);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return null;
+            return null; // whatever it was, it must not end the app after all
         }
     }
 

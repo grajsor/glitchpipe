@@ -208,7 +208,7 @@ public partial class SessionView
 
         if (IsRdp)
         {
-            _ = DropAndReconnectFromTabMenuAsync();
+            WatchAction(DropAndReconnectFromTabMenuAsync(), "reconnecting");
             return;
         }
 
@@ -221,7 +221,7 @@ public partial class SessionView
         {
             Text = $"reconnect {TabTitle}? what runs in it ends",
             Action = "Reconnect",
-            OnYes = () => _ = DropAndReconnectFromTabMenuAsync(),
+            OnYes = () => WatchAction(DropAndReconnectFromTabMenuAsync(), "reconnecting"),
             Tab = this,
             Source = QuestionSource.User,
         });
@@ -264,7 +264,7 @@ public partial class SessionView
         {
             Text = $"reconnect {TabTitle} with these settings?",
             Action = "Reconnect",
-            OnYes = () => _ = ReconnectNowAsync(),
+            OnYes = () => WatchAction(ReconnectNowAsync(), "reconnecting"),
             Tab = this,
             Source = QuestionSource.User,
             AllowOverModal = true,
@@ -647,7 +647,7 @@ public partial class SessionView
             return;
         }
 
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
             if (_life.Phase is not (TabPhase.Waiting or TabPhase.Ended))
             {
@@ -660,7 +660,7 @@ public partial class SessionView
             }
             else if (text is "r" or "R")
             {
-                await RetryAnewAsync(IsLocal ? "restarting" : "reconnecting");
+                WatchAction(RetryAnewAsync(IsLocal ? "restarting" : "reconnecting"), "reconnecting");
             }
         });
     }

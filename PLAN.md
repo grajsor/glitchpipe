@@ -5671,6 +5671,7 @@ says so under the tab: `db-2: opening the files did not work, because of a fault
 A page or dialog with a message line says it there; a tab whose connect failed ends with it. Work nobody asked for (a look at the network, a folder's re-read) only writes the report, once for each kind
 of error. At most 20 such reports are written in one run. The app still ends, as above, for a fault in the window's own code, and where going on
 could lose something: the start, reopening tabs or a layout, closing, and an update. Out of memory always ends it.
+Some of what a file tab does (switching a pane's side, say) and a remote desktop's login ends without a word, as before; the report then comes late or not at all.
 
 Nothing a server sends ends the app. A message that cannot be read ends that
 connection as any loss does (3.7), with the reason `the server sent a message
