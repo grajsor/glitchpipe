@@ -195,16 +195,11 @@ public partial class SessionView
         if (auth.SavedPassword is { } read)
         {
             auth.SavedPassword = () =>
+                login.Sent || (_refusedSaved.TryGetValue(login.Target, out int writes) && writes == SavedPasswords.Writes) ? null : read();
+            auth.SavedPasswordSent = () =>
             {
-                if (login.Sent || (_refusedSaved.TryGetValue(login.Target, out int writes) && writes == SavedPasswords.Writes) ||
-                    read() is not { } stored)
-                {
-                    return null;
-                }
-
                 login.Sent = true;
                 taken?.Invoke();
-                return stored;
             };
         }
 

@@ -450,9 +450,20 @@ public partial class SessionView
                 hop.Auth.AskEchoedPrompt = text => AskServersQuestion(text, echoed: true);
                 hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, _rdpQuestions.EndObsoleteJumpLogin);
                 hop.Auth.TryRefused = what => refused = SavedPasswordRefused(login) ? "the server refused the saved password" : $"the server refused {what}";
+                hop.Auth.MaySendPassword = key =>
+                {
+                    bool held = NewHostKeys.Holds(key);
+                    if (held)
+                    {
+                        (_, string host, int port) = Session.ParseTarget(hop.Target);
+                        refused = $"the host key of {Session.DisplayHost(host, port)} is new · the saved password is not sent by itself";
+                    }
+
+                    return !held; // then the page asks for it: there is no terminal for a y/n question
+                };
                 KeepSavedPasswordRules(login, hop.Auth);
 
-                // The first page after a refusal says it.
+                // The first page after a refusal, or after a password that is held back, says it.
                 string? AskServersQuestion(string? question, bool echoed = false)
                 {
                     string? said = refused;

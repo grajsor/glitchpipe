@@ -476,10 +476,38 @@ public sealed partial class Session
 
             // One that nobody was asked for answers once, and once more when the server took it by
             // keyboard-interactive and then wants it by the password method too.
-            string? known = lastPassword is null
-                ? string.IsNullOrEmpty(auth.Password) ? auth.SavedPassword?.Invoke() : auth.Password
-                : !passwordTyped && passwordInKeyboard && PasswordTaken() ? lastPassword : null;
-            string? answer = known;
+            string? answer = null;
+            if (lastPassword is not null)
+            {
+                answer = !passwordTyped && passwordInKeyboard && PasswordTaken() ? lastPassword : null;
+            }
+            else
+            {
+                bool saved = string.IsNullOrEmpty(auth.Password);
+                answer = saved ? auth.SavedPassword?.Invoke() : auth.Password;
+                if (!string.IsNullOrEmpty(answer))
+                {
+                    switch (auth.MaySendPassword is { } may ? may(HostKeyId) : true)
+                    {
+                        case null:
+                            cancellationToken.ThrowIfCancellationRequested();
+                            loginCancelled = true;
+                            return null;
+                        case false:
+                            answer = null;
+                            break;
+                        default:
+                            loginCancelled = false; // as below
+                            if (saved)
+                            {
+                                auth.SavedPasswordSent?.Invoke();
+                            }
+
+                            break;
+                    }
+                }
+            }
+
             if (string.IsNullOrEmpty(answer))
             {
                 answer = prompt is not null && auth.AskPasswordPrompt is { } ask ? ask(prompt) : auth.AskPassword?.Invoke(attempt);
@@ -488,6 +516,11 @@ public sealed partial class Session
                     cancellationToken.ThrowIfCancellationRequested();
                     loginCancelled = true;
                     return null;
+                }
+
+                if (answer.Length > 0)
+                {
+                    NewHostKeys.Trust(HostKeyId);
                 }
 
                 passwordTyped = true;

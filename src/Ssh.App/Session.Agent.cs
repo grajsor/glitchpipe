@@ -112,7 +112,7 @@ public sealed partial class Session
 
         try
         {
-            return MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(question) : !AsksBeforeAgentSigns());
+            return MayForwardAgent() && (NewestAgentSignQuestion is { } ask ? ask(question) : !AsksBeforeAgentSigns() && !NewHostKeys.Holds(HostKeyId));
         }
         finally
         {

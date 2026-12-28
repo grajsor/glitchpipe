@@ -901,10 +901,44 @@ public partial class SessionView
             }
         }
 
-        if (!_connectFromForm && auth.Kind == AuthKind.Password &&
-            !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
+        // In the form, before a Replace: the terminal says that it is sent.
+        bool typedBefore = !_connectFromForm && auth.Kind == AuthKind.Password &&
+            !string.IsNullOrEmpty(auth.Password) && !reusedPassword;
+        auth.MaySendPassword = key =>
         {
-            _login.Say("Password: \r\n", own.Lines);
+            bool? may = MaySendPassword(key, own.Target, own.Lines, cancellationToken);
+            if (may == true && typedBefore)
+            {
+                _login.Say("Password: \r\n", own.Lines);
+            }
+            else if (may == false && auth.AskPassword is null)
+            {
+                // The form's password is held back: the terminal asks for one, as for any other login.
+                _usedSavedPassword = false;
+                auth.AskPassword = _ => AskThePassword("Password: ");
+                auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            }
+
+            return may;
+        };
+
+        string? AskThePassword(string question, bool serversWords = false)
+        {
+            passwordAsked = true;
+            SuspendDialogForPrompt();
+            if (_dialogSuspendedForPrompt)
+            {
+                FocusTerminalOnUi();
+            }
+
+            try
+            {
+                return AskLogin(question, hidden: true, cancellationToken, own.Lines, serversWords);
+            }
+            finally
+            {
+                ResumeDialogAfterPrompt();
+            }
         }
 
         if (!_connectFromForm)
@@ -929,25 +963,6 @@ public partial class SessionView
                 _usedSavedPassword = true;
                 _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", own.Lines);
             });
-
-            string? AskThePassword(string question, bool serversWords = false)
-            {
-                passwordAsked = true;
-                SuspendDialogForPrompt();
-                if (_dialogSuspendedForPrompt)
-                {
-                    FocusTerminalOnUi();
-                }
-
-                try
-                {
-                    return AskLogin(question, hidden: true, cancellationToken, own.Lines, serversWords);
-                }
-                finally
-                {
-                    ResumeDialogAfterPrompt();
-                }
-            }
         }
 
         // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9, D16).
@@ -991,6 +1006,7 @@ public partial class SessionView
             hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
             hop.Auth.ShowLoginText = ShowServerText;
             hop.Auth.LoggedIn = _login.End;
+            hop.Auth.MaySendPassword = key => MaySendPassword(key, login.Target, login.Lines, cancellationToken);
             KeepSavedPasswordRules(login, hop.Auth);
 
             string? AskThePassword(string question, bool serversWords = false)

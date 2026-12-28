@@ -6511,12 +6511,16 @@ public sealed partial class AcceptanceTests
         app.ConfirmCancel();
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect") && app.IsShown("StatusEditSession"), Short, "Cancel leaves an ended tab");
         Assert.IsFalse(app.IsShown("TargetField"), "still no form inline");
+        app.SavePassword($"sshtest@{FixtureHost.Address}:2222", Password);
         app.Invoke("StatusReconnect");
         question = await app.WaitConfirmAsync("the question again after Reconnect");
         StringAssert.EndsWith(question, "· replace the stored key?");
         app.ConfirmYes();
-        // The Cancel before it forgot the typed password (PLAN.md 2.4).
+        // The Cancel before it forgot the typed password, and the saved one does not go to the new key by itself (PLAN.md 2.4).
         Term replaced = await app.ActiveTerminalAsync();
+        await replaced.WaitForAsync("Send it? (y/n):", Short);
+        await replaced.TypeAsync("n");
+        await replaced.EnterAsync();
         await replaced.WaitForAsync("Password:", Short);
         await replaced.TypeAsync(Password);
         await replaced.EnterAsync();

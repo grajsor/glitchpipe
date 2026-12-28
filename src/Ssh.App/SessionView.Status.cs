@@ -109,13 +109,15 @@ public partial class SessionView
     /// Asks before a forwarded signature (PLAN.md 3.10): the question is posted
     /// in this tab's card from the agent channel's thread, which waits for the
     /// answer; 60 s without one is a deny, and so is the end of the program that
-    /// asked. "Allow for This Connection" stops the asking until the connection ends.
+    /// asked. "Allow for This Connection" stops the asking until the connection ends. A server whose
+    /// key is held (2.1) is asked about with the setting off too.
     /// </summary>
     private bool AskAgentSign(Session session, SignQuestion question)
     {
         // The setting is read at each signature, so turning it on (or off)
         // applies to a connection that is already up.
-        if (!AppSettings.Current.AskBeforeAgentSigns || session.AgentSigningAllowed)
+        bool held = NewHostKeys.Holds(session.HostKeyId);
+        if ((!AppSettings.Current.AskBeforeAgentSigns && !held) || session.AgentSigningAllowed)
         {
             return true;
         }
@@ -123,11 +125,12 @@ public partial class SessionView
         string key = SshAgent.CommentFor(question.KeyBlob) is { Length: > 0 } comment
             ? comment
             : KnownHosts.Fingerprint(question.KeyBlob);
+        string server = session.Host.Length > 0 ? session.Host : session.HostKeyId.Split(' ')[0]; // it can ask before the shell is open
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _agentAnswer = answer;
         var asked = new Question
         {
-            Text = $"{session.Host} asks your agent to sign with {key}",
+            Text = $"{server} asks your agent to sign with {key}{(held ? " · its host key is new" : string.Empty)}",
             Action = "Allow",
             Tab = this,
             Source = QuestionSource.App,
@@ -139,6 +142,7 @@ public partial class SessionView
                 {
                     if (AppSettings.Current.AgentForwarding)
                     {
+                        NewHostKeys.Trust(session.HostKeyId);
                         session.AllowAgentSigning(); // switched off meanwhile, it counts as Deny and leaves nothing behind
                     }
 

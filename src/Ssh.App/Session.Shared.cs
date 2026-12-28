@@ -103,6 +103,7 @@ public sealed partial class Session
             OlderAlgorithms = OlderAlgorithms,
             HostKeyAlgorithm = HostKeyAlgorithm,
             HostKeyFingerprint = HostKeyFingerprint,
+            HostKeyId = HostKeyId,
             ServerVersion = ServerVersion,
             CompressionAlgorithm = CompressionAlgorithm,
             AuthenticatedKeyBlob = AuthenticatedKeyBlob,

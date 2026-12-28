@@ -57,6 +57,15 @@ public sealed class AuthRequest
     /// </summary>
     public Func<string?>? SavedPassword { get; set; }
 
+    /// <summary>What <see cref="SavedPassword"/> gave is about to be sent.</summary>
+    public Action? SavedPasswordSent { get; set; }
+
+    /// <summary>
+    /// Whether a password that nobody is typing now may go to the server with this <see cref="Session.HostKeyId"/>
+    /// (PLAN.md 2.4). No goes on to <see cref="AskPassword"/>, null ends the login. Not set, it may.
+    /// </summary>
+    public Func<string, bool?>? MaySendPassword { get; set; }
+
     /// <summary>
     /// Why <see cref="SavedPassword"/> is asked in a login that began with a key, as the terminal says it; empty when no
     /// key was offered. Set right before the call, on its thread.
@@ -125,6 +134,8 @@ public sealed class AuthRequest
         TryRefused = null;
         LoggedIn = null;
         SavedPassword = null;
+        SavedPasswordSent = null;
+        MaySendPassword = _ => false;
         AskKeyboardPrompt = null;
         AskEchoedPrompt = null;
         ShowLoginText = null;
