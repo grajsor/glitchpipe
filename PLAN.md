@@ -5494,7 +5494,9 @@ stay only for what only the window shows:
 **Old unpacked copies:** a single-file build unpacks itself into
 `%TEMP%\.net\<the exe's name>\<hash>` on its first start (about 162 MB, TOOLING.md
 "Publish"), and .NET never deletes the old ones. Each start of the app deletes
-the copies of an exe of that name that no one has started for a day.
+the copies of an exe of that name that no one has started for a day, and by the
+same rule those in `%TEMP%\.net\Ssh.App`, from versions whose exe was
+`Ssh.App.exe`, with that folder once it is empty.
 
 ## When the app fails
 

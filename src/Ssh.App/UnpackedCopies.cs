@@ -12,7 +12,9 @@ public static class UnpackedCopies
     private const string Doomed = ".old";
     private static readonly TimeSpan Keep = TimeSpan.FromDays(1);
 
-    /// <summary>Deletes the old copies beside <paramref name="ownDirectory"/> and returns how many.</summary>
+    /// <summary>
+    /// Deletes the old copies beside <paramref name="ownDirectory"/> and those under the exe's former name, and returns how many.
+    /// </summary>
     public static int Clean(string ownDirectory, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(ownDirectory);
@@ -25,18 +27,27 @@ public static class UnpackedCopies
             return 0;
         }
 
+        // Older versions were Ssh.App.exe and unpacked into this folder. An exe still called that has its own copy in it.
+        var former = new DirectoryInfo(Path.Combine(copies.Parent!.FullName, "Ssh.App"));
         int deleted = 0;
         try
         {
             own.LastWriteTimeUtc = nowUtc;
-            foreach (DirectoryInfo copy in copies.GetDirectories())
+            DirectoryInfo[] formerCopies = former.Exists ? former.GetDirectories() : [];
+            foreach (DirectoryInfo copy in copies.GetDirectories()
+                .UnionBy(formerCopies, copy => copy.FullName, StringComparer.OrdinalIgnoreCase))
             {
-                if (!string.Equals(copy.Name, own.Name, StringComparison.OrdinalIgnoreCase) &&
+                if (!string.Equals(copy.FullName, own.FullName, StringComparison.OrdinalIgnoreCase) &&
                     nowUtc - copy.LastWriteTimeUtc > Keep &&
                     TryDelete(copy))
                 {
                     deleted++;
                 }
+            }
+
+            if (former.Exists && former.GetFileSystemInfos().Length == 0)
+            {
+                former.Delete();
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
