@@ -11,6 +11,7 @@ current figures are here; superseded runs are in this file's git history.
 | Keystroke to parsed echo | 0.53 ms median, 0.66 ms p90 | 2026-12-08 |
 | One 1 GiB file, down / up | 198 / 205 MB/s (`sftp.exe`: 163 / 194) | 2026-12-10 |
 | 10,000 small files, down / up | 662 / 2,357 files/s (`sftp.exe`: 723 / 763) | 2026-12-10 |
+| 180 small files in 60 folders at 25 ms ping, down / up | 4.3 / 3.2 s (in one folder: 4.1 / 3.2 s) | 2026-12-28 |
 | Peak memory, one session streaming | about 280 MB | 2026-12-10 |
 | Memory for each further idle tab | about 19 MB | 2026-12-28 |
 
@@ -154,6 +155,19 @@ alternating, medians, 2026-12-10:
   (`CopyQueue.Lanes`), three times `sftp.exe`'s serial loop. Downloads are
   8 % behind it in this table, measured before a small download went from two
   size requests to one (**One stat a small download**, below).
+- **Folder trees** (2026-12-28): 180 files of 4 KiB from and to the test server,
+  over a relay that delays every byte by 12 ms each way, one run each. The six
+  lanes run on over folder borders; before, they were emptied at every folder.
+
+  | Shape | Down before | Down | Up before | Up |
+  |---|---:|---:|---:|---:|
+  | 1 folder of 180 | 4.1 s | 4.1 s | 3.3 s | 3.2 s |
+  | 20 folders of 9 | 6.4 s | 4.0 s | 4.5 s | 3.1 s |
+  | 60 folders of 3 | 11.3 s | 4.3 s | 8.0 s | 3.2 s |
+
+  Listing each folder a second time for the total costs nothing that can be
+  measured. Reading only the next folder's list ahead gave 7.7 s down and no
+  gain up.
 - **Jump host:** the app tunnels through the container to itself.
   `sftp.exe -J` hangs on that box (no bytes, no CPU), so it has no jump
   figures.
