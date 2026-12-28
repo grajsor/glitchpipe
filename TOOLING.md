@@ -8,9 +8,8 @@ behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
 (the design system) and [SCREENS.md](SCREENS.md) (the app's screens),
 and [README.md](README.md) is for people using the app.
 
-**Finished documents are removed** once their work is on `master`: plans,
-designs and review notes. They are not in this repository's history either; the
-owner keeps a copy. A comment that says `vetting G-7` means finding G-7 in the
+**Plans, designs and review notes** are not in this repository, nor in its
+history; the owner keeps them. A comment that says `vetting G-7` means finding G-7 in the
 review notes there (`docs/vetting/G.md`).
 
 ## Machines
@@ -51,9 +50,8 @@ review notes there (`docs/vetting/G.md`).
 - **The build laptop** (`BUILD_VM_HOST`, `BUILD_VM_USER` and `BUILD_VM_HOME` in
   infra.env, the `DEVBOX_WIN_*` machine; 24 threads, 64 GB) is the CI's build
   machine in place of the VM below. It also carries out the rounds' plans: it
-  implements and runs the tests a plan names against its own WSL fixture, and
-  writes its results to a `*-RESULT.md` scratch file in the repository root,
-  replaced every round. A round and a CI run on it at the same time get in
+  implements and runs the tests a plan names against its own WSL fixture. The plans
+  and its reports are not in this repository. A round and a CI run on it at the same time get in
   each other's way, so nothing is queued there while a round runs. It has the
   same three Interactive tasks, the real-input marker and the `SSH_WINRDP_*`
   user variables, under its own user and home folder; the runner on the CI box
