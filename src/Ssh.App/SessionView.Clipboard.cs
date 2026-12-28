@@ -289,7 +289,9 @@ public partial class SessionView
             return;
         }
 
-        if (AppSettings.Current.EditMultiLinePaste && text.AsSpan().IndexOfAny('\r', '\n') >= 0)
+        if (AppSettings.Current.EditMultiLinePaste && text.AsSpan().IndexOfAny('\r', '\n') >= 0 &&
+            !(AppSettings.Current.PasteBlocksDirectly && TakesPasteAsBlock &&
+                (Window.GetWindow(this) as MainWindow)?.ReceiversTakeBlocks(this) != false))
         {
             ShowPasteBox(text, point);
             return;
@@ -297,6 +299,9 @@ public partial class SessionView
 
         SendPaste(text);
     }
+
+    /// <summary>The program asked for bracketed paste: no line of a paste runs by itself.</summary>
+    internal bool TakesPasteAsBlock => _bridge.Modes.BracketedPaste;
 
     private const string NotPasted = "not connected · nothing was pasted";
 

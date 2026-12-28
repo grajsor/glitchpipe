@@ -458,6 +458,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>Whether every tab that gets a paste of <paramref name="source"/> too takes it as one block.</summary>
+    internal bool ReceiversTakeBlocks(SessionView source) =>
+        !source.ReceivesInput || Tabs.OfType<SessionView>().All(view => !view.ReceivesInput || view.TakesPasteAsBlock);
+
     private void SwitchSendToAll()
     {
         _sendToAll = !_sendToAll;
