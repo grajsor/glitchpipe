@@ -1652,7 +1652,7 @@ the solution and the exe for each ref, and copies the fixture's `out/` from
 the container, which must be up, and holds the container's run lock around
 each run's tests (where that ref has `ci\fixture-lock.ps1`). A CI run that
 arrives meanwhile waits for it.
-After changing the script, copy it to the VM again.
+After changing the script: `.\ci\focus.ps1 -Install`.
 
 **Reading a failed run.**
 - The red step names the phase.
