@@ -40,6 +40,11 @@ public partial class MainWindow
     {
         LastWindowsFile recorded = _reopenAfterCrash ??
             (AppSettings.Current.ReopenTabs && !_askedToReopen ? s_toReopen ?? LastTabs.ReadAll() : LastWindowsFile.Empty);
+        if (_reopenAfterCrash is null && !_askedToReopen && !AppSettings.Current.ReopenTabs)
+        {
+            s_lastTime ??= LastTabs.ReadAll(); // before the first tab is written into it
+        }
+
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         bool waits = loaded.Error is not null && recorded.NamesSessions;
         s_toReopen = waits || AnyOpenable(recorded, loaded.Sessions) ? recorded : null;
@@ -116,6 +121,7 @@ public partial class MainWindow
             return;
         }
 
+        await s_restoring; // something closed while a notice was up may be coming back
         await RestoreWindowsAsync(recorded, loaded.Sessions, startup);
         if (s_startWaitsForSessions && Tabs.Count > 0)
         {
@@ -559,6 +565,8 @@ public partial class MainWindow
 
         if (!kept.Exists(window => window.Tabs.Tabs.Any(tab => tab.Session.Length > 0 || tab.Target.Length > 0)))
         {
+            s_lastTime = recorded; // what is opened while the notice is up is not from last time
+
             // Local tabs alone are not reopened (AnyOpenable).
             if (report is null)
             {
@@ -597,6 +605,7 @@ public partial class MainWindow
             },
             OnCancel = () =>
             {
+                s_lastTime = s_toReopen;
                 s_toReopen = null;
                 Noticed();
             },

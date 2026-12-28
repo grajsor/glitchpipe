@@ -51,14 +51,16 @@ public partial class MainWindow
     /// </summary>
     /// <param name="front">The tab that keeps the keyboard, whatever the record says.</param>
     /// <param name="built">Done once every tab is there, before the connects.</param>
+    /// <param name="offered">The user asked for last time's tabs in a running app: this window stays where and what it is.</param>
     private async Task RestoreWindowsAsync(
         LastWindowsFile recorded,
         IReadOnlyList<SavedSession> sessions,
         IReadOnlyList<SavedSession> startup,
         IAppTab? front = null,
-        TaskCompletionSource? built = null)
+        TaskCompletionSource? built = null,
+        bool offered = false)
     {
-        var reopened = new List<(LastTab Record, SessionView View)>();
+        List<(LastTab Record, SessionView View)> reopened = offered ? OpenOriginals() : [];
         var starts = new Dictionary<SessionView, Task>();
         var openings = new List<Task>();
         var byRecord = new Dictionary<int, MainWindow>();
@@ -66,11 +68,11 @@ public partial class MainWindow
         WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
         // A recorded window with nothing to open does not take this one; nor is a later one taken when this window has
         // tabs.
-        int first = Tabs.Count > 0 ? 0 : Math.Max(0, recorded.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true))));
+        int first = Tabs.Count > 0 && !offered ? 0 : Math.Max(0, recorded.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true))));
         LastWindow firstRecord = recorded.Windows.Count > 0
             ? recorded.Windows[first]
             : new LastWindow(LastTabsFile.Empty, null);
-        if (firstRecord.Placement is { } firstPlacement)
+        if (!offered && firstRecord.Placement is { } firstPlacement)
         {
             WindowPlacement.Put(this, WindowPlacement.OnScreens(firstPlacement));
         }
@@ -107,7 +109,7 @@ public partial class MainWindow
             openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startupForFirst, share: firstShare));
             byRecord[first] = this;
             await firstShare.Built.Task;
-            openedOwnWindows |= MarkOwnRestoredWindow(this, sessions);
+            openedOwnWindows |= !offered && MarkOwnRestoredWindow(this, sessions);
 
             for (int index = first + 1; index < recorded.Windows.Count; index++)
             {
@@ -124,20 +126,13 @@ public partial class MainWindow
                     place = WindowPlacement.IsOnScreens(kept) ? kept : place with { Maximized = kept.Maximized };
                 }
 
-                MainWindow window = OpenWindow(WindowPlacement.OnScreens(place), launcher: false);
-                RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
-                Task opening = window.OpenRecordedTabsAsync(windowRecord.Tabs, sessions, [], share: share);
+                RestoreShare share = new(reopened, starts) { Go = go.Task };
+                (MainWindow? window, Task opening) = await OpenRecordedWindowAsync(windowRecord.Tabs, place, sessions, [], share);
                 openings.Add(opening);
-                await share.Built.Task;
-                if (window.Tabs.Count == 0)
-                {
-                    window._closeConfirmed = true;
-                    window.Close();
-                }
-                else
+                if (window is not null)
                 {
                     byRecord[index] = window;
-                    openedOwnWindows |= MarkOwnRestoredWindow(window, sessions);
+                    openedOwnWindows |= window._ownWindow;
                 }
             }
 
@@ -145,19 +140,11 @@ public partial class MainWindow
             {
                 SavedSession session = ownStartup[offset];
                 int index = AppWindows.All.Count;
-                MainWindow window = OpenWindow(WindowPlacement.OnScreens(SessionWindows.Find(session.Name) ?? firstBounds.Beside(index)), launcher: false);
-                RestoreShare share = new(reopened, starts) { Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Go = go.Task };
-                openings.Add(window.OpenRecordedTabsAsync(LastTabsFile.Empty, sessions, [session], share: share));
-                await share.Built.Task;
-                if (window.Tabs.Count == 0)
-                {
-                    window._closeConfirmed = true;
-                    window.Close();
-                }
-                else
-                {
-                    openedOwnWindows |= MarkOwnRestoredWindow(window, sessions);
-                }
+                RestoreShare share = new(reopened, starts) { Go = go.Task };
+                (MainWindow? window, Task opening) = await OpenRecordedWindowAsync(
+                    LastTabsFile.Empty, SessionWindows.Find(session.Name) ?? firstBounds.Beside(index), sessions, [session], share);
+                openings.Add(opening);
+                openedOwnWindows |= window?._ownWindow == true;
             }
 
             MainWindow active = this;
@@ -204,6 +191,32 @@ public partial class MainWindow
         }
 
         await Task.WhenAll(openings);
+    }
+
+    /// <summary>
+    /// Opens a recorded window and builds its tabs. No window when none of them could open. The task ends with the
+    /// tabs' connects.
+    /// </summary>
+    private static async Task<(MainWindow? Window, Task Opening)> OpenRecordedWindowAsync(
+        LastTabsFile tabs,
+        WindowPlacement place,
+        IReadOnlyList<SavedSession> sessions,
+        IReadOnlyList<SavedSession> startup,
+        RestoreShare share)
+    {
+        MainWindow window = OpenWindow(WindowPlacement.OnScreens(place), launcher: false);
+        share.Built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task opening = window.OpenRecordedTabsAsync(tabs, sessions, startup, share: share);
+        await share.Built.Task;
+        if (window.Tabs.Count == 0)
+        {
+            window._closeConfirmed = true;
+            window.Close();
+            return (null, opening);
+        }
+
+        _ = MarkOwnRestoredWindow(window, sessions);
+        return (window, opening);
     }
 
     private static bool MarkOwnRestoredWindow(MainWindow window, IReadOnlyList<SavedSession> sessions)
@@ -564,7 +577,8 @@ public partial class MainWindow
     /// Writes tabs.json (PLAN.md 7.2): all windows but <paramref name="closing"/>, in open order, with placements and
     /// the one activated last. Nothing until the first window's start has turned recording on.
     /// </summary>
-    internal static void RecordAll(bool force = false, MainWindow? closing = null)
+    /// <param name="atEnd">The app ends and its next start is a usual one: tabs that were offered and not used stay on record.</param>
+    internal static void RecordAll(bool force = false, MainWindow? closing = null, bool atEnd = false)
     {
         if (AppWindows.Quitting && !force)
         {
@@ -602,7 +616,13 @@ public partial class MainWindow
             }
         }
 
+        if (atEnd && s_lastTime is { Windows.Count: > 0 } unused && !AppSettings.Current.ReopenTabs && windows.TrueForAll(window => window.Tabs.Tabs.Count == 0))
+        {
+            (windows, active) = ([.. unused.Windows], unused.Active);
+        }
+
         LastTabs.WriteLater(new LastWindowsFile(windows, active));
+        OfferLastTime();
     }
 
     /// <summary>What the restart record would hold now, whether or not recording is on. A saved layout is this.</summary>
@@ -629,28 +649,29 @@ public partial class MainWindow
             records,
             Layout.ToRecord(tab => recorded.TryGetValue(tab, out int index) ? index : -1),
             keyboard);
+    }
 
-        static LastTab? RecordOf(SessionView view)
+    /// <summary>Null for a tab with nothing to record, such as an empty form.</summary>
+    private static LastTab? RecordOf(SessionView view)
+    {
+        string name = view.RecordSessionName;
+        if (name.Length > 0)
         {
-            string name = view.RecordSessionName;
-            if (name.Length > 0)
-            {
-                return LastTab.OfSession(name);
-            }
-
-            // A Duplicate's second shell is marked, to share its original's connection again.
-            if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
-            {
-                return LastTab.OfSession(shared) with { Duplicate = true };
-            }
-
-            if (view.RecordLocal)
-            {
-                return LastTab.OfLocal();
-            }
-
-            return view.RecordTyped ?? (view.IsConnected ? null : view.WaitsAs);
+            return LastTab.OfSession(name);
         }
+
+        // A Duplicate's second shell is marked, to share its original's connection again.
+        if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
+        {
+            return LastTab.OfSession(shared) with { Duplicate = true };
+        }
+
+        if (view.RecordLocal)
+        {
+            return LastTab.OfLocal();
+        }
+
+        return view.RecordTyped ?? (view.IsConnected ? null : view.WaitsAs);
     }
 
     /// <summary>Saves the first window's placement and the app-wide flags (PLAN.md 7.2).</summary>

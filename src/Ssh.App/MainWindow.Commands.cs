@@ -155,7 +155,8 @@ public partial class MainWindow
                 continue;
             }
 
-            rows.Add(new CommandRow(name, path, item.InputGestureText, here ? why : Elsewhere(id), () => Click(item))
+            string key = item.Tag is ClosedTime ? string.Empty : item.InputGestureText;
+            rows.Add(new CommandRow(name, path, key, here ? why : Elsewhere(id), () => Click(item))
             {
                 Here = here,
                 On = here && item.IsChecked, // an item this tab does not have keeps the tick of the last tab that had it

@@ -63,8 +63,13 @@ public partial class MainWindow
     }
 
     /// <summary>Shows the quiet empty state, with its two ways back in, while there are no tabs.</summary>
-    private void ShowEmptyState() =>
+    private void ShowEmptyState()
+    {
         EmptyState.Visibility = Tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        int offered = Tabs.Count == 0 && s_lastTime is not null ? LastTimeCount(SavedSessionStore.Shared.Read()) : 0;
+        EmptyReopen.Visibility = offered > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyReopen.Content = CrashNotice.ReopenLabel(offered);
+    }
 
     /// <summary>
     /// Opens the drawer launcher when there are saved sessions, else the dialog, for a start without startup sessions

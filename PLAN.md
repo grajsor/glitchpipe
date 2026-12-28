@@ -923,6 +923,14 @@ brings every window back as one strip each, without the layout.
 With the setting off the file is still kept but only one window is opened,
 beside the own windows of startup sessions (7.2).
 
+**The tabs from last time, with the setting off,** are offered: the record is read once at the start, before the first tab is written into it,
+and also after Escape on the crash notice (When the app fails). The empty window has a button for them, `Reopen 20 Tabs`, and
+`Reopen Closed ▸` (7) a line, `20 tabs from last time`. Tabs that are open already are left out and not counted, and with none left but
+local programs nothing is offered. The first recorded window's tabs come into the window that asks, which stays where it is; the
+others open at their own places. When the app ends with no tab to record, that old record is
+kept instead of an empty one, so that a look at the app loses nothing (a crash or a power cut then does); not at `Restart Now`, whose
+next start would open them all.
+
 **Each copy of the exe has its own record**, so that a test build beside the daily one neither opens nor overwrites its tabs:
 `tabs-exe-<hash of the exe's path>.json` beside `tabs.json`. Every write puts the same text into both, the own one first; `exe` and
 `pc` say who wrote it. A start reads the own record, and `tabs.json` instead when there is no own one yet or it cannot be read (so an exe with
@@ -3092,7 +3100,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), reopen closed (`reopenClosed`, Ctrl+Shift+Z), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the sides (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key), open terminal here (`fileOpenTerminal`, Alt+T) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -3857,7 +3865,7 @@ the defaults; a bad one, as above.
   All Tabs ▸ (Send Input to All Tabs, Leave This Tab Out, a line, Reconnect All
   (3.7), Join All Tabs, Arrange Tabs…), Layouts ▸ (Save Layout…, a line, then
   each saved layout, which opens it, or a greyed `no saved layouts`) and
-  Sessions ▸ (Import…, Export…, as the drawer's); then Search Commands…, New Window, Settings…,
+  Sessions ▸ (Import…, Export…, as the drawer's); then Search Commands…, New Window, Reopen Closed ▸ (below), Settings…,
   About; a line; Exit. Each is greyed when
   it can't be used now: Reconnect while the tab connects, asks for its RDP login or
   shows its form; Reconnect All when no tab in the window shows
@@ -3874,9 +3882,9 @@ the defaults; a bad one, as above.
   Key…, Send Input to All
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
   and its Edit Session… opens the `local program` box (3.15). Sessions ▸, Search Commands…, New
-  Window, Settings…, About and Exit are on `≡` (and the title bar) only, also on
+  Window, Reopen Closed ▸, Settings…, About and Exit are on `≡` (and the title bar) only, also on
   a file tab (there with All Tabs ▸ too, 7.1) and with no tab (then the menu reads Layouts ▸, Sessions ▸, Search
-  Commands…, New Window, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
+  Commands…, New Window, Reopen Closed ▸, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
   opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
   nothing: the window keeps taking input while it shows, and the box stays over
@@ -3907,12 +3915,22 @@ the defaults; a bad one, as above.
   status line of every left-out tab says ` · left out of the input to all tabs` in `Warn`. A
   click on the mark or the menu takes it in; switching sending off and on takes in all that the app left out,
   and none that the user did.
+  **Reopen Closed ▸** lists what the user closed, the latest first: a tab by its title (` · rdp` behind a remote desktop's), a
+  window as `window with 6 tabs · mail, nas, pi…`, each but the top one, which shows the key, with the time (the day too when it was not today), and last, behind a line, the tabs from last time
+  (3.6). `Ctrl+Shift+Z` brings back the top one, and pressed again the next, but never the tabs from last time: one press too many would start
+  all their logins. With nothing to bring back the item is greyed (`nothing was closed`).
+  Counted are a tab the user closes and a window closed while another stays, but no tab that a saved layout or a session from the drawer replaces, none
+  moved to another window and no file tab. The last ten are kept, in memory only, until the app ends, as the record of 3.6 has them: never a password.
+  A tab comes back at the end of the strip that has the keyboard, in the window that asks, and logs in again; a Duplicate shares its original's
+  connection while that tab is connected. A window comes back at its place with its tabs arranged as they were, and so does a tab
+  that was the last of its window and closed it. What is used leaves the list. A line whose session is gone is not shown; while the saved sessions cannot be
+  read it is, and opens the drawer, which says why.
   **Letters:** in an open menu a letter picks its item, and in a dialog, a sheet and the forwards card Alt and a
   letter press a button; the letter is underlined as Windows is set, else once Alt is pressed or when the
   menu was opened with the keyboard. No menu and no dialog uses one letter twice, and an item has the same letter
   everywhere (the letters: SCREENS.md 6). In a dialog a letter counts only with Alt and once per press. None has
   a letter: what the user named (a session, a folder, a layout, a command, a host), what stands in every row of a list,
-  `OK` and `Cancel` (Enter and Escape), the rename window's codes (they can be typed), and a question that can come by itself (the question card, a remote desktop's login and host key), so that
+  Reopen Closed ▸ (all its letters are taken), `OK` and `Cancel` (Enter and Escape), the rename window's codes (they can be typed), and a question that can come by itself (the question card, a remote desktop's login and host key), so that
   typing never answers it. Nor does any button in the window itself, the drawer, the find bar, the paste box and the update card:
   Alt and a letter there, in a terminal, on the command line and in a remote desktop go where they went. A menu opened with the
   mouse has the keys also when a terminal or the command line had the keyboard.
@@ -3936,13 +3954,13 @@ the defaults; a bad one, as above.
   Escape closes either menu and gives the active terminal the keyboard; it
   closes the question card, the dialog, a card or the find bar, in that order
   of what is open. The tab keys are the Keyboard page's defaults (5):
-  `Ctrl+Shift+T/W`,
+  `Ctrl+Shift+T/W`, `Ctrl+Shift+Z` to bring back what was closed,
   `Ctrl+Shift+D` to duplicate the active tab (nothing on a file tab),
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+PageUp/PageDown` to move the
   active tab one place, and `Alt+1` … `Alt+9` for the tab at that
   place, as SecureCRT (always the app's, so the remote never sees Esc+digit
   from them). Closing the last tab leaves the empty state (`no connections`,
-  New Connection…, Saved Sessions…), asking first when it is connected; only the window's own
+  New Connection…, Saved Sessions…, and `Reopen 20 Tabs` while the tabs from last time are offered, 3.6), asking first when it is connected; only the window's own
   close (×, Alt+F4, the taskbar) or `Exit` quits the app, never closing a tab, as in SecureCRT. A question
   remembers the keyboard's owner when it appears; Yes, Cancel and a notice's
   action give it back, unless the action itself focused a field. The drawer's

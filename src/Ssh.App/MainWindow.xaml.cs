@@ -72,6 +72,9 @@ public partial class MainWindow : Window, ITabDragSink
     /// </summary>
     private static LastWindowsFile? s_toReopen;
 
+    /// <summary>The last run's tabs, offered and not opened by themselves (PLAN.md 3.6); null once they are used.</summary>
+    private static LastWindowsFile? s_lastTime;
+
     /// <summary><c>Reopen</c> was answered with sessions unreadable: the crash is told once the tabs open.</summary>
     private static Action? s_crashTold;
     private static bool s_tabsRecordable;
@@ -561,6 +564,7 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.Settings,
         KeyCommand.FullScreen,
         KeyCommand.SendCommand,
+        KeyCommand.ReopenClosed,
     ];
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

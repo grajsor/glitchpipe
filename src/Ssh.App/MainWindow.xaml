@@ -153,6 +153,9 @@
             <MenuItem Header="_New Window"
                       Click="NewWindowMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
+            <!-- No letter: every one of its name is taken (PLAN.md 7). -->
+            <MenuItem Header="Reopen Closed"
+                      automation:AutomationProperties.AutomationId="TabMenuReopenClosed" />
             <MenuItem Header="Settin_gs…"
                       Click="SettingsMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSettings" />
@@ -670,6 +673,12 @@
                                 automation:AutomationProperties.Name="Saved Sessions"
                                 automation:AutomationProperties.AutomationId="EmptySavedSessions" />
                     </StackPanel>
+                    <Button x:Name="EmptyReopen"
+                            HorizontalAlignment="Center"
+                            Margin="0,8,0,0"
+                            Visibility="Collapsed"
+                            Click="EmptyReopen_Click"
+                            automation:AutomationProperties.AutomationId="EmptyReopen" />
                 </StackPanel>
             </Grid>
         </Grid>

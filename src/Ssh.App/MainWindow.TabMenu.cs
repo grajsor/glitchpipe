@@ -163,10 +163,12 @@ public partial class MainWindow
             ShowTabItem(menu, "TabMenuSessions", menuButton);
             ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
             ShowTabItem(menu, "TabMenuNewWindow", menuButton);
+            ShowTabItem(menu, "TabMenuReopenClosed", menuButton);
             ShowTabItem(menu, "TabMenuSettings", menuButton);
             ShowTabItem(menu, "TabMenuAbout", menuButton);
             ShowTabItem(menu, "TabMenuExit", menuButton);
             FillLayoutItems(menu);
+            FillReopenItems(menu);
             TidySeparators(menu);
             return;
         }
@@ -227,10 +229,12 @@ public partial class MainWindow
         ShowTabItem(menu, "TabMenuSessions", menuButton);
         ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
         ShowTabItem(menu, "TabMenuNewWindow", menuButton);
+        ShowTabItem(menu, "TabMenuReopenClosed", menuButton);
         ShowTabItem(menu, "TabMenuSettings", menuButton);
         ShowTabItem(menu, "TabMenuAbout", menuButton);
         ShowTabItem(menu, "TabMenuExit", menuButton);
         FillLayoutItems(menu);
+        FillReopenItems(menu);
         TidySeparators(menu);
     }
 
@@ -542,6 +546,9 @@ public partial class MainWindow
     {
         switch (command)
         {
+            case KeyCommand.ReopenClosed:
+                ReopenClosed(null);
+                break;
             case KeyCommand.SelectAll when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
                 view.SelectAllFromMenu();
                 break;

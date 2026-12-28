@@ -388,7 +388,7 @@ public partial class MainWindow
             window.SaveUnsentEdits();
         }
 
-        QuitAll(false);
+        QuitAll(false, restarts: true);
     }
 
     private static void SetUpdating(bool updating, UpdateResult.Ready ready)
