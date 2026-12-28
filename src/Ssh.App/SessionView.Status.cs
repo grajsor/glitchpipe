@@ -63,6 +63,7 @@ public partial class SessionView
                 : " · agent forwarding after a reconnect") +
             (_x11Asked is not null && session.HasShell && !session.X11Forwarded ? " · X11 forwarding refused" : string.Empty) +
             (_inputToTabs > 0 ? $" · input to {_inputToTabs} tabs" : string.Empty) +
+            (ShowsLeftOutMark ? " · left out of the input to all tabs" : string.Empty) +
             (_logFailure.Length > 0 ? $" · {_logFailure}" : string.Empty) +
             (_clipboardBlocked ? " · clipboard write blocked" : string.Empty);
         string details =

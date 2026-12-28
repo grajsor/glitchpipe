@@ -60,6 +60,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// <summary>Why Restart Now failed. Every window's card shows it until the next try.</summary>
     private static string? _updateFailed = UpdateSwap.TakeFailure();
     private bool _sendToAll;
+    private bool _recomputingInput;
     private LastWindowsFile? _reopenAfterCrash;
 
     /// <summary>A change stops a running build of recorded tabs: a layout opened instead, or the window's end.</summary>
@@ -457,18 +458,51 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
-    /// <summary>Updates each tab's input mark and `input to N tabs` count.</summary>
-    private void RecomputeInputTargets()
+    private void SwitchSendToAll()
     {
-        List<SessionView> receivers = _sendToAll
-            ? [.. Tabs.OfType<SessionView>().Where(view => view.HasShell && !view.IsLocal && !view.LeftOut)]
-            : [];
-        foreach (SessionView view in Tabs.OfType<SessionView>())
+        _sendToAll = !_sendToAll;
+        RecomputeInputTargets(switched: true);
+    }
+
+    /// <summary>
+    /// Updates each tab's input mark and `input to N tabs` count. A tab that can take part now and could not before is
+    /// left out, unless sending was <paramref name="switched"/> just now: then all that only the app left out are in.
+    /// </summary>
+    private void RecomputeInputTargets(bool switched = false)
+    {
+        if (_recomputingInput)
         {
-            bool receives = receivers.Contains(view);
-            view.ShowsInputToggle = _sendToAll && view.HasShell && !view.IsLocal;
-            view.ReceivesInput = receives;
-            view.SetInputToTabs(receives ? receivers.Count : 0);
+            return; // the tabs' own changes, made below: a run in between would take the tabs not reached yet for new ones
+        }
+
+        _recomputingInput = true;
+        try
+        {
+            bool TakesPart(SessionView view) => _sendToAll && view.HasShell && !view.IsLocal;
+            foreach (SessionView view in Tabs.OfType<SessionView>())
+            {
+                if (switched)
+                {
+                    view.TakeInAfterArrival();
+                }
+                else if (TakesPart(view) && !view.ShowsInputToggle)
+                {
+                    view.LeaveOutOnArrival();
+                }
+            }
+
+            List<SessionView> receivers = [.. Tabs.OfType<SessionView>().Where(view => TakesPart(view) && !view.LeftOut)];
+            foreach (SessionView view in Tabs.OfType<SessionView>())
+            {
+                bool receives = receivers.Contains(view);
+                view.ShowsInputToggle = TakesPart(view);
+                view.ReceivesInput = receives;
+                view.SetInputToTabs(receives ? receivers.Count : 0);
+            }
+        }
+        finally
+        {
+            _recomputingInput = false;
         }
     }
 
