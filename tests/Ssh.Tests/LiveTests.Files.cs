@@ -246,6 +246,10 @@ public sealed partial class LiveTests
             }
         }
 
+        // Marked after the folder and too big to go beside others, so the last report has every byte of the small ones.
+        File.WriteAllBytes(Path.Combine(_directory, "last.bin"), big[..(2 * 1024 * 1024)]);
+        treeBytes += 2 * 1024 * 1024;
+
         var changed = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
@@ -273,9 +277,12 @@ public sealed partial class LiveTests
                     };
                     CopyReport there = await RunCopyAsync(
                         toServer,
-                        [new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote)],
+                        [
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("source", FileKind.Folder, 0, changed, false), remote),
+                            new CopyItem(CopyDirection.ToServer, _directory, new FileEntry("last.bin", FileKind.File, 2 * 1024 * 1024, changed, false), remote),
+                        ],
                         TimeSpan.FromSeconds(60));
-                    Assert.AreEqual(263, there.Copied, there.Summary);
+                    Assert.AreEqual(264, there.Copied, there.Summary);
                     Assert.AreEqual(0, there.Failed.Count, there.Summary);
                     Assert.IsGreaterThan(1, toServer.MostAtOnce, "small files went up several at once");
                     lock (upReports)
@@ -285,7 +292,7 @@ public sealed partial class LiveTests
                         Assert.IsTrue(counted >= 0, "the folder's total arrives");
                         for (int i = counted; i < upReports.Count; i++)
                         {
-                            Assert.AreEqual(263, upReports[i].FileCount, "the folder's file count, from then on");
+                            Assert.AreEqual(264, upReports[i].FileCount, "the folder's file count, from then on");
                             Assert.AreEqual(treeBytes, upReports[i].BatchTotal, "the folder's total, from then on");
                         }
 
@@ -306,10 +313,28 @@ public sealed partial class LiveTests
                             downReports.Add(p);
                         }
                     };
+
+                    // One is already there, in a folder whose files go beside those of the folders around it.
+                    string own = Path.Combine(backup, "source", "many", "n1", "x07.txt");
+                    Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+                    File.WriteAllText(own, "somebody's own");
+                    var asked = new List<string>();
+                    toHere.AskExisting = (existing, _) =>
+                    {
+                        asked.Add(Path.Combine(existing.Folder, existing.Name));
+                        return Task.FromResult(ExistingAnswer.Skip);
+                    };
                     CopyReport here = await RunCopyAsync(
                         toHere,
-                        [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup)],
+                        [
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("source", FileKind.Folder, 0, changed, false), backup, Ask: true),
+                            new CopyItem(CopyDirection.ToHere, remote, new FileEntry("last.bin", FileKind.File, 2 * 1024 * 1024, changed, false), backup, Ask: true),
+                        ],
                         TimeSpan.FromSeconds(60));
+                    Assert.AreEqual(own, string.Join('|', asked), "one question, about that file in its folder");
+                    Assert.AreEqual("somebody's own", File.ReadAllText(own), "it is left as it was");
+                    string whole = new('x', 1024);
+                    Assert.AreEqual(199, Directory.GetFiles(Path.Combine(backup, "source", "many"), "x*.txt", SearchOption.AllDirectories).Count(path => File.ReadAllText(path) == whole), "the others of the four folders are whole");
                     Assert.AreEqual(263, here.Copied, here.Summary);
                     Assert.AreEqual(0, here.Failed.Count, here.Summary);
                     Assert.IsGreaterThan(1, toHere.MostAtOnce, "small files came back several at once");
@@ -320,7 +345,7 @@ public sealed partial class LiveTests
                         Assert.IsTrue(counted >= 0, "the folder's total arrives");
                         for (int i = counted; i < downReports.Count; i++)
                         {
-                            Assert.AreEqual(263, downReports[i].FileCount, "the folder's file count coming back, from then on");
+                            Assert.AreEqual(264, downReports[i].FileCount, "the folder's file count coming back, from then on");
                             Assert.AreEqual(treeBytes, downReports[i].BatchTotal, "the folder's total coming back, from then on");
                         }
 
@@ -1248,6 +1273,9 @@ public sealed partial class LiveTests
         RequireFixture();
         string remote = $"/tmp/shh-files-{Guid.NewGuid():N}";
         RemoteRun($"mkdir -p '{remote}/pack' && printf a > '{remote}/pack/a.txt' && printf b > '{remote}/pack/b.txt' && chmod 000 '{remote}/pack/b.txt' && printf c > '{remote}/pack/c.txt'");
+
+        // Folders whose files go beside each other: what fails in the first is told, and tried again, there.
+        RemoteRun($"cd '{remote}/pack' && for d in d1 d2 d3; do mkdir $d && printf $d > $d/same.txt; done && chmod 000 d1/same.txt");
         string target = Path.Combine(_directory, "target");
         Directory.CreateDirectory(target);
         try
@@ -1263,15 +1291,15 @@ public sealed partial class LiveTests
                         queue,
                         [new CopyItem(CopyDirection.ToHere, remote, new FileEntry("pack", FileKind.Folder, 0, DateTime.UtcNow, false), target, Overwrite: true)],
                         TimeSpan.FromSeconds(30));
-                    Assert.AreEqual(2, report.Copied, report.Summary);
-                    Assert.AreEqual(1, report.Failed.Count, report.Summary);
-                    Assert.AreEqual("pack/b.txt", report.Failed[0].Name, report.Summary);
+                    Assert.AreEqual(4, report.Copied, report.Summary);
+                    Assert.AreEqual("pack/b.txt,pack/d1/same.txt", string.Join(',', report.Failed.Select(problem => problem.Name).Order(StringComparer.Ordinal)), report.Summary);
+                    Assert.AreEqual("d2 d3", File.ReadAllText(Path.Combine(target, "pack", "d2", "same.txt")) + " " + File.ReadAllText(Path.Combine(target, "pack", "d3", "same.txt")), "the folders after it");
                     Assert.AreEqual("a", File.ReadAllText(Path.Combine(target, "pack", "a.txt")), "the file before the failure");
                     Assert.AreEqual("c", File.ReadAllText(Path.Combine(target, "pack", "c.txt")), "the file after it");
                     Assert.IsFalse(File.Exists(Path.Combine(target, "pack", "b.txt")), "the refused file is not there");
 
                     // Try Again asks about a file that has come there meanwhile, although the copy was to replace what is there.
-                    RemoteRun($"chmod 644 '{remote}/pack/b.txt'");
+                    RemoteRun($"chmod 644 '{remote}/pack/b.txt' '{remote}/pack/d1/same.txt'");
                     File.WriteAllText(Path.Combine(target, "pack", "b.txt"), "somebody's own");
                     int asked = 0;
                     queue.AskExisting = (_, _) =>
@@ -1285,6 +1313,8 @@ public sealed partial class LiveTests
                     report = await again.Task.WaitAsync(TimeSpan.FromSeconds(30));
                     Assert.AreEqual(1, asked, report.Summary);
                     Assert.AreEqual("somebody's own", File.ReadAllText(Path.Combine(target, "pack", "b.txt")), "it is not replaced on the old choice");
+                    Assert.AreEqual(1, report.Copied, report.Summary);
+                    Assert.AreEqual("d1", File.ReadAllText(Path.Combine(target, "pack", "d1", "same.txt")), "the other one came to its own folder");
                 }
             }
         }

@@ -47,7 +47,7 @@ public sealed partial class CopyQueue
 
             string name = toName ?? entry.Name;
             string target = _server.Join(toFolder, name);
-            SftpFileAttributes? existing = inNewFolder ? null : await RemoteAttributesAsync(target).ConfigureAwait(false);
+            SftpFileAttributes? existing = inNewFolder ? null : await AskForFolderAsync(() => RemoteAttributesAsync(target)).ConfigureAwait(false);
             if (existing is null)
             {
                 if (_stopped)
@@ -58,12 +58,16 @@ public sealed partial class CopyQueue
                 NoteMade();
                 try
                 {
-                    await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
+                    _ = await AskForFolderAsync(async () =>
+                    {
+                        await Channel().CreateDirectoryAsync(target, CancellationToken.None).ConfigureAwait(false);
+                        return true;
+                    }).ConfigureAwait(false);
                 }
                 catch (SftpException ex) when (inNewFolder && ex.StatusCode == StatusCode.Failure)
                 {
                     // Someone else was quicker, or two names are one there, so treat it as an existing file.
-                    existing = await RemoteAttributesAsync(target).ConfigureAwait(false);
+                    existing = await AskForFolderAsync(() => RemoteAttributesAsync(target)).ConfigureAwait(false);
                     if (existing is null)
                     {
                         throw;
@@ -85,6 +89,12 @@ public sealed partial class CopyQueue
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
+                return;
+            }
+
+            if (CurrentItem.Value is { Lanes: not null } shared)
+            {
+                shared.Copied = existing is null;
                 return;
             }
 

@@ -68,12 +68,18 @@ public sealed partial class CopyQueue
             }
 
             Directory.CreateDirectory(target);
-            IReadOnlyList<FileEntry> children = await _server.ListAsync(remotePath, Channel(), askToken).ConfigureAwait(false);
+            IReadOnlyList<FileEntry> children = await AskForFolderAsync(() => _server.ListAsync(remotePath, Channel(), askToken)).ConfigureAwait(false);
             if (!await CopyAllAsync(
                 ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToHere, remotePath, child, target, null, overwrite, work, ask)),
                 batch,
                 askToken).ConfigureAwait(false) || _stopped)
             {
+                return;
+            }
+
+            if (CurrentItem.Value is { Lanes: not null } shared)
+            {
+                shared.Copied = !wasThere;
                 return;
             }
 

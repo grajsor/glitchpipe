@@ -15,6 +15,29 @@ public sealed partial class CopyQueue
         /// <summary>The copied folder it is in; null for a marked item.</summary>
         public ItemState? Folder => folder;
 
+        /// <summary>For a folder that shares the lanes of the one it is in (<see cref="RunsOn"/>), else null.</summary>
+        public LaneSet? Lanes { get; init; }
+
+        /// <summary>Its walk, and what of it is in a lane, waits for its question or is a folder that has not ended.</summary>
+        private int _open = 1;
+
+        /// <summary>A folder that was newly made and walked to its end.</summary>
+        public bool Copied { get; set; }
+
+        /// <summary>What to do when the last of it has ended, which can be long after its walk.</summary>
+        public Action? AtEnd { get; set; }
+
+        /// <summary>Only the walk through the tree calls this and <see cref="Ended"/>, never a lane.</summary>
+        public void Began() => _open++;
+
+        public void Ended()
+        {
+            if (--_open == 0)
+            {
+                AtEnd?.Invoke();
+            }
+        }
+
         /// <summary>It did not come.</summary>
         public bool Failed { get; set; }
 
@@ -500,6 +523,14 @@ public sealed partial class CopyQueue
             lock (_owners)
             {
                 return _owners.TryAdd(destination, owner) || string.Equals(_owners[destination], owner, StringComparison.Ordinal);
+            }
+        }
+
+        public bool Has(string destination)
+        {
+            lock (_owners)
+            {
+                return _owners.ContainsKey(destination);
             }
         }
     }
