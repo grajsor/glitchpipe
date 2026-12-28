@@ -42,7 +42,8 @@ public partial class SessionView
                 return null;
             }
 
-            return $"{TabTitle} · {TabAddress}\n{_shellTitle}";
+            string host = _titlePort == 22 ? _titleHost : Session.DisplayHost(_titleHost, _titlePort);
+            return $"{TabTitle} · {_titleUser}@{host}\n{_shellTitle}";
         }
     }
 
@@ -50,9 +51,14 @@ public partial class SessionView
     {
         get
         {
-            string host = IsLocal || _titlePort == (IsRdp ? 3389 : 22) || _titleHost.Length == 0 ? _titleHost : Session.DisplayHost(_titleHost, _titlePort);
-            string address = _titleUser.Length > 0 ? $"{_titleUser}@{host}" : host;
-            return IsRdp && address.Length > 0 ? $"{address} · rdp" : address;
+            if (IsLocal || _titleHost.Length == 0)
+            {
+                return _titleHost;
+            }
+
+            // TargetOf leaves out port 22: a remote desktop's usual port stays out the same way.
+            string address = SavedSession.TargetOf(_titleUser, _titleHost, IsRdp && _titlePort == 3389 ? 22 : _titlePort).TrimStart('@');
+            return IsRdp ? $"{address} · rdp" : address;
         }
     }
 
