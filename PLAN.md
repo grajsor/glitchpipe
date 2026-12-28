@@ -5665,6 +5665,13 @@ folder and does not end the app; the next start's notice reads crash reports
 only. While there are any, About has a row for them, `reports`: `2 fault reports ·
 Open Folder` (`1 fault report`), which shows the newest in Explorer.
 
+**An action's own fault ends the action, not the app.** When something the user started (a click, a key, a menu item) or a reconnect fails
+in a way nobody foresaw, the other tabs and their connections go on, `fault-<UTC stamp>.txt` is written at once, and a card
+says so under the tab: `db-2: opening the files did not work, because of a fault in the app · a report was written` with `Open Folder`.
+A page or dialog with a message line says it there; a tab whose connect failed ends with it. Work nobody asked for (a look at the network, a folder's re-read) only writes the report, once for each kind
+of error. At most 20 such reports are written in one run. The app still ends, as above, for a fault in the window's own code, and where going on
+could lose something: the start, reopening tabs or a layout, closing, and an update. Out of memory always ends it.
+
 Nothing a server sends ends the app. A message that cannot be read ends that
 connection as any loss does (3.7), with the reason `the server sent a message
 that cannot be read`; on the file transfer's channel only what was asked there
@@ -5682,7 +5689,7 @@ before the window records its own), the notice says
 `Open Folder`, with no Cancel; Reopen opens those tabs as the setting would,
 to the right of what the start opens itself, each once, and only tabs that can
 open (a saved session that still exists, or a typed target) are counted.
-Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread` is a test
+Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread|action` is a test
 seam that fails on purpose one second after the window appears. Crash and fault
 reports older than 30 days, and marks as old whose program is gone, are moved to the Recycle Bin at start, after the
 crash notice has read them; the report it tells of stays until the next start.

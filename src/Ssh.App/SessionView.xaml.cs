@@ -833,19 +833,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab is active and no other window of the app is in front.</summary>
     internal bool MayAsk => IsActive && !(Window.GetWindow(this) is { } window && AppWindows.AnotherInFront(window));
 
-    /// <summary>A fault that no longer crashes the app is still reported, to find unknown errors on the user's machine.</summary>
-    private static void ReportFault(Exception fault)
-    {
-        try
-        {
-            _ = CrashReport.WriteFault(fault);
-        }
-        catch (Exception report) when (report is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            // A report that cannot be written must not stop the cleanup.
-        }
-    }
-
     private (int, int, uint, uint) _cellPixelsKey;
 
     /// <summary>Whether the tab connects as RDP next.</summary>

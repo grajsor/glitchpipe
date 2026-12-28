@@ -1097,8 +1097,8 @@ spurious, so without the capture no pill or row ever sees the press.
 the capture and `Mouse.LeftButton` state, so a drag that never starts says which
 step it lost.
 
-`SSH_TEST_CRASH=ui|task|thread` makes the app fail on purpose one second after
-the window appears (the crash-report tests); only an app started with it may
+`SSH_TEST_CRASH=ui|task|thread|action` makes the app fail on purpose one second after
+the window appears (the crash-report tests; `action` is a fault that ends only the action); only an app started with it may
 crash without failing its test (`AppDriver.FailOnCrash`). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
 code can already read or replace those files.

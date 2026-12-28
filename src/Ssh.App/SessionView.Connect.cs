@@ -1072,7 +1072,7 @@ public partial class SessionView
             bool expected = ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException;
             if (!expected)
             {
-                ReportFault(ex);
+                _ = Faults.Report(ex);
             }
 
             EndQuestion();

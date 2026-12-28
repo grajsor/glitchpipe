@@ -280,7 +280,7 @@ public partial class SessionView
         }
         catch (Exception ex)
         {
-            ReportFault(ex);
+            _ = Faults.Report(ex);
             if (IsConnected)
             {
                 return false;
