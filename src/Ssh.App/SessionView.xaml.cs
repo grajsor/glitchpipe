@@ -1995,9 +1995,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>An ended tab: not connected, not connecting, not retrying, and offering Reconnect.</summary>
-    internal bool IsEnded => !IsConnected && !IsConnecting && _retryTimer is null &&
-        StatusLinks.Visibility == Visibility.Visible;
+    /// <summary>An ended tab: it tries nothing by itself any more, and its form is closed.</summary>
+    internal bool IsEnded => _life.Phase == TabPhase.Ended && !IsFormShown;
 
     public string TabAutomationName => $"{TabTitle} tab";
 
@@ -3262,7 +3261,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Reconnect All takes this tab (PLAN.md 3.7): a connection's tab that shows Reconnect.</summary>
-    internal bool CanReconnect => !IsLocal && !IsConnecting && !IsConnected && StatusLinks.Visibility == Visibility.Visible;
+    internal bool CanReconnect => !IsLocal && !IsFormShown && _life.Phase is TabPhase.Waiting or TabPhase.Ended;
 
     /// <summary>Reconnect All: what this tab's own Reconnect does.</summary>
     internal void ReconnectFromMenu()
