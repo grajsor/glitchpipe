@@ -31,6 +31,17 @@ function Get-PatchHash {
     return [Convert]::ToHexString($bytes).ToLowerInvariant()
 }
 
+# The words and names in relied-on.txt are still in the source.
+function Assert-ReliedOn([string]$Folder) {
+    $gone = foreach ($line in Get-Content (Join-Path $PSScriptRoot 'relied-on.txt')) {
+        if (-not $line.Trim() -or $line.StartsWith('#')) { continue }
+        $file, $text = $line -split ' \| ', 2
+        $path = Join-Path $Folder $file
+        if (-not (Test-Path -LiteralPath $path) -or -not [IO.File]::ReadAllText($path).Contains($text)) { "  $file no longer has: $text" }
+    }
+    if ($gone) { throw "SSH.NET changed what the app relies on (relied-on.txt says who): change the app and the list`n$($gone -join "`n")" }
+}
+
 $patchHash = Get-PatchHash
 
 # The package is local and gitignored; NuGet's global cache is keyed by id and
@@ -95,6 +106,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "git checkout failed ($LASTEXITCODE)" }
     git apply --whitespace=nowarn (Join-Path $PSScriptRoot 'fkshh.patch')
     if ($LASTEXITCODE -ne 0) { throw "fkshh.patch does not apply ($LASTEXITCODE)" }
+    Assert-ReliedOn (Join-Path (Get-Location).Path 'src\Renci.SshNet')
 
     # Upstream pins SDK 10.0.x; this repository builds with .NET 11. Its nuget.config
     # names the source "nuget", which the repository's packageSourceMapping does not

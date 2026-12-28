@@ -526,7 +526,8 @@ git rebase --onto <new> 2026.0.1 fkshh
 It stops at each commit that conflicts, and git remembers the answers for the
 next time (`rerere`). The commit says when it can be dropped. Then steps 2 to 4,
 with the new tag's commit in `$Commit` and `<new>-fkshh.1` as the version, and
-the whole suite. The app also reaches SSH.NET internals by reflection
+the whole suite. `build.ps1` stops when a sentence or name that the app relies on is gone
+(`external/sshnet/relied-on.txt`). The app also reaches SSH.NET internals by reflection
 (`Session.OpenShellWithEnvironment`), which no conflict shows:
 `Shell_advertises_xterm_256color_and_truecolor` must pass.
 
