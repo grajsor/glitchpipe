@@ -26,7 +26,7 @@ internal enum TabPhase
 }
 
 /// <summary>
-/// The one place that knows what a tab is doing. Pure: no timer and no WPF, and used on the window's thread only. An
+/// The one place that knows what a tab is doing. Pure: no timer and no WPF, and changed on the window's thread only. An
 /// open form is no phase of its own: it can be open in any of them. A call that its summary does not allow changes nothing.
 /// </summary>
 internal sealed class TabLifecycle
@@ -43,11 +43,11 @@ internal sealed class TabLifecycle
     /// <summary>The connect is through, or a tab that did nothing took a shell on a connection that is there.</summary>
     public void Connected() => Enter(TabPhase.Connected, Phase is TabPhase.Connecting or TabPhase.Idle);
 
-    /// <summary>Nothing runs for now: a login is asked for first, or the old connection is closed for a new one.</summary>
+    /// <summary>Nothing runs for now: a login is asked for first, the old connection is closed for a new one, or a lost one is being cleared away.</summary>
     public void Paused() => Enter(TabPhase.Idle, true);
 
-    /// <summary>The connection was lost, or a try to get it back failed: the next one is timed.</summary>
-    public void WaitsForNextTry() => Enter(TabPhase.Waiting, Phase is TabPhase.Connecting or TabPhase.Connected);
+    /// <summary>The connection was lost, or a try to get it back failed: the next one is timed. Not once it has ended.</summary>
+    public void WaitsForNextTry() => Enter(TabPhase.Waiting, Phase is not TabPhase.Ended);
 
     /// <summary>It is over, from whatever it did; an ended tab can end again, for another reason.</summary>
     public void Ended(bool gaveUp = false) => Enter(TabPhase.Ended, true, gaveUp);

@@ -11,7 +11,7 @@ public sealed class TabLifecycleTests
     [DataRow("ConnectStarted", "Connecting,Connecting,Connected,Connecting,Connecting,Closed")]
     [DataRow("Connected", "Connected,Connected,Connected,Waiting,Ended,Closed")]
     [DataRow("Paused", "Idle,Idle,Idle,Idle,Idle,Closed")]
-    [DataRow("WaitsForNextTry", "Idle,Waiting,Waiting,Waiting,Ended,Closed")]
+    [DataRow("WaitsForNextTry", "Waiting,Waiting,Waiting,Waiting,Ended,Closed")]
     [DataRow("Ended", "Ended,Ended,Ended,Ended,Ended,Closed")]
     [DataRow("Closed", "Closed,Closed,Closed,Closed,Closed,Closed")]
     public void Every_call_from_every_state(string call, string expected)

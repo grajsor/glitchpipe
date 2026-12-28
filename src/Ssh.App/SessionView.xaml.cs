@@ -196,7 +196,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _isShown;
     private string _stateWord = string.Empty;
     private string _announcedState = string.Empty;
-    private bool _connected;
+    /// <summary>What this tab is doing: connected, connecting, waiting and ended are all asked of it.</summary>
+    private readonly TabLifecycle _life = new();
     internal enum TypedSecretKind
     {
         None,
@@ -205,7 +206,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ProxyPassword,
     }
 
-    private bool _connecting;
     private bool _forwardsUpdatePending;
     private readonly object _agentStatusGate = new();
     private bool _agentStatusPending;
@@ -213,7 +213,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
     private string _passphraseChoice = string.Empty; // the key the list showed when its passphrase was asked for
-    private bool _disposed;
     private ModalDialog? _dialog;
 
     /// <summary>The window the form's dialog is owned by; set before a pending view is shown.</summary>
@@ -223,7 +222,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal bool IsFormShown => _dialog is not null;
 
     /// <summary>The tab is closed: nothing given to it now would be let go again.</summary>
-    internal bool IsClosed => _disposed;
+    internal bool IsClosed => _life.Phase == TabPhase.Closed;
 
     /// <summary>The saved session a new tab is about to open, empty otherwise (PLAN.md 7.2).</summary>
     internal string OpeningSession { get; set; } = string.Empty;
@@ -316,10 +315,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>When this tab's connection was made (<see cref="Stopwatch"/>): one that is soon lost again goes on with the count above.</summary>
     private long _connectedAt;
-    private bool _awaitingReconnect;
 
-    /// <summary>It ended because the give-up time was over, for no other reason: it tries again when the network is back.</summary>
-    private bool _gaveUp;
+    /// <summary>What ends or reconnects this tab says so itself: <see cref="EndWithoutDialog"/> adds no line in the terminal.</summary>
+    private bool _endSaid;
     private TypedSecretKind _typedSecret;
 
     /// <summary>Why a shell ended that the running connect had just opened; null when none did.</summary>
@@ -846,10 +844,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The pill's look: "on" with the keyboard, "shown" without it, else "off".</summary>
     public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
 
-    public bool IsConnected => _connected;
+    public bool IsConnected => _life.Phase == TabPhase.Connected;
 
     /// <summary>True while a connect runs; a tab's first connect has no Edit Session….</summary>
-    internal bool IsConnecting => _connecting;
+    internal bool IsConnecting => _life.Phase == TabPhase.Connecting;
 
     /// <summary>The SSH terminal is showing, connected or after the connection was lost.</summary>
     internal bool TerminalShowing => _terminal is not null;
@@ -2102,7 +2100,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             // The question is part of the attempt: Connect is out of reach while
             // it waits, and a cancelled answer leaves the tab connectable (V7).
-            SetConnecting(true);
+            BeginConnect();
             if (kind == PathKind.Network && !_openedShareKeys.Contains(path))
             {
                 if (!await AskNetworkKeyAsync(path))
@@ -2329,10 +2327,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The shell has waited for these subscriptions: start its reader now (A-11).
         shared.StartSharedShell();
         SendSize(shared);
-        _connected = true;
+        _life.Paused(); // a connect from the copy's own form may have failed while the shell was on its way
+        _life.Connected();
         HasConnected = true;
         StartLatencyTimer();
-        SetConnecting(false);
+        ShowPhase();
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         SetTitleParts(shared.User, shared.Host, shared.Port);
@@ -2525,8 +2524,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _pendingReuse = null;
         if (session.Protocol == SessionProtocol.Rdp)
         {
-            ShowStatusLinks(false);
-            _awaitingReconnect = true;
+            _life.Paused();
+            ShowPhase();
+            _endSaid = true;
             await OpenSavedSessionAsync(session);
             return;
         }
@@ -2536,8 +2536,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _forwardsBaselineSet = false;
         _logWanted = session.Log;
         _bridge.Show("[reconnecting]\r\n");
-        ShowStatusLinks(false);
-        _awaitingReconnect = true;
+        _life.Paused();
+        ShowPhase();
+        _endSaid = true;
         _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
@@ -2598,7 +2599,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RefreshTitle();
 
         ShowTerminalSurface();
-        SetConnecting(true);
+        BeginConnect();
         _askedField = null;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
@@ -2611,7 +2612,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
         {
-            SetConnecting(false);
+            _life.Ended();
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
@@ -2642,7 +2643,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // A local tab has no form to go back to: it ends as an exit does,
             // with the reason in the terminal, Restart, r, and Edit Session…
             // for the program's box (PLAN.md 3.15).
-            SetConnecting(false);
             StopBusy();
             ShowNotice($"\r\n[{ex.Message} · press r to restart]\r\n");
             ShowEnded(ex.Message, "failed", BadBrush);
@@ -2670,9 +2670,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             shell.Resize(_columns, _rows); // the window changed while the program started
         }
 
-        _connected = true;
+        _life.Connected();
         HasConnected = true;
-        SetConnecting(false);
+        ShowPhase();
         StopBusy();
         shell.StartReading();
 
@@ -2720,7 +2720,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         shell.DataReceived -= NoteShellFirstOutput;
         _bridge.Shell = null;
         _local = null;
-        _connected = false;
+        _life.Ended();
         ResetActivity();
         RefreshActivityMark();
         _ = shell.DisposeAsync().AsTask();
@@ -2830,15 +2830,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             text = "connection failed";
         }
 
+        _life.Ended();
         ConnectScreen.Visibility = Visibility.Collapsed;
         TerminalCard.Visibility = Visibility.Visible;
         RdpCard.Visibility = Visibility.Collapsed;
         SetBadge("failed", BadBrush);
         SetStatus(text, BadBrush);
-        ShowStatusLinks(true);
-        if (!_awaitingReconnect) // a reconnect says how it ended itself
+        ShowPhase();
+        if (!_endSaid)
         {
-            _awaitingReconnect = true;
+            _endSaid = true;
             if (_terminal is not null && !IsRdp)
             {
                 ShowNotice($"[{text} · press r to retry]\r\n");
@@ -2895,9 +2896,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        ShowStatusLinks(false);
         if (_dialog is { } already)
         {
+            ShowPhase(); // a connect from it has just ended: it can be used again
             already.ComeForward();
             return;
         }
@@ -2905,6 +2906,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         Window? owner = OwnerWindow ?? Window.GetWindow(this);
         if (owner is null)
         {
+            ShowPhase();
             ConnectScreen.Visibility = Visibility.Visible;
             return;
         }
@@ -2945,6 +2947,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var dialog = new ModalDialog(owner, ConnectScreen, FormTitle.Text, "ConnectDialog") { SkipsHeldKey = true }; // Enter may have opened it
         dialog.Cancelled += OnDialogCancelled;
         _dialog = dialog;
+        ShowPhase(); // the ways on go behind the form
         if (_savedReadOnly)
         {
             ShowMessage(SessionsUnread + _savedError, "Bad"); // why Save is off
@@ -3025,8 +3028,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (!IsConnected && !IsPending)
         {
             _ranRdp = _ranRdpBeforeForm;
-            ShowStatusLinks(true); // a tab that never connected has the two ways on as well
-            _awaitingReconnect = true; // a Connect that failed in the form had ended it
+            if (_life.Phase == TabPhase.Idle)
+            {
+                _life.Ended(); // a tab that never connected has the two ways on as well
+            }
+
+            ShowPhase(cancelled: IsConnecting);
+            _endSaid = true;
             if (!IsRdp)
             {
                 RefreshFocus(); // the terminal says press r: r works after Cancel too (PLAN.md 3.7)
@@ -3049,16 +3057,23 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void CancelDialog_Click(object sender, RoutedEventArgs e) => _dialog?.RequestCancel();
 
-    /// <summary>An ended tab's status row: Reconnect and Edit Session… (design 10), and Stop while it waits to reconnect.</summary>
-    private void ShowStatusLinks(bool show)
+    /// <summary>
+    /// Shows what the tab is doing: Cancel while it connects, and an ended tab's Reconnect and Edit Session… (design 10),
+    /// with Stop while it waits for the next try. Called after the texts: a remote desktop's card takes its reason from them.
+    /// </summary>
+    /// <param name="cancelled">The connect that runs was cancelled in the form: the tab has its ways on while that ends.</param>
+    private void ShowPhase(bool cancelled = false)
     {
+        CancelConnectButton.Visibility = IsConnecting ? Visibility.Visible : Visibility.Collapsed;
+        RefreshFormButtons();
+        bool show = !IsFormShown && (cancelled || _life.Phase is TabPhase.Waiting or TabPhase.Ended);
         if (!show)
         {
             CancelRdpCauseCheck();
         }
 
         StatusLinks.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        StatusStop.Visibility = _retryTimer is { IsEnabled: true } ? Visibility.Visible : Visibility.Collapsed;
+        StatusStop.Visibility = _life.Phase == TabPhase.Waiting ? Visibility.Visible : Visibility.Collapsed;
         if (show)
         {
             // A local program starts again; a connection reconnects (PLAN.md 3.15).
@@ -3164,7 +3179,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var check = new CancellationTokenSource();
         _rdpCauseCheck = check;
         string? cause = await Session.ProbeAsync(host, port, Session.ProbeTimeout, check.Token);
-        if (cause is null || !ReferenceEquals(_rdpCauseCheck, check) || RdpEndedCard.Visibility != Visibility.Visible)
+        if (cause is null || !ReferenceEquals(_rdpCauseCheck, check) || _life.Phase != TabPhase.Ended)
         {
             return;
         }
@@ -3195,15 +3210,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The session ended but the surface stays: the status says why and offers the two ways on.</summary>
-    private void ShowEnded(string reason, string badge, Brush brush)
+    private void ShowEnded(string reason, string badge, Brush brush, bool gaveUp = false)
     {
         StopReconnect();
+        _life.Ended(gaveUp);
         HideSaveOffer();
         _connectFromForm = false;
-        _awaitingReconnect = true; // the status buttons (and r) may start again
+        _endSaid = true;
         SetBadge(badge, brush);
         SetStatus($"{(IsLocal ? "ended" : "disconnected")} · {reason}", brush);
-        ShowStatusLinks(true);
+        ShowPhase();
         if (_terminal is not null && !IsRdp) // an ended remote desktop's card has the keyboard
         {
             FocusTerminalByItself();
@@ -3219,14 +3235,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _retryTimer?.Stop(); // its wait is not the new count's
         _connectFromForm = false; // what is missing is asked for in the tab, not in a form
-        ShowStatusLinks(false);
-
-        // Before the typed-secret path, which hands it to `r`: after Escape that
-        // handler does nothing unless the tab awaits a reconnect (review F041).
-        _awaitingReconnect = true;
+        _life.Paused();
+        ShowPhase();
+        _endSaid = true;
         if (_typedSecret != TypedSecretKind.None)
         {
-            OnInputWithoutSession("r");
+            await RetryAnewAsync("reconnecting");
             return;
         }
 
@@ -3238,7 +3252,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // An RDP tab reconnects once; its control owns any retry policy.
             if (_rdpSession is { } rdpSession)
             {
-                ShowStatusLinks(false);
                 _ = await ConnectRdpAsync(rdpSession);
             }
 
@@ -3383,18 +3396,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // Connects again as Reconnect does from the status line.
-        _awaitingReconnect = true;
+        _life.Paused();
+        ShowPhase();
+        _endSaid = true;
         _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
-        ShowStatusLinks(false);
         await RetryAsync();
     }
 
     private void ShowTerminalSurface()
     {
         _rdpEndReason = string.Empty;
-        ShowStatusLinks(false);
         if (_dialog is null)
         {
             ConnectScreen.Visibility = Visibility.Collapsed;
@@ -4013,7 +4026,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return null;
         }
 
-        SetConnecting(true);
         SetStatus($"waking {host}…", DimBrush);
         if (!IsRdp)
         {
@@ -5122,7 +5134,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
     public void DisposeSession()
     {
-        _disposed = true;
+        _life.Closed();
         LeaveAgentQuestions();
         if (_forwardsGroup is { } group && ReferenceEquals(group.Owner, this))
         {
@@ -5189,7 +5201,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _connectCancel = null;
         CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();
-        _connected = false;
         _titleTimer.Stop();
         ResetActivity();
 
@@ -5351,11 +5362,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _savedForwards = null;
         LeaveForwardsGroup();
         GoToOwnWindow();
-        _awaitingReconnect = true;
+        _endSaid = true;
         _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
-        ShowStatusLinks(false);
         await RetryAsync();
     }
 
@@ -5382,10 +5392,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_rdpView is not null) // what is connected: the form may say the other protocol by now
         {
             DisposeRdpView();
-            _connected = false;
+            _life.Paused();
             ResetActivity();
             RefreshActivityMark();
-            ShowStatusLinks(false);
+            ShowPhase();
             return;
         }
 
@@ -5405,7 +5415,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StopLog(update: false); // one file per connection (PLAN.md 4.1)
         _session = null; // from here on its end is not the tab's: OnSessionClosed
         _bridge.Shell = null;
-        _connected = false;
+        _life.Paused();
         StopLatencyTimer();
         if (old is not null)
         {
@@ -5458,7 +5468,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (!IsClosed)
         {
-            SetConnecting(false);
+            _life.Ended();
             ClearBadge();
             ShowMessage("connect cancelled", "Dim");
             SetStatus("not connected", DimBrush);
@@ -5494,12 +5504,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         });
     }
 
-    /// <summary>One place for the connecting state: Cancel replaces Connect while a connect runs.</summary>
-    private void SetConnecting(bool connecting)
+    /// <summary>A connect begins, or goes on after a question of its own: Cancel replaces Connect.</summary>
+    private void BeginConnect()
     {
-        _connecting = connecting;
-        CancelConnectButton.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
-        RefreshFormButtons();
+        _life.ConnectStarted();
+        ShowPhase();
     }
 
     /// <summary>
@@ -5862,7 +5871,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         if (!await KeyPathsAllowedAsync(auth, jump))
         {
-            SetConnecting(false);
+            _life.Ended();
             ShowConnectScreen();
             AfterFailure();
             return false;
@@ -5882,7 +5891,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         auth.LoggedIn = _login.End;
 
         ShowTerminalSurface();
-        SetConnecting(true);
+        BeginConnect();
         _askedField = null;
         _olderRefusal = string.Empty;
         SetBadge("connecting", AccBrush);
@@ -5897,7 +5906,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
         {
-            SetConnecting(false);
+            _life.Ended();
             StopBusy();
             SetBadge("failed", BadBrush);
             ShowMessage($"terminal could not start: {ex.Message}", "Bad");
@@ -5908,7 +5917,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         if (IsClosed || cancellationToken.IsCancellationRequested)
         {
-            SetConnecting(false);
+            _life.Ended();
             StopBusy();
             if (!IsClosed)
             {
@@ -5974,7 +5983,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 PasswordField.Clear();
                 ProxyPasswordField.Clear();
             }
-            SetConnecting(false);
+
+            if (!retrying) // else RetryAsync decides: the next try, or the end
+            {
+                _life.Ended();
+            }
+
             StopBusy();
             ForgetRdpPendingSave();
             _olderRefusal = ex.OlderWouldHelp ? ex.Message : string.Empty;
@@ -6109,7 +6123,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (OperationCanceledException)
         {
-            SetConnecting(false);
+            _life.Ended();
             StopBusy();
             if (!IsClosed)
             {
@@ -6352,7 +6366,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 _bridge.Shell = null;
                 await session.DisposeAsync();
-                SetConnecting(false);
+                _life.Ended();
                 StopBusy();
                 if (!IsClosed)
                 {
@@ -6367,7 +6381,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (OperationCanceledException)
         {
             await session.DisposeAsync();
-            SetConnecting(false);
+            _life.Ended();
             StopBusy();
             if (IsClosed)
             {
@@ -6396,7 +6410,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             EndQuestion();
             await session.DisposeAsync();
-            SetConnecting(false);
             StopBusy();
             ForgetRdpPendingSave();
             if (retrying)
@@ -6404,6 +6417,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = expected };
                 return false;
             }
+
+            _life.Ended();
             SetBadge("failed", BadBrush);
             ShowMessage(ex.Message, "Bad");
             ShowConnectScreen();
@@ -6440,10 +6455,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         SendSize(session);
-        _connected = true;
+        _life.Connected();
         HasConnected = true;
         StartLatencyTimer();
-        SetConnecting(false);
+        ShowPhase();
         ResetActivity();
         RefreshActivityMark();
         StopBusy();
@@ -6648,7 +6663,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        SetConnecting(false);
         StopBusy();
         DisposeRdpTunnel();
         if (IsRdp)
@@ -6955,7 +6969,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
-            ShowStatusLinks(false); // after a refused password they were there, and the card
+            _life.Paused(); // after a refused password it was ended, with its buttons and the card
+            ShowPhase();
             if (gateway)
             {
                 SavedSession through = session with { Rdp = session.Rdp with { GatewayUser = user } };
@@ -7274,7 +7289,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             if (!await KeyPathsAllowedAsync(null, jump))
             {
-                SetConnecting(false);
+                _life.Ended();
                 ShowConnectScreen();
                 DisposeRdpTunnel();
                 return false;
@@ -7335,7 +7350,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // The gateway comes first on the way, so its login is asked first.
         if (gatewayTarget.Length > 0 && gatewayPassword.Length == 0)
         {
-            SetConnecting(false);
+            _life.Paused();
+            ShowPhase();
             ClearBadge();
             DisposeRdpTunnel();
             AskRdpLogin(session, gatewayRefused ? RdpLifecycle.GatewayRefused : null, gateway: true);
@@ -7346,7 +7362,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // contact: ask the target's login before the tab says it is connecting.
         if (jump is null && password.Length == 0)
         {
-            SetConnecting(false); // the wake step's
+            _life.Paused(); // the wake step had begun the connect
+            ShowPhase();
             ClearBadge();
             DisposeRdpTunnel();
             AskRdpLogin(session, sameRefused ? RdpLifecycle.GatewayRefused : null);
@@ -7359,7 +7376,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ShowConnecting();
         void ShowConnecting()
         {
-            SetConnecting(true);
+            BeginConnect();
             _askedField = null;
             SetBadge("connecting", AccBrush);
             ShowMessage(string.Empty, "Dim");
@@ -7432,7 +7449,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         return false; // the tab was closed meanwhile: nothing of it is shown or opened again
                     }
 
-                    SetConnecting(false);
+                    _life.Ended();
                     ClearBadge();
                     ShowMessage("connect cancelled", "Dim");
                     SetStatus("not connected", DimBrush);
@@ -7447,7 +7464,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         return false;
                     }
 
-                    SetConnecting(false);
+                    _life.Ended();
                     ClearBadge();
                     _ = JudgeSavedPasswords(logins, ex);
                     if (ex.Cancelled)
@@ -7493,7 +7510,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // The tab closed while the jump host connected: the tunnel is
             // stored nowhere, so it is disposed and the dead tab's UI is left alone.
-            _connecting = false;
             if (tunnel is not null)
             {
                 await DisposeSessionAsync(tunnel);
@@ -7522,7 +7538,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (password.Length == 0)
         {
             // The target's login waits with the tab free and its tunnel kept.
-            SetConnecting(false);
+            _life.Paused();
+            ShowPhase();
             ClearBadge();
             AskRdpLogin(session, message: null);
             return false;
@@ -7710,7 +7727,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         };
         if (RdpControl.RdpServerProblem() is { } controlProblem)
         {
-            SetConnecting(false);
+            _life.Ended();
             ClearBadge();
             ShowMessage(controlProblem, "Bad");
             ShowConnectScreen();
@@ -7762,7 +7779,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
         {
             ForgetRdpPendingSave();
-            SetConnecting(false);
+            _life.Ended();
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
             ShowConnectScreen();
@@ -7836,7 +7853,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
         {
             bool resumed = IsConnected; // the control says it again after a resize or its own reconnect
-            _connected = true;
+            _life.Connected();
             HasConnected = true;
             if (!resumed)
             {
@@ -7845,7 +7862,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             ResetActivity();
             RefreshActivityMark();
-            SetConnecting(false);
+            ShowPhase();
             StopBusy();
             ClearBadge();
             string status = text;
@@ -8089,10 +8106,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         bool wasConnected = IsConnected;
-        _connected = false;
+        _life.Ended();
         ResetActivity();
         RefreshActivityMark();
-        SetConnecting(false);
         StopBusy();
         if (end.Failed)
         {
@@ -8108,8 +8124,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _rdpEndReason = end.Message;
         _rdpEndFromControl = end.FromControl;
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
-        _awaitingReconnect = true;
-        ShowStatusLinks(true);
+        _endSaid = true;
+        ShowPhase();
         if (end.Failed && !wasConnected && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
         {
             // Behind a gateway that one is looked for: the computer need not be reached from here.
@@ -11170,7 +11186,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             session.SharedLeft -= OnSharedLeft;
 
             _bridge.Shell = null;
-            _connected = false;
+            _life.Paused(); // whether it tries again or has ended is settled below
             TakeSavedForwards();
             if (!IsFormShown || FormForwardsText == _formFilled.Forwards)
             {
@@ -11232,8 +11248,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         HideSaveOffer();
         _retryTimer?.Stop();
         _retryTimer = null; // the attempt that just connected left it: a tab that waits for r has none
-        _awaitingReconnect = true;
-        _gaveUp = false;
+        _endSaid = true;
         _connectFromForm = false;
         if (Stopwatch.GetElapsedTime(_connectedAt) >= ReconnectSchedule.LastingConnection)
         {
@@ -11242,15 +11257,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _retryAttempt = 0;
         }
 
-        ShowStatusLinks(true);
         FocusTerminalByItself(); // the save offer's button may have had the keyboard
         AppSettings settings = AppSettings.Current;
         ReadRetrySettings();
         if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)
         {
+            _life.Ended();
             SetBadge("closed", BadBrush);
             ShowNotice($"\r\n[connection lost: {reason} · press r to reconnect]\r\n");
             SetStatus($"disconnected · {reason} · press r to reconnect", BadBrush);
+            ShowPhase();
             return;
         }
 
@@ -11258,8 +11274,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             // It did reconnect, and lost it again.
             ShowNotice($"\r\n[connection lost: {reason} · given up after {Describe(_retryGiveUp)} · press r to retry]\r\n");
-            ShowEnded(reason, "closed", BadBrush);
-            _gaveUp = true;
+            ShowEnded(reason, "closed", BadBrush, gaveUp: true);
             return;
         }
 
@@ -11278,6 +11293,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _retryTimer.Tick += async (_, _) =>
         {
             _retryTimer?.Stop();
+            if (_life.Phase != TabPhase.Waiting)
+            {
+                return; // another connect took the tab: a remote desktop's from the form, say
+            }
+
             if (IsFormShown)
             {
                 // Never a try with a half-edited form: the next tick looks again, and this wait was not an attempt's.
@@ -11290,12 +11310,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             await RetryAsync();
         };
         _retryTimer.Start();
-        ShowStatusLinks(!IsFormShown); // the attempt before took them away; the form's Cancel shows them
+        _life.WaitsForNextTry();
+        ShowPhase();
     }
 
     private async Task RetryAsync()
     {
-        if (!_awaitingReconnect || IsClosed || IsConnecting || IsConnected)
+        if (IsClosed || IsConnecting || IsConnected)
         {
             return;
         }
@@ -11308,7 +11329,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _retryAttempt++;
-        _gaveUp = false;
         _retryFailure = null;
         _attemptAsked = false;
         _connectFromForm = false; // r and the timer: what is missing is asked for in the terminal
@@ -11351,8 +11371,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // user's Reconnect, and do not schedule another attempt (PLAN.md 3.7).
             _retryTimer?.Stop();
             _retryTimer = null;
-            _awaitingReconnect = true;
-            ShowStatusLinks(true);
+            _life.Ended();
+            _endSaid = true;
+            ShowPhase();
             return;
         }
 
@@ -11386,8 +11407,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
-            ShowEnded(why, "closed", BadBrush);
-            _gaveUp = true;
+            ShowEnded(why, "closed", BadBrush, gaveUp: true);
             return; // waits for r, or the network
         }
 
@@ -11408,14 +11428,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         _retryTimer?.Stop();
         _retryTimer = null;
-        _awaitingReconnect = false;
-        _gaveUp = false;
+        _endSaid = false;
     }
 
     /// <summary>Escape and Stop while the tab waits for its next attempt: it ends, and r and Reconnect still work.</summary>
     private void StopWaitingToReconnect()
     {
-        if (_retryTimer is null || !_awaitingReconnect || IsConnecting || IsConnected)
+        if (_life.Phase != TabPhase.Waiting)
         {
             return;
         }
@@ -11434,7 +11453,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
         {
-            if (!_awaitingReconnect || IsConnecting || IsConnected)
+            if (_life.Phase is not (TabPhase.Waiting or TabPhase.Ended))
             {
                 return;
             }
@@ -11467,8 +11486,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     internal async void ReconnectByItself(string why)
     {
-        bool waits = _retryTimer is { IsEnabled: true };
-        if ((waits || _gaveUp) && !IsConnecting && !IsConnected && !IsFormShown && !FormIsRdp &&
+        bool waits = _life.Phase == TabPhase.Waiting;
+        if ((waits || _life.GaveUp) && !IsFormShown && !FormIsRdp &&
             AppSettings.Current.ReconnectAutomatically)
         {
             await RetryAnewAsync(waits ? "reconnecting" : $"{why} · reconnecting");
