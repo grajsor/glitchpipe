@@ -4106,8 +4106,8 @@ the defaults; a bad one, as above.
   drawer, on its own line): a small window of its own under the header, never over the tab
   strip, with the question in `Warn`, an action (`Close`, `Close
   All`, `Paste`, `OK`) and `Cancel`, the default (Escape too), except when closing a
-  connected tab: there `Close` is the default, so Enter closes it and Escape keeps
-  it (the user, 2026-12-20). A tab's
+  connected tab, a window (its `×`, Alt+F4, the taskbar) or the app (Exit): there the action (`Close`, `Close All`, `Exit`, `Save and Close`, …) is the default, so Enter
+  closes and Escape keeps all as it is. A tab's
   question hangs under that tab's pill, in whichever strip it is, and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
   system double-click time after the card appears, it ignores mouse presses.

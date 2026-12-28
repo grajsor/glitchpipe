@@ -1660,7 +1660,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.HasExited);
         app.Close();
         _ = await app.WaitConfirmAsync(step: "the second close");
-        app.ConfirmYes();
+        await app.KeyAsync(0x0D); // Enter closes (PLAN.md 7)
         await AppDriver.WaitAsync(() => app.HasExited, Short, "the window to close");
     }
 
@@ -2068,7 +2068,7 @@ public sealed partial class AcceptanceTests
         AppDriver.Click(await app.WaitMenuItemAsync("Exit", Short));
         Assert.AreEqual("2 sessions open in 2 windows · exit?", await app.WaitConfirmAsync(step: "Exit"), "Exit asks once, counting every window's tabs");
         Assert.IsFalse(fourth.IsShown("ConfirmText"), "the other window asks nothing");
-        app.ConfirmYes();
+        await app.KeyAsync(0x0D); // Enter exits
         await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes every window and the app");
     }
 
