@@ -52,7 +52,9 @@ review notes there (`docs/vetting/G.md`).
   machine in place of the VM below. It also carries out the rounds' plans: it
   implements and runs the tests a plan names against its own WSL fixture. The plans
   and its reports are not in this repository. A round and a CI run on it at the same time get in
-  each other's way, so nothing is queued there while a round runs. It has the
+  each other's way, so while a round is on, `round.lock` in the user's folder says so, and every run stops there at once: `a round is running
+  here: <branch>, since …` (`Assert-NoRound` in `ci\infra.ps1`; a file three hours old is ignored, which the run's first lines say). The
+  round in turn waits while a run is going, and between two of its tasks for the nightly. It has the
   same three Interactive tasks, the real-input marker and the `SSH_WINRDP_*`
   user variables, under its own user and home folder; the runner on the CI box
   reaches it over the LAN. Its desktop logs on automatically. Needed there: no
@@ -71,9 +73,9 @@ review notes there (`docs/vetting/G.md`).
   `install.sh` writes from the `OLD_BUILD_VM_*` lines in infra.env (its home
   folder `OLD_BUILD_VM_HOME`, else `C:\Users\test`). The nightly and tag
   pushes have no inputs, so they always use the laptop. The VM's `gate.ps1`
-  and `focus.ps1` are its own installed copies, with `infra.ps1` beside them: `.\ci\focus.ps1 -Install` puts all
-  three there again after a change to `ci\vm-bootstrap.ps1`, `ci\vm-focus.ps1` or `ci\infra.ps1` (on the laptop, `BUILD_VM_HOST`; the old
-  VM's, and `probe.ps1`, are copied by hand, `infra.ps1` with them).
+  and `focus.ps1` are its own installed copies, with `infra.ps1` beside them: `.\ci\focus.ps1 -Install` puts these
+  three and `probe.ps1` there again after a change to `ci\vm-bootstrap.ps1`, `ci\vm-focus.ps1`, `ci\vm-probe.ps1` or `ci\infra.ps1` (on the laptop,
+  `BUILD_VM_HOST`; the old VM's are copied by hand).
 - **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise,
   local user `test`, logged on automatically to an unlocked console) ran CI's
   gates until the laptop took over, and runs one now only when a run's
@@ -1613,9 +1615,10 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 - **When several of them change, in this order:** the VM (`.\ci\focus.ps1 -Install`), the CI box, then the signing Pi.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
-- **A forgotten install shows in the nightly:** a warning names each installed script,
-  on the CI box or the build machine, that is not `master`'s. Not looked at: `probe.ps1`
-  and the old VM's copies, which are copied by hand.
+- **A forgotten install:** a release stops in its first seconds when an installed script, on the CI box or the
+  laptop, is not the tag's own, before anything is built. Install what it names and run the job again; the tag stays. The
+  nightly compares them with `master`'s and only warns, and so does a release that is built on the old VM about that machine's copies. A release that is
+  out already is not looked at. By hand, on the CI box as `runner`: `/usr/local/lib/shh-ci/gate.sh installed master`.
 - The workflow file a run uses is `master`'s for the nightly, the tag's own for a
   pushed tag, and for a run by hand that of the branch chosen in Run workflow
   (`master` unless changed), whatever its `ref` input says. Its steps must exist in the installed `gate.sh`, so keep old
@@ -1649,7 +1652,7 @@ the solution and the exe for each ref, and copies the fixture's `out/` from
 the container, which must be up, and holds the container's run lock around
 each run's tests (where that ref has `ci\fixture-lock.ps1`). A CI run that
 arrives meanwhile waits for it.
-After changing the script, copy it to the VM again.
+After changing the script: `.\ci\focus.ps1 -Install`.
 
 **Reading a failed run.**
 - The red step names the phase.
@@ -1678,7 +1681,7 @@ branch's changed UI tests run when this machine cannot run the fixture. It
 is never the full gate; that is CI's, at milestones on `master`.
 
 ```powershell
-.\ci\focus.ps1 -Install          # once, and after changing ci\vm-focus.ps1, ci\vm-bootstrap.ps1 or ci\infra.ps1
+.\ci\focus.ps1 -Install          # once, and after changing ci\vm-focus.ps1, ci\vm-bootstrap.ps1, ci\vm-probe.ps1 or ci\infra.ps1
 .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
 ```
 
@@ -1737,7 +1740,7 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
   `.fixture-host`'s key, then the runner user's key to `BUILD_VM_HOST`. It has
   no `machine` choice: always the laptop.
 - **Refuses while busy.** It refuses to start while `shh-gate` or
-  `shh-focus` runs.
+  `shh-focus` runs, and ends at once while a round is on.
 - **Starting the run.** It writes `<home>\focus-request.json` and
   starts the Interactive scheduled task `shh-focus`. That task is set up like
   `shh-gate` (90 minutes at most) and runs `<home>\focus.ps1`,

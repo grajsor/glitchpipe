@@ -9,6 +9,7 @@
 #   gate.sh collect   copy the zip back and print the summary; fail unless green
 #   gate.sh publish   copy the exe back and make the release (RELEASE_TOKEN)
 #   gate.sh nightly-done   remember the commit a green nightly ran
+#   gate.sh installed REF [FOLDER]   by hand: which installed scripts are not that branch's or tag's (or which in FOLDER)
 #
 # The VM side is ci/vm-bootstrap.ps1 (<home>\gate.ps1) and ci/vm-gate.ps1.
 set -eu
@@ -123,17 +124,75 @@ check_whole() {
         || die "release $1 is out without its exe or its .sha256: delete the release (not the tag) in Forgejo, then run this again"
 }
 
+# The scripts that are installed by hand, against the repository's at $1
+# (branch/NAME or tag/NAME, as its raw address wants it). They print a line for
+# each that differs or could not be looked at, and fail when there was one.
+raw_file() { curl -fsS -m 30 -o "$3" "$SERVER/$REPO/raw/$1/$2" 2>/dev/null; }
+
+box_scripts() {
+    lib=${2:-$(dirname "$0")}; fresh=$(mktemp); same=0
+    for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
+        if ! raw_file "$1" "ci/runner/$script" "$fresh"; then
+            echo "${1#*/}'s ci/runner/$script could not be fetched"; same=1
+        elif ! cmp -s "$fresh" "$lib/$script"; then
+            echo "the CI box's $script is not ${1#*/}'s"; same=1
+        fi
+    done
+    rm -f "$fresh"
+    return $same
+}
+
+machine_scripts() {
+    have=$(vm 'foreach ($name in "gate.ps1", "focus.ps1", "probe.ps1", "infra.ps1") { "$name $((Get-FileHash -Algorithm SHA256 (Join-Path $env:USERPROFILE $name) -ErrorAction SilentlyContinue).Hash)" }') \
+        || { echo "the build machine did not say which scripts it has"; return 1; }
+    fresh=$(mktemp); same=0
+    for script in vm-bootstrap.ps1 vm-focus.ps1 vm-probe.ps1 infra.ps1; do
+        case $script in
+            vm-bootstrap.ps1) name=gate.ps1 ;;
+            *) name=${script#vm-} ;;
+        esac
+        if ! raw_file "$1" "ci/$script" "$fresh"; then
+            echo "${1#*/}'s ci/$script could not be fetched"; same=1
+        elif [ "$(printf '%s\n' "$have" | tr -d '\r' | awk -v n="$name" '$1 == n { print tolower($2) }')" != "$(sha256sum "$fresh" | cut -d' ' -f1)" ]; then
+            echo "the build machine's $name is not ${1#*/}'s ci/$script"; same=1
+        fi
+    done
+    rm -f "$fresh"
+    return $same
+}
+
+# What one of the two finds, as warnings of the run.
+warn_of() { "$@" | sed 's/^/::warning::/; s/$/ (TOOLING.md "Changing it")/'; }
+
+# A release is not built with other scripts than its own: such a mix passes its
+# tests and then publishes nothing, or no signature. The old VM's copies are
+# installed by hand alone, so they only get a warning.
+refuse_old_scripts() {
+    old=$(mktemp); bad=
+    box_scripts "tag/$1" >> "$old" || bad=yes
+    if [ "$MACHINE" = laptop ]; then
+        machine_scripts "tag/$1" >> "$old" || bad=yes
+    else
+        warn_of machine_scripts "tag/$1"
+    fi
+    cat "$old"; rm -f "$old"
+    [ -z "$bad" ] || die "release $1 does not start with these scripts (above): install them (TOOLING.md \"Changing it\"), then run this job again; the tag stays"
+}
+
+# By hand: installed REF [FOLDER].
+installed() {
+    [ -n "${1:-}" ] || die "installed needs a branch or tag"
+    at=branch/$1; differs=
+    if is_release_tag "$1"; then at=tag/$1; fi
+    box_scripts "$at" "${2:-}" || differs=yes
+    [ -n "${2:-}" ] || machine_scripts "$at" || differs=yes
+    [ -z "$differs" ] || return 1
+    echo "all as in $1"
+}
+
 resolve() {
     event=${GITHUB_EVENT_NAME:-workflow_dispatch}
     mode=full; release=false; skip=false
-    # Once a night: the installed scripts against master's (vm-gate.ps1 does the
-    # same for the build machine's).
-    if [ "$event" = schedule ]; then
-        for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
-            curl -fsS -m 30 "$SERVER/$REPO/raw/branch/master/ci/runner/$script" 2>/dev/null | cmp -s - "$(dirname "$0")/$script" \
-                || echo "::warning::the CI box's $script is not master's: install it again (TOOLING.md \"Changing it\")"
-        done
-    fi
     case $event in
         # The nightly is the full gate plus the dormant real-Windows RDP
         # tests (build.ps1 -WindowsRdp), which run nowhere else. It runs every
@@ -149,6 +208,10 @@ resolve() {
         *) die "unexpected trigger '$event'" ;;
     esac
     case $mode in full|build-only|nightly) ;; *) die "mode must be full, build-only or nightly, not '$mode'" ;; esac
+    if [ "$mode" = nightly ]; then
+        warn_of box_scripts branch/master
+        warn_of machine_scripts branch/master
+    fi
     # The whole value, line breaks included: grep would pass it for one good line.
     case $ref in ''|*[!A-Za-z0-9._/-]*) die "bad ref '$ref'" ;; esac
 
@@ -165,7 +228,9 @@ resolve() {
         code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER/api/v1/repos/$REPO/releases/tags/$version")
         case $code in
             200) check_whole "$version"; echo "release $version is already out: its text is not checked" ;;
-            404) release_text "$version" || die "release $version has no complete text (above; TOOLING.md \"To publish a release\")" ;;
+            404)
+                refuse_old_scripts "$version"
+                release_text "$version" || die "release $version has no complete text (above; TOOLING.md \"To publish a release\")" ;;
             *) die "cannot tell whether release $version exists (HTTP $code)" ;;
         esac
     fi
@@ -314,5 +379,6 @@ case ${1:-} in
     collect) collect ;;
     publish) publish ;;
     nightly-done) nightly_done ;;
-    *) die "usage: gate.sh resolve|start|stage <phase>|wait|collect|publish|nightly-done" ;;
+    installed) shift; installed "$@" ;;
+    *) die "usage: gate.sh resolve|start|stage <phase>|wait|collect|publish|nightly-done|installed <ref> [folder]" ;;
 esac
