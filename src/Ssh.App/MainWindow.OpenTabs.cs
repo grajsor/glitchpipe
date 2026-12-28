@@ -183,7 +183,10 @@ public partial class MainWindow
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, KeyboardBackToTab);
     }
 
-    private async void OnPendingConnect(SessionView view)
+    private void OnPendingConnect(SessionView view) =>
+        Faults.Watch(OnPendingConnectAsync(view), "connecting", this);
+
+    private async Task OnPendingConnectAsync(SessionView view)
     {
         if (!ReferenceEquals(_pendingView, view))
         {
@@ -527,7 +530,10 @@ public partial class MainWindow
         await added.OpenSavedSessionAsync(session);
     }
 
-    private async void OpenInNewTab(SavedSession session)
+    private void OpenInNewTab(SavedSession session) =>
+        Faults.Watch(OpenInNewTabAsync(session), $"opening {session.Name}", this);
+
+    private async Task OpenInNewTabAsync(SavedSession session)
     {
         if (AddTab() is { } view)
         {
@@ -544,7 +550,8 @@ public partial class MainWindow
     }
 
     /// <summary>Opens Files for the menu item and its key (PLAN.md 5).</summary>
-    private static async void OpenFiles(SessionView terminal) => await OpenFilesAsync(terminal);
+    private static void OpenFiles(SessionView terminal) =>
+        Faults.Watch(OpenFilesAsync(terminal), "opening the files", terminal);
 
     /// <summary>
     /// Opens Files on the terminal's own connection, with no second login (PLAN.md 7.1). A refusal opens no tab and
@@ -620,7 +627,10 @@ public partial class MainWindow
         }
     }
 
-    private async void DuplicateTab(SessionView view)
+    private void DuplicateTab(SessionView view) =>
+        Faults.Watch(DuplicateTabAsync(view), "duplicating the tab", view);
+
+    private async Task DuplicateTabAsync(SessionView view)
     {
         if (view.IsLocal)
         {

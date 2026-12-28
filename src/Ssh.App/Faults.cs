@@ -62,7 +62,8 @@ internal static class Faults
         }
     }
 
-    private static async void Watch(Task work, Action<string?> say)
+    /// <summary><paramref name="say"/> gets the report's path, null without one.</summary>
+    public static async void Watch(Task work, Action<string?> say)
     {
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         try

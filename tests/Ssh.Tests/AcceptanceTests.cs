@@ -4670,6 +4670,19 @@ public sealed partial class AcceptanceTests
     public async Task A_crash_writes_a_report_and_the_next_start_says_so()
     {
         string crashDirectory = Path.Combine(_directory, "crash");
+
+        // A fault in an action ends the action only. Its report stays there for the starts below, which must not tell of it.
+        await using (AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_TEST_CRASH"] = "action", ["SSH_CRASH_DIR"] = crashDirectory }))
+        {
+            await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the fault's card");
+            Assert.AreEqual("the test did not work, because of a fault in the app · a report was written", app.Text("ConfirmText"));
+            Assert.AreEqual(1, Directory.GetFiles(crashDirectory, "fault-*.txt").Length, "one fault report");
+            Assert.AreEqual(0, Directory.GetFiles(crashDirectory, "crash-*.txt").Length, "and no crash report");
+            await app.EscapeAsync();
+            await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the card");
+            Assert.IsFalse(app.HasExited, "the app goes on");
+        }
+
         var crashEnv = new Dictionary<string, string>
         {
             ["SSH_TEST_CRASH"] = "ui",

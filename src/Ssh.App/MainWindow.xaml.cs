@@ -242,6 +242,7 @@ public partial class MainWindow : Window, ITabDragSink
     /// The start's work waits for the first drawing (<c>window-shown</c>), so the window shows before any tab is built
     /// (PLAN.md 7). <c>first-idle</c> is the earliest moment with no queued work left.
     /// </summary>
+    // A fault here ends the app: the recorded tabs may not be there yet (PLAN.md, When the app fails).
     private async void OnFirstContentRendered(object? sender, EventArgs e)
     {
         ContentRendered -= OnFirstContentRendered;

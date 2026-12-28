@@ -414,7 +414,10 @@ public partial class SessionView
     }
 
     /// <summary>Forgets the certificate, or every entry for the host and port, at once.</summary>
-    private async void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e)
+    private void ForgetHostKeysButton_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(ForgetHostKeysButton_ClickAsync(sender, e), "forgetting the host key");
+
+    private async Task ForgetHostKeysButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         string path = KnownHostsPath;
         Action forget;
@@ -660,7 +663,10 @@ public partial class SessionView
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) ? seconds : -1;
 
     /// <summary>Fills the wake MAC from Windows' ARP table. The host must be awake (PLAN.md 3.14).</summary>
-    private async void WakeLookupButton_Click(object sender, RoutedEventArgs e)
+    private void WakeLookupButton_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(WakeLookupButton_ClickAsync(sender, e), "the look-up");
+
+    private async Task WakeLookupButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         SplitTargetField();
         string host = TargetField.Text.Trim();

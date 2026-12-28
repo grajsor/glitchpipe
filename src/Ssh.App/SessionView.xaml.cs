@@ -833,6 +833,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab is active and no other window of the app is in front.</summary>
     internal bool MayAsk => IsActive && !(Window.GetWindow(this) is { } window && AppWindows.AnotherInFront(window));
 
+    /// <summary>The form is a dialog, and a card would wait behind it: while it is open, its message line says it.</summary>
+    private void WatchAction(Task work, string what) => Faults.Watch(work, report =>
+    {
+        if (IsFormShown)
+        {
+            ShowMessage($"{what} did not work, because of {Faults.Words(report)}", "Bad");
+        }
+        else
+        {
+            AppWindows.Holding(this)?.ShowFault($"{TabTitle}: {what}", report, this);
+        }
+    });
+
     private (int, int, uint, uint) _cellPixelsKey;
 
     /// <summary>Whether the tab connects as RDP next.</summary>

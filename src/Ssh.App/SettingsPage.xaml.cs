@@ -348,7 +348,8 @@ public partial class SettingsPage : UserControl
         var remove = new Button { Content = "Remove", VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(remove, $"Remove {label} from the agent");
         AutomationProperties.SetAutomationId(remove, "AgentKeyRemove");
-        remove.Click += async (_, _) => await RemoveAgentKeyAsync(key.Blob, label).ConfigureAwait(true);
+        remove.Click += (_, _) => Faults.WatchHere(
+            RemoveAgentKeyAsync(key.Blob, label), why => SayAgent($"{label} was not removed, {why}", "Bad"));
         Grid.SetColumn(remove, 3);
         _ = row.Children.Add(remove);
         return row;
@@ -393,7 +394,10 @@ public partial class SettingsPage : UserControl
         AgentKeyField.Focus();
     }
 
-    private async void AgentKeyAdd_Click(object sender, RoutedEventArgs e)
+    private void AgentKeyAdd_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(AgentKeyAdd_ClickAsync(sender, e), why => SayAgent($"the key was not added, {why}", "Bad"));
+
+    private async Task AgentKeyAdd_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (_agentBusy)
         {
@@ -952,7 +956,10 @@ public partial class SettingsPage : UserControl
 
     private void LinksCheck_Click(object sender, RoutedEventArgs e) => ShowLinks();
 
-    private async void ChooseLinks_Click(object sender, RoutedEventArgs e)
+    private void ChooseLinks_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(ChooseLinks_ClickAsync(sender, e), why => ShowMessage($"the page did not open, {why}", "Bad"));
+
+    private async Task ChooseLinks_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (!await LinkRegistration.OpenWindowsPageAsync().ConfigureAwait(true))
         {

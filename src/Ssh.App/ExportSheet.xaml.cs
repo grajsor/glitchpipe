@@ -545,7 +545,14 @@ public partial class ExportSheet : UserControl
     private static int CommandsIn(string text) =>
         SavedCommands.TryParse(text, out IReadOnlyList<SavedCommand> commands, out _) ? commands.Count : 0;
 
-    private async void ExportSessions_Click(object sender, RoutedEventArgs e)
+    private void ExportSessions_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(ExportSessions_ClickAsync(sender, e), why =>
+        {
+            Show($"the export did not work, {why}", "Bad");
+            Live.Announce(ExportMessage);
+        });
+
+    private async Task ExportSessions_ClickAsync(object sender, RoutedEventArgs e)
     {
         IReadOnlySet<ProfilePart> parts = TickedParts();
         bool sessionsTicked = parts.Contains(ProfilePart.Sessions);

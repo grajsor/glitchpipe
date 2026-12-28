@@ -218,7 +218,10 @@ public partial class SessionView
     /// <summary>A log is being opened for this tab, and no stop came since.</summary>
     private bool LogOpening => _logOpening != 0 && _logOpening == _logGeneration;
 
-    private async void StartLog()
+    private void StartLog() =>
+        WatchAction(StartLogAsync(), "the log");
+
+    private async Task StartLogAsync()
     {
         if (_log is not null || LogOpening || IsRdp)
         {

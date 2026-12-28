@@ -300,7 +300,10 @@ public partial class MainWindow
         }
     }
 
-    private async void ChooseLinksInWindows()
+    private void ChooseLinksInWindows() =>
+        Faults.Watch(ChooseLinksInWindowsAsync(), "opening Windows' page", this);
+
+    private async Task ChooseLinksInWindowsAsync()
     {
         if (!await LinkRegistration.OpenWindowsPageAsync().ConfigureAwait(true))
         {

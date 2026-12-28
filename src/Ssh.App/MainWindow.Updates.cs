@@ -39,18 +39,20 @@ public partial class MainWindow
         }
 
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(delayMs) };
-        _updateTimer.Tick += async (_, _) =>
-        {
-            bool check = _updateCountedFrom != 0 || AppSettings.Current.CheckForUpdates;
-            _updateCountedFrom = Environment.TickCount64;
-            ScheduleUpdateCheck();
-            if (check)
-            {
-                await RunUpdateCheckAsync();
-                ScheduleUpdateCheck();
-            }
-        };
+        _updateTimer.Tick += (_, _) => Faults.Quiet(CheckOnTimeAsync(), "the update check");
         _updateTimer.Start();
+    }
+
+    private static async Task CheckOnTimeAsync()
+    {
+        bool check = _updateCountedFrom != 0 || AppSettings.Current.CheckForUpdates;
+        _updateCountedFrom = Environment.TickCount64;
+        ScheduleUpdateCheck();
+        if (check)
+        {
+            await RunUpdateCheckAsync();
+            ScheduleUpdateCheck();
+        }
     }
 
     /// <summary>Call after each check, and when the interval changes.</summary>
@@ -342,6 +344,7 @@ public partial class MainWindow
         }
     }
 
+    // A fault here ends the app: the exe may be half exchanged (PLAN.md, When the app fails).
     private async void UpdateRestart_Click(object sender, RoutedEventArgs e)
     {
         if (_updateReady is not { } ready)
@@ -411,7 +414,10 @@ public partial class MainWindow
         }
     }
 
-    private async void UpdateNews_Click(object sender, RoutedEventArgs e)
+    private void UpdateNews_Click(object sender, RoutedEventArgs e) =>
+        Faults.Watch(UpdateNews_ClickAsync(sender, e), "opening the page", this);
+
+    private async Task UpdateNews_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (_updateReady?.PageUrl is { Length: > 0 } page && !await LinkOpener.OpenAsync(page))
         {

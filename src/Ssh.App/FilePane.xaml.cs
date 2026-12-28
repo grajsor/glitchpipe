@@ -105,7 +105,7 @@ public partial class FilePane : UserControl
 
         // When rows are rebuilt during a drag, a drop goes nowhere until the drag has looked again.
         RowsBuilt += _ => ForgetDrop();
-        _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
+        _changed.Tick += (_, _) => Faults.Quiet(OnChangedAsync(), "a folder's re-read");
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
 
@@ -1116,7 +1116,22 @@ public partial class FilePane : UserControl
         }
     }
 
-    private async void List_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void WatchAction(Task work, string what)
+    {
+        if (Owner is { } tab)
+        {
+            Faults.Watch(work, what, tab);
+        }
+        else
+        {
+            Faults.Quiet(work, what);
+        }
+    }
+
+    private void List_PreviewKeyDown(object sender, KeyEventArgs e) =>
+        WatchAction(List_PreviewKeyDownAsync(sender, e), "the key");
+
+    private async Task List_PreviewKeyDownAsync(object sender, KeyEventArgs e)
     {
         Activated?.Invoke(this);
         if (List.IsKeyboardFocused &&
@@ -1972,7 +1987,10 @@ public partial class FilePane : UserControl
         }
     }
 
-    private async void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    private void List_MouseDoubleClick(object sender, MouseButtonEventArgs e) =>
+        WatchAction(List_MouseDoubleClickAsync(sender, e), "opening it");
+
+    private async Task List_MouseDoubleClickAsync(object sender, MouseButtonEventArgs e)
     {
         // WPF raises this for two quick right clicks too, and when the rows moved between the two presses.
         if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row && _pressed == (Folder, row.Entry.Name))
@@ -1986,7 +2004,10 @@ public partial class FilePane : UserControl
 
     private void List_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateNameWidth();
 
-    private async void Heading_Click(object sender, RoutedEventArgs e)
+    private void Heading_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(Heading_ClickAsync(sender, e), "sorting");
+
+    private async Task Heading_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not GridViewColumnHeader { Column: { } column } header || header.Role == GridViewColumnHeaderRole.Padding)
         {
@@ -2020,7 +2041,10 @@ public partial class FilePane : UserControl
         }
     }
 
-    private async void PathField_KeyDown(object sender, KeyEventArgs e)
+    private void PathField_KeyDown(object sender, KeyEventArgs e) =>
+        WatchAction(PathField_KeyDownAsync(sender, e), "going there");
+
+    private async Task PathField_KeyDownAsync(object sender, KeyEventArgs e)
     {
         Activated?.Invoke(this);
         if (e.Key == Key.Escape)

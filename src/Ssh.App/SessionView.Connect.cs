@@ -129,7 +129,10 @@ public partial class SessionView
         }
     }
 
-    private async void ConnectButton_Click(object sender, RoutedEventArgs e)
+    private void ConnectButton_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(ConnectButton_ClickAsync(sender, e), "connecting");
+
+    private async Task ConnectButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (IsPending)
         {

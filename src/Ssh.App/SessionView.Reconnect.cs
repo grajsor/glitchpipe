@@ -138,7 +138,10 @@ public partial class SessionView
         }
     }
 
-    private async void StatusReconnect_Click(object sender, RoutedEventArgs e)
+    private void StatusReconnect_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(StatusReconnect_ClickAsync(sender, e), "reconnecting");
+
+    private async Task StatusReconnect_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (IsConnecting || IsConnected)
         {
@@ -484,28 +487,30 @@ public partial class SessionView
         _retryTimer?.Stop();
         TimeSpan delay = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
         _retryTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = delay };
-        _retryTimer.Tick += async (_, _) =>
-        {
-            _retryTimer?.Stop();
-            if (_life.Phase != TabPhase.Waiting)
-            {
-                return; // another connect has taken the tab
-            }
-
-            if (IsFormShown)
-            {
-                // A half-edited form is never tried. The next tick looks again, and this wait is not counted.
-                ScheduleRetry();
-                return;
-            }
-
-            _retrySpent += delay; // the delay, not elapsed time, as the PC may have slept
-
-            await RetryAsync();
-        };
+        _retryTimer.Tick += (_, _) => WatchAction(RetryOnTimeAsync(delay), "reconnecting");
         _retryTimer.Start();
         _life.WaitsForNextTry();
         ShowPhase();
+    }
+
+    private async Task RetryOnTimeAsync(TimeSpan delay)
+    {
+        _retryTimer?.Stop();
+        if (_life.Phase != TabPhase.Waiting)
+        {
+            return; // another connect has taken the tab
+        }
+
+        if (IsFormShown)
+        {
+            // A half-edited form is never tried. The next tick looks again, and this wait is not counted.
+            ScheduleRetry();
+            return;
+        }
+
+        _retrySpent += delay; // the delay, not elapsed time, as the PC may have slept
+
+        await RetryAsync();
     }
 
     private async Task RetryAsync()
@@ -675,7 +680,10 @@ public partial class SessionView
     /// When the network is back or the PC woke, this acts like <c>r</c>, but only for a tab that waits for a retry or
     /// gave up after the give-up time, with no form open (PLAN.md 3.7).
     /// </summary>
-    internal async void ReconnectByItself(string why)
+    internal void ReconnectByItself(string why) =>
+        WatchAction(ReconnectByItselfAsync(why), "reconnecting");
+
+    private async Task ReconnectByItselfAsync(string why)
     {
         bool waits = _life.Phase == TabPhase.Waiting;
         if ((waits || _life.GaveUp) && !IsFormShown && !FormIsRdp &&

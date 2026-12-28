@@ -91,7 +91,10 @@ public partial class InstallKeyPage : UserControl
         CancelButton.IsDefault = false;
     }
 
-    private async void Install_Click(object sender, RoutedEventArgs e)
+    private void Install_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(Install_ClickAsync(sender, e), why => Say($"could not install, {why}", "Bad"));
+
+    private async Task Install_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (_busy)
         {
