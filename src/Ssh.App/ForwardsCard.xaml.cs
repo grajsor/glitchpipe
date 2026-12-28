@@ -388,10 +388,18 @@ public partial class ForwardsCard : UserControl
         }
 
         row.SetRemoving(true);
-        if (!await _target.RemoveAsync(row.Forward))
+        bool removed = false;
+        try
         {
-            row.SetRemoving(false);
-            ShowError("not removed");
+            removed = await _target.RemoveAsync(row.Forward);
+        }
+        finally
+        {
+            if (!removed)
+            {
+                row.SetRemoving(false);
+                ShowError("not removed");
+            }
         }
     }
 

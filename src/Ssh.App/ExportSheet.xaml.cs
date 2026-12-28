@@ -647,6 +647,12 @@ public partial class ExportSheet : UserControl
 
             return;
         }
+        catch (Exception) when (generation == _exportGeneration)
+        {
+            _busy = false;
+            UpdateExportState();
+            throw;
+        }
         finally
         {
             if (generation == _exportGeneration)

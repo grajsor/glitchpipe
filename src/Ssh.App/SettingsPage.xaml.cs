@@ -362,19 +362,27 @@ public partial class SettingsPage : UserControl
         }
 
         _agentBusy = true;
-        string? failure = await Task.Run(() =>
+        string? failure;
+        try
         {
-            try
+            failure = await Task.Run(() =>
             {
-                AgentKeyring.Remove(blob);
-                return null;
-            }
-            catch (Exception ex) when (ex is SshConnectException or IOException)
-            {
-                return ex.Message;
-            }
-        }).ConfigureAwait(true);
-        _agentBusy = false;
+                try
+                {
+                    AgentKeyring.Remove(blob);
+                    return null;
+                }
+                catch (Exception ex) when (ex is SshConnectException or IOException)
+                {
+                    return ex.Message;
+                }
+            }).ConfigureAwait(true);
+        }
+        finally
+        {
+            _agentBusy = false;
+        }
+
         if (failure is not null)
         {
             SayAgent(failure, "Bad");
@@ -423,28 +431,37 @@ public partial class SettingsPage : UserControl
         _agentBusy = true;
         AgentKeyAddButton.IsEnabled = false;
         SayAgent("adding…", "Dim");
-        (bool locked, string? failure) = await Task.Run<(bool, string?)>(() =>
+        bool locked;
+        string? failure;
+        try
         {
-            try
+            (locked, failure) = await Task.Run<(bool, string?)>(() =>
             {
-                AgentKeyring.Add(path, passphrase);
-                return (false, null);
-            }
-            catch (Renci.SshNet.Common.SshPassPhraseNullOrEmptyException)
-            {
-                return (true, null);
-            }
-            catch (Exception ex) when (Session.IsWrongPassphrase(ex))
-            {
-                return (true, "wrong passphrase");
-            }
-            catch (Exception ex) when (ex is SshConnectException or Renci.SshNet.Common.SshException or IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                return (false, ex.Message);
-            }
-        }).ConfigureAwait(true);
-        _agentBusy = false;
-        AgentKeyAddButton.IsEnabled = true;
+                try
+                {
+                    AgentKeyring.Add(path, passphrase);
+                    return (false, null);
+                }
+                catch (Renci.SshNet.Common.SshPassPhraseNullOrEmptyException)
+                {
+                    return (true, null);
+                }
+                catch (Exception ex) when (Session.IsWrongPassphrase(ex))
+                {
+                    return (true, "wrong passphrase");
+                }
+                catch (Exception ex) when (ex is SshConnectException or Renci.SshNet.Common.SshException or IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    return (false, ex.Message);
+                }
+            }).ConfigureAwait(true);
+        }
+        finally
+        {
+            _agentBusy = false;
+            AgentKeyAddButton.IsEnabled = true;
+        }
+
         if (locked)
         {
             bool asked = AgentPassphraseRow.Visibility == Visibility.Visible;

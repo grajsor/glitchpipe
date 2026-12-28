@@ -121,9 +121,18 @@ public partial class InstallKeyPage : UserControl
         _busy = true;
         InstallButton.IsEnabled = false;
         Say("installing…", "Dim");
-        (bool? added, string? refusal) = await Task.Run(() => _install(line)).ConfigureAwait(true);
-        _busy = false;
-        InstallButton.IsEnabled = true;
+        bool? added;
+        string? refusal;
+        try
+        {
+            (added, refusal) = await Task.Run(() => _install(line)).ConfigureAwait(true);
+        }
+        finally
+        {
+            _busy = false;
+            InstallButton.IsEnabled = true;
+        }
+
         if (added is null)
         {
             Say($"could not install: {refusal}", "Bad");
