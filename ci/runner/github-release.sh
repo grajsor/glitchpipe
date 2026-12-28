@@ -17,7 +17,7 @@ REPO=bmr/glitchpipe
 PUBLIC_API=${PUBLIC_API:-https://api.github.com}
 PUBLIC_SITE=${PUBLIC_SITE:-https://github.com}
 PUBLIC_REPO=grajsor/glitchpipe
-TAG_WAIT=${TAG_WAIT:-10}   # seconds between two looks for the tag, of which there are 13
+PAUSE=${PAUSE:-10}   # seconds between two looks for something GitHub does not have yet
 TOKEN=$(printf '%s' "${PUBLIC_RELEASE_TOKEN:-}" | tr -d ' \r\n')
 
 die() { echo "$*" >&2; exit 1; }
@@ -28,6 +28,7 @@ printf '%s' "$tag" | grep -Eqx '[0-9]{6}\.[0-9]{1,5}' || die "usage: github-rele
 
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+trap 'exit 1' HUP INT TERM   # dash runs no EXIT trap for these by itself
 mkdir "$dir/files"
 
 # github WANTED WHAT CURL-ARGUMENTS: the answer is in $dir/answer, its HTTP code
@@ -43,7 +44,7 @@ github() {
 }
 
 # The id of the ref $2 in the repository $1, or nothing.
-id_of() { git ls-remote "$1" "$2" 2>/dev/null | awk -v ref="$2" '$2 == ref { print $1; exit }'; }
+id_of() { timeout 30 git ls-remote "$1" "$2" 2>/dev/null | awk -v ref="$2" '$2 == ref { print $1; exit }'; }
 
 api=$PUBLIC_API/repos/$PUBLIC_REPO
 github - "release $tag" "$api/releases/tags/$tag"
@@ -66,7 +67,7 @@ mine=$(id_of "$SERVER/$REPO.git" "refs/tags/$tag")
 looks=1
 until [ "$(id_of "$PUBLIC_SITE/$PUBLIC_REPO.git" "refs/tags/$tag")" = "$mine" ]; do
     [ "$looks" -lt 13 ] || die "GitHub does not have this tag $tag: is the mirror stuck?"
-    looks=$((looks + 1)); sleep "$TAG_WAIT"
+    looks=$((looks + 1)); sleep "$PAUSE"
 done
 
 jq -r '.assets[].name' "$dir/release" > "$dir/names"
@@ -88,15 +89,12 @@ done
 
 # A draft has no address by its tag: it is only in the list.
 github 200 "the list of releases" "$api/releases?per_page=100"
-for draft in $(jq -r --arg t "$tag" '.[] | select(.draft and .tag_name == $t) | .id' "$dir/answer"); do
-    cp "$dir/answer" "$dir/list"
-    github 204 "deleting an unfinished draft" -X DELETE "$api/releases/$draft"
-    cp "$dir/list" "$dir/answer"
-done
+drafts=$(jq -r --arg t "$tag" '.[] | select(.draft and .tag_name == $t) | .id' "$dir/answer")
 newest=$({ echo "$tag"; jq -r '.[] | select(.draft | not) | .tag_name' "$dir/answer" | grep -Ex '[0-9]{6}\.[0-9]{1,5}' || true; } \
     | sort -t. -k1,1n -k2,2n | tail -n1)
 latest=false
 if [ "$newest" = "$tag" ]; then latest=true; fi
+for draft in $drafts; do github 204 "deleting an unfinished draft" -X DELETE "$api/releases/$draft"; done
 
 jq '{tag_name, name, body, prerelease, draft: true}' "$dir/release" > "$dir/new"
 github 201 "making the draft" --data-binary "@$dir/new" "$api/releases"
@@ -108,7 +106,10 @@ done
 
 # What GitHub says it has, file by file, against what was sent.
 sent=$(sha256sum -- * | awk '{ print $2 " sha256:" $1 }' | LC_ALL=C sort)
-github 200 "reading the draft" "$api/releases/$id"
+looks=1
+while github 200 "reading the draft" "$api/releases/$id"; jq -e 'any(.assets[]; .digest == null)' "$dir/answer" >/dev/null && [ "$looks" -lt 7 ]; do
+    looks=$((looks + 1)); sleep "$PAUSE"
+done
 have=$(jq -r '.assets[] | "\(.name) \(.digest)"' "$dir/answer" | LC_ALL=C sort)
 [ "$have" = "$sent" ] || { printf 'sent:\n%s\nGitHub has:\n%s\n' "$sent" "$have"; die "GitHub has other files than were sent, so $tag stays a draft"; }
 github 200 "publishing $tag" -X PATCH -d "{\"draft\": false, \"make_latest\": \"$latest\"}" "$api/releases/$id"

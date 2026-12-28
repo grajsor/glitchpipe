@@ -40,7 +40,7 @@ jobs:
   gate:
     runs-on: build-vm
     # Busy wait (20) + start (1) + gate (80, a 20-minute fixture-lock wait included) + collect, publish and the copy to GitHub: never hangs.
-    timeout-minutes: 125
+    timeout-minutes: 140
     # The nightly and tag pushes have no inputs: the laptop.
     env:
       MACHINE: ${{ inputs.machine || 'laptop' }}

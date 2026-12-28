@@ -1537,8 +1537,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    **No job hangs.** The longest a job can take is the 20-minute busy wait,
    1 minute to start, the 80-minute gate wait (up to 20 minutes of it waiting
    for the fixture lock), collecting, and the copy to GitHub. The workflow's
-   `timeout-minutes: 125` ends anything longer, and the runner's own limit
-   (130 minutes, `ci/runner/config.yml`) sits above it. A run still queued
+   `timeout-minutes: 140` ends anything longer, and the runner's own limit
+   (145 minutes, `ci/runner/config.yml`) sits above it. A run still queued
    because the runner is offline is Forgejo's to time out (its abandoned-job
    timeout, 24 hours by default).
 3. On the VM, `gate.ps1` (`ci\vm-bootstrap.ps1`):
@@ -1603,7 +1603,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 7. `github` copies the release to GitHub (next paragraph).
 
 **The copy on GitHub.** `master` and the tags get to `github.com/grajsor/glitchpipe` by Forgejo's push mirror; a release does not, so `ci/runner/github-release.sh <tag>` copies it:
-- It waits up to 5 minutes for the signature and 2 for the tag, which must be the same on both sides. Then it makes a draft with the release's text, sends every file, compares
+- After a release, `gate.sh github` tries for up to 5 minutes until the signature is there. The script itself waits up to 2 for the tag, which must be the same on both sides. Then it makes a draft with the release's text, sends every file, compares
   GitHub's SHA-256 of each with its own, and only then publishes. So a release there is never without its signature. The newest `YYMMDD.N` is GitHub's latest.
 - A build record that names another commit than the tag's stays out (261227.2 and before: the history was rewritten since).
 - **It never makes a run red:** what fails is a warning in the run's log, and the release on Forgejo stands. Each nightly, also a red or skipped one, tries again for the newest release and says when

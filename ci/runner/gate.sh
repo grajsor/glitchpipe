@@ -392,10 +392,11 @@ github() {
         waits=$((waits - 1)); sleep 20
     done
     if [ "$rc" = 0 ]; then printf '%s\n' "$said"; return 0; fi
+    [ "$rc" != 124 ] || said=$(printf '%s\n%s' "$said" "the copying was stopped after 14 minutes")
     printf '%s\n' "$said" | sed '$d'
     echo "::warning::$version is not on GitHub: $(printf '%s\n' "$said" | tail -n1) (TOOLING.md \"The copy on GitHub\")"
 }
-master_at() { git ls-remote "$1" refs/heads/master 2>/dev/null | awk '$2 == "refs/heads/master" { print $1 }'; }
+master_at() { timeout 30 git ls-remote "$1" refs/heads/master 2>/dev/null | awk '$2 == "refs/heads/master" { print $1 }'; }
 
 nightly_done() { : "${SHA:?}"; printf '%s' "$SHA" > "$NIGHTLY_FILE"; echo "remembered $SHA"; }
 
