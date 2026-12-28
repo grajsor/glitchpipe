@@ -506,12 +506,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The running AFTER LOGIN sequence; a new shell or a closed tab cancels it.</summary>
     private CancellationTokenSource? _loginCommandsRun;
     private RdpView? _rdpView;
-    private Session? _rdpTunnel;
-    private Action<string>? _rdpTunnelLost;
-    private string _rdpJumpName = string.Empty;
-    private RdpTunnelFor? _rdpTunnelFor;
-    private int _rdpConnectPort;
-    private string _rdpVia = string.Empty;
+
+    /// <summary>The way through the jump host; null for a computer that is reached without one.</summary>
+    private RdpTunnel? _rdpTunnel;
     private bool _rdpCertificatePinned;
     private bool _rdpClipboard;
     private SavedSession? _rdpSession;
@@ -7198,23 +7195,21 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string connectHost = session.Host;
         int connectPort = session.Port;
-        Session? tunnel = null;
-        string via = string.Empty;
+        RdpTunnel? tunnel = null;
         if (jump is not null)
         {
             RdpTunnelFor wanted = RdpTunnelFor.Of(session, jump);
-            if (_rdpTunnel is { TunnelConnected: true } kept && _rdpTunnelFor == wanted)
+            if (_rdpTunnel is { IsConnected: true } kept && kept.LeadsTo == wanted)
             {
                 // The target's login was answered after the tunnel opened: keep it.
                 tunnel = kept;
                 connectHost = "127.0.0.1";
-                connectPort = _rdpConnectPort;
-                via = _rdpVia;
+                connectPort = kept.Port;
             }
             else
             {
                 DisposeRdpTunnel();
-                tunnel = new Session { IsOnScreen = () => _isShown, LoginWaits = LoginTurnLine(cancel) };
+                var opening = new Session { IsOnScreen = () => _isShown, LoginWaits = LoginTurnLine(cancel) };
                 try
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
@@ -7222,7 +7217,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     _rdpQuestions.JumpMayAsk();
                     try
                     {
-                        connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
+                        connectPort = await Task.Run(() => opening.OpenTunnelAsync(
                             jump,
                             session.Host,
                             session.Port,
@@ -7237,12 +7232,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     }
 
                     connectHost = "127.0.0.1";
-                    via = $"{jump.Name} (:{connectPort})";
+                    tunnel = new RdpTunnel(opening, wanted, connectPort, $"{jump.Name} (:{connectPort})");
                     _ = JudgeSavedPasswords(logins, null);
                 }
                 catch (OperationCanceledException)
                 {
-                    await DisposeSessionAsync(tunnel);
+                    await DisposeSessionAsync(opening);
                     if (IsClosed)
                     {
                         return false; // the tab was closed meanwhile: nothing of it is shown or opened again
@@ -7257,7 +7252,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 }
                 catch (SshConnectException ex)
                 {
-                    await DisposeSessionAsync(tunnel);
+                    await DisposeSessionAsync(opening);
                     if (IsClosed)
                     {
                         return false;
@@ -7295,7 +7290,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     // ObjectDisposedException) still closes the half-built
                     // tunnel and its jump connections; ConnectRdpAsync then
                     // ends the attempt (F345-2).
-                    await DisposeSessionAsync(tunnel);
+                    await DisposeSessionAsync(opening);
                     throw;
                 }
             }
@@ -7311,22 +7306,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // stored nowhere, so it is disposed and the dead tab's UI is left alone.
             if (tunnel is not null)
             {
-                await DisposeSessionAsync(tunnel);
+                await DisposeSessionAsync(tunnel.Session);
             }
 
             return false;
         }
 
-        if (tunnel is not null && jump is not null && !ReferenceEquals(tunnel, _rdpTunnel))
+        if (tunnel is not null && !ReferenceEquals(tunnel, _rdpTunnel))
         {
             _rdpTunnel = tunnel;
-            _rdpJumpName = session.Jump;
-            _rdpTunnelFor = RdpTunnelFor.Of(session, jump);
-            _rdpConnectPort = connectPort;
-            _rdpVia = via;
-            Session watched = tunnel;
-            _rdpTunnelLost = reason => OnRdpTunnelLost(watched, reason);
-            tunnel.TunnelLost += _rdpTunnelLost;
+            tunnel.Watch(OnRdpTunnelLost);
         }
 
         if (cancel.IsCancellationRequested)
@@ -7508,7 +7497,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return false;
             }
 
-            if (tunnel is not { TunnelConnected: true })
+            if (tunnel is not { IsConnected: true })
             {
                 OnRdpEnded(new RdpEnd("the jump host's connection closed", Failed: true));
                 return false;
@@ -7675,17 +7664,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 status += " · drives shared";
             }
 
-            if (_rdpVia.Length > 0 && !_rdpCertificatePinned)
+            if (_rdpTunnel is not null && !_rdpCertificatePinned)
             {
                 status += " · certificate not verified";
             }
 
-            string older = _rdpTunnel?.OlderWarning ?? string.Empty; // the jump hosts', the desktop itself has none
+            string older = _rdpTunnel?.Session.OlderWarning ?? string.Empty; // the jump hosts', the desktop itself has none
             status += older;
             string gateway = _rdpSession?.Rdp.Gateway ?? string.Empty;
             string notSaved = resumed ? string.Empty : SaveRdpGatewayPassword();
-            _rdpConnectedStatus = (_rdpVia.Length > 0 ? $"{status} · via {_rdpVia}" : gateway.Length > 0 ? $"{status} · via gateway {gateway}" : status) + notSaved;
-            _rdpConnectedBrush = older.Length > 0 || (_rdpVia.Length > 0 && !_rdpCertificatePinned) || notSaved.Length > 0 ? WarnBrush : DimBrush;
+            _rdpConnectedStatus = (_rdpTunnel is { } way ? $"{status} · via {way.Via}" : gateway.Length > 0 ? $"{status} · via gateway {gateway}" : status) + notSaved;
+            _rdpConnectedBrush = older.Length > 0 || (_rdpTunnel is not null && !_rdpCertificatePinned) || notSaved.Length > 0 ? WarnBrush : DimBrush;
             ShowRdpConnected();
             if (_latencyTimer is not { IsEnabled: true })
             {
@@ -7814,7 +7803,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         bool waits = _rdpRecorded && _rdpPendingSave is not null;
         string line = waits ? $"{_rdpConnectedStatus} · password not saved yet: the server has not confirmed the logon" : _rdpConnectedStatus;
         Brush brush = waits ? WarnBrush : _rdpConnectedBrush;
-        string full = line + _rdpTunnel?.OlderDetails;
+        string full = line + _rdpTunnel?.Session.OlderDetails;
         if (_underPassingWord is not null)
         {
             _underPassingWord = (line, brush, full); // the word has its few seconds, also when full screen ended with it and the size changes
@@ -7888,19 +7877,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         // blames the remote computer; the jump host is what went away. Only a
         // failed end is the tunnel's: a normal end (log-off, stopped
         // reconnecting) keeps its own wording.
-        if (end.Failed && _rdpTunnel is { } tunnel && _rdpJumpName.Length > 0 && !tunnel.TunnelConnected)
+        if (end.Failed && _rdpTunnel is { IsConnected: false } dead)
         {
-            end = new RdpEnd($"jump host {_rdpJumpName}: {tunnel.TunnelLostReason}", Failed: true);
+            end = new RdpEnd($"jump host {dead.JumpName}: {dead.Session.TunnelLostReason}", Failed: true);
         }
-        else if (end.Failed && _rdpTunnel is { } refusing && _rdpJumpName.Length > 0 &&
-                 refusing.TunnelRefusal is { Length: > 0 } refusal && _rdpSession is { } through)
+        else if (end.Failed && _rdpTunnel is { } refusing &&
+                 refusing.Session.TunnelRefusal is { Length: > 0 } refusal && _rdpSession is { } through)
         {
             // The jump host is up but would not open the way on (forwarding
             // off, the target unreachable from it): say so, not the control's
             // "can't connect to the remote computer" (2026-12-03, a Synology
             // jump host with AllowTcpForwarding off).
             end = new RdpEnd(
-                $"jump host {_rdpJumpName} refused the tunnel to {Session.DisplayHost(through.Host, through.Port)}: {refusal}",
+                $"jump host {refusing.JumpName} refused the tunnel to {Session.DisplayHost(through.Host, through.Port)}: {refusal}",
                 Failed: true);
         }
 
@@ -7925,7 +7914,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         SetStatus($"disconnected · {end.Message}", end.Failed ? BadBrush : DimBrush);
         _endSaid = true;
         ShowPhase();
-        if (end.Failed && !wasConnected && _rdpJumpName.Length == 0 && _rdpSession is { } ended && ended.Proxy.Length == 0)
+        if (end.Failed && !wasConnected && _rdpTunnel is null && _rdpSession is { } ended && ended.Proxy.Length == 0)
         {
             // Behind a gateway that one is looked for: the computer need not be reached from here.
             (string host, int port) = RdpSettings.TryParseGateway(ended.Rdp.Gateway, out string gateway, out int gatewayPort)
@@ -7933,7 +7922,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             StartRdpCauseCheck(host, port);
         }
 
-        if (!askAgain || _rdpTunnel is not { TunnelConnected: true })
+        if (!askAgain || _rdpTunnel is not { IsConnected: true })
         {
             DisposeRdpTunnel();
         }
@@ -7959,7 +7948,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <see cref="OnRdpEnded"/>, which disposes the surface and the tunnel and
     /// closes the local port.
     /// </summary>
-    private void OnRdpTunnelLost(Session tunnel, string reason)
+    private void OnRdpTunnelLost(RdpTunnel tunnel, string reason)
     {
         if (IsClosed)
         {
@@ -7973,30 +7962,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 return;
             }
 
-            OnRdpEnded(new RdpEnd($"jump host {_rdpJumpName}: {reason}", Failed: true));
+            OnRdpEnded(new RdpEnd($"jump host {tunnel.JumpName}: {reason}", Failed: true));
         });
     }
 
     /// <summary>The tunnel lives exactly as long as the tab's rdp connection.</summary>
     private void DisposeRdpTunnel()
     {
-        Session? tunnel = _rdpTunnel;
-        Action<string>? lost = _rdpTunnelLost;
+        RdpTunnel? tunnel = _rdpTunnel;
         _rdpTunnel = null;
-        _rdpTunnelLost = null;
-        _rdpJumpName = string.Empty;
-        _rdpTunnelFor = null;
-        _rdpConnectPort = 0;
-        _rdpVia = string.Empty;
         _dropRdpCertificateQuestion?.Invoke(); // what it asks about can no longer be reached
         if (tunnel is not null)
         {
-            if (lost is not null)
-            {
-                tunnel.TunnelLost -= lost;
-            }
-
-            _ = DisposeSessionAsync(tunnel);
+            tunnel.StopWatching();
+            _ = DisposeSessionAsync(tunnel.Session);
         }
     }
 
@@ -11620,7 +11599,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         if (_latencyTicks++ % LatencyEverySeconds == 0)
         {
-            if ((_session ?? _rdpTunnel) is { } session)
+            if ((_session ?? _rdpTunnel?.Session) is { } session)
             {
                 session.MeasureRoundTrip();
             }
@@ -11688,7 +11667,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ShowLatency()
     {
         ServerSilent = _session is { } own && own.NoAnswerFor >= SilentFrom; // a remote desktop's tab has no mark
-        if ((_session ?? _rdpTunnel) is { RoundTrip: { } roundTrip, LowestRoundTrip: { } lowest } session)
+        if ((_session ?? _rdpTunnel?.Session) is { RoundTrip: { } roundTrip, LowestRoundTrip: { } lowest } session)
         {
             if (session.NoAnswerFor is var silent && silent >= SilentFrom)
             {
