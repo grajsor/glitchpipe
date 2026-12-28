@@ -18,8 +18,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 {
     // 32 KiB keeps each read's string under the large-object threshold
     // (documentation/BENCHMARKS.md). SSH_READ_KIB=64 is the measuring seam for
-    // comparing the two; anything else is the default.
-    private static readonly int ShellBufferSize =
+    // comparing the two; anything else is the default. A local tab reads as much.
+    internal static readonly int ShellBufferSize =
         (Environment.GetEnvironmentVariable("SSH_READ_KIB") == "64" ? 64 : 32) * 1024;
 
     /// <summary>The key trace, read once: null when SSH_KEY_TRACE is unset or empty, as StartupTrace.</summary>

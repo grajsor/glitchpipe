@@ -12451,7 +12451,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void StartBusy()
     {
         BusyLine.Visibility = Visibility.Visible;
-        SweepBusyLine();
+        SweepBusyLine(); // also when it was showing already
     }
 
     /// <summary>
@@ -12460,12 +12460,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// whenever the line is resized: a tab not yet laid out when its connect
     /// starts (a startup or background tab) has no width then, and the
     /// window may be resized while it connects. It keeps running while a
-    /// login question waits: the tab is waiting to continue.
+    /// login question waits: the tab is waiting to continue. A tab that is not
+    /// shown does not sweep; shown again, it starts anew.
     /// </summary>
     private void SweepBusyLine()
     {
-        if (BusyLine.Visibility != Visibility.Visible)
+        if (!BusyLine.IsVisible)
         {
+            BusyTransform.BeginAnimation(TranslateTransform.XProperty, null);
             return;
         }
 
@@ -12501,6 +12503,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             SweepBusyLine();
         }
     }
+
+    private void BusyLine_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => SweepBusyLine();
 
     private void StopBusy()
     {

@@ -155,7 +155,7 @@ public static class KeyCommands
         new(KeyCommand.FileCommandLine, KeyPlace.FileTab, "fileCommandLine", "to command line", new(ModifierKeys.Control, Key.Down)),
         new(KeyCommand.FileLeftSide, KeyPlace.FileTab, "fileLeftSide", "left pane's drives", new(ModifierKeys.Alt, Key.F1)),
         new(KeyCommand.FileRightSide, KeyPlace.FileTab, "fileRightSide", "right pane's drives", new(ModifierKeys.Alt, Key.F2)),
-        new(KeyCommand.FileSwapSides, KeyPlace.FileTab, "fileSwapSides", "swap the panes", new(ModifierKeys.Control, Key.U)),
+        new(KeyCommand.FileSwapSides, KeyPlace.FileTab, "fileSwapSides", "swap the sides", new(ModifierKeys.Control, Key.U)),
         new(KeyCommand.FileSameFolder, KeyPlace.FileTab, "fileSameFolder", "same folder in both", new(ModifierKeys.Alt, Key.I)),
         new(KeyCommand.FileBack, KeyPlace.FileTab, "fileBack", "folder back", new(ModifierKeys.Alt, Key.Left)),
         new(KeyCommand.FileForward, KeyPlace.FileTab, "fileForward", "folder forward", new(ModifierKeys.Alt, Key.Right)),
