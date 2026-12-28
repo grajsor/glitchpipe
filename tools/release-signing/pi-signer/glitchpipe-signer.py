@@ -39,7 +39,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-API = "https://scm.safehex.se/api/v1/repos/bmr/shh"
+API = "https://scm.safehex.se/api/v1/repos/bmr/glitchpipe"
 STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/glitchpipe-signer")
 KEY = os.path.join(STATE, "glitchpipe-update.key")
 TOKEN = os.path.join(STATE, "token")

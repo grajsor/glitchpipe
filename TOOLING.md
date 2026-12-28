@@ -1495,8 +1495,8 @@ elsewhere):
 1. Make the tag with its text (above) and push it. It starts the release gate (the 45 release tests, about 6
    minutes with the build), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
-   /api/v1/repos/bmr/shh/actions/runs/<run number>/cancel` with the release
-   token. Its VM task stops itself within about 30 seconds.
+   /api/v1/repos/bmr/glitchpipe/actions/runs/<id>/cancel` with the release
+   token (`<id>` is the run's `id` in `GET …/actions/runs`, not the number on the web page). Its VM task stops itself within about 30 seconds.
 3. Run workflow with the tag as `ref`, `mode` `build-only` and **publish**
    ticked. It builds the stamped exe and publishes it in a few minutes, and
    the release's text says `Untested: …`.
@@ -1647,7 +1647,7 @@ After changing the script, copy it to the VM again.
 - Its log has that phase's output, with each test's line.
 - The Results step has the failed tests and their messages.
 - For more, download the artifact: `gate.log` is the whole `build.ps1` output.
-- Without a browser: `GET /api/v1/repos/bmr/shh/actions/runs/<n>/artifacts`, then the artifact's `archive_download_url`, with the release token. Forgejo's own e-mail on a failed scheduled run is not
+- Without a browser: `GET /api/v1/repos/bmr/glitchpipe/actions/runs/<id>/artifacts`, then the artifact's `archive_download_url`, with the release token. Forgejo's own e-mail on a failed scheduled run is not
 verified yet: check the run list after a red nightly until it is.
 
 **What is in front.** The UI test phase starts with one line naming the

@@ -44,7 +44,7 @@ REQUEST="$VM_HOME\\focus-request.json"
 TASK=shh-focus
 KIND=focus
 SERVER=https://scm.safehex.se
-REPO=bmr/shh
+REPO=bmr/glitchpipe
 WAIT_MINUTES=70   # a filter that selects every acceptance test is the longest focused run; plus up to 20 minutes waiting for the fixture lock
 BUSY_MINUTES=20   # longest wait for a gate, probe or focus run already on the VM
 

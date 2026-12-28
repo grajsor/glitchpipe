@@ -23,7 +23,7 @@ if (-not $Folder) {
     $Folder = Split-Path -Parent (Get-InfraFile)
 }
 
-$ApiBase = 'https://scm.safehex.se/api/v1/repos/bmr/shh'
+$ApiBase = 'https://scm.safehex.se/api/v1/repos/bmr/glitchpipe'
 $TokenFile = ''
 
 if ($Tag -notmatch '^\d{6}\.\d+$') {

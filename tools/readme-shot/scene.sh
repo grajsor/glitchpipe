@@ -16,7 +16,7 @@ apt-get -o APT::Sandbox::User=root download btop
 dpkg -x btop_*.deb unpacked
 mv unpacked/usr/bin/btop unpacked/usr/share/btop/themes/tokyo-night.theme .
 rm -r unpacked btop_*.deb
-git clone -q --bare --single-branch --filter=tree:0 https://scm.safehex.se/bmr/shh.git repo.git
+git clone -q --bare --single-branch --filter=tree:0 https://scm.safehex.se/bmr/glitchpipe.git repo.git
 git -C repo.git show HEAD:src/Ssh.App/AllowList.cs > src/AllowList.cs
 
 cat > config/btop/btop.conf <<E
