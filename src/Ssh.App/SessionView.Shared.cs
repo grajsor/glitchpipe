@@ -126,6 +126,31 @@ public partial class SessionView
 
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
+    /// <summary>The copy could not take the shell, or failed while taking it.</summary>
+    internal async Task GiveBackSharedShellAsync(Session shared, string reason)
+    {
+        bool taken = ReferenceEquals(_session, shared);
+        if (taken)
+        {
+            await DropLiveConnectionAsync();
+        }
+        else
+        {
+            await shared.DisposeAsync();
+        }
+
+        if (IsClosed)
+        {
+            return;
+        }
+
+        ShowSharedFailure(reason);
+        if (taken)
+        {
+            EndWithoutDialog();
+        }
+    }
+
     /// <summary>Says in the terminal why an account has no shell (PLAN.md 3.16).</summary>
     private void NoteMissingShell(Session session)
     {

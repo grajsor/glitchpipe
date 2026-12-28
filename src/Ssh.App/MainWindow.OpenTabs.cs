@@ -19,27 +19,7 @@ public partial class MainWindow
             : (null, "not connected");
         if (shared is not null)
         {
-            try
-            {
-                await copy.PrepareTerminalAsync();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
-            {
-                await shared.DisposeAsync();
-                copy.ShowSharedFailure(ex.Message);
-                original.RefreshSharedStatus();
-                return;
-            }
-
-            if (copy.IsClosed)
-            {
-                await shared.DisposeAsync();
-                original.RefreshSharedStatus();
-                return;
-            }
-
-            copy.AdoptSharedShell(shared, original.TabTitle, reuse, settings, original.TypedSecret);
-            original.RefreshSharedStatus();
+            await GiveShellAsync(shared, copy, original, reuse, settings);
             return;
         }
 
@@ -47,6 +27,33 @@ public partial class MainWindow
         {
             await copy.OpenSavedSessionAsync(settings, reuse);
         }
+    }
+
+    /// <summary>
+    /// TryShareShellAsync counted this shell. Until the copy has it, nobody else releases it, and the connection would
+    /// outlive every tab: any error on the way lets it go.
+    /// </summary>
+    private static async Task GiveShellAsync(Session shared, SessionView copy, SessionView original, LoginReuse? reuse, SavedSession? settings)
+    {
+        try
+        {
+            await copy.PrepareTerminalAsync();
+            if (copy.IsClosed)
+            {
+                await shared.DisposeAsync();
+            }
+            else
+            {
+                copy.AdoptSharedShell(shared, original.TabTitle, reuse, settings, original.TypedSecret);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            bool expected = ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException;
+            await copy.GiveBackSharedShellAsync(shared, expected ? ex.Message : Faults.Words(Faults.Report(ex)));
+        }
+
+        original.RefreshSharedStatus();
     }
 
     /// <summary>Tabs appear on Connect.</summary>
@@ -560,10 +567,12 @@ public partial class MainWindow
             return;
         }
 
+        RemoteFiles? files = null;
+        FileView? view = null;
         try
         {
             string? refusal = null;
-            RemoteFiles? files = await Task.Run(() => terminal.OpenFiles(out refusal));
+            files = await Task.Run(() => terminal.OpenFiles(out refusal));
             if (AppWindows.Holding(terminal) is not { } holder) // it may be in another window by now
             {
                 // The tab was closed while Files opened: no file tab for a gone terminal.
@@ -596,9 +605,14 @@ public partial class MainWindow
                 return;
             }
 
-            var view = new FileView(terminal, files);
+            view = new FileView(terminal, files);
             holder.RegisterTab(view);
             terminal.RefreshSharedStatus();
+        }
+        catch (Exception) when (files is not null && (view is null || AppWindows.Holding(view) is null))
+        {
+            await files.DisposeAsync().ConfigureAwait(true); // no tab has it to close it
+            throw;
         }
         finally
         {
@@ -629,29 +643,7 @@ public partial class MainWindow
             if (shared is not null && AddTab() is { } copy)
             {
                 PlaceDuplicate(copy, view);
-                try
-                {
-                    await copy.PrepareTerminalAsync();
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
-                {
-                    // TryShareShellAsync counted this shell, and no reader will release it: dispose, or the connection
-                    // outlives every tab.
-                    await shared.DisposeAsync();
-                    copy.ShowSharedFailure(ex.Message);
-                    view.RefreshSharedStatus();
-                    return;
-                }
-
-                if (copy.IsClosed)
-                {
-                    await shared.DisposeAsync();
-                    view.RefreshSharedStatus();
-                    return;
-                }
-
-                copy.AdoptSharedShell(shared, view.TabTitle, reuse, settings, view.TypedSecret);
-                view.RefreshSharedStatus();
+                await GiveShellAsync(shared, copy, view, reuse, settings);
                 return;
             }
 
