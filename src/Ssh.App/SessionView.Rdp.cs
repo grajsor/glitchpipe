@@ -720,11 +720,6 @@ public partial class SessionView
             // The probe and the question wait: the jump may have dropped
             // meanwhile, and its loopback port gone to anything. The password
             // never goes to it (review F014).
-            if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
-            {
-                return false;
-            }
-
             if (tunnel is not { IsConnected: true })
             {
                 OnRdpEnded(new RdpEnd("the jump host's connection closed", Failed: true));

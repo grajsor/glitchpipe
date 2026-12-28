@@ -28,7 +28,8 @@ internal sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualRes
 /// What a remote desktop's tab asks in dialogs of its own, having no terminal to ask in (PLAN.md 3.9, 3.13): its login, and
 /// its jump host's unknown key, passwords, passphrases and codes. A question waits, with <c>asks</c> on the pill, until its
 /// tab may ask and no other dialog holds the window. The connect's thread waits for the jump host's answers; it always gets
-/// one, the first: from the page, from <see cref="JumpDone"/> as the connect ends, or from <see cref="Close"/>.
+/// one, the first: from the page, from <see cref="JumpDone"/> as the connect ends, from <see cref="Close"/>, or at once when
+/// the question comes too late or the tab has no window; a login also when its server went on without it or asks the next thing.
 /// Everything but <see cref="AskHostKey"/> and <see cref="AskJumpLogin"/> runs on the window's thread.
 /// </summary>
 internal sealed class RdpQuestions

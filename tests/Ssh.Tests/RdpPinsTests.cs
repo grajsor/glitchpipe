@@ -106,9 +106,15 @@ public sealed class RdpPinsTests
             Assert.AreEqual(RdpPinAnswer.Ended, await CheckAsync(RdpProbeAnswer.Certificate, weaker, default, No), "less protection declined");
             StringAssert.Contains(asked[0], "no protected login");
             Assert.AreEqual(known, Pin(), "the pin still remembers it");
+            Assert.AreEqual(RdpPinAnswer.Pinned, await CheckAsync(RdpProbeAnswer.Certificate, weaker, default, Yes), "less protection taken");
+            Assert.AreEqual(weaker, Pin());
+            pins.Save("pc", 3389, "hop", 22, known);
 
             Assert.AreEqual(RdpPinAnswer.Ended, await CheckAsync(RdpProbeAnswer.Certificate, stranger, default, No), "another server declined");
             Assert.AreEqual(known, Pin(), "a no replaces nothing");
+            Assert.AreEqual(RdpPinAnswer.Pinned, await CheckAsync(RdpProbeAnswer.Certificate, stranger, default, Yes), "another server taken");
+            Assert.AreEqual(stranger, Pin());
+            pins.Save("pc", 3389, "hop", 22, known);
 
             // Cancelled while the question is up: a yes that comes with it counts for nothing.
             using (var cancel = new CancellationTokenSource())
