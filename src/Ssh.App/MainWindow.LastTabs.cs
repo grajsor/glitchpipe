@@ -51,14 +51,16 @@ public partial class MainWindow
     /// </summary>
     /// <param name="front">The tab that keeps the keyboard, whatever the record says.</param>
     /// <param name="built">Done once every tab is there, before the connects.</param>
+    /// <param name="offered">The user asked for last time's tabs in a running app: this window stays where and what it is.</param>
     private async Task RestoreWindowsAsync(
         LastWindowsFile recorded,
         IReadOnlyList<SavedSession> sessions,
         IReadOnlyList<SavedSession> startup,
         IAppTab? front = null,
-        TaskCompletionSource? built = null)
+        TaskCompletionSource? built = null,
+        bool offered = false)
     {
-        var reopened = new List<(LastTab Record, SessionView View)>();
+        List<(LastTab Record, SessionView View)> reopened = offered ? OpenOriginals() : [];
         var starts = new Dictionary<SessionView, Task>();
         var openings = new List<Task>();
         var byRecord = new Dictionary<int, MainWindow>();
@@ -66,11 +68,11 @@ public partial class MainWindow
         WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
         // A recorded window with nothing to open does not take this one; nor is a later one taken when this window has
         // tabs.
-        int first = Tabs.Count > 0 ? 0 : Math.Max(0, recorded.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true))));
+        int first = Tabs.Count > 0 && !offered ? 0 : Math.Max(0, recorded.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true))));
         LastWindow firstRecord = recorded.Windows.Count > 0
             ? recorded.Windows[first]
             : new LastWindow(LastTabsFile.Empty, null);
-        if (firstRecord.Placement is { } firstPlacement)
+        if (!offered && firstRecord.Placement is { } firstPlacement)
         {
             WindowPlacement.Put(this, WindowPlacement.OnScreens(firstPlacement));
         }
@@ -107,7 +109,7 @@ public partial class MainWindow
             openings.Add(OpenRecordedTabsAsync(firstRecord.Tabs, sessions, startupForFirst, share: firstShare));
             byRecord[first] = this;
             await firstShare.Built.Task;
-            openedOwnWindows |= MarkOwnRestoredWindow(this, sessions);
+            openedOwnWindows |= !offered && MarkOwnRestoredWindow(this, sessions);
 
             for (int index = first + 1; index < recorded.Windows.Count; index++)
             {
@@ -575,7 +577,8 @@ public partial class MainWindow
     /// Writes tabs.json (PLAN.md 7.2): all windows but <paramref name="closing"/>, in open order, with placements and
     /// the one activated last. Nothing until the first window's start has turned recording on.
     /// </summary>
-    internal static void RecordAll(bool force = false, MainWindow? closing = null)
+    /// <param name="atEnd">The app ends and its next start is a usual one: tabs that were offered and not used stay on record.</param>
+    internal static void RecordAll(bool force = false, MainWindow? closing = null, bool atEnd = false)
     {
         if (AppWindows.Quitting && !force)
         {
@@ -613,7 +616,13 @@ public partial class MainWindow
             }
         }
 
+        if (atEnd && s_lastTime is { } unused && !AppSettings.Current.ReopenTabs && windows.TrueForAll(window => window.Tabs.Tabs.Count == 0))
+        {
+            (windows, active) = ([.. unused.Windows], unused.Active);
+        }
+
         LastTabs.WriteLater(new LastWindowsFile(windows, active));
+        OfferLastTime();
     }
 
     /// <summary>What the restart record would hold now, whether or not recording is on. A saved layout is this.</summary>

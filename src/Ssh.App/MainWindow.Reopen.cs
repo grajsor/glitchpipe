@@ -5,7 +5,7 @@ using System.Windows.Controls;
 
 namespace Ssh.App;
 
-// Reopen Closed (PLAN.md 7): what the user closed.
+// Reopen Closed (PLAN.md 7): what the user closed, and the tabs from last time (3.6).
 public partial class MainWindow
 {
     /// <summary>A window goes with its last tab, but not the last window, nor one that still asks something.</summary>
@@ -110,6 +110,45 @@ public partial class MainWindow
         await opening;
     }
 
+    private void EmptyReopen_Click(object sender, RoutedEventArgs e) => ReopenLastTime();
+
+    /// <summary>How many of last time's tabs can open and are not open already; none when only local programs are left.</summary>
+    private static int LastTimeCount(SavedSessionLoadResult saved) =>
+        s_lastTime?.Without(OpenRecords()) is { } left && AnyOpenable(left, saved.Sessions)
+            ? left.Windows.Sum(window => window.Tabs.Tabs.Count(tab => IsOpenable(tab, saved.Sessions, includeLocal: true)))
+            : 0;
+
+    /// <summary>Every empty window's button says how many are left now.</summary>
+    private static void OfferLastTime()
+    {
+        foreach (MainWindow window in AppWindows.All.Where(window => window.Tabs.Count == 0))
+        {
+            window.ShowEmptyState();
+        }
+    }
+
+    private async void ReopenLastTime()
+    {
+        while (!s_restoring.IsCompleted)
+        {
+            await s_restoring;
+        }
+
+        SavedSessionLoadResult saved = SavedSessionStore.Shared.Read();
+        if (LastTimeCount(saved) == 0 || !AppWindows.All.Contains(this))
+        {
+            return;
+        }
+
+        // On record as not opened yet until the tabs are there, so that nothing is lost if the app ends now.
+        LastWindowsFile left = s_lastTime!.Without(OpenRecords());
+        s_toReopen = left;
+        s_lastTime = null;
+        CloseDrawer();
+        OfferLastTime();
+        await RestoreWindowsAsync(left, saved.Sessions, [], offered: true);
+    }
+
     /// <summary>Reopen Closed ▸ in the tab menu, made anew at every opening.</summary>
     private void FillReopenItems(ContextMenu menu)
     {
@@ -120,9 +159,10 @@ public partial class MainWindow
 
         reopen.Items.Clear();
         string key = AppSettings.Current.KeyMap.Text(KeyCommand.ReopenClosed);
-        if (ClosedTabs.All.Count > 0)
+        if (ClosedTabs.All.Count > 0 || s_lastTime is not null)
         {
-            foreach (ClosedItem closed in OpenableClosed(SavedSessionStore.Shared.Read()))
+            SavedSessionLoadResult saved = SavedSessionStore.Shared.Read();
+            foreach (ClosedItem closed in OpenableClosed(saved))
             {
                 bool top = reopen.Items.Count == 0 && key.Length > 0;
                 var item = new MenuItem
@@ -133,6 +173,18 @@ public partial class MainWindow
                 };
                 item.Click += (_, _) => ReopenClosed(closed);
                 reopen.Items.Add(item);
+            }
+
+            if (LastTimeCount(saved) is > 0 and int count)
+            {
+                if (reopen.HasItems)
+                {
+                    reopen.Items.Add(new Separator());
+                }
+
+                var last = new MenuItem { Header = $"{count} {(count == 1 ? "tab" : "tabs")} from last time" };
+                last.Click += (_, _) => ReopenLastTime();
+                reopen.Items.Add(last);
             }
         }
 

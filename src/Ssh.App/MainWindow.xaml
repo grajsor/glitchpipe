@@ -673,6 +673,12 @@
                                 automation:AutomationProperties.Name="Saved Sessions"
                                 automation:AutomationProperties.AutomationId="EmptySavedSessions" />
                     </StackPanel>
+                    <Button x:Name="EmptyReopen"
+                            HorizontalAlignment="Center"
+                            Margin="0,8,0,0"
+                            Visibility="Collapsed"
+                            Click="EmptyReopen_Click"
+                            automation:AutomationProperties.AutomationId="EmptyReopen" />
                 </StackPanel>
             </Grid>
         </Grid>

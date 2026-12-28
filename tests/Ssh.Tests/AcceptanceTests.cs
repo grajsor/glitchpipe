@@ -6209,10 +6209,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
+        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Reopen Closed|Settings…|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
         Assert.IsFalse((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "Copy is greyed without a selection");
         Assert.IsFalse((await app.WaitMenuItemAsync("Leave This Tab Out", Short)).Current.IsEnabled, "leave-out is greyed while sending is off");
-        string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All"];
+        string[] greyedBeforeSelection = ["Copy", "Leave This Tab Out", "Join All Tabs", "Reconnect All", "Reopen Closed"];
         foreach (string name in items.Except(greyedBeforeSelection))
         {
             Assert.IsTrue((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"{name} is enabled");
@@ -6254,7 +6254,7 @@ public sealed partial class AcceptanceTests
         (double x, double y) = page.CellCenter("MenuCopyWord", 3);
         await page.DoubleClickAsync(x, y);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "a selection adds Copy");
+        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Reopen Closed|Settings…|About|Exit", string.Join('|', items), "a selection adds Copy");
         Assert.IsTrue((await app.WaitMenuItemAsync("Copy", Short)).Current.IsEnabled, "a selection enables Copy");
         await CloseTabMenuAsync(app, menu);
 
@@ -6267,7 +6267,7 @@ public sealed partial class AcceptanceTests
         app.ConfirmYes();
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last tab closed");
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "no tab: Layouts, Sessions, Search Commands, New Window, Settings and About");
+        Assert.AreEqual("Layouts|Sessions|Search Commands…|New Window|Reopen Closed|Settings…|About|Exit", string.Join('|', items), "no tab: Layouts, Sessions, Search Commands, New Window, Settings and About");
         AppDriver.Click(await app.WaitMenuItemAsync("Settings…", Short));
         await AppDriver.WaitAsync(() => app.Find("SettingsDialog") is not null, Short, "Settings opens from the tab menu");
         await app.EscapeAsync();
@@ -6297,7 +6297,7 @@ public sealed partial class AcceptanceTests
             "the RDP tab connects");
         string rdpTitle = app.PillTitle(0);
         (menu, _, items) = await TabMenuAsync(app);
-        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
+        Assert.AreEqual("Duplicate Tab|Reconnect|Edit Session…|Full Screen|Close Tab|All Tabs|Layouts|Sessions|Search Commands…|New Window|Reopen Closed|Settings…|About|Exit", string.Join('|', items), "an RDP tab has only the tab items");
         await CloseTabMenuAsync(app, menu);
 
         // Edit Session on the connected RDP tab: Reconnect uses the form, so
@@ -18035,7 +18035,7 @@ public sealed partial class AcceptanceTests
         await app.ChordAsync(0x43, ctrl: true, keyUpAfterChar: true, until: () => term.Text().Contains("Control-C", StringComparison.Ordinal)); // a real Ctrl+C key, its ^C before its key-up: win32-input-mode carries the Ctrl state
         await term.WaitForAsync("Control-C");                                  // Ctrl+C reaches the program
         (IntPtr menu, _, string[] items) = await TabMenuAsync(app);           // the class's own helpers, as The_tab_menu_shows_only_what_applies uses them
-        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Send Command|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Settings…|About|Exit",
+        Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Send Command|Duplicate Tab|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Reopen Closed|Settings…|About|Exit",
             string.Join('|', items), "a local tab's menu has no Files, Forwards or Install Public Key");
         await CloseTabMenuAsync(app, menu);
         await term.TypeAsync("exit 3"); await term.EnterAsync();

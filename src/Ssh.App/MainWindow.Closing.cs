@@ -427,7 +427,8 @@ public partial class MainWindow
     /// For Exit, logoff and Restart Now: records and saves once, then closes every window without a question (PLAN.md
     /// 7.2). Only the first call does it.
     /// </summary>
-    internal static void QuitAll(bool sessionEnd)
+    /// <param name="restarts">For Restart Now, whose next start opens all that is on record.</param>
+    internal static void QuitAll(bool sessionEnd, bool restarts = false)
     {
         if (AppWindows.Quitting)
         {
@@ -450,7 +451,7 @@ public partial class MainWindow
             }
         }
 
-        RecordAll(force: true);
+        RecordAll(force: true, atEnd: !restarts);
         LastTabs.Flush();
         JumpListBuilder.FlushPending();
         if (AppWindows.All.Count > 0)
@@ -567,7 +568,7 @@ public partial class MainWindow
         _rdpKeyHook = null;
         if (!quitting && last)
         {
-            RecordAll(force: true);
+            RecordAll(force: true, atEnd: true);
             LastTabs.Flush();
             JumpListBuilder.FlushPending();
             SaveWindowFile(this);
