@@ -318,9 +318,10 @@ Down` (`Shift+PageDown`), `Reset Screen and Scrollback`), `All Tabs ▸`
 All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
 separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
 (`Import…`, `Export…`); a separator; `Search Commands…` (`Ctrl+Shift+P`), `New Window` (`Ctrl+Shift+N`),
-`Settings…`, `About`; a separator; `Exit`. With no tab the menu reads
-`Layouts ▸`, `Sessions ▸`, `Search Commands…`, `New Window`, `Settings…`, `About`, `Exit`.
-`Sessions ▸`, `Search Commands…`, `New Window`, `Settings…`, `About` and `Exit` are on `≡` only,
+`Reopen Closed ▸` (what was closed, the first with `Ctrl+Shift+Z` and the others with their time, a separator, `20 tabs from last time`; greyed with
+nothing in it), `Settings…`, `About`; a separator; `Exit`. With no tab the menu reads
+`Layouts ▸`, `Sessions ▸`, `Search Commands…`, `New Window`, `Reopen Closed ▸`, `Settings…`, `About`, `Exit`.
+`Sessions ▸`, `Search Commands…`, `New Window`, `Reopen Closed ▸`, `Settings…`, `About` and `Exit` are on `≡` only,
 never a pill's menu. With a file tab in front `≡` has them after `Close Tab`,
 `All Tabs ▸` (`Reconnect All`, `Join All Tabs`, `Arrange Tabs…`) and `Layouts ▸`. A separator shows only between two shown items. Greyed and
 hidden items follow DESIGNGUIDE 6, Menus.
@@ -335,7 +336,7 @@ The rule is DESIGNGUIDE 8, what has none PLAN.md 7. The letters:
 
 | Where | Letters |
 |---|---|
-| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **H** Search Commands…, **N** New Window, **G** Settings…, **O** About, **X** Exit |
+| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **H** Search Commands…, **N** New Window, **G** Settings…, **O** About, **X** Exit; none for Reopen Closed, whose letters are all taken |
 | its submenus | Send Command: **E** Edit Commands…; Terminal: **L** Log to File, **U** Scroll Page Up, **D** Scroll Page Down, **R** Reset Screen and Scrollback; All Tabs: **S** Send Input to All Tabs, **L** Leave This Tab Out, **R** Reconnect All, **J** Join All Tabs, **A** Arrange Tabs…; Layouts: **S** Save Layout…; Sessions: **I** Import…, **E** Export… |
 | a session's menu | **O** Open, **T** Open in New Tab, **E** Edit…, **U** Duplicate, **F** Favourite, **C** Colour, **M** Move To (**N** no folder), **A** Sort A–Z, **Z** Sort Z–A, **D** Delete |
 | a folder's, a layout's | **R** Rename…, **C** Colour, **A** Sort A–Z, **Z** Sort Z–A, **F** Sort Folders A–Z, **D** Delete Folder; **O** Open, **R** Rename…, **D** Delete |
@@ -467,7 +468,7 @@ Catalogue: `13-empty-state.png`.
 
 With no tabs (and no startup sessions), the content area shows `no connections`
 in `Dim`, centred, with two neutral buttons under it (`New Connection…`,
-`Saved Sessions…`).
+`Saved Sessions…`), and under them, while the tabs from last time are offered (PLAN.md 3.6), a third: `Reopen 20 Tabs`.
 
 ### 7.3 The connection dialog and form
 
