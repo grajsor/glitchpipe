@@ -1134,9 +1134,9 @@ code can already read or replace those files.
 | `SSH_CREDENTIAL_TRACE=<file>` | appends one line per Credential Manager call, naming only the target and the result, never a secret |
 | `SSH_EDIT_DIR=<dir>` | where F4's copies of server files go (`edit` in the folder of this PC otherwise) |
 | `SSH_VIEW_DIR=<dir>` | where F3's copies of server files go for an outside viewer, and files dropped from a mail or a zip folder until they are copied (`view` in the folder of this PC otherwise) |
-| `SSH_UPDATE_URL=<url>` | the server the update check asks instead of Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for Forgejo's own address |
+| `SSH_UPDATE_URL=<url>` | the server the update check asks instead of GitHub and then Forgejo; a build without a release tag checks too. Counts only for a server on this PC (a loopback address) or for one of the two built-in addresses |
 | `SSH_UPDATE_KEY=<key>` | the public key a release is verified with instead of the built-in ones, only with a server on this PC; the signed exe's own version is then not compared with the tag |
-| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, with an `SSH_UPDATE_URL` on this PC, or on Forgejo in a development build; alone it only hides a dev build's age |
+| `SSH_UPDATE_VERSION=<tag>` | the version the update check and its card take as the running one, with an `SSH_UPDATE_URL` on this PC, or on a built-in one in a development build; alone it only hides a dev build's age |
 | `SSH_UPDATE_DELAY_MS=<ms>` | the wait before the first update check (30 s otherwise); only with `SSH_UPDATE_URL` |
 | `SSH_HOVER_TRACE=<file>` | appends one line per `WM_SETCURSOR` decision over the terminal (the link hover tests) |
 | `SSH_OPEN_EDITOR=<file>` | F4 writes the editor and the path to the file instead of starting an editor; with no editor set the first word is `(default)`, or `(edit)` / `(notepad)` for a type Windows would run |

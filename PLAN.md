@@ -5428,7 +5428,7 @@ is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skippe
 **Where it asks:** the latest release on GitHub (`api.github.com/repos/grajsor/glitchpipe`) first. Only when nothing comes of that, the one
 on `scm.safehex.se`: GitHub cannot be reached, refuses (it takes 60 requests an hour from one address), does not answer within 30 s, has no
 release, or has one that is not signed, whose download fails or stands still for 30 s, or whose signature does not verify. An answer from GitHub that this version is the latest, or a good newer
-release, settles it, and the second is not asked. With no good release from either, the app says what a site that answered said, GitHub's word before the
+release, settles it, and the second is not asked. An unsigned or badly signed newer release there stays what is said when the second, behind it, calls this version the latest. With no good release from either, the app says what a site that answered said, GitHub's word before the
 other's, else that the check failed. What is trusted is the signature, never the site: the same checks hold for both. The app names itself to both as `GlitchPipe`,
 without its version; they see the address it asks from. Copies up to 261227.2 know only `scm.safehex.se`.
 

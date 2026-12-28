@@ -240,15 +240,27 @@ public static class UpdateCheck
     }
 
     /// <summary>The first site that settles it; else what the first one that answered said, or how the last one failed.</summary>
-    internal static async Task<UpdateResult> AskInTurnAsync(
+    private static async Task<UpdateResult> AskInTurnAsync(
         IReadOnlyList<string> sites, string current, IReadOnlyList<string> keys, bool download, CancellationToken cancellationToken)
     {
         UpdateResult? unsettled = null;
         foreach (string site in sites)
         {
             UpdateResult result = await AskAsync(site, current, keys, download, cancellationToken).ConfigureAwait(false);
-            if (result is UpdateResult.Ready or UpdateResult.NotOffered { Kind: NotOfferedKind.UpToDate or NotOfferedKind.Available })
+            if (result is UpdateResult.Ready or UpdateResult.NotOffered { Kind: NotOfferedKind.Available })
             {
+                return result;
+            }
+
+            if (result is UpdateResult.NotOffered { Kind: NotOfferedKind.UpToDate, Tag: { } latest })
+            {
+                if (unsettled is UpdateResult.NotOffered { Kind: NotOfferedKind.NotSigned or NotOfferedKind.BadSignature })
+                {
+                    return unsettled; // the first knows a newer release: this site is behind, not this copy up to date
+                }
+
+                // Keep the latest release's download: another build that shares updates\ may be about to install it.
+                PruneUpdates(AppFile.UpdatesFolder, Path.Combine(AppFile.UpdatesFolder, $"Ssh.App-{latest}.exe"));
                 return result;
             }
 
@@ -271,14 +283,7 @@ public static class UpdateCheck
             UpdateOffer offer = Choose(latestJson, current);
             if (offer.Tag is null || offer.ExeUrl is null || offer.SigUrl is null)
             {
-                if (offer.Kind == NotOfferedKind.UpToDate && offer.Latest is { } latestTag)
-                {
-                    // Keep the latest release's download: another build that shares updates\ may be about to install
-                    // it.
-                    PruneUpdates(updatesDir, Path.Combine(updatesDir, $"Ssh.App-{latestTag}.exe"));
-                }
-
-                return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag);
+                return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag ?? offer.Latest);
             }
 
             string tag = offer.Tag;
@@ -306,8 +311,10 @@ public static class UpdateCheck
 
             try
             {
+                using var stalled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                stalled.CancelAfter(AnswerLimit);
                 using (HttpResponseMessage exeResponse = await For(offer.ExeUrl)
-                    .GetAsync(offer.ExeUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                    .GetAsync(offer.ExeUrl, HttpCompletionOption.ResponseHeadersRead, stalled.Token)
                     .ConfigureAwait(false))
                 {
                     exeResponse.EnsureSuccessStatusCode();
@@ -321,8 +328,6 @@ public static class UpdateCheck
                     byte[] buffer = new byte[81920];
                     long total = 0;
                     int read;
-                    using var stalled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    stalled.CancelAfter(AnswerLimit);
                     while ((read = await body.ReadAsync(buffer, stalled.Token).ConfigureAwait(false)) > 0)
                     {
                         stalled.CancelAfter(AnswerLimit); // for each part, not for the whole: a slow line is no stalled one
@@ -371,7 +376,9 @@ public static class UpdateCheck
             or IOException
             or UnauthorizedAccessException
             or OperationCanceledException
-            or NotSupportedException)
+            or NotSupportedException
+            or InvalidOperationException // an address or a character set in the answer that is none
+            or FormatException)
         {
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
         }
