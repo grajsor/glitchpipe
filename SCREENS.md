@@ -244,7 +244,8 @@ header (the user: no box around what is clicked in the bar).
 line up with the tab titles and the menu opens below the header. The visible
 box is 26 high (inset 3 top and bottom), radius 5, a subtle 1 px `Line` border,
 `Dim` 13 px glyph; hover `RowHover` + `Fg`; no focus border;
-disabled opacity 0.45. 2 px apart; 4 px after the last tab.
+disabled opacity 0.45. 2 px apart; 4 px after the last tab. An arrow is `Acc` while a pill that is out of sight on its side
+has a bell, and `Warn` while one asks, has no answer or has an unsaved edit, also under the pointer; its tooltip then has a line for each: `db-2 · asks`.
 
 A connected SSH tab's 10 px activity mark
 sits at the pill's 10 px padding and 4 px before the title: an `Ok` checkmark while
@@ -317,11 +318,11 @@ Down` (`Shift+PageDown`), `Reset Screen and Scrollback`), `All Tabs ▸`
 (`Send Input to All Tabs`, `Leave This Tab Out`, a separator, `Reconnect
 All`, `Join All Tabs`, `Arrange Tabs…`), `Layouts ▸` (`Save Layout…`, a
 separator, the saved layouts or a greyed `no saved layouts`), `Sessions ▸`
-(`Import…`, `Export…`); a separator; `Search Commands…` (`Ctrl+Shift+P`), `New Window` (`Ctrl+Shift+N`),
+(`Import…`, `Export…`); a separator; `Search Commands…` (`Ctrl+Shift+P`), `Go to Tab…` (`Ctrl+Shift+A`), `New Window` (`Ctrl+Shift+N`),
 `Reopen Closed ▸` (what was closed, the first with `Ctrl+Shift+Z` and the others with their time, a separator, `20 tabs from last time`; greyed with
 nothing in it), `Settings…`, `About`; a separator; `Exit`. With no tab the menu reads
-`Layouts ▸`, `Sessions ▸`, `Search Commands…`, `New Window`, `Reopen Closed ▸`, `Settings…`, `About`, `Exit`.
-`Sessions ▸`, `Search Commands…`, `New Window`, `Reopen Closed ▸`, `Settings…`, `About` and `Exit` are on `≡` only,
+`Layouts ▸`, `Sessions ▸`, `Search Commands…`, `Go to Tab…`, `New Window`, `Reopen Closed ▸`, `Settings…`, `About`, `Exit`.
+`Sessions ▸`, `Search Commands…`, `Go to Tab…`, `New Window`, `Reopen Closed ▸`, `Settings…`, `About` and `Exit` are on `≡` only,
 never a pill's menu. With a file tab in front `≡` has them after `Close Tab`,
 `All Tabs ▸` (`Reconnect All`, `Join All Tabs`, `Arrange Tabs…`) and `Layouts ▸`. A separator shows only between two shown items. Greyed and
 hidden items follow DESIGNGUIDE 6, Menus.
@@ -336,7 +337,7 @@ The rule is DESIGNGUIDE 8, what has none PLAN.md 7. The letters:
 
 | Where | Letters |
 |---|---|
-| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **H** Search Commands…, **N** New Window, **G** Settings…, **O** About, **X** Exit; none for Reopen Closed, whose letters are all taken |
+| the tab menu | **C** Copy, **P** Paste, **A** Select All, **M** Mark Text, **F** Find…, **I** Files (SFTP), **W** Forwards…, **D** Send Command, **K** Install Public Key…, **V** Save Password, **U** Duplicate Tab, **R** Reconnect, **E** Edit Session…, **F** Full Screen (a remote desktop has no Find…), **L** Close Tab, **T** Terminal, **B** All Tabs, **Y** Layouts, **S** Sessions, **H** Search Commands…, **N** New Window, **G** Settings…, **O** About, **X** Exit; none for Go to Tab… and Reopen Closed, whose letters are all taken |
 | its submenus | Send Command: **E** Edit Commands…; Terminal: **L** Log to File, **U** Scroll Page Up, **D** Scroll Page Down, **R** Reset Screen and Scrollback; All Tabs: **S** Send Input to All Tabs, **L** Leave This Tab Out, **R** Reconnect All, **J** Join All Tabs, **A** Arrange Tabs…; Layouts: **S** Save Layout…; Sessions: **I** Import…, **E** Export… |
 | a session's menu | **O** Open, **T** Open in New Tab, **E** Edit…, **U** Duplicate, **F** Favourite, **C** Colour, **M** Move To (**N** no folder), **A** Sort A–Z, **Z** Sort Z–A, **D** Delete |
 | a folder's, a layout's | **R** Rename…, **C** Colour, **A** Sort A–Z, **Z** Sort Z–A, **F** Sort Folders A–Z, **D** Delete Folder; **O** Open, **R** Rename…, **D** Delete |
@@ -1403,6 +1404,10 @@ The reasons are a few lowercase words: `nothing selected`, `not connected`,
 `it is the first`, `press its key`, `in a file tab`. A row whose menu item is ticked says `on` in the
 reason's place, `on · not sending to all tabs` when it is greyed too. Nothing found: `no command
 matches “<text>”` in `Dim`.
+
+**Go to Tab…** is the same card; the empty field shows `go to tab · 27 open`. A row: the pill's 10 px mark in a
+18 px slot, the title (220 wide), the address (`Dim`), the window and group (`Dim`; nothing with one window
+of one group) and the state (`Dim`, 11 px, 110 wide, at the right). Nothing found: `no tab matches “<text>”`.
 
 ---
 

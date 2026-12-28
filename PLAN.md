@@ -3121,7 +3121,7 @@ place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), reopen closed (`reopenClosed`, Ctrl+Shift+Z), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), go to tab (list) (`tabList`, Ctrl+Shift+A), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), reopen closed (`reopenClosed`, Ctrl+Shift+Z), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
 | file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the sides (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key), open terminal here (`fileOpenTerminal`, Alt+T) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
@@ -3866,7 +3866,7 @@ the defaults; a bad one, as above.
   - The title is the server's text: control, direction-changing and invisible
     characters go, blanks become one space, a letter keeps at most two accents,
     and only the first 200 characters are kept. The session's name always comes
-    first, and only the pill, its tooltip and its accessible name carry the
+    first, and only the pill, its tooltip, its accessible name and its row in Go to Tab… carry the
     title: questions, status lines, the file tab, tabs.json and logs keep the name.
   - A new title shows at once and the next one 200 ms later at the earliest,
     whatever a server sends (6, Output path).
@@ -3921,7 +3921,7 @@ the defaults; a bad one, as above.
   All Tabs ▸ (Send Input to All Tabs, Leave This Tab Out, a line, Reconnect All
   (3.7), Join All Tabs, Arrange Tabs…), Layouts ▸ (Save Layout…, a line, then
   each saved layout, which opens it, or a greyed `no saved layouts`) and
-  Sessions ▸ (Import…, Export…, as the drawer's); then Search Commands…, New Window, Reopen Closed ▸ (below), Settings…,
+  Sessions ▸ (Import…, Export…, as the drawer's); then Search Commands…, Go to Tab…, New Window, Reopen Closed ▸ (below), Settings…,
   About; a line; Exit. Each is greyed when
   it can't be used now: Reconnect while the tab connects, asks for its RDP login or
   shows its form; Reconnect All when no tab in the window shows
@@ -3931,16 +3931,16 @@ the defaults; a bad one, as above.
   when the tab isn't connected, all of these but Forwards… and Files also when its
   account has no shell (3.16); Scroll Page Up and Down on the alternate screen (6);
   Leave This Tab Out while sending is off; Edit
-  Session… during the first connect; Search Commands… while a question is on the card. A greyed item's
+  Session… during the first connect; Search Commands… and Go to Tab… while a question is on the card, Go to Tab… also with no other tab open. A greyed item's
   tooltip holds the reason, for a screen reader and for the list of commands (below). An RDP tab lists only the tab items
   (Full Screen after Edit Session…) and All Tabs ▸. A
   local program's tab lists neither Files (SFTP), Forwards…, Reconnect, Install Public
   Key…, Send Input to All
   Tabs nor Leave This Tab Out, it is never a source or a target of the relay,
-  and its Edit Session… opens the `local program` box (3.15). Sessions ▸, Search Commands…, New
+  and its Edit Session… opens the `local program` box (3.15). Sessions ▸, Search Commands…, Go to Tab…, New
   Window, Reopen Closed ▸, Settings…, About and Exit are on `≡` (and the title bar) only, also on
   a file tab (there with All Tabs ▸ too, 7.1) and with no tab (then the menu reads Layouts ▸, Sessions ▸, Search
-  Commands…, New Window, Reopen Closed ▸, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
+  Commands…, Go to Tab…, New Window, Reopen Closed ▸, Settings, About, Exit); a pill's own menu ends with Layouts ▸. `New Window`
   opens a second window of the app (7.2). About opens a box with the app's name, who made it, the
   version, the build's date and time, and facts about the exe. The box blocks
   nothing: the window keeps taking input while it shows, and the box stays over
@@ -3986,7 +3986,7 @@ the defaults; a bad one, as above.
   menu was opened with the keyboard. No menu and no dialog uses one letter twice, and an item has the same letter
   everywhere (the letters: SCREENS.md 6). In a dialog a letter counts only with Alt and once per press. None has
   a letter: what the user named (a session, a folder, a layout, a command, a host), what stands in every row of a list,
-  Reopen Closed ▸ (all its letters are taken), `OK` and `Cancel` (Enter and Escape), the rename window's codes (they can be typed), and a question that can come by itself (the question card, a remote desktop's login and host key), so that
+  Go to Tab… and Reopen Closed ▸ (all their letters are taken), `OK` and `Cancel` (Enter and Escape), the rename window's codes (they can be typed), and a question that can come by itself (the question card, a remote desktop's login and host key), so that
   typing never answers it. Nor does any button in the window itself, the drawer, the find bar, the paste box and the update card:
   Alt and a letter there, in a terminal, on the command line and in a remote desktop go where they went. A menu opened with the
   mouse has the keys also when a terminal or the command line had the keyboard.
@@ -4007,6 +4007,10 @@ the defaults; a bad one, as above.
   at once; saved sessions are not in it, the drawer finds those. The keyboard is back in the tab before the command
   runs, and text selected in the terminal stays selected. It opens over no dialog, sheet or question, closes the drawer
   and leaves full screen; a remote desktop that has the keyboard gets the key itself, so there `≡` is the way in.
+  **Go to Tab…** (`≡`, or `Ctrl+Shift+A`) opens the same kind of list with every open tab of every window, the one used last first, so the key and then Enter go back to
+  the tab the user came from. The tab in front stands last, as `this tab`. A row has the pill's mark, the pill's title, the address, the window (with several open) and the group
+  (in a window with several), and the pill's state in words: `asks`, `retrying`, `new output`, `bell`, … Every typed word must occur in one of these; titles in which the words start a
+  word stand first. Enter or a click shows the tab, in its own window. The rest is as in Search Commands…, and in either list the other's key changes to the other.
   Escape closes either menu and gives the active terminal the keyboard; it
   closes the question card, the dialog, a card or the find bar, in that order
   of what is open. The tab keys are the Keyboard page's defaults (5):
@@ -4035,7 +4039,8 @@ the defaults; a bad one, as above.
   overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they and `+` follow the pills in that order
   (while the pills fit, `+` sits right after the last one), so they stay
   reachable however many tabs are open; the `≡` tab menu is fixed at the
-  bar's right end. A truncated title scrolls on hover: after 0.7 s it moves
+  bar's right end. An arrow takes the colour of the mark while a pill out of sight on its side has a bell (`Acc`), or asks, has no answer or has an edit that is
+  not saved (`Warn`, which comes first); its tooltip names the tabs. New output alone does not colour it. A truncated title scrolls on hover: after 0.7 s it moves
   left at 60 px/s until its end shows, pauses 1 s, returns at 60 px/s and
   pauses again while the pointer stays; leaving the pill or pressing it stops
   the scroll at once and restores the `…`. A title that fits never moves. It

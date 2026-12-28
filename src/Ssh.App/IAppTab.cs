@@ -22,6 +22,9 @@ public interface IAppTab : INotifyPropertyChanged
 
     string TabAutomationName { get; }
 
+    /// <summary>Where it is connected, <c>user@host</c>, for Go to Tab…; empty before the first connect.</summary>
+    string TabAddress { get; }
+
     /// <summary>Has the keyboard: the keyboard group's front tab (PLAN.md 7, tab groups).</summary>
     bool IsActive { get; set; }
 

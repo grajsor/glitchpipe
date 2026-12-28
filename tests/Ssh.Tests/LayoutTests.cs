@@ -427,10 +427,10 @@ public sealed class LayoutTests
         Rect header = Bounds(app, "MaximizeButton");
         (IntPtr menu, _, string[] menuItems) = await TabMenuAsync(app);
         Assert.AreEqual(
-            "Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|New Window|Reopen Closed|Settings…|About|Exit",
+            "Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|Go to Tab…|New Window|Reopen Closed|Settings…|About|Exit",
             string.Join('|', menuItems),
             "an ended SSH tab keeps every item in place");
-        string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Install Public Key…", "Log to File", "Send Command", "Send Input to All Tabs", "Join All Tabs", "Leave This Tab Out", "Reopen Closed"];
+        string[] greyed = ["Copy", "Paste", "Forwards…", "Files (SFTP)", "Install Public Key…", "Log to File", "Send Command", "Send Input to All Tabs", "Join All Tabs", "Leave This Tab Out", "Go to Tab…", "Reopen Closed"];
         foreach (string name in greyed)
         {
             Assert.IsFalse((await app.WaitMenuItemAsync(name, Short)).Current.IsEnabled, $"an ended SSH tab greys what needs a connection: {name}");

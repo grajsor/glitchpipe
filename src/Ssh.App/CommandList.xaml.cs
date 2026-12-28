@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -7,20 +8,29 @@ namespace Ssh.App;
 
 /// <summary>
 /// A command as the list shows it. <paramref name="Path"/> is its submenu, and <paramref name="Why"/> says why it
-/// cannot run now. Here is false for a command of another kind of tab, which is only found by typing. Saved marks the
-/// user's own commands.
+/// cannot run now. Here is false for a command of another kind of tab, which is only found by typing. Below puts it
+/// under all others: the user's own commands, and the tab in front.
 /// </summary>
 public sealed record CommandRow(string Name, string Path, string Key, string? Why, Action Run)
 {
     public bool Here { get; init; } = true;
 
-    public bool Saved { get; init; }
+    public bool Below { get; init; }
 
     /// <summary>True when its menu item has a tick.</summary>
     public bool On { get; init; }
 
+    /// <summary>The tab a row of Go to Tab… stands for: its marks are the pill's.</summary>
+    public IAppTab? View { get; init; }
+
+    /// <summary>A tab's window and group.</summary>
+    public string Place { get; init; } = string.Empty;
+
+    /// <summary>A tab's state in words.</summary>
+    public string State { get; init; } = string.Empty;
+
     /// <summary>Before the key: that it is on, and why it cannot run.</summary>
-    public string Note => !On ? Why ?? string.Empty : Why is null ? "on" : $"on · {Why}";
+    public string Note => !On ? Why ?? State : Why is null ? "on" : $"on · {Why}";
 
     /// <summary>The Keyboard page's words for it, which are searched too.</summary>
     public string Label { get; init; } = string.Empty;
@@ -28,11 +38,12 @@ public sealed record CommandRow(string Name, string Path, string Key, string? Wh
     public double Shade => Why is null ? 1 : 0.5;
 
     /// <summary>What a screen reader says after the name.</summary>
-    public string About => Path.Length > 0 && Note.Length > 0 ? $"{Path} · {Note}" : Path + Note;
+    public string About => string.Join(" · ", new[] { Path, Place, Note }.Where(part => part.Length > 0));
 
     internal bool Has(string word) =>
         Name.Contains(word, StringComparison.CurrentCultureIgnoreCase) || Path.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||
-        Label.Contains(word, StringComparison.CurrentCultureIgnoreCase) || Key.Contains(word, StringComparison.CurrentCultureIgnoreCase);
+        Label.Contains(word, StringComparison.CurrentCultureIgnoreCase) || Key.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||
+        Place.Contains(word, StringComparison.CurrentCultureIgnoreCase) || State.Contains(word, StringComparison.CurrentCultureIgnoreCase);
 
     /// <summary>A word of the name starts with it.</summary>
     internal bool Starts(string word)
@@ -50,16 +61,32 @@ public sealed record CommandRow(string Name, string Path, string Key, string? Wh
     }
 }
 
-/// <summary>Search Commands… (PLAN.md 7): a field and every command under it. It runs nothing itself.</summary>
+/// <summary>Search Commands… and Go to Tab… (PLAN.md 7): a field and the rows under it. It runs nothing itself.</summary>
 public partial class CommandList : UserControl
 {
     private readonly IReadOnlyList<CommandRow> _all;
+    private readonly string _what = "command";
     private CommandRow? _pressed;
 
     public CommandList(IReadOnlyList<CommandRow> all)
     {
         InitializeComponent();
         _all = all;
+        ShowRows();
+    }
+
+    /// <summary>The list of tabs.</summary>
+    public CommandList(IReadOnlyList<CommandRow> tabs, string hint)
+    {
+        InitializeComponent();
+        _all = tabs;
+        _what = "tab";
+        CommandHint.Text = hint;
+        CommandRows.ItemTemplate = (DataTemplate)FindResource("TabRow");
+        AutomationProperties.SetName(this, "Go to Tab");
+        AutomationProperties.SetAutomationId(this, "TabList");
+        AutomationProperties.SetName(CommandField, "Go to tab");
+        AutomationProperties.SetName(CommandRows, "Tabs");
         ShowRows();
     }
 
@@ -77,7 +104,7 @@ public partial class CommandList : UserControl
         string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return [.. all
             .Where(row => words.Length == 0 ? row.Here : words.All(row.Has))
-            .OrderBy(row => row.Saved)
+            .OrderBy(row => row.Below)
             .ThenBy(row => row.Why is not null)
             .ThenBy(row => !words.All(row.Starts))];
     }
@@ -90,7 +117,7 @@ public partial class CommandList : UserControl
         CommandRows.ItemsSource = rows;
         CommandRows.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         CommandNone.Visibility = rows.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-        CommandNone.Text = rows.Count > 0 ? string.Empty : $"no command matches “{text.Trim()}”";
+        CommandNone.Text = rows.Count > 0 ? string.Empty : $"no {_what} matches “{text.Trim()}”";
         Live.Announce(CommandNone, routine: rows.Count > 0);
         Mark(0);
     }

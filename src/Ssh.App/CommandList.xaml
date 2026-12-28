@@ -7,6 +7,54 @@
              PreviewKeyDown="OnPreviewKeyDown"
              automation:AutomationProperties.Name="Search Commands"
              automation:AutomationProperties.AutomationId="CommandList">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <!-- A row of Go to Tab…: the pill's marks, its title, the address, the window and group, the state. -->
+        <DataTemplate x:Key="TabRow">
+            <Grid Margin="10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="18" />
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="110" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <Image Style="{StaticResource TabAsksMark}"
+                           Visibility="{Binding View.ShowsAsksMark, Converter={StaticResource BoolToVis}}" />
+                    <Image Style="{StaticResource TabFailedMark}"
+                           Visibility="{Binding View.ShowsFailedMark, Converter={StaticResource BoolToVis}}" />
+                    <Image Style="{StaticResource TabBellMark}"
+                           Visibility="{Binding View.ShowsBellMark, Converter={StaticResource BoolToVis}}" />
+                    <Image Style="{StaticResource TabActivityMark}"
+                           Visibility="{Binding View.ShowsActivityMarkNow, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Name}"
+                           Style="{StaticResource RowText}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2"
+                           Text="{Binding Path}"
+                           Margin="12,0,0,0"
+                           Style="{StaticResource RowNote}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3"
+                           Text="{Binding Place}"
+                           Margin="12,0,0,0"
+                           Style="{StaticResource RowNote}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="4"
+                           Text="{Binding Note}"
+                           FontSize="11"
+                           Style="{StaticResource RowNote}"
+                           TextAlignment="Right"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
     <!-- PLAN.md 7, SCREENS.md 7.16: the field and the list of every command under
          it. The keyboard stays in the field; the arrows move the list's mark. -->
     <Border Style="{StaticResource Card}" Margin="0,6">

@@ -523,8 +523,15 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowHover}" />
                             <Setter Property="Foreground" Value="{StaticResource Fg}" />
                         </Trigger>
+                        <!-- A scroll arrow, by what the tabs out of sight on its side want, also under the pointer. -->
+                        <Trigger Property="Tag" Value="bell">
+                            <Setter Property="Foreground" Value="{StaticResource Acc}" />
+                        </Trigger>
+                        <Trigger Property="Tag" Value="asks">
+                            <Setter Property="Foreground" Value="{StaticResource Warn}" />
+                        </Trigger>
                         <!-- A scroll arrow at its end: dimmed, hover-less, still
-                             enabled so it keeps its clicks (see SetArrowAtEnd). -->
+                             enabled so it keeps its clicks (see ShowArrows). -->
                         <Trigger Property="Tag" Value="end">
                             <Setter TargetName="Bd" Property="Background" Value="Transparent" />
                             <Setter Property="Foreground" Value="{StaticResource Dim}" />

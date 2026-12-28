@@ -320,6 +320,8 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     public string PillTitle => TabTitle;
 
+    public string TabAddress => Terminal.TabAddress;
+
     public string? PillTip => null;
 
     public string TabAutomationName => $"{TabTitle} tab";

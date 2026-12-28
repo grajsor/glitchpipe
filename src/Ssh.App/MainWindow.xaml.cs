@@ -210,6 +210,7 @@ public partial class MainWindow : Window, ITabDragSink
         Activated += (_, _) =>
         {
             AppWindows.Activated(this);
+            TabUse.Now(_active);
             UpdateRdpKeyHook();
             DropLinksQuestionIfUntrue(); // back from Windows' page, perhaps
 
@@ -389,6 +390,11 @@ public partial class MainWindow : Window, ITabDragSink
             {
                 RequestStripLayout();
             }
+
+            if (e.PropertyName is nameof(IAppTab.PillStatus) or nameof(IAppTab.ShowsAsksMark) or nameof(IAppTab.ShowsQuestionMark) or nameof(IAppTab.ShowsBellMark))
+            {
+                ShowArrowsFor(view);
+            }
         };
         view.PropertyChanged += layout;
         removals.Add(() => view.PropertyChanged -= layout);
@@ -539,6 +545,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _active = view;
+        TabUse.Now(view);
         LayoutGroups();
         view.RefreshFocus();
         TakeKeyboardFromHidden(view);
@@ -565,6 +572,7 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.FullScreen,
         KeyCommand.SendCommand,
         KeyCommand.ReopenClosed,
+        KeyCommand.TabList,
     ];
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
