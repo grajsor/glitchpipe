@@ -111,8 +111,10 @@ public sealed partial class Session
     };
 
     /// <param name="through">The proxy this very connection goes through; none behind a jump host.</param>
-    private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port, ProxySetting? through)
+    /// <param name="failure">What the returned sentence says, for the code.</param>
+    private string DescribeConnectError(Exception ex, AuthRequest auth, string host, int port, ProxySetting? through, out ConnectFailure failure)
     {
+        failure = ConnectFailure.Other;
         if (_hostKeyReject is { Length: > 0 } hostKeyReject)
         {
             return hostKeyReject;
@@ -136,16 +138,20 @@ public sealed partial class Session
         switch (ex)
         {
             case SshConnectException connect:
+                failure = connect.Failure;
                 return connect.Message;
 
             case SshPassPhraseNullOrEmptyException:
                 return "key is encrypted — enter passphrase";
 
             // Every other login's refusal is worded where its steps are known (ConnectClientAsync).
+            case SshAuthenticationException when MethodsTaken(ex) is not null:
+                failure = ConnectFailure.NotOffered;
+                return "the server does not offer kerberos (gssapi-with-mic)";
+
             case SshAuthenticationException:
-                return MethodsTaken(ex) is not null
-                    ? "the server does not offer kerberos (gssapi-with-mic)"
-                    : "authentication failed: the server refused kerberos";
+                failure = ConnectFailure.Refused;
+                return "authentication failed: the server refused kerberos";
 
             case SshOperationTimeoutException login when login.Message.StartsWith("the server did not answer the login", StringComparison.Ordinal):
                 return login.Message;
@@ -155,12 +161,15 @@ public sealed partial class Session
                 return NoSshServer("did not say it is an SSH server", said, host, port);
 
             case SshOperationTimeoutException:
+                failure = ConnectFailure.TimedOut;
                 return string.Create(CultureInfo.InvariantCulture, $"timed out connecting to {DisplayHost(host, port)} after {_options.Timeout.TotalSeconds:0.#} s");
 
             case SocketException socket:
+                failure = FailureOf(socket);
                 return DescribeSocket(socket, host, port);
 
             case SshConnectionException connection when connection.InnerException is SocketException socket:
+                failure = FailureOf(socket);
                 return DescribeSocket(socket, host, port);
 
             case SshConnectionException { ReceivedText: { } said } connection:
@@ -173,6 +182,12 @@ public sealed partial class Session
                     port);
 
             case SshConnectionException connection:
+                // The server's own words are all there is to go by: OpenSSH says "Too many authentication failures".
+                if (ServerClosed(connection)?.Contains("authentication", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    failure = ConnectFailure.ClosedOverLogin;
+                }
+
                 return DescribeConnection(connection, host, port, _options.Compression);
 
             case OperationCanceledException:
@@ -265,12 +280,15 @@ public sealed partial class Session
         algorithm.StartsWith("ssh-rsa", StringComparison.Ordinal) || algorithm.StartsWith("ssh-dss", StringComparison.Ordinal) ||
         OldAlgorithms.Any(old => algorithm.Contains(old, StringComparison.Ordinal));
 
+    private static ConnectFailure FailureOf(SocketException ex) =>
+        ex.SocketErrorCode == SocketError.TimedOut ? ConnectFailure.TimedOut : ConnectFailure.Other;
+
     private static string DescribeSocket(SocketException ex, string host, int port) => ex.SocketErrorCode switch
     {
         SocketError.HostNotFound or SocketError.NoData => $"cannot resolve {host}",
         SocketError.TryAgain or SocketError.NoRecovery => $"cannot resolve {host}: the name server did not answer",
         SocketError.ConnectionRefused => $"connection refused by {DisplayHost(host, port)}",
-        SocketError.TimedOut => $"timed out connecting to {DisplayHost(host, port)}",
+        SocketError.TimedOut => TimedOutConnecting + DisplayHost(host, port),
         SocketError.NetworkUnreachable or SocketError.HostUnreachable or SocketError.HostDown => $"network unreachable for {DisplayHost(host, port)}",
         SocketError.NetworkDown => "no network",
         SocketError.AccessDenied => $"this PC did not let the app out to {DisplayHost(host, port)} · a firewall?",

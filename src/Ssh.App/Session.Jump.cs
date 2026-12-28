@@ -221,6 +221,7 @@ public sealed partial class Session
                     : ex.Message;
             throw new SshConnectException($"jump host {jump.Name}: {message}", ex)
             {
+                Failure = ex.Failure,
                 Retryable = ex.Retryable,
                 Cancelled = ex.Cancelled,
                 LoginFailed = ex.LoginFailed,
@@ -244,7 +245,7 @@ public sealed partial class Session
     private SshConnectException? NotReachedThroughJump(SshConnectException ex, string host, int port)
     {
         string refusal = TunnelRefusal;
-        if (_jumpNames.Count == 0 || !ex.Retryable || (refusal.Length == 0 && !ex.Message.StartsWith("timed out", StringComparison.Ordinal)))
+        if (_jumpNames.Count == 0 || !ex.Retryable || (refusal.Length == 0 && ex.Failure != ConnectFailure.TimedOut))
         {
             return null;
         }
