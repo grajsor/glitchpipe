@@ -804,18 +804,21 @@ suite then), hands off. Add a row when a machine or the fixture changes, so the
 times compare like with like. The totals are `build.ps1`'s phase table. The
 overlap column is the `tests (overlap)` phase where it was recorded, otherwise
 the foreground acceptance run's own duration (the unit/live suite runs behind
-it and finishes first).
+it and finishes first). The build laptop's row is a nightly with the suite of
+its day: 184 acceptance and 939 unit/live tests, and the Windows RDP tests
+(162.2 s, in its total). It does not compare with the rows above it.
 
 | Machine | Fixture | Commit | Terminal native | Overlap | Fixture tests | Total |
 |---|---|---|---|---|---|---|
-| WSL box (locked) | WSL | `2e57a36` | 11.0 s | 360.4 s phase | 54.1 s | 428.5 s, 427.0 s |
-| WSL box (locked) | container `FIXTURE_HOST` | `e714be3` | 11.7 s | acceptance 6 m 18 s (379.7 s phase); unit/live 57 s behind it | 54.9 s | 454.3 s |
-| WSL box (reconnected) | WSL | `4c32661` (test speed 2) | 16.4 s | acceptance 6 m 41 s (402.8 s phase); unit/live 1 m 03 s behind it | 53.3 s | 480.4 s |
-| Build VM `build-vm` (CI run #17) | container `FIXTURE_HOST` | `ebec7d9` (test speed 2) | 18.9 s | acceptance 12 m 21 s (743.8 s phase); unit/live 1 m 07 s behind it | 87.9 s | 883.2 s |
+| WSL box (locked) | WSL | `69e4f25d` | 11.0 s | 360.4 s phase | 54.1 s | 428.5 s, 427.0 s |
+| WSL box (locked) | container `FIXTURE_HOST` | `9101237d` | 11.7 s | acceptance 6 m 18 s (379.7 s phase); unit/live 57 s behind it | 54.9 s | 454.3 s |
+| WSL box (reconnected) | WSL | `8e4dd92d` (test speed 2) | 16.4 s | acceptance 6 m 41 s (402.8 s phase); unit/live 1 m 03 s behind it | 53.3 s | 480.4 s |
+| Build VM `build-vm` (CI run #17) | container `FIXTURE_HOST` | `4dbfdfad` (test speed 2) | 18.9 s | acceptance 12 m 21 s (743.8 s phase); unit/live 1 m 07 s behind it | 87.9 s | 883.2 s |
+| Build laptop (CI run #1059, 2026-12-28) | container `FIXTURE_HOST` | `8dad6e8c` | 16.5 s | acceptance 19 m 46 s (1188.8 s phase); unit/live 3 m 25 s behind it | 91.0 s | 1490.2 s |
 
 The build VM's overlap phase is about twice the WSL box's, spread across the
 suite: the slowest acceptance test was 30.5 s, then 24.7, 24.5 and 22.8 s. The
-`4c32661` WSL row was measured across an input stall; it is no prediction for
+`8e4dd92d` WSL row was measured across an input stall; it is no prediction for
 the VM.
 
 An in-place RDP resize accepted before the logon could be left unapplied while
