@@ -538,7 +538,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("Add", app.Text("ConfirmYesButton"));
         StringAssert.StartsWith(app.Text("StatusLine"), $"new type of host key for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
         app.ConfirmCancel();
-        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "Cancel leaves an ended tab");
+        await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText") && app.IsShown("StatusReconnect"), Short, "Cancel leaves an ended tab");
         Assert.AreEqual(known, File.ReadAllLines(app.KnownHostsPath).Single(), "Cancel must not append");
 
         app.Invoke("StatusReconnect");

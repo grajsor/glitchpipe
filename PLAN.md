@@ -77,7 +77,7 @@ to this file first.
   that is `@revoked` by then, ends the connection.
 - `known_hosts` stays OpenSSH-compatible: lowercase host, `[host]:port` when
   not 22, plain appends, existing lines never reordered, and rewritten only
-  when the user replaces or forgets a host's keys (2.1, 4.2): then a line for
+  when the user replaces or forgets a host's keys (2.1, 4.2; Add only appends): then a line for
   that host alone goes, a line that lists it among others loses its name, and a
   line that names it by a pattern gets it excluded, as OpenSSH reads it: `*.lan`
   becomes `*.lan,!db.lan` (`![db.lan]:2222` when not 22). The rest of such a line
@@ -97,7 +97,7 @@ to this file first.
   Forget are refused with `it is UTF-16, which ssh cannot read · save it as UTF-8`.
 - A file that another program has open is tried again for up to a second before a connect
   is refused, by every tab for itself. The window never waits for it: the form's row of
-  known keys stays hidden then, and Replace and Forget write in the background.
+  known keys stays hidden then, and Replace, Add and Forget write in the background.
 
 ### 2.2 The allow-list
 

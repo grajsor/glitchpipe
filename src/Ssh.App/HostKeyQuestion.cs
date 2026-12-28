@@ -47,6 +47,9 @@ public sealed record ChangedHostKey(
     string Offered,
     string Stored)
 {
+    /// <summary>The type as the card names it.</summary>
+    public required string TypeName { get; init; }
+
     /// <summary>For a new type, the types that known_hosts has; else none.</summary>
     public IReadOnlyList<string> OtherKnownTypes { get; init; } = [];
 

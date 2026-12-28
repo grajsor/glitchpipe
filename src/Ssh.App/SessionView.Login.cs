@@ -95,7 +95,7 @@ public partial class SessionView
         }
 
         string display = Session.DisplayHost(changed.Host, changed.Port);
-        string type = Session.FriendlyKeyType(changed.KeyType);
+        string type = changed.TypeName;
         bool newType = changed.OtherKnownTypes.Count > 0;
         string putty = changed.KnownToPutty switch
         {
@@ -130,7 +130,19 @@ public partial class SessionView
         try
         {
             // Off the UI thread, as the write may wait for a program that has the file open.
-            await Task.Run(() => KnownHosts.For(path).Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob));
+            await Task.Run(() =>
+            {
+                KnownHosts hosts = KnownHosts.For(path);
+                if (changed.OtherKnownTypes.Count > 0)
+                {
+                    // Not Replace: another tab or ssh may have saved one of this type since, and the card did not say so.
+                    hosts.Append(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+                }
+                else
+                {
+                    hosts.Replace(changed.Host, changed.Port, changed.KeyType, changed.KeyBlob);
+                }
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
