@@ -231,7 +231,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal LastTab? WaitsAs { get; set; }
 
     /// <summary>True while this tab's RDP login dialog is open or waiting for its turn.</summary>
-    internal bool AsksRdpLogin => _rdpLoginDialog is not null || _pendingRdpLogin is not null;
+    internal bool AsksRdpLogin => _rdpQuestions.AsksLogin;
 
     /// <summary>The form's `open in its own window`, as it stands (PLAN.md 7.2).</summary>
     internal bool WantsOwnWindow => OwnWindowCheck.IsChecked == true;
@@ -359,6 +359,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The running attempt has asked the user something: it is not tried again on its own.</summary>
     private volatile bool _attemptAsked;
 
+    /// <summary>This attempt has asked the user something.</summary>
+    internal void NoteAsked() => _attemptAsked = true;
+
     /// <summary>The original's reconnect rule, handed to a Duplicate (T-1).</summary>
     internal TypedSecretKind TypedSecret => _typedSecret;
     private SshConnectException? _retryFailure;
@@ -415,16 +418,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>The target whose saved password made the app tick <c>save password</c>; empty when it did not.</summary>
     private string _tickedTarget = string.Empty;
-    private RdpLoginPage? _rdpLoginPage;
-    private ModalDialog? _rdpLoginDialog;
-    private RdpLoginRequest? _pendingRdpLogin;
 
-    /// <summary>The login page that is open, kept so it can wait again (PLAN.md 7, tab groups).</summary>
-    private RdpLoginRequest? _shownRdpLogin;
+    /// <summary>What a remote desktop asks in dialogs: its login, and its jump host's key and logins.</summary>
+    private readonly RdpQuestions _rdpQuestions;
     private bool _rdpLoginSave;
-    private Window? _rdpLoginWaitOwner;
-    /// <summary><c>Gateway</c>: the RD Gateway's login, not the computer's.</summary>
-    private sealed record RdpLoginRequest(SavedSession Session, string? Message, bool Save, bool Gateway);
 
     /// <summary>
     /// The gateway's password typed in the dialog (PLAN.md 3.13): it waits there while the computer's is asked, and goes
@@ -432,30 +429,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private sealed record RdpGatewayLogin(string Target, ProtectedSecret Password, bool Save);
     private RdpGatewayLogin? _rdpGatewayLogin;
-    private ModalDialog? _rdpHostKeyDialog;
-    private RdpHostKeyRequest? _rdpHostKeyRequest;
-    private Window? _rdpHostKeyWaitOwner;
-    private sealed record RdpHostKeyRequest(HostKeyQuestion Question, ManualResetEventSlim Done);
-    private ModalDialog? _rdpJumpLoginDialog;
-    private RdpJumpLoginRequest? _rdpJumpLoginRequest;
-    private bool _rdpJumpMayAsk;
-    private Window? _rdpJumpLoginWaitOwner;
-    private sealed record RdpJumpLoginRequest(JumpHost Jump, int Attempt, ManualResetEventSlim Done)
-    {
-        public string? Key { get; init; }
-
-        /// <summary>The server's own words, for a keyboard-interactive question; null when the password method or a key asks.</summary>
-        public string? Question { get; init; }
-        public bool Echoed { get; init; }
-
-        /// <summary>What the server refused before it asks this, in words; null when nothing was.</summary>
-        public string? Refused { get; init; }
-
-        /// <summary>What the server says above its question.</summary>
-        public string Instruction { get; } = Jump.Auth.Instruction;
-
-        public string? Answer { get; set; }
-    }
     private LoginReuse? _loginReuse;
     private LoginReuse? _pendingReuse;
     private string _font = string.Empty;
@@ -599,6 +572,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     public SessionView()
     {
+        _rdpQuestions = new RdpQuestions(this);
         InitializeComponent();
         FillColours();
         TerminalSurface.Background = ThemeBackgroundBrush(AppSettings.Current.ColorScheme); // until the terminal is made
@@ -789,13 +763,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     PasteBox.IsOpen = false;
                     ClearHover();
-                    DeferRdpLogin();
+                    _rdpQuestions.DeferLogin();
                 }
                 else
                 {
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpLogin);
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpHostKey);
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, ShowPendingRdpJumpLogin);
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, _rdpQuestions.ShowWaiting);
                 }
 
                 // Watched, its output is seen as it arrives and raises nothing;
@@ -2865,7 +2837,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private void ResumeDialogAfterPrompt()
+    internal void ResumeDialogAfterPrompt()
     {
         if (!Dispatcher.CheckAccess())
         {
@@ -5155,24 +5127,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _loginReuse = null;
         _pendingReuse?.Dispose();
         _pendingReuse = null;
-        _pendingRdpLogin = null;
-        if (_rdpHostKeyRequest is { } hostKeyRequest)
-        {
-            // The connect thread is waiting on the jump host's key: release it
-            // with a decline so closing the tab leaves nothing blocked.
-            AnswerRdpHostKey(hostKeyRequest, accepted: false);
-        }
-
-        if (_rdpJumpLoginRequest is { } jumpLoginRequest)
-        {
-            // Likewise for the jump host's password page.
-            AnswerRdpJumpLogin(jumpLoginRequest, null);
-        }
-
-        StopWaitingForRdpLoginOwner();
-        StopWaitingForRdpHostKeyOwner();
-        StopWaitingForRdpJumpLoginOwner();
-        CloseRdpLogin();
+        _rdpQuestions.Close(); // before the form goes: a connect's thread may wait for an answer
         HideForm();
         ForgetRdpPendingSave();
         ForgetRdpGatewayLogin();
@@ -6655,7 +6610,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The login question was cancelled: the terminal stays, the tab ends as any cancel does.</summary>
-    private bool CancelLogin()
+    internal bool CancelLogin()
     {
         if (IsClosed)
         {
@@ -6698,7 +6653,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>A connecting tab's badge, from the thread that asks; one whose connect has ended meanwhile keeps what that said.</summary>
-    private void SetBadgeOnUi(string text, Brush brush)
+    internal void SetBadgeOnUi(string text, Brush brush)
     {
         if (IsClosed)
         {
@@ -6871,120 +6826,42 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         _rdpSession = session;
-        if (!MayAsk)
+        _rdpQuestions.AskLogin(new RdpLoginRequest(session, message, save, gateway));
+    }
+
+    /// <summary>The user whose password the login page can keep; looked up as it is shown, after a rename that came while it waited.</summary>
+    internal string? RdpLoginSavedFor(RdpLoginRequest request) =>
+        request.Gateway ? SavedGatewayUser(request.Session)
+            : SavedRdpPasswordUser(request.Session with { Jump = _rdpSession?.Jump ?? request.Session.Jump });
+
+    /// <summary>The login page was answered: connect with it.</summary>
+    internal void RdpLoginAnswered(RdpLoginRequest request, string user, string password, bool save)
+    {
+        SavedSession session = request.Session;
+        _life.Paused(); // after a refused password it was ended, with its buttons and the card
+        ShowPhase();
+        if (request.Gateway)
         {
-            _pendingRdpLogin = new RdpLoginRequest(session, message, save, gateway);
-            SetBadge("asks", WarnBrush);
+            SavedSession through = session with { Rdp = session.Rdp with { GatewayUser = user } };
+            ForgetRdpGatewayLogin();
+            _rdpGatewayLogin = new RdpGatewayLogin(through.GatewayCredentialTarget, new ProtectedSecret(password), save);
+            _ = ConnectRdpAsync(through);
             return;
         }
 
-        ShowRdpLogin(new RdpLoginRequest(session, message, save, gateway));
+        _rdpLoginSave = save;
+        // A login that waited through a rename still held the old jump host.
+        _ = ConnectRdpAsync(session with { User = user, Jump = _rdpSession?.Jump ?? session.Jump }, password);
     }
 
     /// <summary>This tab has the keyboard, or gets it from Windows: it is active, and no other window of the app is in front.</summary>
-    private bool MayAsk => IsActive && !(Window.GetWindow(this) is { } window && AppWindows.AnotherInFront(window));
+    internal bool MayAsk => IsActive && !(Window.GetWindow(this) is { } window && AppWindows.AnotherInFront(window));
 
     /// <summary>The window came forward: what waited for that opens.</summary>
-    internal void ShowWaitingPages()
-    {
-        ShowPendingRdpLogin();
-        ShowPendingRdpHostKey();
-        ShowPendingRdpJumpLogin();
-    }
+    internal void ShowWaitingPages() => _rdpQuestions.ShowWaiting();
 
-    /// <summary>The tab was shown: open the question that waited for it.</summary>
-    private void ShowPendingRdpLogin()
-    {
-        if (IsClosed || !MayAsk || _pendingRdpLogin is not { } pending)
-        {
-            return;
-        }
-
-        _pendingRdpLogin = null;
-        ShowRdpLogin(pending);
-    }
-
-    private void ShowRdpLogin(RdpLoginRequest request)
-    {
-        (SavedSession session, string? message, bool save, bool gateway) = request;
-        if (IsClosed || _rdpLoginDialog is not null)
-        {
-            return;
-        }
-
-        Window? owner = OwnerWindow ?? Window.GetWindow(this);
-        if (owner is null)
-        {
-            CancelLogin();
-            return;
-        }
-
-        // Another modal (Settings, the connection form) owns the window: keep
-        // the request and open the dialog when that modal closes, rather than
-        // stacking a second ModalDialog and re-enabling the owner early.
-        if (!owner.IsEnabled)
-        {
-            _pendingRdpLogin = request;
-            SetBadge("asks", WarnBrush);
-            WaitForRdpLoginOwner(owner);
-            return;
-        }
-
-        StopWaitingForRdpLoginOwner();
-        _shownRdpLogin = request;
-        var page = gateway
-            ? new RdpLoginPage($"gateway {session.Rdp.Gateway} · for {session.Host}", session.Rdp.GatewayUser, SavedGatewayUser(session), message, save)
-            : new RdpLoginPage(
-                SavedSession.TargetOf(session.User, session.Host, session.Port),
-                session.User,
-                SavedRdpPasswordUser(session with { Jump = _rdpSession?.Jump ?? session.Jump }),
-                message,
-                save);
-        var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
-        _rdpLoginPage = page;
-        _rdpLoginDialog = dialog;
-        SetBadge("asks", WarnBrush);
-
-        // Escape, the caption × and the page's Cancel all end the tab the
-        // same way (the user, 2026-12-02); Edit Session… on the status line
-        // still opens the form.
-        dialog.Cancelled += () =>
-        {
-            CloseRdpLogin();
-            if (!IsClosed)
-            {
-                CancelLogin();
-            }
-        };
-        page.Answered += answered =>
-        {
-            string user = page.User;
-            string password = page.Password;
-            bool save = page.Save;
-            CloseRdpLogin();
-            if (!answered || IsClosed)
-            {
-                CancelLogin();
-                return;
-            }
-
-            _life.Paused(); // after a refused password it was ended, with its buttons and the card
-            ShowPhase();
-            if (gateway)
-            {
-                SavedSession through = session with { Rdp = session.Rdp with { GatewayUser = user } };
-                ForgetRdpGatewayLogin();
-                _rdpGatewayLogin = new RdpGatewayLogin(through.GatewayCredentialTarget, new ProtectedSecret(password), save);
-                _ = ConnectRdpAsync(through);
-                return;
-            }
-
-            _rdpLoginSave = save;
-            // A login that waited through a rename still held the old jump host.
-            _ = ConnectRdpAsync(session with { User = user, Jump = _rdpSession?.Jump ?? session.Jump }, password);
-        };
-        dialog.ShowOver();
-    }
+    /// <summary>Activates an open RDP login dialog instead of the disabled window under it.</summary>
+    internal bool ActivateRdpLogin() => _rdpQuestions.ActivateLogin();
 
     /// <summary>The user whose password at <paramref name="session"/>'s gateway the linked session can keep; null when it can keep none.</summary>
     private string? SavedGatewayUser(SavedSession session) =>
@@ -7050,73 +6927,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         finally
         {
             ForgetRdpGatewayLogin();
-        }
-    }
-
-    /// <summary>
-    /// The tab lost the keyboard: its login page waits again, so a dialog never
-    /// takes the keyboard from the group being typed in (PLAN.md 7).
-    /// </summary>
-    private void DeferRdpLogin()
-    {
-        if (_rdpLoginDialog is null || _shownRdpLogin is not { } request)
-        {
-            return;
-        }
-
-        _pendingRdpLogin = request;
-        CloseRdpLogin();
-        SetBadge("asks", WarnBrush);
-    }
-
-    private void CloseRdpLogin()
-    {
-        ModalDialog? dialog = _rdpLoginDialog;
-        _rdpLoginDialog = null;
-        _rdpLoginPage?.ClearSecret();
-        _rdpLoginPage = null;
-        dialog?.CloseForm();
-    }
-
-    /// <summary>Activates an open RDP login dialog instead of the disabled window under it.</summary>
-    internal bool ActivateRdpLogin()
-    {
-        if (_rdpLoginDialog is not { } dialog)
-        {
-            return false;
-        }
-
-        _ = dialog.Activate();
-        return true;
-    }
-
-    private void WaitForRdpLoginOwner(Window owner)
-    {
-        if (ReferenceEquals(_rdpLoginWaitOwner, owner))
-        {
-            return;
-        }
-
-        StopWaitingForRdpLoginOwner();
-        _rdpLoginWaitOwner = owner;
-        owner.IsEnabledChanged += OnRdpLoginOwnerEnabled;
-    }
-
-    private void StopWaitingForRdpLoginOwner()
-    {
-        if (_rdpLoginWaitOwner is { } owner)
-        {
-            owner.IsEnabledChanged -= OnRdpLoginOwnerEnabled;
-            _rdpLoginWaitOwner = null;
-        }
-    }
-
-    private void OnRdpLoginOwnerEnabled(object? sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is true)
-        {
-            StopWaitingForRdpLoginOwner();
-            ShowPendingRdpLogin();
         }
     }
 
@@ -7307,10 +7117,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 string? refused = null;
                 hop.Auth.AskPassword = _ => AskServersQuestion(null);
                 hop.Auth.AskPasswordPrompt = text => AskServersQuestion(text);
-                hop.Auth.AskPassphrase = (name, attempt) => AskRdpJumpInRdpDialog(done => new(hop, attempt, done) { Key = name }, cancel);
+                hop.Auth.AskPassphrase = (name, attempt) => _rdpQuestions.AskJumpLogin(done => new(hop, attempt, done) { Key = name }, cancel);
                 hop.Auth.AskKeyboardPrompt = text => AskServersQuestion(text);
                 hop.Auth.AskEchoedPrompt = text => AskServersQuestion(text, echoed: true);
-                hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, EndObsoleteRdpJumpLogin);
+                hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, _rdpQuestions.EndObsoleteJumpLogin);
                 hop.Auth.TryRefused = what => refused = SavedPasswordRefused(login) ? "the server refused the saved password" : $"the server refused {what}";
                 KeepSavedPasswordRules(login, hop.Auth);
 
@@ -7319,7 +7129,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     string? said = refused;
                     refused = null;
-                    return AskRdpJumpInRdpDialog(done => new(hop, 0, done) { Refused = said, Question = question, Echoed = echoed }, cancel);
+                    return _rdpQuestions.AskJumpLogin(done => new(hop, 0, done) { Refused = said, Question = question, Echoed = echoed }, cancel);
                 }
             }
         }
@@ -7409,7 +7219,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 {
                     // Off the UI thread: the passphrase page waits for an answer, and
                     // a blocked UI thread could never open it (Review Focus 1).
-                    _rdpJumpMayAsk = true;
+                    _rdpQuestions.JumpMayAsk();
                     try
                     {
                         connectPort = await Task.Run(() => tunnel.OpenTunnelAsync(
@@ -7417,23 +7227,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                             session.Host,
                             session.Port,
                             KnownHostsPath,
-                            question => AskHostKeyInRdpDialog(question, cancel),
+                            question => _rdpQuestions.AskHostKey(question, cancel),
                             new ConnectOptions { KeepAlive = session.OptionsWith(AppSettings.Current).KeepAlive },
                             cancel));
                     }
                     finally
                     {
-                        // A question that is still open ends with its connection.
-                        _rdpJumpMayAsk = false;
-                        if (_rdpJumpLoginRequest is { } open)
-                        {
-                            AnswerRdpJumpLogin(open, null);
-                        }
-
-                        if (_rdpHostKeyRequest is { } openKey)
-                        {
-                            AnswerRdpHostKey(openKey, accepted: false);
-                        }
+                        _rdpQuestions.JumpDone(); // a question that is still open ends with its connection
                     }
 
                     connectHost = "127.0.0.1";
@@ -8279,170 +8079,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// An RDP tab's jump host asks its unknown key in the tab's own dialog, as
-    /// an SSH tab asks in its terminal (PLAN.md 3.13). Runs on the connect
-    /// thread: the page opens on the UI thread when the tab is shown and no
-    /// other modal is up, and this thread waits for the answer. Closing the
-    /// tab declines and releases it.
-    /// </summary>
-    private bool AskHostKeyInRdpDialog(HostKeyQuestion question, CancellationToken cancel)
-    {
-        ArgumentNullException.ThrowIfNull(question);
-        if (IsClosed)
-        {
-            return false;
-        }
-
-        using var done = new ManualResetEventSlim(false);
-        var request = new RdpHostKeyRequest(question, done);
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpHostKeyWhenReady(request, cancel));
-        done.Wait(CancellationToken.None); // a cancel answers it too
-        return !IsClosed && question.Accept;
-    }
-
-    /// <summary>The request reached the UI thread: wait for the tab, then open the page.</summary>
-    private void ShowRdpHostKeyWhenReady(RdpHostKeyRequest request, CancellationToken cancel)
-    {
-        // A cancelled connect may still come to its question, also when the next one runs.
-        if (IsClosed || !_rdpJumpMayAsk || cancel.IsCancellationRequested)
-        {
-            AnswerRdpHostKey(request, accepted: false);
-            return;
-        }
-
-        _rdpHostKeyRequest = request;
-        if (!MayAsk)
-        {
-            StepOwnFormAsideFor(OwnerWindow ?? Window.GetWindow(this)!); // it holds the window, which could not come forward to ask
-            SetBadge("asks", WarnBrush);
-            return;
-        }
-
-        ShowRdpHostKey(request);
-    }
-
-    /// <summary>The tab was shown: open the key page that waited for it.</summary>
-    private void ShowPendingRdpHostKey()
-    {
-        if (IsClosed || !MayAsk || _rdpHostKeyRequest is not { } request || _rdpHostKeyDialog is not null)
-        {
-            return;
-        }
-
-        ShowRdpHostKey(request);
-    }
-
-    private void ShowRdpHostKey(RdpHostKeyRequest request)
-    {
-        if (IsClosed || _rdpHostKeyDialog is not null)
-        {
-            return;
-        }
-
-        Window? owner = OwnerWindow ?? Window.GetWindow(this);
-        if (owner is null)
-        {
-            AnswerRdpHostKey(request, accepted: false);
-            return;
-        }
-
-        // This tab's own connection form steps aside, as it does for a
-        // terminal question; another modal (Settings) owns the window: keep
-        // the request and open the page when that modal closes, rather than
-        // stacking a second ModalDialog and re-enabling the owner early.
-        StepOwnFormAsideFor(owner);
-        if (!owner.IsEnabled)
-        {
-            SetBadge("asks", WarnBrush);
-            WaitForRdpHostKeyOwner(owner);
-            return;
-        }
-
-        StopWaitingForRdpHostKeyOwner();
-        // The SSH tab's terminal words (stage 2); Cancel is the default, as the
-        // native box's No was (PLAN.md 3.13).
-        HostKeyQuestion question = request.Question;
-        string display = Session.DisplayHost(question.Host, question.Port);
-        string text = question.OtherKnownTypes.Count == 0
-            ? $"The authenticity of host '{display}' can't be established.\r\n" +
-              $"{question.KeyType} key fingerprint is {question.Fingerprint}."
-            : $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
-              $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n" +
-              "This is expected only if the server's keys were changed on purpose.";
-        text += question.PuttyLine is { } putty ? "\r\n" + putty : string.Empty;
-        text += question.NotSaved ? "\r\n" + KeyNotSaved : string.Empty;
-        var accept = new MessageButton(question.NotSaved ? "Accept" : "Accept and Save", "RdpHostKeyAccept");
-        var page = new MessagePage("RdpHostKey", MessageIcon.None, string.Empty, text,
-            [accept, new MessageButton("Cancel", "RdpHostKeyCancel", IsDefault: true, IsCancel: true)]);
-        var dialog = new ModalDialog(owner, page, "rdp host key", "RdpHostKeyDialog");
-        _rdpHostKeyDialog = dialog;
-        SetBadge("asks", WarnBrush);
-
-        // Accept, Cancel, Escape and the caption × all close the page; only
-        // Accept trusts the key. A declined key keeps the box's ending.
-        dialog.Cancelled += () => AnswerRdpHostKey(request, accepted: false);
-        page.Chosen += choice => AnswerRdpHostKey(request, ReferenceEquals(choice, accept));
-        dialog.ShowOver();
-    }
-
-    private void AnswerRdpHostKey(RdpHostKeyRequest request, bool accepted)
-    {
-        // A page event can arrive after the tab closed and declined already:
-        // the first answer is the only one.
-        if (request.Done.IsSet && !ReferenceEquals(_rdpHostKeyRequest, request))
-        {
-            return;
-        }
-
-        request.Question.Accept = accepted;
-        if (ReferenceEquals(_rdpHostKeyRequest, request))
-        {
-            _rdpHostKeyRequest = null;
-            StopWaitingForRdpHostKeyOwner();
-            ModalDialog? dialog = _rdpHostKeyDialog;
-            _rdpHostKeyDialog = null;
-            dialog?.CloseForm();
-            ResumeDialogAfterPrompt();
-            if (accepted && !IsClosed)
-            {
-                SetBadge("connecting", AccBrush);
-            }
-        }
-
-        request.Done.Set();
-    }
-
-    private void WaitForRdpHostKeyOwner(Window owner)
-    {
-        if (ReferenceEquals(_rdpHostKeyWaitOwner, owner))
-        {
-            return;
-        }
-
-        StopWaitingForRdpHostKeyOwner();
-        _rdpHostKeyWaitOwner = owner;
-        owner.IsEnabledChanged += OnRdpHostKeyOwnerEnabled;
-    }
-
-    private void StopWaitingForRdpHostKeyOwner()
-    {
-        if (_rdpHostKeyWaitOwner is { } owner)
-        {
-            owner.IsEnabledChanged -= OnRdpHostKeyOwnerEnabled;
-            _rdpHostKeyWaitOwner = null;
-        }
-    }
-
-    private void OnRdpHostKeyOwnerEnabled(object? sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is true)
-        {
-            StopWaitingForRdpHostKeyOwner();
-            ShowPendingRdpHostKey();
-        }
-    }
-
-    /// <summary>
     /// A connect started from this tab's own connection form keeps that form
     /// open (and the window disabled) while it connects. An RDP page asked
     /// meanwhile (the jump host's key or password) must not wait for that
@@ -8451,188 +8087,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// and comes back when the page is answered (2026-12-03: an RDP tab via a
     /// jump host, connected from its form, hung at `asks`).
     /// </summary>
-    private void StepOwnFormAsideFor(Window owner)
+    internal void StepOwnFormAsideFor(Window owner)
     {
         if (!owner.IsEnabled && _dialog is { IsLoaded: true, IsSuspended: false } dialog &&
             ReferenceEquals(dialog.Owner, owner))
         {
             SuspendDialogForPrompt();
-        }
-    }
-
-    /// <summary>
-    /// An RDP tab's jump host asks its password, a passphrase or what its server
-    /// asks besides in the tab's dialog: there is
-    /// no terminal, and the jump has no form. Runs on the connect thread and
-    /// waits for the answer; the page waits for the tab to be shown and for
-    /// another modal to close, as the host-key page does (PLAN.md 3.9).
-    /// </summary>
-    private string? AskRdpJumpInRdpDialog(Func<ManualResetEventSlim, RdpJumpLoginRequest> ask, CancellationToken cancel)
-    {
-        if (IsClosed)
-        {
-            return null;
-        }
-
-        using var done = new ManualResetEventSlim(false);
-        RdpJumpLoginRequest request = ask(done);
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpJumpLoginWhenReady(request, cancel));
-        done.Wait(CancellationToken.None);
-        return IsClosed ? null : request.Answer;
-    }
-
-    private void ShowRdpJumpLoginWhenReady(RdpJumpLoginRequest request, CancellationToken cancel)
-    {
-        if (IsClosed || !_rdpJumpMayAsk || cancel.IsCancellationRequested)
-        {
-            AnswerRdpJumpLogin(request, null);
-            return;
-        }
-
-        _attemptAsked = true;
-        EndObsoleteRdpJumpLogin();
-        _rdpJumpLoginRequest = request;
-        if (!MayAsk)
-        {
-            StepOwnFormAsideFor(OwnerWindow ?? Window.GetWindow(this)!); // it holds the window, which could not come forward to ask
-            SetBadge("asks", WarnBrush);
-            return;
-        }
-
-        ShowRdpJumpLogin(request);
-    }
-
-    private void ShowPendingRdpJumpLogin()
-    {
-        if (IsClosed || !MayAsk || _rdpJumpLoginRequest is not { } request || _rdpJumpLoginDialog is not null)
-        {
-            return;
-        }
-
-        ShowRdpJumpLogin(request);
-    }
-
-    private void ShowRdpJumpLogin(RdpJumpLoginRequest request)
-    {
-        if (IsClosed || _rdpJumpLoginDialog is not null)
-        {
-            return;
-        }
-
-        Window? owner = OwnerWindow ?? Window.GetWindow(this);
-        if (owner is null)
-        {
-            AnswerRdpJumpLogin(request, null);
-            return;
-        }
-
-        StepOwnFormAsideFor(owner);
-        if (!owner.IsEnabled)
-        {
-            SetBadge("asks", WarnBrush);
-            WaitForRdpJumpLoginOwner(owner);
-            return;
-        }
-
-        StopWaitingForRdpJumpLoginOwner();
-        (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
-        string? message = request.Key is { } key
-            ? (request.Attempt == 0 ? $"the key {key} is encrypted" : $"wrong passphrase for the key {key}")
-            : request.Refused ?? "jump host";
-        var page = new RdpLoginPage(
-            $"jump host {request.Jump.Name} · {request.Jump.Target}",
-            jumpUser,
-            savedFor: null,
-            message,
-            save: false,
-            lockUser: true,
-            passphrase: request.Key is not null,
-            question: request.Question,
-            echoed: request.Echoed,
-            instruction: request.Instruction);
-        var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
-        _rdpJumpLoginDialog = dialog;
-        SetBadge("asks", WarnBrush);
-
-        dialog.Cancelled += () => AnswerRdpJumpLogin(request, null);
-        dialog.Closed += (_, _) => page.ClearSecret(); // half typed, when the connection took the question with it
-        page.Answered += answered =>
-        {
-            string? password = answered ? page.Password : null;
-            page.ClearSecret();
-            AnswerRdpJumpLogin(request, password);
-        };
-        dialog.ShowOver();
-    }
-
-    /// <summary>The login went on without the answer to the page that is open, which ends as a terminal's question does.</summary>
-    private void EndObsoleteRdpJumpLogin()
-    {
-        if (_rdpJumpLoginRequest is { } obsolete)
-        {
-            AnswerRdpJumpLogin(obsolete, null);
-            _rdpJumpMayAsk = true;
-            SetBadgeOnUi("connecting", AccBrush);
-        }
-    }
-
-    private void AnswerRdpJumpLogin(RdpJumpLoginRequest request, string? answer)
-    {
-        if (request.Done.IsSet && !ReferenceEquals(_rdpJumpLoginRequest, request))
-        {
-            return;
-        }
-
-        request.Answer = answer;
-        if (ReferenceEquals(_rdpJumpLoginRequest, request))
-        {
-            if (answer is null)
-            {
-                _rdpJumpMayAsk = false; // a cancel ends the login: its server may have more to ask
-            }
-
-            _rdpJumpLoginRequest = null;
-            StopWaitingForRdpJumpLoginOwner();
-            ModalDialog? dialog = _rdpJumpLoginDialog;
-            _rdpJumpLoginDialog = null;
-            dialog?.CloseForm();
-            ResumeDialogAfterPrompt();
-            if (answer is not null && !IsClosed)
-            {
-                SetBadge("connecting", AccBrush);
-            }
-        }
-
-        request.Done.Set();
-    }
-
-    private void WaitForRdpJumpLoginOwner(Window owner)
-    {
-        if (ReferenceEquals(_rdpJumpLoginWaitOwner, owner))
-        {
-            return;
-        }
-
-        StopWaitingForRdpJumpLoginOwner();
-        _rdpJumpLoginWaitOwner = owner;
-        owner.IsEnabledChanged += OnRdpJumpLoginOwnerEnabled;
-    }
-
-    private void StopWaitingForRdpJumpLoginOwner()
-    {
-        if (_rdpJumpLoginWaitOwner is { } owner)
-        {
-            owner.IsEnabledChanged -= OnRdpJumpLoginOwnerEnabled;
-            _rdpJumpLoginWaitOwner = null;
-        }
-    }
-
-    private void OnRdpJumpLoginOwnerEnabled(object? sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is true)
-        {
-            StopWaitingForRdpJumpLoginOwner();
-            ShowPendingRdpJumpLogin();
         }
     }
 
@@ -8711,7 +8171,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    private const string KeyNotSaved = "known_hosts is UTF-16, which ssh cannot read: the key is not saved until you save the file as UTF-8.";
+    internal const string KeyNotSaved = "known_hosts is UTF-16, which ssh cannot read: the key is not saved until you save the file as UTF-8.";
 
     private void EnterPassphraseMode()
     {
@@ -12402,7 +11862,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         Live.Announce(MessageText, routine: string.Equals(color, "Dim", StringComparison.Ordinal));
     }
 
-    private void SetBadge(string text, Brush brush)
+    internal void SetBadge(string text, Brush brush)
     {
         BadgeText = text;
         BadgeBrush = brush;
@@ -12563,9 +12023,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     // The palette's own brushes (Theme.xaml), read once on the UI thread at
     // construction so a theme switch repaints them and the connect thread can
     // still read them (SetBadgeOnUi("asks", WarnBrush)).
-    private Brush AccBrush { get; } = Token("Acc");
+    internal Brush AccBrush { get; } = Token("Acc");
     private Brush BadBrush { get; } = Token("Bad");
-    private Brush WarnBrush { get; } = Token("Warn");
+    internal Brush WarnBrush { get; } = Token("Warn");
     private Brush OkBrush { get; } = Token("Ok");
     private Brush DimBrush { get; } = Token("Dim");
 
