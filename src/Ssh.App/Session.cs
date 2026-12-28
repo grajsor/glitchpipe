@@ -1016,6 +1016,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private async Task MonitorConnectionAsync(CancellationToken token)
     {
         long? received = null;
+        bool told = false;
         try
         {
             while (!token.IsCancellationRequested)
@@ -1027,14 +1028,27 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     return;
                 }
 
-                GiveUpWhenSilent(client, ref received);
-                if (!client.IsConnected && !(_shellFailedAtOnce && _shellExited.IsSet && HasShell)) // the reader ends that one
+                bool gone;
+                try
                 {
-                    if (_shell is { DataAvailable: true } || _delivering)
+                    GiveUpWhenSilent(client, ref received);
+                    gone = !client.IsConnected &&
+                        !(_shellFailedAtOnce && _shellExited.IsSet && HasShell) && // the reader ends that one
+                        !(_shell is { DataAvailable: true } || _delivering); // the last output comes first, for the log and the modes it leaves (PLAN.md 5, 6)
+                }
+                catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+                {
+                    if (!told)
                     {
-                        continue; // the last output comes first, for the log and the modes it leaves (PLAN.md 5, 6)
+                        told = true;
+                        _ = Faults.Report(ex);
                     }
 
+                    continue; // nobody else would see a dead connection
+                }
+
+                if (gone)
+                {
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
                     return;
                 }
