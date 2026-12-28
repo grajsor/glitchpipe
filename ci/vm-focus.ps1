@@ -58,7 +58,9 @@ try {
     # What the last run left goes before this one says that it started, or a run
     # that ends before its checkout would show those results as its own.
     Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
-    "$id focus started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
+    $round = Assert-NoRound
+    @("$id focus started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')") + @($round | Where-Object { $_ } | ForEach-Object { "$id $_" }) |
+        Out-File $status -Encoding utf8
 
     # A run started by the CI runner asks for a heartbeat (%USERPROFILE%\
     # focus-heartbeat.txt, written on every status poll). A cancelled Forgejo

@@ -26,6 +26,7 @@ New-Item -ItemType Directory -Force artifacts | Out-Null
 function Write-Log([string]$text) { $text | Out-File $log -Append -Encoding utf8 }
 
 try {
+    Assert-NoRound | ForEach-Object { Write-Log $_ }
     $request = Get-Content $requestPath -Raw | ConvertFrom-Json
     $env:SSH_ACCEPTANCE = '1'
     # Not the root's copy: that one stays an older build while somebody runs it.

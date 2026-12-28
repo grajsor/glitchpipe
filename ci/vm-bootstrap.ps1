@@ -55,7 +55,9 @@ try {
         Remove-Item (Join-Path $repo "artifacts\$left") -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    "$id gate started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" | Out-File $status -Encoding utf8
+    $round = Assert-NoRound
+    @("$id gate started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')") + @($round | Where-Object { $_ } | ForEach-Object { "$id $_" }) |
+        Out-File $status -Encoding utf8
 
     # A run started by the CI runner asks for a heartbeat: the runner writes
     # %USERPROFILE%\gate-heartbeat.txt on every status poll (every 10 s). A

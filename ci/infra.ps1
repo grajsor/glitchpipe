@@ -77,6 +77,24 @@ function Hide-PrivateFile {
     }
 }
 
+# Stops a run while a round is on at the build laptop: its agent keeps this file then, and makes it new before every
+# task. One that is three hours old is left from a round that ended without a word: that is said, and the run goes on.
+function Assert-NoRound {
+    param([string]$Path = (Join-Path $env:USERPROFILE 'round.lock'))
+    $file = Get-Item -LiteralPath $Path -ErrorAction Ignore
+    if (-not $file) { return }
+    $branch, $since = "$(Get-Content -LiteralPath $Path -TotalCount 1 -ErrorAction Ignore)" -split ' '
+    $branch = $branch -replace '[^A-Za-z0-9._/-]'
+    $branch = $branch.Substring(0, [Math]::Min(100, $branch.Length))
+    if (((Get-Date) - $file.LastWriteTime).TotalHours -ge 3) {
+        return "round.lock ($branch) is older than three hours: ignored"
+    }
+
+    $at = [datetime]::MinValue
+    $since = if ([datetime]::TryParse("$since", [ref]$at)) { ", since $($at.ToString('yyyy-MM-dd HH:mm'))" } else { '' }
+    throw "a round is running here: $branch$since"
+}
+
 # One value from the file; a missing key stops the script.
 function Get-InfraValue {
     param([Parameter(Mandatory)][string]$Name, [string]$Path)
