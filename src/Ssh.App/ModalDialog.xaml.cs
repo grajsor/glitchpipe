@@ -328,6 +328,11 @@ public partial class ModalDialog : Window
         ContentHost.Content = null;
         bool hadKeyboard = IsActive;
         ReleaseOwner();
+
+        // Closes a tooltip still open on the form, which is in no window just now. The connection form goes back into
+        // the main window, and at the next mouse move WPF would ask this window, closed by then, where the pointer
+        // is: that ended the app (dotnet/wpf issue 11462).
+        Mouse.Synchronize();
         Close();
         if (hadKeyboard && _owner.IsEnabled)
         {
