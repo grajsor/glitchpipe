@@ -4674,6 +4674,9 @@ public sealed partial class AcceptanceTests
         // A fault in an action ends the action only. Its report stays there for the starts below, which must not tell of it.
         await using (AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_TEST_CRASH"] = "action", ["SSH_CRASH_DIR"] = crashDirectory }))
         {
+            // With no session saved the start opens the connect dialog, and a card waits behind a dialog.
+            await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the start's dialog");
+            await app.EscapeAsync();
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the fault's card");
             Assert.AreEqual("the test did not work, because of a fault in the app · a report was written", app.Text("ConfirmText"));
             Assert.AreEqual(1, Directory.GetFiles(crashDirectory, "fault-*.txt").Length, "one fault report");
