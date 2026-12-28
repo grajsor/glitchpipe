@@ -8,19 +8,31 @@ Session.cs | An established connection was aborted by the server.
 Session.cs | Client not connected.
 Security/KeyExchange.cs | No matching host key algorithm (server offers {
 Security/KeyExchange.cs | No matching client encryption algorithm (server offers {
+Security/KeyExchange.cs | No matching server encryption algorithm (server offers {
 Security/KeyExchange.cs | No matching client MAC algorithm (server offers {
+Security/KeyExchange.cs | No matching server MAC algorithm (server offers {
+Security/KeyExchange.cs | No matching client compression algorithm (server offers {
+Security/KeyExchange.cs | No matching server compression algorithm (server offers {
+ServiceFactory.cs | No matching key exchange algorithm (server offers {
+Session.cs | the server did not answer the login
 
 # Session.Errors.cs, Session.Shared.cs, RemoteFiles.cs, FilesCommand.cs: no more channels, no file transfer
 Channels/ChannelSession.cs | Failed to open a channel
 SubsystemSession.cs | Subsystem '{0}' could not be executed.
 SubsystemSession.cs | Channel was closed.
 SubsystemSession.cs | The command was refused
+Session.cs | the server sent a message that cannot be read
+
+# Session.Jump.cs: a jump host that forbids the way on
+Channels/ChannelDirectTcpip.cs | administratively prohibited
+
+# CopyQueue.SameSide.cs: a copy within the server that wrote too little
+SftpClient.cs | the server wrote less than it was asked to
 
 # Session.Login.cs: which methods the server takes, an expired password
 ClientAuthentication.cs | No suitable authentication method found to complete authentication ({0}).
 ClientAuthentication.cs | No authentication methods defined
 SshMessageFactory.cs | Message type {0} is not valid
-Session.cs | the server did not answer the login
 
 # Session.Keys.cs: a wrong passphrase
 PrivateKeyFile.OpenSSH.cs | random check bytes
@@ -28,7 +40,7 @@ PrivateKeyFile.PuTTY.cs | MAC verification failed
 PrivateKeyFile.SSHCOM.cs | Invalid passphrase
 
 # Session.cs, ProxyRefusals: a proxy's no, which another try does not change
-Connection/HttpConnector.cs | HTTP: Status code {
+Connection/HttpConnector.cs | HTTP: Status code {httpStatusCode},
 Connection/Socks4Connector.cs | SOCKS4: Client is not running identd
 Connection/Socks4Connector.cs | SOCKS4: Client's identd
 Connection/Socks4Connector.cs | SOCKS4 only supports IPv4

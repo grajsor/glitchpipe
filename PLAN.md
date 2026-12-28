@@ -4106,7 +4106,7 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
 
 ### 7.1 The file tab
 
-A reference to 7.1 alone is older than the numbers below it.
+Older references say only 7.1.
 
 #### 7.1.1 The panes
 

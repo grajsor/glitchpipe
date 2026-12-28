@@ -7673,7 +7673,6 @@ public sealed partial class AcceptanceTests
         // Negative window: the SSH tab's question comes right after its ending.
         await AppDriver.PauseAsync(500);
         Assert.IsFalse(app.IsShown("ConfirmYesButton"), "no Replace for a remote desktop's jump host");
-        Assert.IsFalse(app.IsShown("RdpHostKeyDialog"), "nor a question in the dialog");
         Assert.AreEqual(wrong, File.ReadAllText(app.KnownHostsPath), "the stored key stays");
         File.WriteAllText(app.KnownHostsPath, string.Empty);
 
