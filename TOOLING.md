@@ -347,8 +347,8 @@ icacls artifacts\publish\GlitchPipe.exe /setintegritylevel Medium
   native `Microsoft.Terminal.Control.dll`. The whole bundle is extracted to
   `%TEMP%\.net\<the exe's name>\<hash>` (`GlitchPipe` for the exe built here) on the first start of a build, about 162 MB
   each, and .NET never deletes old ones. Each start of the app deletes the
-  copies no one has started for a day (`UnpackedCopies`), there and in the
-  former exe name's `%TEMP%\.net\Ssh.App`, on the build machine
+  copies no one has started for a day (`UnpackedCopies`), there and in
+  `Ssh.App`, `GlitchPipe-<tag>` and `Ssh.App-<tag>` beside it, on the build machine
   too. The SDK warns (`NETSDK1244`); that is expected. If the
   bug is fixed in a runtime pack update, drop the property and republish,
   keeping in mind that the cheap manifest fix would leave two or three DLLs
