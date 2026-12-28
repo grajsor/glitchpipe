@@ -368,7 +368,53 @@ public partial class SessionView
         return false;
     }
 
+    /// <summary>
+    /// A fault nobody foresaw ends this connect and its tab, not the app (PLAN.md, When the app fails): the tab must not
+    /// stay "connecting", and a connection made before the fault goes with it.
+    /// </summary>
     private async Task<bool> ConnectAsync(bool retrying = false)
+    {
+        try
+        {
+            return await ConnectCoreAsync(retrying);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            string reason = $"connecting did not work, because of {Faults.Words(Faults.Report(ex))}";
+
+            // Dropped first, so this does not look like the user's cancel. An open question ends with it.
+            CancellationTokenSource? attempt = _connectCancel;
+            _connectCancel = null;
+            _ = attempt?.CancelAsync();
+            if (_session is not null)
+            {
+                await DropLiveConnectionAsync();
+            }
+
+            if (IsClosed)
+            {
+                return false;
+            }
+
+            StopBusy();
+            ForgetRdpPendingSave();
+            if (retrying)
+            {
+                _retryFailure = new SshConnectException(reason, ex) { Retryable = false };
+                return false;
+            }
+
+            StopReconnect();
+            _life.Ended();
+            SetBadge("failed", BadBrush);
+            ShowMessage(reason, "Bad");
+            ShowConnectScreen();
+            AfterFailure();
+            return false;
+        }
+    }
+
+    private async Task<bool> ConnectCoreAsync(bool retrying)
     {
         if (IsConnecting)
         {

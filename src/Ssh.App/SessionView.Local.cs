@@ -32,6 +32,33 @@ public partial class SessionView
     /// </summary>
     private async Task<bool> StartLocalAsync()
     {
+        try
+        {
+            return await StartLocalCoreAsync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The tab ends as after an exit, and not the app (PLAN.md, When the app fails).
+            string reason = $"the program did not start, because of {Faults.Words(Faults.Report(ex))}";
+            if (_local is { } shell)
+            {
+                LetGoOfLocal(shell);
+            }
+
+            if (IsClosed)
+            {
+                return false;
+            }
+
+            StopBusy();
+            ShowNotice($"\r\n[{reason} · press r to restart]\r\n");
+            ShowEnded(reason, "failed", BadBrush);
+            return false;
+        }
+    }
+
+    private async Task<bool> StartLocalCoreAsync()
+    {
         StopReconnect();
         HideSaveOffer();
         _loginCommandsRun?.Cancel();
@@ -110,13 +137,13 @@ public partial class SessionView
             return false;
         }
 
+        _local = shell; // from here on the tab closes it
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bridge.HoldForLog(_logWanted);
         shell.DataReceived += _bridge.Output;
         shell.DataReceived += NoteShellFirstOutput;
         shell.Exited += code => OnLocalExited(shell, code);
         shell.Backlog.Full += OnBacklogFull;
-        _local = shell;
         _bridge.Shell = shell;
         if (columns != _columns || rows != _rows)
         {
@@ -150,6 +177,21 @@ public partial class SessionView
         return true;
     }
 
+    private void LetGoOfLocal(LocalShell shell)
+    {
+        StopLog(update: false);
+        shell.DataReceived -= _bridge.Output;
+        shell.Backlog.Full -= OnBacklogFull;
+        shell.DataReceived -= NoteShellFirstOutput;
+        _bridge.Shell = null;
+        _local = null;
+        _life.Ended();
+        ResetActivity();
+        RefreshActivityMark();
+        _ = shell.DisposeAsync().AsTask();
+        ResetTerminalModes();
+    }
+
     /// <summary>The terminal keeps its text, and r or Restart starts the program again (PLAN.md 3.15).</summary>
     private void OnLocalExited(LocalShell shell, int code)
     {
@@ -164,17 +206,7 @@ public partial class SessionView
             return;
         }
 
-        StopLog(update: false);
-        shell.DataReceived -= _bridge.Output;
-        shell.Backlog.Full -= OnBacklogFull;
-        shell.DataReceived -= NoteShellFirstOutput;
-        _bridge.Shell = null;
-        _local = null;
-        _life.Ended();
-        ResetActivity();
-        RefreshActivityMark();
-        _ = shell.DisposeAsync().AsTask();
-        ResetTerminalModes();
+        LetGoOfLocal(shell);
         string name = shell.ProgramName;
         string text = LocalShell.ExitCodeText(code);
         ShowNotice($"\r\n[{name} exited with code {text} · press r to restart]\r\n");
