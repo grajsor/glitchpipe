@@ -402,7 +402,7 @@ public sealed partial class AcceptanceTests
     /// is about the host-key question. The native prompt it would otherwise get
     /// costs a dialog and a 200 ms wait in every test that connects, and the
     /// question has its own tests (The_form_and_host_keys,
-    /// A_new_key_type_for_a_known_host_is_announced_with_no_as_default,
+    /// A_new_key_type_for_a_known_host_asks_in_the_card,
     /// A_jump_host_is_another_saved_session, Five_tabs_and_a_server_going_away).
     /// A test that has written its own known_hosts keeps it.
     /// </summary>

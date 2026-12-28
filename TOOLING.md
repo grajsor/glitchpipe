@@ -730,7 +730,7 @@ An acceptance test starts with the fixture's host keys trusted for ports
 about the question pass `trustFixtureHost: false` or clear `known_hosts` first,
 and drive the terminal question themselves
 (`The_form_and_host_keys`,
-`A_new_key_type_for_a_known_host_is_announced_with_no_as_default`,
+`A_new_key_type_for_a_known_host_asks_in_the_card`,
 `A_jump_host_is_another_saved_session`, `Five_tabs_and_a_server_going_away`).
 
 File dialogs: `SaveAsAsync` and `PickKeyAsync` type the name into the box:
