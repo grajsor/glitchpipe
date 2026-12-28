@@ -484,7 +484,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
 
         // No stream over the pipe: the handle has one owner, DisposeAsync.
         // A pipe has no position, so the offset is ignored.
-        byte[] buffer = new byte[64 * 1024];
+        byte[] buffer = new byte[Session.ShellBufferSize];
         while (true)
         {
             int read;
