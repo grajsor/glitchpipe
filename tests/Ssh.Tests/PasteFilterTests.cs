@@ -18,8 +18,8 @@ public sealed class PasteFilterTests
     [TestMethod]
     public void The_size_is_reported_for_the_question()
     {
-        (double mib, int lines) = PasteFilter.SizeOf("abc\ndef");
-        Assert.AreEqual(7 / (1024.0 * 1024.0), mib, 0.0001);
+        (double mb, int lines) = PasteFilter.SizeOf("abc\ndef");
+        Assert.AreEqual(7 / (1024.0 * 1024.0), mb, 0.0001);
         Assert.AreEqual(2, lines);
     }
 }

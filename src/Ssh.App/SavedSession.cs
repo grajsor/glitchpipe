@@ -1519,7 +1519,7 @@ public sealed class SavedSessionStore
 
                 if (read.TooLarge)
                 {
-                    return (before, null, $"{FileName} is too large (over 8 MiB)");
+                    return (before, null, $"{FileName} is too large (over 8 MB)");
                 }
 
                 if (read.Text is { } text)

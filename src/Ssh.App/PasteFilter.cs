@@ -61,7 +61,7 @@ public static class PasteFilter
         return Encoding.UTF8.GetByteCount(text) > 1024 * 1024 || LineCount(text) >= 10_000;
     }
 
-    public static (double MiB, int Lines) SizeOf(string text)
+    public static (double MB, int Lines) SizeOf(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         return (Encoding.UTF8.GetByteCount(text) / (1024.0 * 1024.0), LineCount(text));

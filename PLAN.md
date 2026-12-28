@@ -2112,7 +2112,7 @@ restart) waits until every log has its last text and last line, 2 s at most for 
   was loaded, and the loser says `sessions.json changed outside this window ·
   try again`.
 - A file larger than 8 MiB is refused before it is read
-  (`sessions.json is too large (over 8 MiB)`), and a save or an import that
+  (`sessions.json is too large (over 8 MB)`), and a save or an import that
   would make it larger is refused before the file or its backup is touched
   (`the sessions would be larger than sessions.json can be`), and so is one with half
   a character in a value this build does not know (`sessions.json holds a value that
@@ -3551,9 +3551,9 @@ the defaults; a bad one, as above.
   covers typed keys); the seam `TerminalHost`'s `HelpText` says
   `terminal · scrolled back N` while the view is above the buffer end. A paste
   over 1 MiB or of 10,000 lines or more only asks, in the header (the paste box would take long to open with it):
-  `paste 2.3 MiB (41,000 lines) into <tab title>?`, action `Paste`, Cancel
+  `paste 2.3 MB (41,000 lines) into <tab title>?`, action `Paste`, Cancel
   focused. One over 8 MiB, the most that can wait to be sent (below), is not asked
-  about: the status line says `too big to paste · 8 MiB at most`. Smaller text with a line break first opens the **paste box** (unless `editMultiLinePaste` is off, or
+  about: the status line says `too big to paste · 8 MB at most`. Smaller text with a line break first opens the **paste box** (unless `editMultiLinePaste` is off, or
   `pasteBlocksDirectly` is on and the program asked for bracketed paste, so that no line runs by itself; while the tab sends to all tabs,
   every tab that receives must have asked. tmux always asks, also for a program in it that did not): a popup with the
   text to edit titled `paste N lines · Enter pastes · click the text to edit`,
