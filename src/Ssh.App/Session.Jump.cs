@@ -106,6 +106,7 @@ public sealed partial class Session
         ObjectDisposedException.ThrowIf(_disposed, this);
         _options = options ?? new ConnectOptions();
         _lastError = null;
+        _asksNewType = true;
         string knownHosts = ExpandPath(knownHostsPath);
         if (knownHosts.Length == 0)
         {

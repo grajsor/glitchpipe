@@ -518,38 +518,43 @@ public sealed partial class AcceptanceTests
 
     [TestCategory("Release")]
     [TestMethod]
-    public async Task A_new_key_type_for_a_known_host_is_announced_with_no_as_default()
+    public async Task A_new_key_type_for_a_known_host_asks_in_the_card()
     {
         await using AppDriver app = await StartAsync();
         // The fixture has no P-521 host key: it will present ed25519 for a host
         // known_hosts only knows by an ECDSA key.
         byte[] other = new byte[40];
         Random.Shared.NextBytes(other);
-        File.WriteAllText(app.KnownHostsPath, $"[{FixtureHost.Address}]:2222 ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}\n");
+        string known = $"[{FixtureHost.Address}]:2222 ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}";
+        File.WriteAllText(app.KnownHostsPath, known + "\n");
 
         app.SetValue("TargetField", Modern);
         app.SelectAuth("password");
         app.SetValue("PasswordField", Password);
         app.Invoke("ConnectButton");
-        Term term = await app.ActiveTerminalAsync();
-        await WaitHostKeyAsync(app, term);
-        string text = term.Text();
-        StringAssert.Contains(text, $"known_hosts has ECDSA for [{FixtureHost.Address}]:2222, but the server sent a new ED25519 key SHA256:");
-        StringAssert.Contains(text, "This is expected only if the server's keys were changed on purpose.");
-        Assert.IsFalse(text.Contains("The authenticity of host", StringComparison.Ordinal), "this is not a first connection");
-        Assert.IsNull(app.Dialog(), "no system dialog for the host key");
+        string question = await app.WaitConfirmAsync("the question about the new type"); // Cancel is the default
+        StringAssert.Contains(question, $"known_hosts has ECDSA for [{FixtureHost.Address}]:2222, but the server sent a new ED25519 key SHA256:");
+        StringAssert.EndsWith(question, "· trust the new key too?");
+        Assert.AreEqual("Add", app.Text("ConfirmYesButton"));
+        StringAssert.StartsWith(app.Text("StatusLine"), $"new type of host key for [{FixtureHost.Address}]:2222 — server sent ED25519 SHA256:");
+        app.ConfirmCancel();
+        await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "Cancel leaves an ended tab");
+        Assert.AreEqual(known, File.ReadAllLines(app.KnownHostsPath).Single(), "Cancel must not append");
 
-        // An empty answer asks again; n declines and known_hosts keeps one line.
-        int prompts = Occurrences(text, "Accept and save? (y/n):");
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), "Please type y or n:") == 1, Short, "an empty answer asks again");
-        await AppDriver.WaitAsync(
-            () => Occurrences(term.Text(), "Accept and save? (y/n):") > prompts, Short, "the question asks again");
-        await term.TypeAsync("n");
-        await term.EnterAsync();
-        await AppDriver.WaitAsync(() => app.Text("MessageLine").Contains("was not trusted", StringComparison.Ordinal), Short, "the not-trusted message");
-        Assert.AreEqual(1, File.ReadAllLines(app.KnownHostsPath).Length, "declining must not append");
+        app.Invoke("StatusReconnect");
+        _ = await app.WaitConfirmAsync("the question again after Reconnect");
+        app.ConfirmYes();
+        // The Cancel before it forgot the typed password.
+        Term added = await app.ActiveTerminalAsync();
+        await added.WaitForAsync("Password:", Short);
+        Assert.IsFalse(added.Text().Contains("Accept and save?", StringComparison.Ordinal), "nothing about the key in the terminal");
+        await added.TypeAsync(Password);
+        await added.EnterAsync();
+        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Add connects again");
+        string[] lines = File.ReadAllLines(app.KnownHostsPath);
+        Assert.AreEqual(2, lines.Length, "the new key beside the old one");
+        Assert.AreEqual(known, lines[0], "the old line stays");
+        StringAssert.StartsWith(lines[1], $"[{FixtureHost.Address}]:2222 ssh-ed25519 ");
     }
 
     // ============================================================ terminal

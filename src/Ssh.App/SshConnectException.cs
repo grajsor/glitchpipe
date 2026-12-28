@@ -54,8 +54,8 @@ public sealed class SshConnectException : Exception
     public string? KeyPath { get; init; }
 
     /// <summary>
-    /// The server's key when it differs from the stored one, so the tab can offer to replace it (PLAN.md 2.1). Null for
-    /// other failures.
+    /// The server's key when it differs from the stored one or is of a new type for a known host, so the tab can offer to
+    /// save it (PLAN.md 2.1). Null for other failures.
     /// </summary>
     public ChangedHostKey? ChangedHostKey { get; init; }
 

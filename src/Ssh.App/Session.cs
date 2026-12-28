@@ -59,6 +59,9 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private string? _hostKeyReject;
 
     private ChangedHostKey? _changedHostKey;
+
+    /// <summary>An RDP tab's tunnel asks about a new type of key too, as its tab has no card for it.</summary>
+    private bool _asksNewType;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
 

@@ -85,7 +85,7 @@ public partial class SessionView
 
     /// <summary>
     /// Cancel is the default. Replace forgets the host's stored key of that type, saves the new one and connects again
-    /// (PLAN.md 2.1).
+    /// (PLAN.md 2.1). For a new type there is none to forget, and the action is Add.
     /// </summary>
     private void AskReplaceChangedHostKey(ChangedHostKey changed)
     {
@@ -95,9 +95,20 @@ public partial class SessionView
         }
 
         string display = Session.DisplayHost(changed.Host, changed.Port);
+        string type = Session.FriendlyKeyType(changed.KeyType);
+        bool newType = changed.OtherKnownTypes.Count > 0;
+        string putty = changed.KnownToPutty switch
+        {
+            true => " · PuTTY on this PC already trusts this key",
+            false => $" · PuTTY on this PC has a different {type} key",
+            null => string.Empty,
+        };
+        string what = newType
+            ? $"known_hosts has {string.Join(", ", changed.OtherKnownTypes)} for {display}, but the server sent a new {type} key {changed.Offered}{putty}"
+            : $"the host key of {display} changed · stored {changed.Stored}, now {type} {changed.Offered}";
         window.Ask(
-            $"{TabTitle}: the host key of {display} changed · stored {changed.Stored}, now {Session.FriendlyKeyType(changed.KeyType)} {changed.Offered} · expected only if the server's keys were changed on purpose, else someone may be in between · replace the stored key?",
-            "Replace",
+            $"{TabTitle}: {what} · expected only if the server's keys were changed on purpose, else someone may be in between · {(newType ? "trust the new key too?" : "replace the stored key?")}",
+            newType ? "Add" : "Replace",
             () => ReplaceChangedHostKeyAsync(changed),
             onCancel: () =>
             {
@@ -244,19 +255,8 @@ public partial class SessionView
 
         void Introduce()
         {
-            if (question.OtherKnownTypes.Count == 0)
-            {
-                _bridge.Show($"The authenticity of host '{display}' can't be established.\r\n");
-                _bridge.Show($"{question.KeyType} key fingerprint is {question.Fingerprint}.\r\n");
-            }
-            else
-            {
-                _bridge.Show(
-                    $"known_hosts has {string.Join(", ", question.OtherKnownTypes)} for {display}, " +
-                    $"but the server sent a new {question.KeyType} key {question.Fingerprint}.\r\n");
-                _bridge.Show("This is expected only if the server's keys were changed on purpose.\r\n");
-            }
-
+            _bridge.Show($"The authenticity of host '{display}' can't be established.\r\n");
+            _bridge.Show($"{question.KeyType} key fingerprint is {question.Fingerprint}.\r\n");
             if (question.PuttyLine is { } putty)
             {
                 _bridge.Show(putty + "\r\n");

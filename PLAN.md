@@ -38,8 +38,7 @@ to this file first.
 
 - Verified against OpenSSH `known_hosts` before any authentication.
 - An unknown key asks in the tab's terminal, as OpenSSH does: it names the key
-  type and SHA256 fingerprint (and says so when the host is known but with
-  other key types), then `Accept and save? (y/n): `. `y`/`yes` accepts,
+  type and SHA256 fingerprint, then `Accept and save? (y/n): `. `y`/`yes` accepts,
   `n`/`no` declines, anything else asks again, and Escape or Ctrl+C declines.
   An RDP tab's jump host asks the same question in the tab's own RDP dialog,
   with **Cancel** as the default, and waits until the tab is shown.
@@ -56,6 +55,10 @@ to this file first.
   in between. Cancel leaves the ended tab's `Reconnect` and `Edit Session`, and Reconnect asks
   again. Replace removes the host's stored key of that type, saves the new one
   and connects again. An RDP tab's jump host keeps the hard failure.
+- A new type of key of a host that `known_hosts` has other types for is no unknown key but the same as a changed one: the types it has are asked for first (below),
+  so a server that shows another has usually lost the old key, or someone is in between who offers what cannot be compared. It fails the connect and asks in the same card, `known_hosts has
+  ECDSA for db, but the server sent a new ED25519 key SHA256:…`, with **Add** or Cancel (the default). Add saves the key beside the others and connects again. The card says as well what
+  PuTTY has (above). An RDP tab's jump host asks in the tab's RDP dialog, as for an unknown key, and says it there.
 - A new key of a server that had another one, accepted by Replace or as a new type, is held
   until the user has let something go to it, or the app ends: no password that is not
   typed then goes to it by itself (2.4), and the agent asks before it signs (3.10). It is held
@@ -90,7 +93,7 @@ to this file first.
   there`, and makes nothing: else a changed or revoked key would pass for an unknown one.
 - A `known_hosts` in UTF-16 (Windows PowerShell's `>` makes one) is read but not written.
   The question for an unknown key says so and ends in `Accept? (y/n): ` (**Accept** in the RDP
-  dialog): the key counts for that connection only, and the next one asks again. Replace and
+  dialog): the key counts for that connection only, and the next one asks again. Replace, Add and
   Forget are refused with `it is UTF-16, which ssh cannot read · save it as UTF-8`.
 - A file that another program has open is tried again for up to a second before a connect
   is refused, by every tab for itself. The window never waits for it: the form's row of

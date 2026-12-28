@@ -104,19 +104,34 @@ public sealed partial class Session
                 return;
 
             default:
+                string[] otherTypes = [.. KnownTypesOrEmpty(hosts, host, port)
+                    .Where(type => type != KnownHosts.NormalizeKeyType(keyType))
+                    .Select(FriendlyKeyType)
+                    .Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal)];
+                bool? knownToPutty = PuttyHostKeys.Has(host, port, keyType, e.HostKey);
+                if (otherTypes.Length > 0 && !_asksNewType)
+                {
+                    e.CanTrust = false;
+                    _changedHostKey = new ChangedHostKey(host, port, keyType, [.. e.HostKey], fingerprint, string.Empty)
+                    {
+                        OtherKnownTypes = otherTypes,
+                        KnownToPutty = knownToPutty,
+                    };
+                    _hostKeyReject =
+                        $"new type of host key for {display} — server sent {friendly} {fingerprint}, known_hosts has {string.Join(", ", otherTypes)}";
+                    return;
+                }
+
                 var question = new HostKeyQuestion
                 {
                     Host = host,
                     Port = port,
                     KeyType = friendly,
                     Fingerprint = fingerprint,
-                    OtherKnownTypes = [.. KnownTypesOrEmpty(hosts, host, port)
-                        .Where(type => type != KnownHosts.NormalizeKeyType(keyType))
-                        .Select(FriendlyKeyType)
-                        .Distinct(StringComparer.Ordinal)
-                        .Order(StringComparer.Ordinal)],
+                    OtherKnownTypes = otherTypes,
                     NotSaved = notSaved,
-                    KnownToPutty = PuttyHostKeys.Has(host, port, keyType, e.HostKey),
+                    KnownToPutty = knownToPutty,
                 };
 
                 bool accepted;

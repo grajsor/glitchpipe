@@ -12,8 +12,8 @@ public sealed class HostKeyQuestion
     public required string Fingerprint { get; init; }
 
     /// <summary>
-    /// Other key types that known_hosts has for this host (e.g. <c>RSA</c>). If there are any, the server sent a new
-    /// type for a known host, and the UI must say so.
+    /// Other key types that known_hosts has for this host (e.g. <c>RSA</c>), for an RDP tab's jump host: the server
+    /// sent a new type for a known host, and the dialog must say so. An SSH tab gets a <see cref="ChangedHostKey"/>.
     /// </summary>
     public IReadOnlyList<string> OtherKnownTypes { get; init; } = [];
 
@@ -34,11 +34,22 @@ public sealed class HostKeyQuestion
     public bool Accept { get; set; }
 }
 
-/// <summary>A host key that differs from the stored one, with what is needed to replace it (PLAN.md 2.1).</summary>
+/// <summary>
+/// A host key that differs from the stored one, or is of a type that known_hosts does not have for a host it knows,
+/// with what is needed to save it (PLAN.md 2.1).
+/// </summary>
+/// <param name="Stored">The stored key's fingerprint; empty for a new type.</param>
 public sealed record ChangedHostKey(
     string Host,
     int Port,
     string KeyType,
     byte[] KeyBlob,
     string Offered,
-    string Stored);
+    string Stored)
+{
+    /// <summary>For a new type, the types that known_hosts has; else none.</summary>
+    public IReadOnlyList<string> OtherKnownTypes { get; init; } = [];
+
+    /// <summary>For a new type, the answer of <see cref="PuttyHostKeys.Has"/>.</summary>
+    public bool? KnownToPutty { get; init; }
+}
