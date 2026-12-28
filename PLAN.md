@@ -56,6 +56,10 @@ to this file first.
   in between. Cancel leaves the ended tab's `Reconnect` and `Edit Session`, and Reconnect asks
   again. Replace removes the host's stored key of that type, saves the new one
   and connects again. An RDP tab's jump host keeps the hard failure.
+- A new key of a server that had another one, accepted by Replace or as a new type, is held
+  until the user has let something go to it, or the app ends: no password that is not
+  typed then goes to it by itself (2.4), and the agent asks before it signs (3.10). It is held
+  for the server and that key together, in every tab; a first contact is not.
 - Key types `known_hosts` already holds for a host are asked for first. An RSA key in it that is too
   short (next point) does not count there: a server that has another key as well is asked for that one.
   When `known_hosts` has none, the types PuTTY has for it are, by the same rule, so that there is
@@ -392,6 +396,10 @@ patch is written to be offered upstream; what upstream takes leaves it.
   after an accepted password does not, by whichever method it was accepted, nor does Cancel at a question after it, nor
   a server that says goodbye because it has too many connections or is going down. The saved password of a jump host's own session
   goes by the same rules, each jump host for itself.
+- Before a saved or kept password goes to a server whose key is held (2.1), the terminal says `The host key of <host>
+  is new. The password is not sent by itself.` and asks `Send it? (y/n): `. `y` sends it, `n` asks for the
+  password as if none were saved, anything else asks again, and Escape or Ctrl+C ends the login. For an RDP tab's jump
+  host its password page opens instead and says it. `y`, or a password typed at its question, ends the hold.
 - Credential Manager's names ignore case: a password saved or removed under a name
   replaces or removes the one in other capitals too.
 - A paste is filtered like Windows Terminal: every C0/C1 control and DEL
@@ -1254,6 +1262,8 @@ agent.
   refused without asking; in the "every key" mode with the question on, an RSA
   key signs only with `rsa-sha2-256`/`rsa-sha2-512`, as in the scoped mode. With the question off as a channel opens,
   that channel signs with SHA-1 too: the `ssh` of an old server knows nothing else.
+  For a server whose key is held (2.1) the question comes with the setting off too, and ends in ` · its host key is
+  new`; `Allow for This Connection` ends the hold, and with no live tab left the sign is denied.
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
