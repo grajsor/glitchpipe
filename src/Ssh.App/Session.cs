@@ -223,7 +223,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     internal string HostKeyId { get; private set; } = string.Empty;
 
-    internal static string HostKeyIdOf(string host, int port, string fingerprint) => $"{DisplayHost(host, port)} {fingerprint}";
+    internal static string HostKeyIdOf(string host, int port, string fingerprint) => $"{KnownHosts.LookupName(host, port)} {fingerprint}";
 
     public string ServerVersion { get; private set; } = string.Empty;
 

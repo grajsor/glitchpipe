@@ -1263,7 +1263,8 @@ agent.
   key signs only with `rsa-sha2-256`/`rsa-sha2-512`, as in the scoped mode. With the question off as a channel opens,
   that channel signs with SHA-1 too: the `ssh` of an old server knows nothing else.
   For a server whose key is held (2.1) the question comes with the setting off too, and ends in ` · its host key is
-  new`; `Allow for This Connection` ends the hold, and with no live tab left the sign is denied.
+  new`; `Allow for This Connection` ends the hold, and with no live tab left the sign is denied. Which RSA
+  signatures the channel takes goes by the setting alone, or an old server's `ssh` would be refused without a question.
 - `forwardAgent` and `forwardAllAgentKeys` in `sessions.json`; per session.
   The second is written only when true, so an old file loads scoped and
   round-trips unchanged. Imports map a source's forwarding to the session
