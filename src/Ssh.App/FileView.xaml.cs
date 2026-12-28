@@ -2519,6 +2519,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             // Half on the new channel: without it the tab counts as lost, and the next look opens another.
             RemoteFiles half = _files;
+            ShowLost($"connection lost · {Faults.Words(null)}", "Warn");
             _ = Task.Run(async () =>
             {
                 await half.DisposeAsync().ConfigureAwait(false);
