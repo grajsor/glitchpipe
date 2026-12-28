@@ -1005,7 +1005,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _forwardsSaving--;
         }
 
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -1710,7 +1710,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void FocusTerminalOnUi()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -1779,7 +1779,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>The mark is for a connected SSH tab; RDP and every other state show their word.</summary>
-    public bool ShowsActivityMark => _connected && _rdpView is null;
+    public bool ShowsActivityMark => IsConnected && _rdpView is null;
 
     /// <summary>A bell rang while this tab was not active; looking at the tab clears it.</summary>
     public bool HasBell
@@ -1998,7 +1998,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>An ended tab: not connected, not connecting, not retrying, and offering Reconnect.</summary>
-    internal bool IsEnded => !IsConnected && !_connecting && _retryTimer is null &&
+    internal bool IsEnded => !IsConnected && !IsConnecting && _retryTimer is null &&
         StatusLinks.Visibility == Visibility.Visible;
 
     public string TabAutomationName => $"{TabTitle} tab";
@@ -2178,7 +2178,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (_disposed || !IsActive || IsConnected || _connecting || !ReferenceEquals(_askedField, field))
+            if (IsClosed || !IsActive || IsConnected || IsConnecting || !ReferenceEquals(_askedField, field))
             {
                 return;
             }
@@ -2243,7 +2243,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A connected SSH tab can give Duplicate a second shell on its connection; a shared tab falls back.</summary>
     // A shared tab shares too: every tab on the connection can open one more
     // shell, so a copy of a copy never logs in again (login-prompts goal 11).
-    internal bool CanShareShell => !IsRdp && _connected && _session is { IsConnected: true };
+    internal bool CanShareShell => !IsRdp && IsConnected && _session is { IsConnected: true };
 
     internal async Task<(Session? Shared, string? Refusal)> TryShareShellAsync()
     {
@@ -2348,7 +2348,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         FocusTerminal();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
-            if (_disposed)
+            if (IsClosed)
             {
                 return;
             }
@@ -2394,7 +2394,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OnShellEndedAtOnce() => _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
     {
-        if (_disposed || _connecting || _session is not { HasShell: false } session)
+        if (IsClosed || IsConnecting || _session is not { HasShell: false } session)
         {
             return;
         }
@@ -2458,7 +2458,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Another tab on the connection closed: this one no longer says it is shared with it.</summary>
     private void OnSharedLeft() => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
     {
-        if (!_disposed && _connected)
+        if (!IsClosed && IsConnected)
         {
             UpdateConnectedStatus(keepPassingWord: true);
         }
@@ -2619,7 +2619,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        if (_disposed)
+        if (IsClosed)
         {
             // The tab closed while its terminal was being made: start nothing.
             return false;
@@ -2634,7 +2634,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (LocalShellException ex)
         {
-            if (_disposed)
+            if (IsClosed)
             {
                 return false;
             }
@@ -2649,7 +2649,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        if (_disposed)
+        if (IsClosed)
         {
             // The tab closed while the program started: DisposeSession found no
             // shell to close, so this one is closed here, or it would run on.
@@ -2709,7 +2709,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_disposed || !ReferenceEquals(_local, shell))
+        if (IsClosed || !ReferenceEquals(_local, shell))
         {
             return;
         }
@@ -2780,7 +2780,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (!_connecting)
+        if (!IsConnecting)
         {
             LoadSavedSessions();
         }
@@ -2789,7 +2789,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // A tab that asked for a password while in the background still waits
         // for it. Deferred: a tab never shown before has not been laid out yet.
-        if (_askedField is { } asked && !_connecting)
+        if (_askedField is { } asked && !IsConnecting)
         {
             AskIn(asked);
         }
@@ -2800,7 +2800,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The connect form, in its modal dialog whenever the tab is not connected.</summary>
     private void ShowConnectScreen()
     {
-        if (IsConnected || _connecting)
+        if (IsConnected || IsConnecting)
         {
             return;
         }
@@ -2953,7 +2953,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         dialog.ShowOver();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (IsFormShown && !_disposed)
+            if (IsFormShown && !IsClosed)
             {
                 (atOlder ? OlderAlgorithmsCheck : FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
             }
@@ -2988,7 +2988,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void OnDialogCancelled()
     {
-        if (_connecting)
+        if (IsConnecting)
         {
             CancelConnect();
         }
@@ -3212,7 +3212,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async void StatusReconnect_Click(object sender, RoutedEventArgs e)
     {
-        if (_connecting || IsConnected)
+        if (IsConnecting || IsConnected)
         {
             return;
         }
@@ -3249,7 +3249,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>Reconnect All takes this tab (PLAN.md 3.7): a connection's tab that shows Reconnect.</summary>
-    internal bool CanReconnect => !IsLocal && !_connecting && !IsConnected && StatusLinks.Visibility == Visibility.Visible;
+    internal bool CanReconnect => !IsLocal && !IsConnecting && !IsConnected && StatusLinks.Visibility == Visibility.Visible;
 
     /// <summary>Reconnect All: what this tab's own Reconnect does.</summary>
     internal void ReconnectFromMenu()
@@ -3262,7 +3262,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     /// <summary>Whether the tab menu's Reconnect can act on this tab (PLAN.md 3.7).</summary>
     internal bool CanReconnectFromTabMenu =>
-        !IsLocal && !_connecting && !IsFormShown && !AsksRdpLogin && (CanReconnect || IsConnected);
+        !IsLocal && !IsConnecting && !IsFormShown && !AsksRdpLogin && (CanReconnect || IsConnected);
 
     /// <summary>The tab menu's Reconnect: reconnect an ended tab, or drop and connect a live one.</summary>
     internal void ReconnectFromTabMenu()
@@ -3301,7 +3301,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async Task DropAndReconnectFromTabMenuAsync()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -3312,7 +3312,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             await DropLiveConnectionAsync();
         }
 
-        if (!_disposed)
+        if (!IsClosed)
         {
             StatusReconnect_Click(this, new RoutedEventArgs());
         }
@@ -3365,7 +3365,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             string failed = $"known_hosts could not be written: {ex.Message}";
-            if (_disposed || _connecting || IsConnected || IsFormShown)
+            if (IsClosed || IsConnecting || IsConnected || IsFormShown)
             {
                 ShowMessage(failed, "Bad");
             }
@@ -3377,7 +3377,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_disposed || _connecting || IsConnected || IsFormShown)
+        if (IsClosed || IsConnecting || IsConnected || IsFormShown)
         {
             return; // the tab went on meanwhile
         }
@@ -3466,7 +3466,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _passphraseMode = false;
         _askedField = null;
         PasswordField.Clear();
-        if (!_connected)
+        if (!IsConnected)
         {
             _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
             _titleHost = session.Host;
@@ -4209,7 +4209,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         UpdateAgentForwardingState();
-        if (_connected && before.AgentForwarding != after.AgentForwarding)
+        if (IsConnected && before.AgentForwarding != after.AgentForwarding)
         {
             UpdateConnectedStatus();
         }
@@ -4714,7 +4714,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (forwardsEdited)
         {
             _savedForwards = [.. _formForwards];
-            if (!IsConnected && !_connecting)
+            if (!IsConnected && !IsConnecting)
             {
                 TakeSavedForwards();
             }
@@ -4758,7 +4758,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // Not asked for again when this tab reconnects.
             UserField.Text = form.User;
             _formFilled = _formFilled with { User = form.User };
-            if (!_connected)
+            if (!IsConnected)
             {
                 _titleUser = form.User;
                 RefreshTitle();
@@ -5432,7 +5432,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void CancelConnect_Click(object sender, RoutedEventArgs e)
     {
-        if (_connecting)
+        if (IsConnecting)
         {
             CancelConnect();
         }
@@ -5456,7 +5456,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>An RDP connect cancelled before its control started: the tab ends, and its tunnel with it.</summary>
     private bool EndCancelledRdp()
     {
-        if (!_disposed)
+        if (!IsClosed)
         {
             SetConnecting(false);
             ClearBadge();
@@ -5478,7 +5478,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         (string text, Brush brush) = _underPassingWord is { } under ? (under.Text, under.Brush) : (StatusText.Text, StatusText.Foreground);
         return host => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
-            if (_disposed || !_connecting || connect.IsCancellationRequested)
+            if (IsClosed || !IsConnecting || connect.IsCancellationRequested)
             {
                 return;
             }
@@ -5509,11 +5509,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void RefreshFormButtons()
     {
-        bool locked = _connecting && _connectFromForm;
+        bool locked = IsConnecting && _connectFromForm;
         FormPanel.IsEnabled = !locked;
-        ConnectButton.IsEnabled = !_connecting;
+        ConnectButton.IsEnabled = !IsConnecting;
         SaveSessionButton.IsEnabled = !locked && !_savedReadOnly;
-        SaveConnectButton.IsEnabled = !_connecting && !_savedReadOnly;
+        SaveConnectButton.IsEnabled = !IsConnecting && !_savedReadOnly;
         SaveSessionButton.IsDefault = _editsSaved;
         ConnectButton.IsDefault = !_editsSaved;
     }
@@ -5696,7 +5696,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async Task<bool> ConnectAsync(bool retrying = false)
     {
-        if (_connecting)
+        if (IsConnecting)
         {
             return false;
         }
@@ -5906,11 +5906,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return false;
         }
 
-        if (_disposed || cancellationToken.IsCancellationRequested)
+        if (IsClosed || cancellationToken.IsCancellationRequested)
         {
             SetConnecting(false);
             StopBusy();
-            if (!_disposed)
+            if (!IsClosed)
             {
                 ShowMessage("connect cancelled", "Dim");
                 ShowConnectScreen();
@@ -5961,7 +5961,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 await session.DisposeAsync();
             }
 
-            if (ex.Retryable && !passwordAsked && !_disposed)
+            if (ex.Retryable && !passwordAsked && !IsClosed)
             {
                 _pendingReuse = pendingReuse?.Copy(); // nothing refused the original's secrets: the next try has them too
             }
@@ -6111,7 +6111,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             SetConnecting(false);
             StopBusy();
-            if (!_disposed)
+            if (!IsClosed)
             {
                 ClearBadge();
                 SetStatus("not connected", DimBrush);
@@ -6348,13 +6348,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 cancellationToken: cancellationToken);
             _login.End(); // one that was only just being printed as the login went through
 
-            if (_disposed || cancellationToken.IsCancellationRequested)
+            if (IsClosed || cancellationToken.IsCancellationRequested)
             {
                 _bridge.Shell = null;
                 await session.DisposeAsync();
                 SetConnecting(false);
                 StopBusy();
-                if (!_disposed)
+                if (!IsClosed)
                 {
                     ShowMessage("connect cancelled", "Dim");
                     ShowConnectScreen();
@@ -6369,7 +6369,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             await session.DisposeAsync();
             SetConnecting(false);
             StopBusy();
-            if (_disposed)
+            if (IsClosed)
             {
                 return false;
             }
@@ -6643,7 +6643,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The login question was cancelled: the terminal stays, the tab ends as any cancel does.</summary>
     private bool CancelLogin()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return false;
         }
@@ -6687,7 +6687,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A connecting tab's badge, from the thread that asks; one whose connect has ended meanwhile keeps what that said.</summary>
     private void SetBadgeOnUi(string text, Brush brush)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -6702,7 +6702,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             Dispatcher.Invoke(() =>
             {
-                if (!_disposed && _connecting)
+                if (!IsClosed && IsConnecting)
                 {
                     SetBadge(text, brush);
                 }
@@ -6823,7 +6823,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         try
         {
             await Task.Run(() => AppSettings.Update(settings => settings.WithNeverOffer(target, true), out _)).ConfigureAwait(true);
-            if (!_disposed && _saveOfferTarget == target)
+            if (!IsClosed && _saveOfferTarget == target)
             {
                 HideSaveOffer();
                 FocusTerminal();
@@ -6831,14 +6831,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (!_disposed)
+            if (!IsClosed)
             {
                 ShowMessage($"settings could not be saved: {ex.Message}", "Bad");
             }
         }
         finally
         {
-            if (!_disposed)
+            if (!IsClosed)
             {
                 SaveOffer.IsEnabled = true;
             }
@@ -6852,7 +6852,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void AskRdpLogin(SavedSession session, string? message, bool save = false, bool gateway = false)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -6882,7 +6882,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab was shown: open the question that waited for it.</summary>
     private void ShowPendingRdpLogin()
     {
-        if (_disposed || !MayAsk || _pendingRdpLogin is not { } pending)
+        if (IsClosed || !MayAsk || _pendingRdpLogin is not { } pending)
         {
             return;
         }
@@ -6894,7 +6894,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private void ShowRdpLogin(RdpLoginRequest request)
     {
         (SavedSession session, string? message, bool save, bool gateway) = request;
-        if (_disposed || _rdpLoginDialog is not null)
+        if (IsClosed || _rdpLoginDialog is not null)
         {
             return;
         }
@@ -6938,7 +6938,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         dialog.Cancelled += () =>
         {
             CloseRdpLogin();
-            if (!_disposed)
+            if (!IsClosed)
             {
                 CancelLogin();
             }
@@ -6949,7 +6949,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             string password = page.Password;
             bool save = page.Save;
             CloseRdpLogin();
-            if (!answered || _disposed)
+            if (!answered || IsClosed)
             {
                 CancelLogin();
                 return;
@@ -7136,7 +7136,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         catch (Exception ex)
         {
             ReportFault(ex);
-            if (_connected)
+            if (IsConnected)
             {
                 return false;
             }
@@ -7155,7 +7155,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private async Task<bool> ConnectRdpAsyncCore(SavedSession session, string? typedPassword)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (_connecting || IsConnected)
+        if (IsConnecting || IsConnected)
         {
             return false;
         }
@@ -7427,7 +7427,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 catch (OperationCanceledException)
                 {
                     await DisposeSessionAsync(tunnel);
-                    if (_disposed)
+                    if (IsClosed)
                     {
                         return false; // the tab was closed meanwhile: nothing of it is shown or opened again
                     }
@@ -7442,7 +7442,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 catch (SshConnectException ex)
                 {
                     await DisposeSessionAsync(tunnel);
-                    if (_disposed)
+                    if (IsClosed)
                     {
                         return false;
                     }
@@ -7489,7 +7489,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             DisposeRdpTunnel();
         }
 
-        if (_disposed)
+        if (IsClosed)
         {
             // The tab closed while the jump host connected: the tunnel is
             // stored nowhere, so it is disposed and the dead tab's UI is left alone.
@@ -7540,7 +7540,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             credSsp = read.CredSsp;
 
             // With its tunnel gone the attempt has ended, and the tab may be in its next one.
-            if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+            if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
                 return false;
             }
@@ -7619,7 +7619,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                                 "Replace",
                                 "certificate changed · not connecting");
                     bool accepted = await AskRdpCertificateAsync($"{TabTitle}: {question}", action);
-                    if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+                    if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
                     {
                         return false; // as above: its end took the question away
                     }
@@ -7663,7 +7663,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         unsaved = ex.Message;
                     }
 
-                    if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+                    if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
                     {
                         return false; // as above
                     }
@@ -7687,7 +7687,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // The probe and the question wait: the jump may have dropped
             // meanwhile, and its loopback port gone to anything. The password
             // never goes to it (review F014).
-            if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+            if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
                 return false;
             }
@@ -7791,7 +7791,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private async Task CheckRdpRefusalAsync(RdpView view, string host, int port)
     {
         await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(true);
-        if (_disposed || !ReferenceEquals(_rdpView, view) || _connected)
+        if (IsClosed || !ReferenceEquals(_rdpView, view) || IsConnected)
         {
             return;
         }
@@ -7816,7 +7816,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         string? cause = await Session.ProbeAsync(host, port, Session.ProbeTimeout, CancellationToken.None).ConfigureAwait(true);
         if (cause is null || cause.StartsWith(Session.TimedOutConnecting, StringComparison.Ordinal) ||
-            _disposed || !ReferenceEquals(_rdpView, view) || _connected)
+            IsClosed || !ReferenceEquals(_rdpView, view) || IsConnected)
         {
             return;
         }
@@ -7828,14 +7828,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void OnRdpStatus(string text)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
 
         if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
         {
-            bool resumed = _connected; // the control says it again after a resize or its own reconnect
+            bool resumed = IsConnected; // the control says it again after a resize or its own reconnect
             _connected = true;
             HasConnected = true;
             if (!resumed)
@@ -7902,7 +7902,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void GiveDesktopKeyboard()
     {
-        if (!_disposed && (_rdpView is { IsKeyboardFocused: true } || Window.GetWindow(this) is MainWindow { TabMayTakeKeyboard: true }))
+        if (!IsClosed && (_rdpView is { IsKeyboardFocused: true } || Window.GetWindow(this) is MainWindow { TabMayTakeKeyboard: true }))
         {
             RefreshFocus();
         }
@@ -7970,7 +7970,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void OnRdpLoggedOn()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -8010,7 +8010,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void OnRdpLogonAssumed()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -8041,12 +8041,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void OnRdpEnded(RdpEnd end)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
 
-        bool fromForm = _connecting && _connectFromForm;
+        bool fromForm = IsConnecting && _connectFromForm;
         bool refused = end.Failed && string.Equals(end.Message, RdpLifecycle.LoginRefused, StringComparison.Ordinal);
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
@@ -8088,7 +8088,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 Failed: true);
         }
 
-        bool wasConnected = _connected;
+        bool wasConnected = IsConnected;
         _connected = false;
         ResetActivity();
         RefreshActivityMark();
@@ -8146,14 +8146,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OnRdpTunnelLost(Session tunnel, string reason)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
-            if (_disposed || !ReferenceEquals(tunnel, _rdpTunnel))
+            if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
                 return;
             }
@@ -8273,7 +8273,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool AskHostKeyInRdpDialog(HostKeyQuestion question, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(question);
-        if (_disposed)
+        if (IsClosed)
         {
             return false;
         }
@@ -8282,14 +8282,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         var request = new RdpHostKeyRequest(question, done);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpHostKeyWhenReady(request, cancel));
         done.Wait(CancellationToken.None); // a cancel answers it too
-        return !_disposed && question.Accept;
+        return !IsClosed && question.Accept;
     }
 
     /// <summary>The request reached the UI thread: wait for the tab, then open the page.</summary>
     private void ShowRdpHostKeyWhenReady(RdpHostKeyRequest request, CancellationToken cancel)
     {
         // A cancelled connect may still come to its question, also when the next one runs.
-        if (_disposed || !_rdpJumpMayAsk || cancel.IsCancellationRequested)
+        if (IsClosed || !_rdpJumpMayAsk || cancel.IsCancellationRequested)
         {
             AnswerRdpHostKey(request, accepted: false);
             return;
@@ -8309,7 +8309,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab was shown: open the key page that waited for it.</summary>
     private void ShowPendingRdpHostKey()
     {
-        if (_disposed || !MayAsk || _rdpHostKeyRequest is not { } request || _rdpHostKeyDialog is not null)
+        if (IsClosed || !MayAsk || _rdpHostKeyRequest is not { } request || _rdpHostKeyDialog is not null)
         {
             return;
         }
@@ -8319,7 +8319,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowRdpHostKey(RdpHostKeyRequest request)
     {
-        if (_disposed || _rdpHostKeyDialog is not null)
+        if (IsClosed || _rdpHostKeyDialog is not null)
         {
             return;
         }
@@ -8388,7 +8388,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _rdpHostKeyDialog = null;
             dialog?.CloseForm();
             ResumeDialogAfterPrompt();
-            if (accepted && !_disposed)
+            if (accepted && !IsClosed)
             {
                 SetBadge("connecting", AccBrush);
             }
@@ -8454,7 +8454,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private string? AskRdpJumpInRdpDialog(Func<ManualResetEventSlim, RdpJumpLoginRequest> ask, CancellationToken cancel)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return null;
         }
@@ -8463,12 +8463,12 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         RdpJumpLoginRequest request = ask(done);
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowRdpJumpLoginWhenReady(request, cancel));
         done.Wait(CancellationToken.None);
-        return _disposed ? null : request.Answer;
+        return IsClosed ? null : request.Answer;
     }
 
     private void ShowRdpJumpLoginWhenReady(RdpJumpLoginRequest request, CancellationToken cancel)
     {
-        if (_disposed || !_rdpJumpMayAsk || cancel.IsCancellationRequested)
+        if (IsClosed || !_rdpJumpMayAsk || cancel.IsCancellationRequested)
         {
             AnswerRdpJumpLogin(request, null);
             return;
@@ -8489,7 +8489,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowPendingRdpJumpLogin()
     {
-        if (_disposed || !MayAsk || _rdpJumpLoginRequest is not { } request || _rdpJumpLoginDialog is not null)
+        if (IsClosed || !MayAsk || _rdpJumpLoginRequest is not { } request || _rdpJumpLoginDialog is not null)
         {
             return;
         }
@@ -8499,7 +8499,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private void ShowRdpJumpLogin(RdpJumpLoginRequest request)
     {
-        if (_disposed || _rdpJumpLoginDialog is not null)
+        if (IsClosed || _rdpJumpLoginDialog is not null)
         {
             return;
         }
@@ -8582,7 +8582,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _rdpJumpLoginDialog = null;
             dialog?.CloseForm();
             ResumeDialogAfterPrompt();
-            if (answer is not null && !_disposed)
+            if (answer is not null && !IsClosed)
             {
                 SetBadge("connecting", AccBrush);
             }
@@ -8629,7 +8629,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private bool AskHostKeyInTerminal(HostKeyQuestion question, CancellationToken cancel)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return false;
         }
@@ -8662,7 +8662,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 _bridge.Show(KeyNotSaved + "\r\n");
             }
 
-            while (!_disposed)
+            while (!IsClosed)
             {
                 string? answer = AskLogin(question.NotSaved ? "Accept? (y/n): " : "Accept and save? (y/n): ", hidden: false, cancel);
                 if (answer is null)
@@ -8975,7 +8975,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 await loaded.Task.WaitAsync(TerminalLoadDeadline);
             }
-            catch (TimeoutException) when (_disposed)
+            catch (TimeoutException) when (IsClosed)
             {
                 // Closed before it was shown: it goes below.
             }
@@ -9072,13 +9072,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The tab was closed while its terminal was being made: DisposeSession found none, so it goes here.</summary>
     private bool DropIfClosed(TerminalControl terminal)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             FindHwndHost(terminal)?.Dispose();
             TerminalHost.Content = null;
         }
 
-        return _disposed;
+        return IsClosed;
     }
 
     /// <summary>The scheme's background, foreground, selection and ANSI colours 0–15, not design tokens (PLAN.md 6).</summary>
@@ -9450,7 +9450,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async Task OpenLinkAsync(string link)
     {
-        if (!await LinkOpener.OpenAsync(link).ConfigureAwait(true) && !_disposed)
+        if (!await LinkOpener.OpenAsync(link).ConfigureAwait(true) && !IsClosed)
         {
             SayInPassing("cannot open the link", BadBrush);
         }
@@ -9751,7 +9751,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             uint before = ClipboardWatch.Changes;
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
             {
-                if (!_disposed && ClipboardWatch.Changes != before && ClipboardWatch.IsFrom(hwnd))
+                if (!IsClosed && ClipboardWatch.Changes != before && ClipboardWatch.IsFrom(hwnd))
                 {
                     SayInPassing("clipboard set by the server");
                 }
@@ -10956,14 +10956,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OnActivityArrived()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
-            if (_disposed)
+            if (IsClosed)
             {
                 return;
             }
@@ -10988,7 +10988,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OnTitleArrived()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -11005,7 +11005,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Shows the title that is set now, and the next one no sooner than the timer. Not wanted, nothing listens until Settings ask for it.</summary>
     private void TakeTitle()
     {
-        if (_disposed || AppSettings.Current.TabTitle != TabTitleMode.NameShellTitle)
+        if (IsClosed || AppSettings.Current.TabTitle != TabTitleMode.NameShellTitle)
         {
             _titleTimer.Stop();
             return;
@@ -11049,14 +11049,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OnClipboardBlocked()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
-            if (_disposed || _clipboardBlocked)
+            if (IsClosed || _clipboardBlocked)
             {
                 return;
             }
@@ -11073,7 +11073,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// </summary>
     private void OnBellRang()
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -11089,7 +11089,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
             Interlocked.Exchange(ref _bellPending, 0);
-            if (_disposed)
+            if (IsClosed)
             {
                 return;
             }
@@ -11137,19 +11137,19 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A connection ended; one that is not the tab's any more, or never came to be, ends nothing here.</summary>
     private void OnSessionClosed(Session session, string reason)
     {
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
         {
-            if (_disposed)
+            if (IsClosed)
             {
                 return;
             }
 
-            if (_connecting)
+            if (IsConnecting)
             {
                 // The shell ended before the tab had its session: the connect takes it as its next step.
                 _closedInConnect = reason;
@@ -11295,7 +11295,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private async Task RetryAsync()
     {
-        if (!_awaitingReconnect || _disposed || _connecting || IsConnected)
+        if (!_awaitingReconnect || IsClosed || IsConnecting || IsConnected)
         {
             return;
         }
@@ -11319,7 +11319,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (await ConnectAsync(retrying: true))
         {
             CountAttempt(started); // for a connection that does not last
-            if (!_connected)
+            if (!IsConnected)
             {
                 return; // lost again at once: that end has started its own reconnect
             }
@@ -11329,7 +11329,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             return;
         }
 
-        if (_disposed)
+        if (IsClosed)
         {
             return;
         }
@@ -11415,7 +11415,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Escape and Stop while the tab waits for its next attempt: it ends, and r and Reconnect still work.</summary>
     private void StopWaitingToReconnect()
     {
-        if (_retryTimer is null || !_awaitingReconnect || _connecting || IsConnected)
+        if (_retryTimer is null || !_awaitingReconnect || IsConnecting || IsConnected)
         {
             return;
         }
@@ -11434,7 +11434,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
         {
-            if (!_awaitingReconnect || _connecting || IsConnected)
+            if (!_awaitingReconnect || IsConnecting || IsConnected)
             {
                 return;
             }
@@ -11468,7 +11468,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     internal async void ReconnectByItself(string why)
     {
         bool waits = _retryTimer is { IsEnabled: true };
-        if ((waits || _gaveUp) && !_connecting && !IsConnected && !IsFormShown && !FormIsRdp &&
+        if ((waits || _gaveUp) && !IsConnecting && !IsConnected && !IsFormShown && !FormIsRdp &&
             AppSettings.Current.ReconnectAutomatically)
         {
             await RetryAnewAsync(waits ? "reconnecting" : $"{why} · reconnecting");
@@ -11916,7 +11916,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         using CancellationTokenRegistration gone = question.Gone.Register(() => answer.TrySetResult(false));
         Dispatcher.BeginInvoke(() =>
         {
-            if (!_disposed && !answer.Task.IsCompleted && Window.GetWindow(this) is MainWindow window && window.Ask(asked))
+            if (!IsClosed && !answer.Task.IsCompleted && Window.GetWindow(this) is MainWindow window && window.Ask(asked))
             {
                 return;
             }
@@ -11993,7 +11993,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                         _agentStatusPending = false;
                     }
 
-                    if (!_disposed)
+                    if (!IsClosed)
                     {
                         // Programs busy with the agent raise the count all the time: a word that one was refused outlasts it.
                         Dispatcher.BeginInvoke(() => UpdateConnectedStatus(keepPassingWord: true), DispatcherPriority.Background);
@@ -12006,7 +12006,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>Too many agent or X11 connections at once: said in passing, in a hidden tab once it is shown (PLAN.md 3.10).</summary>
     private void OnChannelRefused(string word) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
     {
-        if (_disposed || _session is not { } session)
+        if (IsClosed || _session is not { } session)
         {
             return;
         }
@@ -12033,7 +12033,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>One rebuild per burst of refusals: a browser opens many connections at once.</summary>
     private void OnForwardsChanged()
     {
-        if (_disposed || _forwardsUpdatePending)
+        if (IsClosed || _forwardsUpdatePending)
         {
             return;
         }
@@ -12183,7 +12183,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             // An unknown name, or no way there: no answer.
         }
 
-        if (_disposed || _pingSentAt != sentAt || !ReferenceEquals(_rdpView, view))
+        if (IsClosed || _pingSentAt != sentAt || !ReferenceEquals(_rdpView, view))
         {
             return; // the connection it was for has ended
         }
@@ -12594,7 +12594,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         // The find bar and the paste box, their buttons too: what is typed there is not the terminal's.
         TextBox? field = FindBar.IsKeyboardFocusWithin ? FindField : PasteBox.Child is { IsKeyboardFocusWithin: true } ? PasteBoxText : null;
-        if (_connecting && e.Key == Key.Escape && !_login.IsAsking && field is null)
+        if (IsConnecting && e.Key == Key.Escape && !_login.IsAsking && field is null)
         {
             e.Handled = true;
             CancelConnect();
