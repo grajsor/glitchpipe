@@ -3,9 +3,8 @@ using System.IO;
 namespace Ssh.App;
 
 /// <summary>
-/// Watches one folder of this PC for a pane (PLAN.md 7.1). A watcher keeps its folder open, and Windows renames, moves and
-/// deletes no folder while one inside it is open: whoever does that here has the app's watchers let go first, those of
-/// every tab and window (<see cref="LetGo"/>), and they watch again when it is done.
+/// Watches a folder for a pane (PLAN.md 7.1). Windows cannot rename, move or delete a folder while one inside it is
+/// held open, so whoever does that first has all watchers of the app let go (<see cref="LetGo"/>).
 /// </summary>
 internal sealed class FolderWatcher : IDisposable
 {
@@ -65,8 +64,8 @@ internal sealed class FolderWatcher : IDisposable
     public bool Refused { get; private set; }
 
     /// <summary>
-    /// No watcher of the app holds one of these folders, or one inside it, until the answer is disposed. Not for the
-    /// window's thread: a share can take long to answer.
+    /// No watcher holds these folders, or any inside them, until the answer is disposed. Not for the UI thread: a share
+    /// can be slow.
     /// </summary>
     public static IDisposable LetGo(IReadOnlyList<string> paths)
     {
@@ -104,11 +103,11 @@ internal sealed class FolderWatcher : IDisposable
         }
     }
 
-    /// <summary>Inside the lock.</summary>
+    /// <summary>Call inside the lock.</summary>
     private bool IsBusy => Busy.Exists(top =>
         FileView.IsInFolder(local: true, Path, top) || (_final is { } final && FileView.IsInFolder(local: true, final, top)));
 
-    /// <summary>Not while the folder is busy: <see cref="WatchAgain"/> comes back for it.</summary>
+    /// <summary>A busy folder is left to <see cref="WatchAgain"/>.</summary>
     private void Start()
     {
         lock (Gate)

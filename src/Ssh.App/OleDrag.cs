@@ -9,10 +9,10 @@ namespace Ssh.App;
 /// </summary>
 internal static class OleDrag
 {
-    /// <summary>Over a pane of ours with Shift down: the pointer shows Windows' move cursor.</summary>
+    /// <summary>Set over our pane with Shift down: the pointer shows the move cursor.</summary>
     public static bool ShowsMove { get; set; }
 
-    /// <summary>Runs the drag on the window's thread; <paramref name="released"/> runs when the button is let go over a target.</summary>
+    /// <summary><paramref name="released"/> runs when the button is let go over a target.</summary>
     public static int Run(IntPtr dataObject, Action released)
     {
         ArgumentNullException.ThrowIfNull(released);

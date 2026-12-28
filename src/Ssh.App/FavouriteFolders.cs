@@ -4,9 +4,8 @@ using System.Text.Json;
 namespace Ssh.App;
 
 /// <summary>
-/// The favourite folders of the file tabs, in <c>favourites.json</c> (PLAN.md 7.1):
-/// this PC's, and each server's by <c>user@host:port</c>, in the order they were
-/// added. Paths only, never a secret. A server of null means this PC.
+/// The file tabs' favourite folders in <c>favourites.json</c> (PLAN.md 7.1): this PC's (server null), and each server's
+/// by <c>user@host:port</c>, in the order added. Only paths, never a secret.
 /// </summary>
 public sealed class FavouriteFolders
 {
@@ -19,7 +18,7 @@ public sealed class FavouriteFolders
 
     private readonly AppFile _file;
 
-    /// <summary>What the file held when it was last read or written; null before the first time.</summary>
+    /// <summary>What the file held at the last read or write; null before the first.</summary>
     private FavouritesFile? _known;
 
     public FavouriteFolders(string? path = null)
@@ -27,13 +26,11 @@ public sealed class FavouriteFolders
         _file = path is null ? AppFile.Favourites : AppFile.Favourites.At(path);
     }
 
-    /// <summary>The one list every window of this app uses.</summary>
     public static FavouriteFolders Shared { get; } = new();
 
-    /// <summary>The file was read again, or a folder was added or removed.</summary>
     public event Action? Changed;
 
-    /// <summary>The favourites of this PC or of a server, as last read.</summary>
+    /// <summary>The list as last read.</summary>
     public IReadOnlyList<string> Of(string? server)
     {
         if (_known is null)
@@ -48,8 +45,8 @@ public sealed class FavouriteFolders
         Of(server).Any(kept => Same(server is null, kept, folder));
 
     /// <summary>
-    /// Reads the file again, for what another window or build has changed. What to tell
-    /// the user when it cannot be read, and the lists are empty then; else null.
+    /// Reads the file again, for changes by another window or build. Returns what to tell the user when it cannot be
+    /// read (the lists are then empty), else null.
     /// </summary>
     public string? Reload()
     {
@@ -58,19 +55,19 @@ public sealed class FavouriteFolders
         return notice;
     }
 
-    /// <summary>Adds the folder at the end and writes the file; one that cannot be written throws.</summary>
+    /// <summary>Adds at the end. Throws if the file cannot be written.</summary>
     public void Add(string? server, string folder) => Change(server, folder, add: true);
 
-    /// <summary>Takes the folder out and writes the file; one that cannot be written throws.</summary>
+    /// <summary>Throws if the file cannot be written.</summary>
     public void Remove(string? server, string folder) => Change(server, folder, add: false);
 
-    /// <summary>The same folder: this PC's names ignore case, a server's do not, and a separator at the end says nothing.</summary>
+    /// <summary>Names ignore case on this PC but not on a server, and a separator at the end makes no difference.</summary>
     public static bool Same(bool local, string one, string other) => string.Equals(
         Trimmed(local, one),
         Trimmed(local, other),
         local ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    /// <summary>Without the separator at the end, which only a top has: <c>C:\</c>, <c>/</c>.</summary>
+    /// <summary>Without the separator at the end; only a top such as <c>C:\</c> or <c>/</c> keeps it.</summary>
     private static string Trimmed(bool local, string folder)
     {
         if (local)
@@ -96,7 +93,7 @@ public sealed class FavouriteFolders
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
 
-        // Read and written as one step against another window's.
+        // Locked, so another window cannot write between the read and the write.
         using (_file.Lock())
         {
             FavouritesFile file = ReadFile() ?? KeepBadFile();
@@ -131,7 +128,7 @@ public sealed class FavouriteFolders
                 return null;
             }
 
-            // Again with the lock: another window may just have put a good file there.
+            // Read again under the lock: another window may just have written a good file.
             using (_file.Lock())
             {
                 if (ReadFile() is { } written)
@@ -152,8 +149,8 @@ public sealed class FavouriteFolders
     }
 
     /// <summary>
-    /// What the file holds; empty when there is none, null when it is too big or no favourites. One that another program
-    /// holds throws: it is not bad, and must not be written over.
+    /// Empty when there is no file; null when it is too big or holds no favourites. Throws when another program holds
+    /// it: it is not bad and must not be written over.
     /// </summary>
     private FavouritesFile? ReadFile()
     {
@@ -188,7 +185,7 @@ public sealed class FavouriteFolders
         return new FavouritesFile { Here = Cleaned(local: true, file.Here ?? []), Servers = servers };
     }
 
-    /// <summary>A file changed by hand may hold an empty path, or a folder twice.</summary>
+    /// <summary>A file edited by hand may hold an empty path or a folder twice.</summary>
     private static List<string> Cleaned(bool local, List<string> folders)
     {
         var cleaned = new List<string>();
@@ -203,7 +200,7 @@ public sealed class FavouriteFolders
         return cleaned;
     }
 
-    /// <summary>The bad file is kept beside the new one; without that copy it is not written over.</summary>
+    /// <summary>Throws if the bad file cannot be copied, so that it is not overwritten.</summary>
     private FavouritesFile KeepBadFile()
     {
         return _file.KeepBad() ? Empty() : throw new IOException($"it could not be kept as {Path.GetFileName(_file.BadPath)}");

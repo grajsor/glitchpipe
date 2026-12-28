@@ -9,18 +9,17 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-/// <summary>A tab as a remote desktop: its connect, its end and what it says meanwhile (PLAN.md 3.13).</summary>
+/// <summary>The tab as a remote desktop (PLAN.md 3.13).</summary>
 public partial class SessionView
 {
     private RdpPendingSave? _rdpPendingSave;
 
-    /// <summary>What a remote desktop asks in dialogs: its login, and its jump host's key and logins.</summary>
     private readonly RdpQuestions _rdpQuestions;
     private bool _rdpLoginSave;
     private RdpGatewayLogin? _rdpGatewayLogin;
     private RdpView? _rdpView;
 
-    /// <summary>The way through the jump host; null for a computer that is reached without one.</summary>
+    /// <summary>Null without a jump host.</summary>
     private RdpTunnel? _rdpTunnel;
     private bool _rdpCertificatePinned;
     private bool _rdpClipboard;
@@ -37,7 +36,7 @@ public partial class SessionView
     private string _rdpEndReason = string.Empty;
     private bool _rdpEndFromControl;
 
-    /// <summary>Takes the open certificate question away, unanswered: the attempt it belongs to has ended, or is cancelled.</summary>
+    /// <summary>Removes the open certificate question unanswered, when its attempt has ended or is cancelled.</summary>
     private Action? _dropRdpCertificateQuestion;
 
     /// <summary>The ended card's port check, cancelled by Reconnect, Edit Session…, a new connect and disposal.</summary>
@@ -46,8 +45,7 @@ public partial class SessionView
     private Brush _rdpConnectedBrush = Brushes.Gray;
     private (int Milliseconds, DateTime At)? _rdpReported;
 
-    // The RDP password waiting for the server to confirm the logon before it
-    // is written to Credential Manager (PLAN.md 3.13).
+    // The password is written to Credential Manager only once the server confirms the logon (PLAN.md 3.13).
     private sealed record RdpPendingSave(string Target, ProtectedSecret Password);
 
     /// <summary>
@@ -57,8 +55,8 @@ public partial class SessionView
     private sealed record RdpGatewayLogin(string Target, ProtectedSecret Password, bool Save);
 
     /// <summary>
-    /// The card's text as runs: plain text in the card's own colour, and in Windows' text each
-    /// list item's digits in white and its <c>)</c> in the accent (PLAN.md 3.13).
+    /// Shows the card's text. In Windows' own text the digits of a list item are white and its <c>)</c> is in the
+    /// accent colour (PLAN.md 3.13).
     /// </summary>
     private void ShowRdpEndedText(string text, bool fromControl)
     {
@@ -92,8 +90,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The direct RDP tab's port check after a failed end: its result is the
-    /// card's cause line. A late result never lands on another attempt's card.
+    /// Checks the port after a direct RDP connect failed, to fill the card's cause line. A late result never lands on
+    /// another attempt's card.
     /// </summary>
     private async void StartRdpCauseCheck(string host, int port)
     {
@@ -144,7 +142,7 @@ public partial class SessionView
         RdpCard.UpdateLayout();
     }
 
-    /// <summary>An RDP connect cancelled before its control started: the tab ends, and its tunnel with it.</summary>
+    /// <summary>The connect was cancelled before the control started, so the tab and its tunnel end.</summary>
     private bool EndCancelledRdp()
     {
         if (!IsClosed)
@@ -160,10 +158,7 @@ public partial class SessionView
         return false;
     }
 
-    /// <summary>
-    /// Asks for an RDP user and password in the modal dialog, or waits for the
-    /// tab to be shown when it is in the background (PLAN.md 3.13, goal 10).
-    /// </summary>
+    /// <summary>Asks for the RDP user and password in a modal dialog. A background tab asks once it is shown (PLAN.md 3.13).</summary>
     private void AskRdpLogin(SavedSession session, string? message, bool save = false, bool gateway = false)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -181,7 +176,6 @@ public partial class SessionView
         request.Gateway ? SavedGatewayUser(request.Session)
             : SavedRdpPasswordUser(request.Session with { Jump = _rdpSession?.Jump ?? request.Session.Jump });
 
-    /// <summary>The login page was answered: connect with it.</summary>
     internal void RdpLoginAnswered(RdpLoginRequest request, string user, string password, bool save)
     {
         SavedSession session = request.Session;
@@ -207,12 +201,12 @@ public partial class SessionView
     /// <summary>Activates an open RDP login dialog instead of the disabled window under it.</summary>
     internal bool ActivateRdpLogin() => _rdpQuestions.ActivateLogin();
 
-    /// <summary>The user whose password at <paramref name="session"/>'s gateway the linked session can keep; null when it can keep none.</summary>
+    /// <summary>The gateway user whose password the linked session can keep; null when it can keep none.</summary>
     private string? SavedGatewayUser(SavedSession session) =>
         _linkedSession is { Name.Length: > 0, Rdp.GatewayUser.Length: > 0 } linked &&
         string.Equals(linked.Rdp.GatewayAddress, session.Rdp.GatewayAddress, StringComparison.OrdinalIgnoreCase) ? linked.Rdp.GatewayUser : null;
 
-    /// <summary>The name of the password that <paramref name="session"/>'s gateway gets: its own user's, else the computer's.</summary>
+    /// <summary>The name of the saved password for the gateway: its own user's, else the computer's.</summary>
     private string GatewayLoginTarget(SavedSession session) =>
         session.GatewayCredentialTarget is { Length: > 0 } own ? own : CredentialTargetOf(session);
 
@@ -223,9 +217,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The desktop is there, so the gateway took its login: a ticked password is saved, unless it was another login that
-    /// it took, from Windows' own window. What the connected line says when it was not saved; empty when it was or there
-    /// was nothing to save.
+    /// The desktop is there, so the gateway took a login. A ticked password is saved, unless the gateway took another
+    /// one from Windows' own window. Returns the note for the connected line when the password was not saved, else an
+    /// empty string.
     /// </summary>
     private string SaveRdpGatewayPassword()
     {
@@ -234,7 +228,7 @@ public partial class SessionView
             bool refused = _rdpView is { GatewayRefusedLogin: true };
             if (_rdpSession is { } session)
             {
-                // The computer's own login, when the gateway gets that one, may still be right for the computer.
+                // When the gateway gets the computer's login, that login may still be right for the computer.
                 if (refused && session.GatewayCredentialTarget.Length > 0)
                 {
                     _refusedSaved[session.GatewayCredentialTarget] = SavedPasswords.Writes;
@@ -275,9 +269,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// An RDP connect that threw must not leave the tab "connecting" for good:
-    /// the guard inside refuses every later attempt then, with no way out but
-    /// closing the tab (vetting A-8).
+    /// A connect that threw must not leave the tab "connecting", or every later attempt would be refused until the tab
+    /// is closed.
     /// </summary>
     private async Task<bool> ConnectRdpAsync(SavedSession session, string? typedPassword = null)
     {
@@ -293,17 +286,13 @@ public partial class SessionView
                 return false;
             }
 
-            // End it as a failed connect does: status line, tunnel and badge,
-            // and "connecting" cleared; nothing is rethrown (T-10).
+            // End it as a failed connect does (status line, tunnel, badge, no longer "connecting"). Nothing is
+            // rethrown.
             OnRdpEnded(new RdpEnd(ex.Message.ReplaceLineEndings(" "), Failed: true));
             return false;
         }
     }
 
-    /// <summary>
-    /// Opens an rdp session in this tab. It uses the session's saved password;
-    /// the form's user/password asking is added with the rdp form fields.
-    /// </summary>
     private async Task<bool> ConnectRdpAsyncCore(SavedSession session, string? typedPassword)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -312,9 +301,8 @@ public partial class SessionView
             return false;
         }
 
-        // Every connect decides this for itself: the same tab may be handed a
-        // direct session after a pinned one through a jump host, and level 0
-        // must never carry over to a connection the app did not check.
+        // Every connect decides this again: level 0 from a pinned session through a jump host must never carry over to
+        // a connection the app did not check.
         _rdpCertificatePinned = false;
         _rdpSession = session;
         _ranRdp = true;
@@ -344,8 +332,7 @@ public partial class SessionView
             _refusedSaved.TryGetValue(GatewayLoginTarget(session), out int writes) && writes == SavedPasswords.Writes;
         bool sameRefused = gatewayRefused && gatewayTarget.Length == 0;
 
-        // A typed password wins; otherwise only a linked saved session's
-        // password is used, and only while the form has its target.
+        // A typed password wins. Else the linked session's password is used, only while the form has its target.
         string? credentialTarget = SavedRdpPasswordTarget(session);
         string password = PasswordField.Password.Length > 0
             ? PasswordField.Password
@@ -355,8 +342,7 @@ public partial class SessionView
             password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
         }
 
-        // A saved session without a user asks in the login dialog, never fails
-        // (PLAN.md 3.13, review F043): no password means the dialog comes.
+        // A saved session without a user never fails: with no password the login dialog opens (PLAN.md 3.13).
         if (user.Length == 0)
         {
             password = string.Empty;
@@ -394,16 +380,15 @@ public partial class SessionView
         bool savePassword = _rdpLoginSave && session.Name.Length > 0 && user.Length > 0;
         _rdpLoginSave = false;
 
-        // The attempt begins: an end it comes to is shown with its own reason, not
-        // the last one's. Its token is a fresh one: Cancel in the tab, and Escape,
-        // end it wherever it is (V13).
+        // This attempt shows its own end reason, not the last one's. A fresh token lets Cancel and Escape end it
+        // wherever it is.
         _rdpEndReason = string.Empty;
         _connectCancel?.Dispose();
         _connectCancel = new CancellationTokenSource();
         CancellationToken cancel = _connectCancel.Token;
 
-        // The jump host is looked up before the tab says it is connecting: a
-        // missing or non-ssh jump is an answer, not a connection attempt.
+        // The jump host is looked up before the tab says "connecting": a missing or non-ssh jump host is no connection
+        // attempt.
         JumpHost? jump = null;
         var logins = new List<SavedLogin>(); // the jump hosts', nearest first
         if (session.Jump.Length > 0)
@@ -432,11 +417,9 @@ public partial class SessionView
                 return false;
             }
 
-            // Every hop of a chain asks in this dialog, nearest first (D16):
-            // the jump host has no form and no terminal, so its password, an
-            // encrypted key's passphrase and what its server asks besides (a
-            // code) are asked in this tab's dialog, before the target's own
-            // (PLAN.md 3.9, spec goal 2).
+            // Every hop of a chain asks in this dialog, nearest first and before the target, because a jump host has no
+            // form or terminal. It asks for passwords, key passphrases and whatever else its server wants, such as a
+            // code (PLAN.md 3.9).
             for (JumpHost? next = jump; next is not null; next = next.Via)
             {
                 JumpHost hop = next;
@@ -463,7 +446,7 @@ public partial class SessionView
                 };
                 KeepSavedPasswordRules(login, hop.Auth);
 
-                // The first page after a refusal, or after a password that is held back, says it.
+                // The first page after a refusal, or after a password was held back, says so.
                 string? AskServersQuestion(string? question, bool echoed = false)
                 {
                     string? said = refused;
@@ -495,7 +478,7 @@ public partial class SessionView
             }
         }
 
-        // The gateway comes first on the way, so its login is asked first.
+        // The gateway comes first on the way, so its login is asked for first.
         if (gatewayTarget.Length > 0 && gatewayPassword.Length == 0)
         {
             _life.Paused();
@@ -518,9 +501,8 @@ public partial class SessionView
             return false;
         }
 
-        // The user and jump checks passed. The tunnel can take seconds, so the
-        // tab shows the attempt now: a second click cannot start a second
-        // tunnel, and a closed tab is caught after the await.
+        // The tunnel can take seconds, so the tab shows "connecting" now: a second click cannot start a second tunnel.
+        // A tab closed meanwhile is caught after the await.
         ShowConnecting();
         void ShowConnecting()
         {
@@ -554,8 +536,8 @@ public partial class SessionView
                 var opening = new Session { IsOnScreen = () => _isShown, LoginWaits = LoginTurnLine(cancel) };
                 try
                 {
-                    // Off the UI thread: the passphrase page waits for an answer, and
-                    // a blocked UI thread could never open it (Review Focus 1).
+                    // Run off the UI thread: the passphrase page waits for an answer, and it could never open while the
+                    // UI thread is blocked.
                     _rdpQuestions.JumpMayAsk();
                     try
                     {
@@ -605,16 +587,14 @@ public partial class SessionView
                     _ = JudgeSavedPasswords(logins, ex);
                     if (ex.Cancelled)
                     {
-                        // Cancel/Escape at the jump host's password page ends the
-                        // tab as any cancelled login (PLAN.md 3.9).
+                        // Cancel or Escape on the jump host's password page is a cancelled login (PLAN.md 3.9).
                         CancelLogin();
                         return false;
                     }
 
                     if (cancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
                     {
-                        // The connect was cancelled underneath an exception that
-                        // wrapped it: same answer as the direct case.
+                        // The cancel arrived wrapped in another exception; answer it as in the direct case.
                         ShowMessage("connect cancelled", "Dim");
                         SetStatus("not connected", DimBrush);
                         ShowConnectScreen();
@@ -628,10 +608,8 @@ public partial class SessionView
                 }
                 catch (Exception)
                 {
-                    // Anything else (a bug's NullReferenceException, an
-                    // ObjectDisposedException) still closes the half-built
-                    // tunnel and its jump connections; ConnectRdpAsync then
-                    // ends the attempt (F345-2).
+                    // Any other exception (a bug) must still close the half-built tunnel and jump connections.
+                    // ConnectRdpAsync then ends the attempt.
                     await DisposeSessionAsync(opening);
                     throw;
                 }
@@ -644,8 +622,8 @@ public partial class SessionView
 
         if (IsClosed)
         {
-            // The tab closed while the jump host connected: the tunnel is
-            // stored nowhere, so it is disposed and the dead tab's UI is left alone.
+            // The tab closed while the jump host connected. Nothing holds the tunnel, so dispose it and leave the
+            // closed tab's UI alone.
             if (tunnel is not null)
             {
                 await DisposeSessionAsync(tunnel.Session);
@@ -667,7 +645,7 @@ public partial class SessionView
 
         if (password.Length == 0)
         {
-            // The target's login waits with the tab free and its tunnel kept.
+            // The tunnel is kept while the tab waits for the login.
             _life.Paused();
             ShowPhase();
             ClearBadge();
@@ -680,9 +658,8 @@ public partial class SessionView
 
         if (jump is not null)
         {
-            // The control would check 127.0.0.1, so the tab checks the real
-            // target itself through the tunnel while the control is not
-            // connected (PLAN.md 3.13).
+            // The control would only check 127.0.0.1, so the tab checks the real target through the tunnel before the
+            // control connects (PLAN.md 3.13).
             RdpProbeResult read = await RdpProbe.ReadAsync(connectPort, session.Host, cancel);
             credSsp = read.CredSsp;
 
@@ -728,9 +705,8 @@ public partial class SessionView
 
             _rdpCertificatePinned = pin.Answer == RdpPinAnswer.Pinned;
 
-            // The probe and the question wait: the jump may have dropped
-            // meanwhile, and its loopback port gone to anything. The password
-            // never goes to it (review F014).
+            // The jump connection may have dropped during the probe or the question, and anything may have its loopback
+            // port by now. The password never goes there.
             if (tunnel is not { IsConnected: true })
             {
                 OnRdpEnded(new RdpEnd("the jump host's connection closed", Failed: true));
@@ -782,8 +758,7 @@ public partial class SessionView
 
         SetTitleParts(user, session.Host, session.Port);
 
-        // Made only now, so no earlier end of this attempt can leave it for a
-        // later logon to save (D2).
+        // The pending save is made only now, so no earlier end of this attempt can leave it for a later logon to save.
         ForgetRdpPendingSave();
         if (savePassword)
         {
@@ -819,13 +794,10 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A direct RDP connect whose control has no connection to the port 2 s
-    /// after the start checks the port (5 s): a refusal, an unreachable
-    /// network or an unknown host ends the tab at once with that line, where
-    /// the control retried a refused port by itself for about 17 s (PLAN.md
-    /// 3.13; the 2026-12-14 slow-test findings, E1). A server that answers is
-    /// never checked, so it sees no extra connection; a check that times out
-    /// leaves the end to the control.
+    /// Direct connects only: if the control has no connection to the port 2 s after the start, check the port (for up
+    /// to 5 s). A refused port, an unreachable network or an unknown host ends the tab at once; alone, the control
+    /// retries a refused port for about 17 s (PLAN.md 3.13). A server that answers is never checked, so it sees no
+    /// extra connection. If the check times out, the control decides the end.
     /// </summary>
     private async Task CheckRdpRefusalAsync(RdpView view, string host, int port)
     {
@@ -860,8 +832,8 @@ public partial class SessionView
             return;
         }
 
-        // The end the control would have reached after its retries: Windows'
-        // text, and the card's cause check puts the refusal on its first line.
+        // End as the control would after its retries, with Windows' text. The card's cause check puts the refusal on
+        // its first line.
         OnRdpControlEnded(new RdpEnd(view.CouldNotConnectText(), Failed: true));
     }
 
@@ -935,9 +907,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The desktop is there, at the connect or again after a reconnect: it gets the keyboard, unless that is somewhere
-    /// else. The control would take it wherever the user is typing (PLAN.md 3.13). A surface that held it gives it back,
-    /// also beside an open question card.
+    /// The desktop takes the keyboard at the connect and after a reconnect, unless the keyboard is somewhere else: the
+    /// control would grab it from where the user is typing (PLAN.md 3.13). A surface that held the keyboard gives it
+    /// back, even beside an open question card.
     /// </summary>
     private void GiveDesktopKeyboard()
     {
@@ -963,8 +935,8 @@ public partial class SessionView
     private void OnRdpRoundTrip(int milliseconds) => _rdpReported = (milliseconds, DateTime.Now);
 
     /// <summary>
-    /// Saves the RDP password the login page was told to keep; the reason when it
-    /// could not be saved, null when it was or there was nothing to save (V20).
+    /// Saves the password the login page was told to keep. Returns why it could not, or null when it was saved or there
+    /// was nothing to save.
     /// </summary>
     private string? SaveRdpPasswordIfConfirmed()
     {
@@ -991,8 +963,7 @@ public partial class SessionView
         }
         catch (Win32Exception ex)
         {
-            // A password over Credential Manager's limit, or a policy that
-            // refuses saving: the logon itself goes on.
+            // The password is over Credential Manager's limit, or a policy forbids saving. The logon goes on.
             return ex.Message;
         }
         finally
@@ -1062,10 +1033,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The desktop is there: the server confirmed the logon, or (xrdp, which never
-    /// does) nothing refused it in the logon wait. Not at the control's
-    /// "connected", which comes before the logon. A confirmation after the wait, or
-    /// the logon of the control's own reconnect, is the same connection.
+    /// Records the connection once the server confirms the logon, or nothing refused it during the logon wait (xrdp
+    /// never confirms). The control's "connected" comes before the logon and does not count. A late confirmation, or
+    /// the control's own reconnect, is the same connection.
     /// </summary>
     private void RecordRdpConnected()
     {
@@ -1090,11 +1060,8 @@ public partial class SessionView
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
         ForgetRdpPendingSave();
-        // The tab asks for the password again only when the server refused it
-        // and nothing else will ask first. That is the one end that keeps the
-        // jump host's tunnel: the login goes back to the same host.
-        // Any refused password asks again, a save ticked or not; the save
-        // choice goes on with it (review F061).
+        // Ask for the password again only when the server refused it and nothing else will ask first. Only then is the
+        // jump host's tunnel kept, as the login goes to the same host. The save choice carries over.
         bool askAgain = refused && refusedSession is not null && !_connectFromForm;
         if (!askAgain)
         {
@@ -1106,11 +1073,8 @@ public partial class SessionView
             _refusedSaved[GatewayLoginTarget(refusedSession)] = SavedPasswords.Writes;
         }
 
-        // The tunnel is the tab's only way to the host. When the control ends
-        // the tab because the local tunnel died, its generic network message
-        // blames the remote computer; the jump host is what went away. Only a
-        // failed end is the tunnel's: a normal end (log-off, stopped
-        // reconnecting) keeps its own wording.
+        // When the local tunnel dies, the control blames the remote computer, but it is the jump host that went away.
+        // This applies to failed ends only: a log-off or a stopped reconnect keeps its own wording.
         if (end.Failed && _rdpTunnel is { IsConnected: false } dead)
         {
             end = new RdpEnd($"jump host {dead.JumpName}: {dead.Session.TunnelLostReason}", Failed: true);
@@ -1118,10 +1082,8 @@ public partial class SessionView
         else if (end.Failed && _rdpTunnel is { } refusing &&
                  refusing.Session.TunnelRefusal is { Length: > 0 } refusal && _rdpSession is { } through)
         {
-            // The jump host is up but would not open the way on (forwarding
-            // off, the target unreachable from it): say so, not the control's
-            // "can't connect to the remote computer" (2026-12-03, a Synology
-            // jump host with AllowTcpForwarding off).
+            // The jump host is up but refused to open the way on (forwarding off, or the target unreachable from it).
+            // Say that, not the control's "can't connect to the remote computer".
             end = new RdpEnd(
                 $"jump host {refusing.JumpName} refused the tunnel to {Session.DisplayHost(through.Host, through.Port)}: {refusal}",
                 Failed: true);
@@ -1150,7 +1112,7 @@ public partial class SessionView
         ShowPhase();
         if (end.Failed && !wasConnected && _rdpTunnel is null && _rdpSession is { } ended && ended.Proxy.Length == 0)
         {
-            // Behind a gateway that one is looked for: the computer need not be reached from here.
+            // Behind a gateway, check the gateway: the computer itself may not be reachable from here.
             (string host, int port) = RdpSettings.TryParseGateway(ended.Rdp.Gateway, out string gateway, out int gatewayPort)
                 ? (gateway, gatewayPort) : (ended.Host, ended.Port);
             StartRdpCauseCheck(host, port);
@@ -1175,12 +1137,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The jump connection under this tab's tunnel died. Raised on a
-    /// thread-pool thread, so the tab work is dispatched to the UI thread; the
-    /// event names the tunnel it belongs to, and a tab whose tunnel has been
-    /// replaced or disposed ignores it. Ending goes through
-    /// <see cref="OnRdpEnded"/>, which disposes the surface and the tunnel and
-    /// closes the local port.
+    /// The jump connection under this tab's tunnel died. This is raised on a thread-pool thread, so the work moves to
+    /// the UI thread. A tab whose tunnel was replaced or disposed ignores it. <see cref="OnRdpEnded"/> disposes the
+    /// surface and the tunnel and closes the local port.
     /// </summary>
     private void OnRdpTunnelLost(RdpTunnel tunnel, string reason)
     {
@@ -1238,15 +1197,13 @@ public partial class SessionView
         LeaveRdpView(view);
         StopLatencyTimer();
         RdpHost.Content = null;
-        // Only this event-path deferral stays: disposing inline would re-enter
-        // the RDP control from inside its own event.
+        // Disposing inline would re-enter the RDP control from inside its own event.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => view.Dispose());
     }
 
     /// <summary>
-    /// The tunnel certificate question in the tab's card: true for Trust,
-    /// Replace or Connect, false for Cancel, Escape, a closed tab or no window, and when
-    /// the tab's own Cancel or a lost tunnel takes it away.
+    /// Asks on the tab's card. True for Trust, Replace or Connect. False for Cancel, Escape, a closed tab or no window,
+    /// and when the tab's Cancel or a lost tunnel removes the question.
     /// </summary>
     private async Task<bool> AskRdpCertificateAsync(string question, string action)
     {
@@ -1260,9 +1217,8 @@ public partial class SessionView
         {
             _dropRdpCertificateQuestion = null;
 
-            // A connect started from this tab's form keeps the form modal (and
-            // the window disabled) until it ends; step it aside so the card
-            // can open, and give it back once the question is answered.
+            // A connect from the form keeps the form modal and the window disabled. The form was stepped aside so the
+            // card could open; give it back now.
             ResumeDialogAfterPrompt();
             answer.TrySetResult(accepted);
         }
@@ -1337,7 +1293,7 @@ public partial class SessionView
 
     internal bool RdpDesktopConnected => _rdpView is { DesktopConnected: true };
 
-    /// <summary>A remote desktop's tab without its desktop, before the connect through a jump host too: no desktop takes the keyboard.</summary>
+    /// <summary>Also true before the connect through a jump host: no desktop takes the keyboard.</summary>
     internal bool RdpDesktopAway => IsRdp && !RdpDesktopConnected;
 
     internal bool RdpControlHasKeyboard(IntPtr mainWindow) => _rdpView?.HasKeyboardFocus(mainWindow) == true;

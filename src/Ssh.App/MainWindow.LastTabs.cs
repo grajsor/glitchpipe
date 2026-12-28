@@ -7,7 +7,7 @@ namespace Ssh.App;
 // The record of the open windows and tabs, and building them again from it.
 public partial class MainWindow
 {
-    /// <summary>Nothing of the last run waits any more; a crash whose tabs these were is told.</summary>
+    /// <summary>Nothing of the last run waits any more. If these were a crashed run's tabs, the crash now counts as told.</summary>
     private static void Reopened()
     {
         s_toReopen = null;
@@ -15,14 +15,17 @@ public partial class MainWindow
         s_crashTold = null;
     }
 
-    /// <summary>The tab in front in the window used last, or in another one when that has none.</summary>
+    /// <summary>The front tab of the window used last, or of another window when that one has none.</summary>
     private static IAppTab? FrontTab() =>
         AppWindows.Last?._active ?? AppWindows.All.Select(window => window._active).FirstOrDefault(tab => tab is not null);
 
-    /// <summary>The tabs that are open now, as the record names them.</summary>
+    /// <summary>All open tabs, as the record names them.</summary>
     private static IEnumerable<LastTab> OpenRecords() => AppWindows.All.SelectMany(window => window.CurrentRecord().Tabs);
 
-    /// <summary>The crash notice's openable rule plus the local tab: a session that still exists, a typed target, or local.</summary>
+    /// <summary>
+    /// A session that still exists or a typed target, as for the crash notice; with <paramref name="includeLocal"/>, a
+    /// local tab too.
+    /// </summary>
     internal static bool IsOpenable(LastTab tab, IReadOnlyList<SavedSession> sessions, bool includeLocal)
     {
         if (includeLocal &&
@@ -39,14 +42,12 @@ public partial class MainWindow
     }
 
     private static bool AnyOpenable(LastWindowsFile recorded, IReadOnlyList<SavedSession> sessions) =>
-        // Local tabs alone open the launcher, as before windows; beside a remote tab they come back too.
+        // Local tabs alone open the launcher; beside a remote tab they come back too.
         recorded.Windows.Any(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: false)));
 
     /// <summary>
-    /// Restores every recorded window (PLAN.md 7.2): window 0 into this one
-    /// (startup sessions join it), each later one with at least one openable
-    /// entry into an open window of its own, builds in reading order and all
-    /// connects together; the window active last is brought forward at the end.
+    /// Restores every window (PLAN.md 7.2): the first into this one, joined by startup sessions, each later one with an
+    /// openable entry into its own. All are built in order, then connect together; the one active last comes forward.
     /// </summary>
     /// <param name="front">The tab that keeps the keyboard, whatever the record says.</param>
     /// <param name="built">Done once every tab is there, before the connects.</param>
@@ -61,10 +62,10 @@ public partial class MainWindow
         var starts = new Dictionary<SessionView, Task>();
         var openings = new List<Task>();
         var byRecord = new Dictionary<int, MainWindow>();
-        IAppTab? inFront = front is null ? null : _active; // stays so here when the keyboard is for another window
+        IAppTab? inFront = front is null ? null : _active; // it stays in front here if the keyboard goes elsewhere
         WindowPlacement firstBounds = WindowPlacement.FromWindow(this);
-        // An unused first window in the record (no openable entry) does not take the first window.
-        // Nor is a later one taken for it when it has tabs already.
+        // A recorded window with nothing to open does not take this one; nor is a later one taken when this window has
+        // tabs.
         int first = Tabs.Count > 0 ? 0 : Math.Max(0, recorded.Windows.ToList().FindIndex(window => window.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true))));
         LastWindow firstRecord = recorded.Windows.Count > 0
             ? recorded.Windows[first]
@@ -79,7 +80,7 @@ public partial class MainWindow
             string.Equals(tab.Session, session.Name, StringComparison.OrdinalIgnoreCase));
         List<SavedSession> unrecorded = [.. startup.Where(session => !recorded.Windows.Any(window => Records(window, session)))];
         List<SavedSession> ownStartup = [.. unrecorded.Where(session => session.OwnWindow)];
-        // The ones it records itself too: the marked one gets the keyboard when the record names no tab.
+        // Includes those the record names: the marked one gets the keyboard when the record names no tab.
         List<SavedSession> startupForFirst = [.. startup.Where(session =>
             Records(firstRecord, session) || (!session.OwnWindow && unrecorded.Contains(session)))];
         if (firstRecordOpensNothing && startupForFirst.Count == 0 && ownStartup.Count > 0 && Tabs.Count == 0)
@@ -119,7 +120,7 @@ public partial class MainWindow
                 WindowPlacement place = firstBounds.Beside(index);
                 if (windowRecord.Placement is { } kept)
                 {
-                    // Those of a monitor that is gone would all open centred, one exactly over the other.
+                    // Windows of a gone monitor would all open centred, one on another.
                     place = WindowPlacement.IsOnScreens(kept) ? kept : place with { Maximized = kept.Maximized };
                 }
 
@@ -182,8 +183,7 @@ public partial class MainWindow
                 active = holder;
             }
 
-            // Activate, not BringForward: its Focus() would take the keyboard from
-            // the terminal a startup connect has just focused (gate 759).
+            // Not BringForward: its Focus() would take the keyboard from the terminal a startup connect just focused.
             if (!ReferenceEquals(active, this) || openedOwnWindows)
             {
                 _ = active.Activate();
@@ -194,9 +194,8 @@ public partial class MainWindow
             StartupTrace.Mark("restore-built");
             go.TrySetResult();
 
-            // Every restored tab exists now: recording starts here, not after
-            // every connect and its questions, which may wait for good (review F026).
-            // A second start's tab in the middle would keep a terminal from loading.
+            // Recording starts now, not after the connects and their questions, which may wait for good. A second
+            // start's tab in the middle would keep a terminal from loading.
             Reopened();
             s_tabsRecordable = true;
             _startupBegun.TrySetResult();
@@ -226,7 +225,7 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>Connects one prepared startup tab; a failure is reported by the tab itself.</summary>
+    /// <summary>Connects one prepared startup tab.</summary>
     private static async Task StartupTabAsync(SessionView view, SavedSession session)
     {
         StartupTrace.Mark("restore-connects");
@@ -236,8 +235,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            // The tab's own connect path reports the failure; one bad startup
-            // session must not become an observed task.
+            // The tab's own connect path reports the failure. One bad session must not fail the whole restore.
         }
     }
 
@@ -263,13 +261,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Builds the window's tabs in the record's order (PLAN.md 3.6): every
-    /// recorded terminal tab where it was, a connect-at-startup session that is
-    /// in the record in its recorded place and one that is not at the end of the
-    /// keyboard group, then the recorded layout, then the keyboard's tab, and
-    /// only then the connects, together. A layout's record (<paramref name="fromLayout"/>)
-    /// adds no startup tabs and opens no launcher; the answer is how many tabs
-    /// it made.
+    /// Builds the tabs in the record's order, then its layout, then the keyboard's tab, then connects together (PLAN.md
+    /// 3.6). An unrecorded connect-at-startup session goes at the end of the keyboard group. A layout's record
+    /// (<paramref name="fromLayout"/>) adds no startup tabs and opens no launcher. Returns how many tabs it made.
     /// </summary>
     private async Task<int> OpenRecordedTabsAsync(
         LastTabsFile recorded,
@@ -302,8 +296,7 @@ public partial class MainWindow
         {
             if (record.Session.Length == 0 && record.Target.Length == 0)
             {
-                // A damaged entry's place: nothing opens, and the layout's
-                // later indexes stay theirs (vetting C-4).
+                // A damaged entry keeps its place, so the layout's later indexes still match.
                 opens.Add((record, null));
                 continue;
             }
@@ -330,10 +323,8 @@ public partial class MainWindow
         var locals = new List<SessionView>();
         var tabsByIndex = new List<IAppTab?>();
         var duplicates = new List<(SessionView Copy, SessionView Original)>();
-        // The sessions met so far, by name: a Duplicate shares the nearest
-        // earlier one's connection, and the tab has not adopted its session yet.
-        // This window's entries feed the active-startup lookup; the shared list
-        // spans every restored window.
+        // By name, as tabs have not adopted their sessions yet. A Duplicate looks for the nearest earlier one in the
+        // shared list, across all windows; this window's list finds the active startup session.
         List<(string Name, SessionView View)> ownReopened = [];
         int created = Tabs.Count;
         foreach ((LastTab record, SavedSession? session) in opens)
@@ -396,7 +387,7 @@ public partial class MainWindow
                         duplicates.Add((copy, original));
                         try
                         {
-                            // While it is selected: a terminal made in the background never loads.
+                            // A terminal made in the background never loads, so prepare it while selected.
                             await copy.PrepareAsync(session?.Protocol ?? (record.Protocol == "rdp" ? SessionProtocol.Rdp : SessionProtocol.Ssh));
                         }
                         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
@@ -414,7 +405,7 @@ public partial class MainWindow
 
                 if (fromLayout && record.Session.Length > 0)
                 {
-                    tabsByIndex.Add(null); // a layout keeps today's "no tab" for a saved session's lone Duplicate
+                    tabsByIndex.Add(null); // in a layout, a saved session's lone Duplicate gets no tab
                     continue;
                 }
 
@@ -484,9 +475,8 @@ public partial class MainWindow
             }
         }
 
-        // The recorded keyboard tab, else the marked startup session's, else the
-        // last one: it has the keyboard, and a tab on its left that is asking
-        // waits until it is shown (PLAN.md 3.6).
+        // The keyboard goes to the recorded tab, else the marked startup session's, else the last one. An asking tab on
+        // its left waits until it is shown (PLAN.md 3.6).
         IAppTab? keyboard = recorded.Keyboard is int at && at >= 0 && at < tabsByIndex.Count ? tabsByIndex[at] : null;
         if (keyboard is null && !fromLayout && SavedSessionStore.ActiveStartup(startup) is { } activeStartup)
         {
@@ -500,10 +490,9 @@ public partial class MainWindow
             }
         }
 
-        // The recorded groups, when the record's tabs are the whole window (a
-        // command line's tabs opened first keep the one strip they are in; a
-        // layout closes what was open first). Every tab of this start is placed,
-        // those the record never named at the end of the keyboard's group.
+        // The recorded groups apply only when the record's tabs are the whole window: a command line's earlier tabs
+        // keep their one strip, and a layout closes what was open. Every tab is placed, unrecorded ones at the end of
+        // the keyboard's group.
         if (recorded.Layout is not null && created == 0)
         {
             Layout = TabLayout<IAppTab>.FromRecord(recorded.Layout, tabsByIndex);
@@ -521,7 +510,7 @@ public partial class MainWindow
         Dictionary<SessionView, Task> starts = share.Starts;
         var ownStarts = new List<Task>();
         // A tab closed while the other windows were built does not connect; one moved to another window does.
-        // The tabs on the screen first: at one server only eight log in at a time, and one more on the screen (PLAN.md 3.6).
+        // On-screen tabs first: at one server only eight log in at a time, plus one on screen (PLAN.md 3.6).
         foreach ((SessionView view, SavedSession session) in pending.Where(pair => AppWindows.Holding(pair.View) is not null).OrderByDescending(pair => pair.View.IsShown))
         {
             Task start = StartupTabAsync(view, session);
@@ -536,16 +525,15 @@ public partial class MainWindow
             ownStarts.Add(start);
         }
 
-        // A duplicate comes after its own original is connected, and shares the
-        // connection when it allows it (PLAN.md 3.6). It waits for that tab
-        // only: another tab still asking must not hold it (2026-12-11).
+        // A duplicate waits for its own original only, to share its connection (PLAN.md 3.6); another tab still asking
+        // must not hold it.
         List<Task> copies = [.. duplicates.Select(pair => FillAfterAsync(pair.Copy, pair.Original, starts.GetValueOrDefault(pair.Original)))];
         await Task.WhenAll(ownStarts.Concat(copies));
 
         return Tabs.Count - created;
     }
 
-    /// <summary>A recorded Duplicate, once its own original's connect (<paramref name="start"/>) is done.</summary>
+    /// <summary>Fills the Duplicate once the original's connect (<paramref name="start"/>) is done.</summary>
     private static async Task FillAfterAsync(SessionView copy, SessionView original, Task? start)
     {
         if (start is not null)
@@ -569,14 +557,12 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Writes the window's tabs, left to right, for the next start (PLAN.md 3.6).</summary>
+    /// <summary>Writes the tabs of all windows for the next start (PLAN.md 3.6).</summary>
     private void RecordTabs() => RecordAll();
 
     /// <summary>
-    /// The app's tabs.json write (PLAN.md 7.2): every registered window except
-    /// <paramref name="closing"/>, in open order, with its placement and the
-    /// index of the window activated last among them. Gated on the first
-    /// window's start having turned recording on.
+    /// Writes tabs.json (PLAN.md 7.2): all windows but <paramref name="closing"/>, in open order, with placements and
+    /// the one activated last. Nothing until the first window's start has turned recording on.
     /// </summary>
     internal static void RecordAll(bool force = false, MainWindow? closing = null)
     {
@@ -587,7 +573,8 @@ public partial class MainWindow
 
         List<MainWindow> included = [.. AppWindows.All.Where(window => !ReferenceEquals(window, closing))];
 
-        // The start waits for the crash notice, or went with it unanswered: a tab is recorded, before what the last run left; an empty window is not.
+        // The start waits for the crash notice, or went with it: a tab is recorded before what the last run left; an
+        // empty window is not.
         s_tabsRecordable |= (s_startGone || s_startHeld) && included.Any(window => window.Tabs.Count > 0);
         if (!s_tabsRecordable)
         {
@@ -618,15 +605,11 @@ public partial class MainWindow
         LastTabs.WriteLater(new LastWindowsFile(windows, active));
     }
 
-    /// <summary>
-    /// The window's tabs as the restart record would hold them now, whether or
-    /// not recording is on: what a saved layout is (design 2026-12-11).
-    /// </summary>
+    /// <summary>What the restart record would hold now, whether or not recording is on. A saved layout is this.</summary>
     private LastTabsFile CurrentRecord()
     {
-        // The layout names tabs by their place in the record, so only a tab
-        // that is recorded has one: a file tab, or a form with nothing typed,
-        // is left out, and a leaf left with nothing is dropped on reading.
+        // The layout names tabs by place in the record. A file tab or an empty form is left out, and an empty leaf is
+        // dropped on reading.
         List<LastTab> records = [];
         Dictionary<IAppTab, int> recorded = [];
         foreach (TabGroup<IAppTab> group in Layout.Groups)
@@ -655,8 +638,7 @@ public partial class MainWindow
                 return LastTab.OfSession(name);
             }
 
-            // A Duplicate's second shell is recorded, marked, right where it
-            // sits: it comes back sharing its original's connection.
+            // A Duplicate's second shell is marked, to share its original's connection again.
             if (view.IsSharedShell && view.LinkedSessionName is { Length: > 0 } shared)
             {
                 return LastTab.OfSession(shared) with { Duplicate = true };
@@ -671,7 +653,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The app's window.json write: the first window's placement and the app-wide flags (PLAN.md 7.2).</summary>
+    /// <summary>Saves the first window's placement and the app-wide flags (PLAN.md 7.2).</summary>
     private static void SaveWindowFile(MainWindow first)
     {
         try
@@ -682,7 +664,7 @@ public partial class MainWindow
                     ? current ?? WindowPlacement.Centered(SystemParameters.WorkArea)
                     : first.NormalPlacement;
 
-                // All else the file holds stays: another build's window may have written it meanwhile.
+                // The rest is kept: another build's window may have written it.
                 return ((current ?? place) with
                 {
                     Left = place.Left,
@@ -700,8 +682,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A window position is a convenience; closing must not fail on it.
-            // The key trace says why, for a test that missed the save (nightly 703).
+            // Closing must not fail on a window position. The trace says why, for a test that missed the save.
             if (FocusTracePath is not null)
             {
                 AppendKeyTrace(FocusTracePath, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:O} window-save-failed {ex.GetType().Name}: {ex.Message}"));

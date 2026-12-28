@@ -13,9 +13,8 @@ public enum CursorShape
 }
 
 /// <summary>
-/// The cursor's DECSCUSR sequence and the control's theme style: block 1/2,
-/// underline 3/4, bar 5/6 for blinking/steady; reduced motion (Windows
-/// animation effects off) always means steady.
+/// The DECSCUSR numbers are block 1/2, underline 3/4 and bar 5/6, for blinking/steady. The cursor is always steady when
+/// Windows animations are off.
 /// </summary>
 public static class CursorStyles
 {

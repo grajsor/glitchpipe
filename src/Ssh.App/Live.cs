@@ -15,10 +15,8 @@ public static class Live
     private static readonly ConditionalWeakTable<TextBlock, string> Last = new();
 
     /// <summary>
-    /// Keeps a control that starts collapsed readable. WPF makes its content only
-    /// when it is first shown; asked for its children before that, its automation
-    /// peer remembers that it has none, and a screen reader then finds an empty
-    /// control for good. So the peer looks again each time the control is shown.
+    /// WPF makes a collapsed control's content only when first shown. An automation peer asked before then stays
+    /// childless for screen readers, so the peer is made to look again at each showing.
     /// </summary>
     public static void ReadWhenShown(UIElement control)
     {
@@ -29,7 +27,7 @@ public static class Live
             {
                 _ = control.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
                 {
-                    control.UpdateLayout(); // makes the content, when a busy screen has put that off
+                    control.UpdateLayout(); // a busy screen may have delayed the content
                     UIElementAutomationPeer.FromElement(control)?.ResetChildrenCache();
                 });
             }
@@ -39,7 +37,7 @@ public static class Live
     /// <summary>Raises LiveRegionChanged once per changed, non-empty text on this line.</summary>
     public static void Announce(TextBlock line) => Announce(line, routine: false);
 
-    /// <summary>A routine message forgets the line's last announced text and raises nothing, so the same message can be announced again later.</summary>
+    /// <summary>A routine message raises nothing and forgets the last text, so that it can be announced again.</summary>
     public static void Announce(TextBlock line, bool routine)
     {
         ArgumentNullException.ThrowIfNull(line);

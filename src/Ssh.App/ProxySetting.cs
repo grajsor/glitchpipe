@@ -4,14 +4,12 @@ using Renci.SshNet;
 namespace Ssh.App;
 
 /// <summary>
-/// A connection's proxy (PLAN.md 3.8): <c>socks5://[user@]host:port</c>,
-/// <c>socks4://[user@]host:port</c> or <c>http://[user@]host:port</c>. A proxy
-/// password is never part of it: it is typed, or saved in Credential Manager
-/// under <see cref="CredentialTarget"/>.
+/// A connection's proxy (PLAN.md 3.8): <c>socks5://</c>, <c>socks4://</c> or <c>http://[user@]host:port</c>. The
+/// password is never part of it. It is typed, or saved in Credential Manager under <see cref="CredentialTarget"/>.
 /// </summary>
 public sealed record ProxySetting(ProxyTypes Kind, string Host, int Port, string User = "")
 {
-    /// <summary>What the status line and messages call it: <c>socks5 host:1080</c>.</summary>
+    /// <summary>The name in the status line and messages, e.g. <c>socks5 host:1080</c>.</summary>
     public string Display => $"{Scheme} {Bracket(Host)}:{Port}";
 
     /// <summary>The saved password's name after the <c>ssh:</c> prefix.</summary>
@@ -27,7 +25,7 @@ public sealed record ProxySetting(ProxyTypes Kind, string Host, int Port, string
     public override string ToString() =>
         $"{Scheme}://{(User.Length > 0 ? User + "@" : string.Empty)}{Bracket(Host)}:{Port}";
 
-    /// <summary>Empty text is no proxy (<paramref name="proxy"/> null) and valid.</summary>
+    /// <summary>Empty text is valid and means no proxy (null).</summary>
     public static bool TryParse(string text, out ProxySetting? proxy, out string error)
     {
         ArgumentNullException.ThrowIfNull(text);

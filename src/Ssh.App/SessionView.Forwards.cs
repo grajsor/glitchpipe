@@ -31,7 +31,6 @@ public partial class SessionView
         public SessionView? Owner { get; set; }
     }
 
-    /// <summary>Forwards can be changed while the SSH session is connected.</summary>
     internal bool CanEditForwards => IsConnected && TerminalShowing;
 
     /// <summary>The tab menu's Forwards… is only for a connected SSH tab.</summary>
@@ -64,7 +63,7 @@ public partial class SessionView
     /// <summary>Raised after the tab's forward set or a forward's state changes.</summary>
     internal event Action? TabForwardsChanged;
 
-    /// <summary>The live tab as the Forwards card's target: one editor, this target.</summary>
+    /// <summary>The live tab as the Forwards card's target.</summary>
     internal IForwardsTarget LiveForwards { get; }
 
     /// <summary>The one editor's live half: states, Open and Save to Session belong to the tab.</summary>
@@ -95,7 +94,7 @@ public partial class SessionView
         public Task<string?> SaveAsync() => view.SaveForwardsToSessionAsync();
     }
 
-    /// <summary>The tab's set, or the one saved in its form that is its set once the connection ends.</summary>
+    /// <summary>The tab's set, or the form's saved one that replaces it when the connection ends.</summary>
     private string CurrentForwardsText =>
         string.Join('\n', (_savedForwards ?? _tabForwards ?? []).Select(forward => forward.ToLine()));
 
@@ -151,9 +150,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Add and Remove in the card are saved at once (PLAN.md 3.5): only that one
-    /// forward, since another tab of the session may have saved others meanwhile.
-    /// A change that could not be saved leaves the card's note and Save to Session.
+    /// Add and Remove in the card are saved at once (PLAN.md 3.5), only that one forward, as other tabs may have saved
+    /// others. If saving fails, the card's note and Save to Session remain.
     /// </summary>
     private async Task SaveForwardChangeAsync(PortForward forward, bool added)
     {
@@ -180,14 +178,14 @@ public partial class SessionView
 
         if (error is null)
         {
-            // Not the file's whole list: what another tab saved there is not this tab's difference.
+            // Not the file's whole list: another tab's saves are not this tab's difference.
             _forwardsBaseline = WithForward(_forwardsBaseline, forward, added);
         }
 
         TabForwardsChanged?.Invoke();
     }
 
-    /// <summary>The lines with one forward's line added, if it is not there, or taken out; the others as they are.</summary>
+    /// <summary>Adds the forward's line if it is missing, or takes it out. The other lines stay as they are.</summary>
     private static string WithForward(string text, PortForward forward, bool added)
     {
         List<string> lines = [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries)];
@@ -205,9 +203,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Changes the forwards of the saved session <paramref name="name"/> as they
-    /// are on disk by then, off the window's thread; every other session and
-    /// field stays as on disk. The reason when it could not, else null.
+    /// Changes the forwards of the saved session <paramref name="name"/> as they are on disk by then, off the window's
+    /// thread; all else stays as on disk. The reason when it could not, else null.
     /// </summary>
     private static async Task<string?> WriteForwardsAsync(string name, Func<string, string> change)
     {
@@ -217,7 +214,7 @@ public partial class SessionView
         return await write;
     }
 
-    /// <summary>The app exits: waits a moment for the card's changes that are not in the file yet.</summary>
+    /// <summary>At app exit, waits a moment for card changes that are not in the file yet.</summary>
     internal static void FinishForwardWrites() => Task.WaitAny([s_forwardWrites], TimeSpan.FromSeconds(2));
 
     private static string? WriteForwards(string name, Func<string, string> change)
@@ -226,8 +223,7 @@ public partial class SessionView
         {
             var store = new SavedSessionStore();
 
-            // Held from the read to the write: another window's save in between
-            // would make this one refuse.
+            // Locked from read to write, or another window's save in between makes this one refuse.
             using IDisposable held = AppFile.Sessions.Lock();
             SavedSessionLoadResult loaded = store.Load();
             if (loaded.Error is { Length: > 0 } problem)
@@ -258,10 +254,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>
-    /// Writes the tab's set into its saved session, replacing only that
-    /// session's forwards; every other session and field stays as on disk.
-    /// </summary>
+    /// <summary>Writes the tab's set into its saved session, replacing only that session's forwards; all else stays as on disk.</summary>
     internal async Task<string?> SaveForwardsToSessionAsync()
     {
         if (_linkedSession is not { Name.Length: > 0 } linked)
@@ -275,7 +268,7 @@ public partial class SessionView
             return error;
         }
 
-        // Saving forwards does not change the colour: the pill keeps what it shows (vetting R126-2).
+        // Saving forwards does not change the colour: the pill keeps what it shows.
         SetLinkedSession(linked with { Forwards = text }, _colourName);
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
@@ -322,7 +315,7 @@ public partial class SessionView
         return !ReferenceEquals(group.Owner, this);
     }
 
-    /// <summary>A connect with the form's forwards: they are this Duplicate's own from now on.</summary>
+    /// <summary>Connecting with the form's forwards makes them this Duplicate's own.</summary>
     private void LeaveForwardsGroup()
     {
         if (_forwardsGroup is { } group && !ReferenceEquals(group.Owner, this))
@@ -332,7 +325,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The connection ended or a new one starts: the forwards saved in the form meanwhile are the tab's set now.</summary>
+    /// <summary>When a connection ends or starts, forwards saved in the form meanwhile become the tab's set.</summary>
     private void TakeSavedForwards()
     {
         if (_savedForwards is { } saved && _tabForwards is not null)
@@ -344,9 +337,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The form's list from a saved value. Both callers pass what the store or
-    /// the tab already validated; a value the parse refuses here is a bug, never
-    /// a value to drop quietly (stage 4, Task 1).
+    /// The form's list from a saved value. Both callers pass what was already validated, so a value the parse refuses
+    /// is a bug, never one to drop quietly.
     /// </summary>
     private void SetFormForwards(string text)
     {
@@ -360,7 +352,6 @@ public partial class SessionView
         RenderFormForwards();
     }
 
-    /// <summary>The form's list: the rows, "none" and the exposure warning.</summary>
     private void RenderFormForwards()
     {
         if (FormForwardsList is null)
@@ -383,7 +374,7 @@ public partial class SessionView
         ForwardsExposure.Visibility = exposed.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>One form row: the sentence in 13 px Fg over the OpenSSH line in 11 px Dim.</summary>
+    /// <summary>Shows the sentence in 13 px Fg above the OpenSSH line in 11 px Dim.</summary>
     private FormForwardRow FormForwardRowElement(PortForward forward, string server, bool ruleAbove)
     {
         var row = new FormForwardRow
@@ -421,7 +412,7 @@ public partial class SessionView
         return row;
     }
 
-    /// <summary>A stack panel has no automation element; a layout test reads each row's id and name.</summary>
+    /// <summary>StackPanel has no automation peer; a layout test reads each row's id and name.</summary>
     private sealed class FormForwardRow : StackPanel
     {
         protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
@@ -430,10 +421,7 @@ public partial class SessionView
     /// <summary>The lines the form would save.</summary>
     private string FormForwardsText => string.Join('\n', _formForwards.Select(forward => forward.ToLine()));
 
-    /// <summary>
-    /// Edit Forwards…: the one editor as a page of the connection dialog, on a
-    /// working copy of the form's list (UI redo design 9, stage 3).
-    /// </summary>
+    /// <summary>Edit Forwards…: the one editor as a page of the connection dialog, on a working copy of the form's list.</summary>
     private void EditForwardsButton_Click(object sender, RoutedEventArgs e)
     {
         if (_dialog is not { } dialog || _editorCard is not null)
@@ -454,7 +442,7 @@ public partial class SessionView
         card.Open();
     }
 
-    /// <summary>Done takes the working list; Cancel and Escape go back with the form's list unchanged.</summary>
+    /// <summary>Done takes the working list; Cancel and Escape leave the form's list unchanged.</summary>
     private void EndForwardsEditor(ModalDialog dialog, ForwardsCard card, bool done)
     {
         if (!ReferenceEquals(_editorCard, card))

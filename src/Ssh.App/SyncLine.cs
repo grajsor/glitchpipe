@@ -26,7 +26,10 @@ internal enum SyncChoice
     Leave,
 }
 
-/// <summary>One of the two folders, and what its side is called: <c>this PC</c>, the host, or <c>the left side</c>; <c>As</c> is what the question adds, <c> as root</c>.</summary>
+/// <summary>
+/// One of the two folders. <paramref name="Name"/> is what its side is called: <c>this PC</c>, the host or <c>the left
+/// side</c>. <paramref name="As"/> is what the question adds, <c> as root</c>.
+/// </summary>
 internal sealed record SyncSide(bool Local, string Folder, string Name, string As = "");
 
 /// <summary>A line's half: what is there, or where it would go.</summary>
@@ -36,11 +39,11 @@ internal sealed record SyncSide(bool Local, string Folder, string Name, string A
 /// <param name="Unread">A folder that could not be read.</param>
 internal sealed record SyncPart(SyncSide Side, string Folder, string Shown, FileEntry? Entry, bool Unread = false);
 
-/// <summary>One line of the synchronise window: a file that differs, or a folder only one side has (PLAN.md 7.1).</summary>
+/// <summary>One line of the synchronise window: a differing file, or a folder only one side has (PLAN.md 7.1).</summary>
 /// <param name="sign">What comparing said of the left one.</param>
 /// <param name="inside">What the folder holds that only one side has; null for a file.</param>
 /// <param name="held">Why the line is always left alone; null when it is not.</param>
-/// <param name="noCopy">Why the other side cannot take it, which does not keep it from being deleted.</param>
+/// <param name="noCopy">Why the other side cannot take it; it can still be deleted.</param>
 internal sealed class SyncLine(
     SyncPart left,
     SyncPart right,
@@ -79,7 +82,7 @@ internal sealed class SyncLine(
         }
     }
 
-    /// <summary>A name in <c>Acc</c>, as in the panes.</summary>
+    /// <summary>True shows the name in <c>Acc</c>, as in the panes.</summary>
     public bool IsFolder => (left.Entry ?? right.Entry)?.Kind == FileKind.Folder;
 
     /// <summary>A name in <c>Dim</c>: nothing can be done with it here.</summary>
@@ -90,7 +93,7 @@ internal sealed class SyncLine(
     /// <summary>An older file goes over a newer one.</summary>
     public bool ReplacesNewer => (_choice, sign) is (SyncChoice.ToRight, PaneSign.Older) or (SyncChoice.ToLeft, PaneSign.Newer);
 
-    /// <summary>What it does is asked about first: something is lost by it.</summary>
+    /// <summary>True when it is asked about first, because something is lost by it.</summary>
     public bool IsAsked => ReplacesNewer || _choice is SyncChoice.DeleteLeft or SyncChoice.DeleteRight;
 
     public string LeftName => NameOf(left);
@@ -141,12 +144,12 @@ internal sealed class SyncLine(
         Choice = wanted == SyncChoice.Unsure || Can(wanted) ? wanted : SyncChoice.Leave;
     }
 
-    /// <summary>The next thing that is possible for this line.</summary>
+    /// <summary>Moves to the next choice that is possible for this line.</summary>
     public void Turn()
     {
         for (int step = 1; step <= Turns.Length; step++)
         {
-            // An Unsure is not among them: the first one follows it.
+            // Unsure is not among the turns, so the first turn follows it.
             SyncChoice next = Turns[(Array.IndexOf(Turns, _choice) + step) % Turns.Length];
             if (Can(next))
             {
@@ -209,7 +212,7 @@ internal sealed class SyncLine(
         _ => false,
     };
 
-    /// <summary>A folder with a link in it, or with something nobody could read, is never deleted.</summary>
+    /// <summary>A folder holding a link or anything unreadable is never deleted.</summary>
     private bool MayGo => inside is null || inside.Whole;
 
     private string Difference => held ?? (left.Entry, right.Entry, sign) switch
@@ -260,8 +263,8 @@ internal sealed class SyncLine(
         : string.Empty;
 
     /// <summary>
-    /// The files' times as the panes show them. This line is about which is the newer one: two that read the
-    /// same are both longer (PLAN.md 7.1), and have their seconds when only those tell them apart.
+    /// The files' times as the panes show them. This line is about which is the newer one, so two that read the same
+    /// are both written longer (PLAN.md 7.1). Seconds are added when only those tell them apart.
     /// </summary>
     private (string Left, string Right) Times
     {
@@ -276,7 +279,7 @@ internal sealed class SyncLine(
                 return times;
             }
 
-            // An hour of today, a day of this half year or a year, and so are both.
+            // A time reads as an hour (today), a day (this half year) or a year, and both times read the same way.
             string[] longer = times.Left.Contains(':', StringComparison.Ordinal) ? ["HH:mm"]
                 : times.Left.Contains(' ', StringComparison.Ordinal) ? ["d MMM HH:mm"]
                 : ["yyyy-MM-dd", "yyyy-MM-dd HH:mm"];

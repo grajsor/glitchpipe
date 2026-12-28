@@ -13,28 +13,23 @@ namespace Ssh.App;
 public partial class MainWindow
 {
     /// <summary>
-    /// Gives every strip one pass in the layout burst: each pill's title is
-    /// sized from its own strip (PLAN.md 7, one strip per group), and a strip
-    /// scrolls, with its own ‹ ›, once its pills cannot fit at the minimum.
+    /// True while a pass is queued. It sizes each strip's titles from that strip's width, and a strip scrolls once its
+    /// pills cannot fit at the minimum (PLAN.md 7).
     /// </summary>
     private bool _stripLayoutPending;
     private int _stripLayoutRetries;
 
-    /// <summary>How many "not laid out yet" passes one strip layout may queue (V15).</summary>
+    /// <summary>Caps the passes for a strip not yet laid out.</summary>
     private const int MaxStripLayoutRetries = 10;
 
-    /// <summary>An event (a tab added, removed or moved, a resize, a title, the font) asks for a pass.</summary>
+    /// <summary>Asks for a pass when a tab is added, removed or moved, or a size, title or font changes.</summary>
     private void RequestStripLayout()
     {
         _stripLayoutRetries = 0;
         QueueStripLayout();
     }
 
-    /// <summary>
-    /// One more pass for a strip that was not laid out yet. A pill that never gets
-    /// a width would re-queue itself for ever, so the retries since the last
-    /// complete pass are capped (V15).
-    /// </summary>
+    /// <summary>A pill that never gets a width would requeue for ever, so retries are capped.</summary>
     private void RetryStripLayout()
     {
         if (_stripLayoutRetries >= MaxStripLayoutRetries)
@@ -62,11 +57,9 @@ public partial class MainWindow
         });
     }
 
-    /// <summary>The strips on screen: the top row's in the title bar, the rest in their groups.</summary>
     private IEnumerable<GroupStrip> AllStrips() =>
         Layout.Groups.Select(group => _strips.TryGetValue(group, out GroupStrip? strip) ? strip : null).OfType<GroupStrip>();
 
-    /// <summary>One pass over every strip: sizes its titles and decides its arrows.</summary>
     private void UpdateStrips()
     {
         int retried = 0;
@@ -94,8 +87,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Sizes one strip's pill titles and shows its arrows only while they cannot
-    /// fit at <see cref="TabStripLayout.MinTitle"/>; <c>+</c> and the tab menu
+    /// Arrows show only while titles cannot fit at <see cref="TabStripLayout.MinTitle"/>; <c>+</c> and the tab menu
     /// never scroll (PLAN.md 7).
     /// </summary>
     private static StripFit LayoutStrip(GroupStrip strip, double available)
@@ -105,12 +97,8 @@ public partial class MainWindow
             return StripFit.NotYet;
         }
 
-        // The room the pills would have without the arrows. It is the same in
-        // both arrow states, so the arrows' own visibility cannot change the
-        // decision that shows them (VM run 265: the two states each chose the
-        // other and the strip re-laid itself out ~100 times a second).
-        // + always follows the pills (4 px after them), so it is not room for pills.
-        // Each button's own margin counts too, or the strip's edge cuts + off.
+        // This room is the same with or without arrows. Otherwise each state picks the other and the strip re-lays out
+        // ~100 times a second. + follows the pills, so it is not their room. Margins count, or the edge cuts + off.
         double arrowSpace = strip.Left.Width + MarginOf(strip.Left) + strip.Right.Width + MarginOf(strip.Right);
         double plus = (strip.Plus.ActualWidth > 0 ? strip.Plus.ActualWidth : strip.Plus.Width) + MarginOf(strip.Plus);
         double withoutArrows = Math.Max(0, available - plus - 4);
@@ -126,15 +114,11 @@ public partial class MainWindow
                 return StripFit.NotYet;
             }
 
-            // While a title scrolls it is arranged at its natural width
-            // inside the clipping box; the pill's chrome is what the box
-            // (not the overflowing text) leaves of the pill.
+            // A scrolling title is arranged at natural width, so measure the clipping box, not the text.
             chrome.Add(Math.Max(0, container.ActualWidth - TitleBoxWidth(title)));
         }
 
-        // The arrows show only while the titles cannot fit at MinTitle
-        // (PLAN.md 7): below that the pills fill the space they are given, and a
-        // couple of pixels of rounding were enough to make "scrollable" true.
+        // A couple of pixels of rounding must not make it scroll (PLAN.md 7).
         bool scrolls = TabStripLayout.Overflows(withoutArrows, chrome);
         Visibility arrows = scrolls ? Visibility.Visible : Visibility.Collapsed;
         if (strip.Left.Visibility != arrows)
@@ -164,9 +148,8 @@ public partial class MainWindow
     private static double MarginOf(Button button) => button.Margin.Left + button.Margin.Right;
 
     /// <summary>
-    /// The title text in a pill. It is looked up by its automation id: the
-    /// pill's question mark is a TextBlock too and comes before the title, and
-    /// a collapsed, empty-width "title" would keep the strip relayouting.
+    /// Found by id: the question mark is also a TextBlock and comes first, and a zero-width "title" would keep the
+    /// strip re-laying out.
     /// </summary>
     private static TextBlock? FirstText(DependencyObject parent)
     {
@@ -209,10 +192,8 @@ public partial class MainWindow
     private const double TabScrollStep = 120;
 
     /// <summary>
-    /// An arrow at its end is dimmed (Tag "end", ItemStatus "end") but stays
-    /// enabled: a disabled button passes its clicks to the header, whose
-    /// double-click maximizes the window (the user's look). A press there
-    /// scrolls nowhere.
+    /// Dimmed (Tag and ItemStatus "end") but still enabled: a disabled button passes clicks to the header, whose
+    /// double-click maximizes.
     /// </summary>
     private static void SetArrowAtEnd(Button arrow, bool atEnd)
     {
@@ -239,7 +220,6 @@ public partial class MainWindow
     }
 
 
-    /// <summary>One group's strip: its pills, its scroller, its own ‹ › and where it sits.</summary>
     private sealed class GroupStrip
     {
         public required TabGroup<IAppTab> Group { get; init; }
@@ -273,7 +253,6 @@ public partial class MainWindow
         public int Number { get; set; }
     }
 
-    /// <summary>The strip scroller a pill sits in.</summary>
     private ScrollViewer? ScrollerOf(FrameworkElement pill) =>
         _strips.Values.FirstOrDefault(strip => strip.Items.IsAncestorOf(pill))?.Scroller;
 
@@ -292,10 +271,7 @@ public partial class MainWindow
             : null;
     }
 
-    /// <summary>
-    /// The first group's strip is the one the window always had: <c>TabStrip</c>
-    /// and its arrows; every other strip is <c>group n tabs</c> in reading order.
-    /// </summary>
+    /// <summary>The first strip has the single strip's ids; others are <c>group n tabs</c>.</summary>
     private static void NameStrip(GroupStrip strip, int index)
     {
         bool first = index == 0;
@@ -313,7 +289,7 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(strip.Plus, first ? "NewTabButton" : "GroupNewTabButton");
     }
 
-    /// <summary>One group's strip: its pills, its scroller and its own ‹ › arrows; no bottom line (SCREENS.md 7.1: the header has none).</summary>
+    /// <summary>No bottom line: the header has none (SCREENS.md 7.1).</summary>
     private GroupStrip BuildStrip(TabGroup<IAppTab> group)
     {
         ObservableCollection<TabInfo> infos = new(group.Tabs.Select(InfoOf));
@@ -335,8 +311,7 @@ public partial class MainWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             Content = items,
 
-            // As wide as its pills: a ScrollViewer takes the pointer over its
-            // whole area, and the title bar beside the pills must drag the window.
+            // Only as wide as its pills, or the ScrollViewer keeps the title bar beside them from dragging the window.
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         scroller.PreviewMouseWheel += StripWheel;
@@ -357,8 +332,7 @@ public partial class MainWindow
         AutomationProperties.SetName(left, "Scroll tabs left");
         AutomationProperties.SetName(right, "Scroll tabs right");
 
-        // + right after the pills, as before groups: after the arrows while the
-        // pills overflow, so it never scrolls away (PLAN.md 7).
+        // After the arrows while the pills overflow, so it never scrolls away (PLAN.md 7).
         var plus = new Button
         {
             Style = (Style)FindResource("HeaderButton"),
@@ -369,7 +343,6 @@ public partial class MainWindow
         AutomationProperties.SetName(plus, "New tab");
         plus.Click += (_, _) => NewTabIn(group);
 
-        // The pills, then ‹ › and +, then empty room.
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
         buttons.Children.Add(left);
         buttons.Children.Add(right);
@@ -399,10 +372,7 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>
-    /// A strip's scroll arrow, as the single strip's were: its glyph takes the
-    /// button's foreground, so the "end" dimming and the hover show (PLAN.md 7).
-    /// </summary>
+    /// <summary>The glyph takes the button's foreground, so dimming and hover show (PLAN.md 7).</summary>
     private Button StripArrow(string glyph, string tip)
     {
         var path = new System.Windows.Shapes.Path { Data = Geometry.Parse(glyph), StrokeThickness = 1.2 };
@@ -427,11 +397,8 @@ public partial class MainWindow
     private const double MinTitleSegment = 260;
 
     /// <summary>
-    /// Puts each top-row segment right over its group's columns, 4 px short of
-    /// its right edge, inside the bar's room (after the mark, before the fixed
-    /// buttons). A segment the buttons would leave narrower than
-    /// <see cref="MinTitleSegment"/> moves left to keep that width, so it can always show a pill;
-    /// the segments never overlap (PLAN.md 7).
+    /// Puts each segment over its group's columns, 4 px short on the right, within the bar's room. One under
+    /// <see cref="MinTitleSegment"/> moves left, so a pill always shows; segments never overlap (PLAN.md 7).
     /// </summary>
     private static void PlaceTitleSegments(List<(GroupStrip Strip, double Left, double Right)> segments, double usable)
     {
@@ -456,8 +423,6 @@ public partial class MainWindow
         }
     }
 
-    // ---------------------------------------------------------------- tabs
-
     private void TabPill_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: TabInfo info })
@@ -467,8 +432,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The pill has the keyboard before its menu opens, as with the menu key: Windows' keyboard would stay with a
-    /// terminal or a command line, which then takes the menu's keys. The menu's Closed gives it back.
+    /// The pill takes the keyboard first, as with the menu key, or a terminal or command line would get the menu's
+    /// keys. The menu's Closed gives it back.
     /// </summary>
     private void TabPill_ContextMenuOpening(object sender, ContextMenuEventArgs e) => _ = ((Button)sender).Focus();
 
@@ -491,10 +456,10 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The saved sessions changed: every tab of every window takes its session's colour, title and terminal colours from them.</summary>
+    /// <summary>The saved sessions changed, so every tab takes its session's colour, title and terminal colours.</summary>
     internal static void RefreshColours()
     {
-        // One read for every tab: the shared reader hands the drawer's own parse on (H-1).
+        // One read, shared with the drawer.
         SavedSessionLoadResult current = SavedSessionStore.Shared.Read();
         foreach (MainWindow window in AppWindows.All)
         {

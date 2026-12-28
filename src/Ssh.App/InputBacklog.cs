@@ -3,9 +3,8 @@ using System.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// A byte budget for input waiting to be written. A write over the budget is
-/// refused rather than queued; the full event is raised once until the backlog
-/// drains below half its limit, then a later overflow raises it again.
+/// A byte limit for input that waits to be written. A write over the limit is refused, not queued. <see cref="Full"/>
+/// is raised once, and again only after the backlog has drained below half.
 /// </summary>
 public sealed class InputBacklog(int limit)
 {

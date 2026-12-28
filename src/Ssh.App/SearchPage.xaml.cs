@@ -7,26 +7,23 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The page of the search window (PLAN.md 7.1): the fields, what was found and
-/// the counts. FileView searches; it keeps the page while the window is closed.
-/// </summary>
+/// <summary>The search window's page (PLAN.md 7.1). FileView searches, and keeps the page while the window is closed.</summary>
 public partial class SearchPage : UserControl
 {
     private readonly ObservableCollection<FoundRow> _rows = [];
     private SearchCounts _counts;
 
-    /// <summary>Why the search ended before its end; empty when it did not.</summary>
+    /// <summary>Why the search stopped early; empty when it did not.</summary>
     private string _ended = string.Empty;
 
-    /// <summary>A search was started for the folder shown: there are counts to say.</summary>
+    /// <summary>True once a search was started for the folder shown, so there are counts to say.</summary>
     private bool _counted;
     private bool _running;
 
-    /// <summary>Said of a file in the place of the counts, until the user goes on.</summary>
+    /// <summary>True while something about a file stands in the place of the counts, until the user goes on.</summary>
     private bool _noted;
 
-    /// <summary>The next time the page is shown its row has the keyboard, not the name.</summary>
+    /// <summary>The next time the page is shown, the row gets the keyboard, not the name.</summary>
     private bool _backToRow;
 
     /// <summary>The row whose double click is not released yet.</summary>
@@ -41,7 +38,7 @@ public partial class SearchPage : UserControl
         Loaded += (_, _) => TakeKeyboard();
     }
 
-    /// <summary>The name, the text and whether the folders inside are looked in.</summary>
+    /// <summary>The name, the text and whether to look in the folders inside.</summary>
     internal event Action<string, string, bool>? StartRequested;
 
     public event Action? StopRequested;
@@ -52,7 +49,7 @@ public partial class SearchPage : UserControl
 
     public event Action? CloseRequested;
 
-    /// <summary>Another folder to search in: nothing is found yet, the fields stay.</summary>
+    /// <summary>For another folder to search in: the results are cleared, the fields stay.</summary>
     internal void ShowFolder(string folder)
     {
         FolderText.Text = FileWords.Visible(folder);
@@ -63,7 +60,7 @@ public partial class SearchPage : UserControl
     /// <summary>The viewer's key as the Keyboard page has it.</summary>
     internal void ShowViewKey(string text) => ViewButton.Content = text;
 
-    /// <summary>The window comes back from the viewer, not from its key.</summary>
+    /// <summary>For when the window comes back from the viewer, and not from its key.</summary>
     internal void BackToRow() => _backToRow = true;
 
     internal void ShowProblem(string problem)
@@ -83,7 +80,7 @@ public partial class SearchPage : UserControl
         ShowCounts();
     }
 
-    /// <summary>What was found since the last time, and how far the search is.</summary>
+    /// <summary>Adds what was found since the last time and shows how far the search is.</summary>
     internal void Add(IReadOnlyList<FoundFile> found, SearchCounts counts)
     {
         DateTime now = DateTime.Now;
@@ -113,13 +110,13 @@ public partial class SearchPage : UserControl
         ShowCounts();
         if (IsLoaded && !_noted)
         {
-            // Once, with all of it; a search as good as the last one says so too.
+            // Said once, with everything, also when the line is the same as after the last search.
             Live.Announce(CountText, routine: true);
             Live.Announce(CountText);
         }
     }
 
-    /// <summary>Something about a file, a reason it does not open say.</summary>
+    /// <summary>Shows something about a file, such as why it does not open.</summary>
     internal void ShowNote(string text, string brush)
     {
         _noted = true;
@@ -165,7 +162,7 @@ public partial class SearchPage : UserControl
 
         if (_counts == default && _ended.StartsWith("stopped: ", StringComparison.Ordinal))
         {
-            // Nothing was looked at: the reason alone, so that all of a long one is in sight.
+            // Nothing was looked at, so the reason stands alone and all of a long one is in sight.
             ShowLine(_ended, "Warn", 0, _ended.Length);
             return;
         }
@@ -192,7 +189,7 @@ public partial class SearchPage : UserControl
         ShowLine(line, "Warn", good, line.Length - good);
     }
 
-    /// <summary>A part in its colour by an effect and not by Runs: made of those the Text is empty, and the announcement reads that.</summary>
+    /// <summary>Colour by effect: Runs would leave Text empty, which the announcement reads.</summary>
     private void ShowLine(string line, string token, int from, int count)
     {
         CountText.Text = line;
@@ -204,7 +201,10 @@ public partial class SearchPage : UserControl
 
     private FoundRow? Row => FoundList.SelectedItem as FoundRow;
 
-    /// <summary>Another day has begun; what was found is kept for as long as the tab is open.</summary>
+    /// <summary>
+    /// For when another day has begun: what was found is kept for as long as the tab is open, so its times are said
+    /// anew.
+    /// </summary>
     internal void SayChangedTimes(DateTime now)
     {
         foreach (FoundRow row in _rows)
@@ -234,7 +234,7 @@ public partial class SearchPage : UserControl
             }
         }
 
-        // The text too, for the Tab: what is typed takes the place of what was kept.
+        // The text is selected too, so that after Tab, what is typed replaces what was kept.
         TextField.SelectAll();
         _ = NameField.Focus();
         NameField.SelectAll();
@@ -262,7 +262,7 @@ public partial class SearchPage : UserControl
     {
         if (e.Key == Key.Enter && e.IsRepeat)
         {
-            // Held on a button it would search and stop in turn.
+            // Held on a button, Enter would search and stop in turn.
             e.Handled = true;
             return;
         }
@@ -317,7 +317,7 @@ public partial class SearchPage : UserControl
         }
     }
 
-    /// <summary>Goes there on the release, which would otherwise go to what is behind the closed window.</summary>
+    /// <summary>On release, or the release would reach what is behind the closed window.</summary>
     private void FoundList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         FoundRow? row = _twice;
@@ -355,7 +355,7 @@ public partial class SearchPage : UserControl
 
         public string FolderFull { get; } = FileWords.Visible(found.Folder);
 
-        /// <summary>As much as the column holds: the end is what tells two folders apart.</summary>
+        /// <summary>Cut to what the column holds; the end is what tells two folders apart.</summary>
         public string FolderText => FileText.Shortened(FolderFull, 38);
 
         public string Display => _row.Display;

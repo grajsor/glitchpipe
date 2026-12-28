@@ -6,11 +6,9 @@ using Renci.SshNet.Common;
 namespace Ssh.App;
 
 /// <summary>
-/// The answers to one keyboard-interactive request: <c>password</c> once, to the
-/// first hidden prompt that asks for it (<see cref="AsksPassword"/>); every
-/// other hidden prompt is asked through <c>ask</c> (null refuses). Both are given
-/// the prompt as <see cref="PromptText"/>. An echoed
-/// prompt goes to <c>askEchoed</c> when it is set, else it is answered empty.
+/// Answers one keyboard-interactive request. <c>password</c> is given once, to the first hidden prompt that asks for it
+/// (<see cref="AsksPassword"/>). Other hidden prompts go to <c>ask</c> (null refuses), and both get the text as
+/// <see cref="PromptText"/>. Echoed prompts go to <c>askEchoed</c>, or are answered empty without it.
 /// </summary>
 public sealed partial class KeyboardInteractivePolicy
 {
@@ -18,7 +16,7 @@ public sealed partial class KeyboardInteractivePolicy
     public const int MaxLoginTextLine = 200;
     public const int MaxLoginTextLines = 10;
 
-    /// <summary>The most lines of a server's banner, and of a question of several lines.</summary>
+    /// <summary>Also the limit for a question of several lines.</summary>
     public const int MaxBannerLines = 40;
 
     private readonly Func<string, string?>? _password;
@@ -50,8 +48,7 @@ public sealed partial class KeyboardInteractivePolicy
     {
         if (echoed)
         {
-            // No asker answers empty, as this app did before stage 2; an
-            // asker that returns null is a refusal, not an empty answer.
+            // Without an asker the answer is empty. An asker that returns null refuses.
             return _askEchoed is { } ask ? ask(PromptText(request)) : string.Empty;
         }
 
@@ -65,17 +62,16 @@ public sealed partial class KeyboardInteractivePolicy
     }
 
     /// <summary>
-    /// Whether a hidden prompt gets the password (PLAN.md 2.3): one with words in it, none of which names a code. A
-    /// prompt wrongly left out is still asked, in the server's own words; one wrongly let in gets the password.
+    /// Whether a hidden prompt gets the password (PLAN.md 2.3): it has words and none of them names a code. A prompt
+    /// wrongly left out is still asked, in the server's words. One wrongly let in gets the password.
     /// </summary>
     public static bool AsksPassword(string request, params string[] names) =>
         WithoutNames(request, names).Any(char.IsLetter) && !NamesCode(request, names);
 
     /// <summary>
-    /// Whether a prompt asks for a code, a token, a PIN or another factor. An account in it (<c>Password for
-    /// me@codehost:</c>) is a name and says nothing, and so is one of the login's own <paramref name="names"/>, its
-    /// user and host (<c>Password for push01:</c>). Of a prompt with a notice above it (<c>Approved users only.</c>)
-    /// the words that a notice has as well count in the question alone, its last line.
+    /// Whether a prompt asks for a code, token, PIN or other factor. Accounts (<c>me@codehost</c>) and the login's own
+    /// <paramref name="names"/> (user and host) do not count. When a notice stands above the question (<c>Approved
+    /// users only.</c>), words that a notice may use too count only in the last line.
     /// </summary>
     public static bool NamesCode(string request, params string[] names)
     {
@@ -84,7 +80,7 @@ public sealed partial class KeyboardInteractivePolicy
         return CodeWords().IsMatch(text) || WordsOfCodes().IsMatch(question.Any(char.IsLetter) ? question : text);
     }
 
-    // A name without an @ only where a prompt has one: a user may be called code.
+    // A name is removed only after "for" or before "'s", as a user may be called code.
     private static string WithoutNames(string request, string[] names) =>
         names.Where(name => name.Length > 0).Aggregate(
             AccountWord().Replace(request, " "),
@@ -94,16 +90,15 @@ public sealed partial class KeyboardInteractivePolicy
                 " ",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
 
-    // The account alone, not what stands right beside it: OTP[me@host], and the languages that put no spaces.
+    // Only the account is matched, not the text right beside it, as in OTP[me@host] or in languages without spaces.
     [GeneratedRegex(@"[A-Za-z0-9._%+$\\-]*@[A-Za-z0-9._-]+")]
     private static partial Regex AccountWord();
 
-    // Most are parts of words, since German, Dutch and the Nordic languages write them together with others
-    // (Bestätigungscode, engångslösenord). Short ones that other words have in them stand alone: between anything but
-    // Latin letters and digits, since Chinese and Korean put no space there.
+    // Most are parts of words, as German, Dutch and the Nordic languages join words (Bestätigungscode,
+    // engångslösenord). Short ones that also occur inside other words must stand alone, with no Latin letter or digit
+    // beside them, as Chinese and Korean put no space there.
     [GeneratedRegex(
-        // code: passcode, código, codice, codi, cod (Romanian), kod, kode, kodu, kód, koodi, код; not the Danish
-        // adgangskode and kodeord, nor 密码 and 비밀번호, which are the password
+        // "code" in many languages, but not the Danish adgangskode and kodeord, or 密码 and 비밀번호, which mean the password
         @"c[oó]d(?:e|i|\b)|(?<!adgangs)k[oó]d(?!eord)|kood|код|コード|番号|코드|인증|보안카드|(?<!密)[码碼]|επαλήθευσ|קוד|رمز|कोड|รหัส(?!ผ่าน)|mã xác" +
         // what makes the code or stands for it, and what a server says to one
         @"|token|jeton|令牌|短信|(?<![a-z0-9])pin(?![a-z0-9])|\bпин\b|otp(?![a-z0-9])|(?<![a-z0-9])(?:[2m]fa|sms|duo|u2f|(?:sms|push|photo|m)?tan)(?![a-z0-9])" +
@@ -116,7 +111,8 @@ public sealed partial class KeyboardInteractivePolicy
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CodeWords();
 
-    // What a question for a code may say instead, and any other text too; and the second password, which is another one.
+    // Words that a question for a code may use instead, though other texts have them too. Also "second password", which
+    // is another password.
     [GeneratedRegex(
         @"google|grid|phone|mobile|number|digit|push|approve|\bstep\b|\bpress\b|temporary|dynamic|question|\banswer|(?:backup|recovery) key" +
         @"|second(?!s)|(?<![a-z0-9])2nd|zweite|deuxi[eè]me|segund|tweede|втор|第二",
@@ -124,9 +120,8 @@ public sealed partial class KeyboardInteractivePolicy
     private static partial Regex WordsOfCodes();
 
     /// <summary>
-    /// The server's question: its last line on one line, and the lines above it as
-    /// they are, all without control characters. Of a line that is too long, and of
-    /// too many lines, the end is kept, which is where the question is.
+    /// The server's question without control characters. Its last line is made one line, and the lines above stay as
+    /// they are. Of long lines and of too many lines the end is kept, where the question is.
     /// </summary>
     public static string PromptText(string text)
     {
@@ -136,10 +131,9 @@ public sealed partial class KeyboardInteractivePolicy
     }
 
     /// <summary>
-    /// A server's text before the login as terminal text: control
-    /// characters other than a newline become spaces (CR goes), each line at
-    /// most <see cref="MaxLoginTextLine"/> characters, at most
-    /// <paramref name="maxLines"/> lines, no blank ones at its end.
+    /// A server's text before the login, made safe for the terminal. Control characters except newline become spaces
+    /// (CR goes), lines are cut to <see cref="MaxLoginTextLine"/> characters, at most <paramref name="maxLines"/> lines
+    /// are kept, and blank lines at the end go.
     /// </summary>
     public static string LoginText(string text, int maxLines = MaxLoginTextLines) =>
         string.Join(
@@ -162,8 +156,7 @@ public sealed partial class KeyboardInteractivePolicy
 
             if (FileWords.IsDirectionMark(c))
             {
-                // Shown, never obeyed: the server's text cannot reorder the
-                // app's own questions (V10).
+                // These are shown, never obeyed: the server's text must not reorder the app's own questions.
                 _ = clean.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
                 continue;
             }

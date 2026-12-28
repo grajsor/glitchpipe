@@ -10,7 +10,7 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
-/// <summary>The file tab's command line (PLAN.md 7.1), in the app's own terminal control.</summary>
+/// <summary>The command line runs in the app's own terminal control (PLAN.md 7.1).</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
@@ -44,7 +44,7 @@ public partial class FileConsole : UserControl
     private CancellationTokenSource? _completing;
     private bool _rightPressTookSelection;
     private IntPtr _pressed; // where the left button went down
-    private bool _dragged; // and whether the pointer has left that place since
+    private bool _dragged; // whether the pointer has left that place since
     private bool _closed;
 
     public FileConsole()
@@ -53,16 +53,18 @@ public partial class FileConsole : UserControl
         Loaded += async (_, _) => await PrepareAsync().ConfigureAwait(true);
     }
 
-    /// <summary>The terminal took the keyboard.</summary>
     public event Action? Focused;
 
-    /// <summary>Ctrl+Up asks for the pane last used.</summary>
+    /// <summary>Ctrl+Up goes back to the pane last used.</summary>
     public event Action? PaneRequested;
 
-    /// <summary>F2, F5, F6, F7 and F8 from the command line.</summary>
+    /// <summary>F2 and F5 to F8 were typed on the command line.</summary>
     public event Action<KeyCommand>? PaneKey;
 
-    /// <summary>Another program holds the clipboard: what was not done, for the tab's status line; null once a copy or a paste has worked.</summary>
+    /// <summary>
+    /// Says what was not done while another program holds the clipboard, for the tab's status line. Null once a copy or
+    /// paste works.
+    /// </summary>
     public event Action<string?>? ClipboardHeld;
 
     public string Prompt
@@ -72,13 +74,13 @@ public partial class FileConsole : UserControl
         {
             if (_editor is not null && !_closed)
             {
-                GiveUpTab(); // it was asked for the folder shown before
+                GiveUpTab(); // Tab was asked about the old folder
                 _editor.Prompt = value;
             }
         }
     }
 
-    /// <summary><paramref name="scheme"/> is the terminal colours of the session the tab belongs to.</summary>
+    /// <summary><paramref name="scheme"/> gives the terminal colours of the tab's session.</summary>
     public void Init(IFileDesk desk, Action stopCopies, Func<ColorScheme> scheme)
     {
         ArgumentNullException.ThrowIfNull(desk);
@@ -114,7 +116,7 @@ public partial class FileConsole : UserControl
         }
     });
 
-    /// <summary>Quoted names at the line's caret; the keyboard stays where it is.</summary>
+    /// <summary>Inserts the names at the caret without taking the keyboard.</summary>
     public void InsertNames(IReadOnlyCollection<string> quoted)
     {
         if (!_closed)
@@ -149,8 +151,8 @@ public partial class FileConsole : UserControl
             return;
         }
 
-        // Only what changed is re-applied: an Apply that touched another page
-        // must not rebuild this terminal's theme or reset its cursor (J-4).
+        // Only what changed is applied, so an Apply on another page does not rebuild this terminal's theme or reset its
+        // cursor.
         if (!string.Equals(before.TerminalFont, after.TerminalFont, StringComparison.Ordinal) ||
             before.TerminalFontSize != after.TerminalFontSize ||
             _appliedScheme != _scheme!())
@@ -169,7 +171,6 @@ public partial class FileConsole : UserControl
         }
     }
 
-    /// <summary>The session's terminal colours changed.</summary>
     public void SchemeChanged()
     {
         if (_terminal is not null && _appliedScheme != _scheme!())
@@ -200,7 +201,7 @@ public partial class FileConsole : UserControl
         _closed = true;
         ComponentDispatcher.ThreadFilterMessage -= Filter;
 
-        // Not Cancel: the command would go on, and close its channel, on this thread.
+        // Not Cancel: the command would continue, and close its channel, on this thread.
         _ = _running?.CancelAsync();
         GiveUpTab();
         _commands?.Close();
@@ -299,12 +300,7 @@ public partial class FileConsole : UserControl
         return IntPtr.Zero;
     }
 
-    /// <summary>
-    /// The terminal window's keys, before its own procedure: the command line
-    /// has no shell behind it, so the text feeds the editor. The control's
-    /// posted keys never reach its connection when there is no session, so the
-    /// messages are read here.
-    /// </summary>
+    /// <summary>Sees key messages before the terminal. Without a session the control never passes posted keys to its connection.</summary>
     private void Filter(ref MSG msg, ref bool handled)
     {
         if (handled || _closed || msg.hwnd != _hwnd || _editor is null)
@@ -322,7 +318,7 @@ public partial class FileConsole : UserControl
 
         if (msg.message is not (WmKeyDown or WmSysKeyDown))
         {
-            // As in a terminal tab: a click marks nothing, and a move this short is one.
+            // As in a terminal tab, a click selects nothing, and a very short move is still a click.
             if (msg.message == WmLButtonDown)
             {
                 (_pressed, _dragged) = (msg.lParam, false);
@@ -466,10 +462,7 @@ public partial class FileConsole : UserControl
         }
     }
 
-    /// <summary>
-    /// A key, a paste or another folder came while Tab still waits: nothing of it goes into the line any more.
-    /// Not Cancel, as above.
-    /// </summary>
+    /// <summary>A key, a paste or another folder came while Tab still waits, so its answer is dropped. Not Cancel, as in Close.</summary>
     private void GiveUpTab()
     {
         _ = _completing?.CancelAsync();
@@ -478,7 +471,7 @@ public partial class FileConsole : UserControl
 
     private async Task CompleteAsync()
     {
-        // Another Tab meanwhile asks the same: it waits with the first.
+        // A second Tab asks the same, so it waits with the first.
         if (_commands is null || _editor is null || _running is not null || _completing is not null || _closed)
         {
             return;
@@ -495,7 +488,7 @@ public partial class FileConsole : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Nobody waits for this task. A folder that cannot be read has nothing to complete, whatever the reason.
+            // Nobody awaits this task. A folder that cannot be read simply has nothing to complete.
         }
 
         if (completing.IsCancellationRequested)
@@ -532,7 +525,7 @@ public partial class FileConsole : UserControl
         }
     }
 
-    /// <summary>As in a terminal tab (PLAN.md 6). True when the press was spent on the marked text and must not paste.</summary>
+    /// <summary>Returns true if the right click was used on the selection and must not paste (PLAN.md 6).</summary>
     private bool ConfirmSelectionCopy()
     {
         if (_terminal is null)
@@ -549,7 +542,7 @@ public partial class FileConsole : UserControl
         return marked;
     }
 
-    /// <summary>False when another program holds the clipboard.</summary>
+    /// <summary>Returns false if another program holds the clipboard.</summary>
     private bool CopySelection()
     {
         string? selection = _terminal is null ? null : TerminalNative.GetSelection(_terminal);

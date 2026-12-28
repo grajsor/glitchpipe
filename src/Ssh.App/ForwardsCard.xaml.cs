@@ -9,14 +9,12 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// The one forwards editor (spec 4): each row reads back in plain words with
-/// its state; add, remove and open in the browser act on the target; Save to
-/// session writes the set into the linked saved session. The target is the
-/// live tab, or a saved session's working list in the connection dialog.
+/// The one forwards editor. Its target is the live tab, or a saved session's working list in the connection dialog.
+/// Save to session writes the set into the linked saved session.
 /// </summary>
 public partial class ForwardsCard : UserControl
 {
-    /// <summary>What an OpenSSH line is, for `or a line` and its field (stage 4, Task 1).</summary>
+    /// <summary>Says what an OpenSSH line is, on <c>or a line</c> and its field.</summary>
     private const string LineTooltip =
         "a forward in OpenSSH's notation, as ssh -L, -R and -D take it: L 8080:host:80 (a port here to the server side), R 9000:localhost:22 (a port on the server to this side), D 1080 (a SOCKS proxy here); [bind:] first listens elsewhere than 127.0.0.1";
 
@@ -38,7 +36,7 @@ public partial class ForwardsCard : UserControl
         UpdatePreview();
     }
 
-    /// <summary>Raised by the card's Close button; the window closes its overlay.</summary>
+    /// <summary>Raised by Close; the window then closes its overlay.</summary>
     public event Action? CloseRequested;
 
     /// <summary>Raised by Done in saved mode; the form takes the working list.</summary>
@@ -72,9 +70,8 @@ public partial class ForwardsCard : UserControl
         AutomationProperties.SetName(ForwardClose, live ? "Close forwards" : "Cancel forwards");
         ForwardDone.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
 
-        // In the dialog the page has no card of its own: no background, border or
-        // padding, and no heading, since the dialog's title names the page
-        // (stage 4, Task 1). Its label column then starts where the form's does.
+        // In the dialog the page has no card of its own: no background, border or padding, and no heading, since the
+        // dialog's title names the page. Its label column then starts where the form's does.
         ForwardsTitle.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         if (!live)
         {
@@ -83,7 +80,6 @@ public partial class ForwardsCard : UserControl
             CardBorder.Padding = new Thickness(0);
         }
 
-        // The line field says what a line is, in both modes (the user's stage 3 look).
         ForwardLineField.ToolTip = LineTooltip;
         ForwardLineLabel.ToolTip = LineTooltip;
     }
@@ -299,7 +295,7 @@ public partial class ForwardsCard : UserControl
 
     private async void Add_Click(object sender, RoutedEventArgs e) => _ = await AddTypedAsync();
 
-    /// <summary>Adds what is typed; false when it is refused, and the card says why.</summary>
+    /// <summary>Returns false when the input is refused; the card then says why.</summary>
     private async Task<bool> AddTypedAsync()
     {
         if (!TryReadLine(out string line, out string lineError))
@@ -372,7 +368,7 @@ public partial class ForwardsCard : UserControl
         _targetEdited = false; // the next port fills it in again
     }
 
-    /// <summary>The port and target are the forward that came as a line, or only its port with a target the app filled in.</summary>
+    /// <summary>The fields match the forward added as a line, or only its port with a target the app filled in.</summary>
     private bool FieldsSayNoMoreThan(PortForward added) =>
         TryReadLine(out string line, out _) &&
         PortForward.TryParse(line, out PortForward? typed) &&
@@ -449,7 +445,7 @@ public partial class ForwardsCard : UserControl
         Live.Announce(ForwardError);
     }
 
-    /// <summary>One forward in the card's list, updated in place so its buttons keep the keyboard.</summary>
+    /// <summary>A row is updated in place so that its buttons keep the keyboard.</summary>
     private sealed class ForwardRow : System.ComponentModel.INotifyPropertyChanged
     {
         private readonly bool _live;
@@ -481,14 +477,14 @@ public partial class ForwardsCard : UserControl
 
         public Visibility OpenVisibility { get; }
 
-        /// <summary>A 1 px rule between rows: shown above every row but the first.</summary>
+        /// <summary>A 1 px line above every row but the first.</summary>
         public Visibility RuleVisibility
         {
             get => _ruleVisibility;
             private set => Set(ref _ruleVisibility, value, nameof(RuleVisibility));
         }
 
-        /// <summary>The live tab's state follows " · " on the line; a saved list has none.</summary>
+        /// <summary>The live tab's state follows " · "; a saved list has none.</summary>
         public string StateSeparator => _live ? " · " : string.Empty;
 
         public string StateText
@@ -525,7 +521,6 @@ public partial class ForwardsCard : UserControl
             SetEditable(editable);
         }
 
-        /// <summary>Rows after the first carry the rule that separates them.</summary>
         public void SetRule(bool ruleAbove) => RuleVisibility = ruleAbove ? Visibility.Visible : Visibility.Collapsed;
 
         public void SetRemoving(bool removing)

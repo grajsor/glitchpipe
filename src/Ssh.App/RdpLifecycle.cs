@@ -1,62 +1,42 @@
 namespace Ssh.App;
 
-/// <summary>The tab's RDP connection states.</summary>
 public enum RdpPhase
 {
-    /// <summary>The control is connecting.</summary>
     Connecting,
-
-    /// <summary>The desktop is live and can be resized in place.</summary>
     Connected,
-
-    /// <summary>The control is retrying a dropped connection.</summary>
+    /// <summary>Retrying a dropped connection.</summary>
     Reconnecting,
-
-    /// <summary>The control is reconnecting at a new size.</summary>
     ResizeReconnecting,
-
-    /// <summary>The connection is over; the tab shows the end.</summary>
     Ended,
 }
 
 /// <summary>
-/// How an RDP connection ended. <paramref name="Message"/> is the one line shown
-/// on the message line; <paramref name="Failed"/> picks the red "failed" badge,
-/// otherwise the grey "closed" one.
+/// <paramref name="Message"/> is one line, for the message line; <paramref name="Failed"/> picks the red "failed" badge
+/// instead of the grey "closed" one.
 /// </summary>
 public readonly record struct RdpEnd(string Message, bool Failed)
 {
-    /// <summary>The control ended it, so the message may be Windows' text with its numbered list (<see cref="ReasonText"/>).</summary>
+    /// <summary>Ended by the control, so the message may be Windows' text with its numbered list (<see cref="ReasonText"/>).</summary>
     public bool FromControl { get; init; }
 }
 
 /// <summary>
-/// The tab's RDP connection state, fed by the control's events and the resize
-/// path. Pure: no timer, COM or WPF. A call the transition table does not list
-/// leaves the state alone and raises nothing.
+/// An RDP tab's connection state, fed by the control's events and by resizing. No timer, COM or WPF in here. A call
+/// that does not fit the current phase is ignored.
 /// </summary>
 public sealed class RdpLifecycle
 {
-    /// <summary>The current phase; starts <see cref="RdpPhase.Connecting"/>.</summary>
     public RdpPhase Phase { get; private set; } = RdpPhase.Connecting;
 
-    /// <summary>
-    /// The control's last reconnect attempt while <see cref="RdpPhase.Reconnecting"/>;
-    /// 1 while a resize reconnect's first attempt runs; 0 otherwise.
-    /// </summary>
+    /// <summary>The number of the reconnect attempt, a resize's first one included; 0 when not reconnecting.</summary>
     public int ReconnectAttempt { get; private set; }
 
-    /// <summary>True only while <see cref="RdpPhase.Connected"/>.</summary>
     public bool CanResize => Phase == RdpPhase.Connected;
 
-    /// <summary>
-    /// Raised on every phase change, and on every <see cref="AutoReconnecting"/>
-    /// call except a resize reconnect's first attempt, which stays in
-    /// <see cref="RdpPhase.ResizeReconnecting"/>.
-    /// </summary>
+    /// <summary>Raised on every phase change, and for each new attempt while <see cref="RdpPhase.Reconnecting"/>.</summary>
     public event Action<RdpPhase>? PhaseChanged;
 
-    /// <summary>Raised at most once, when the connection ends for the user.</summary>
+    /// <summary>Raised at most once, and not when the user closes the tab.</summary>
     public event Action<RdpEnd>? Ended;
 
     /// <summary>The control connected, or its logon completed.</summary>
@@ -69,7 +49,6 @@ public sealed class RdpLifecycle
         }
     }
 
-    /// <summary>The control's reconnect attempt number <paramref name="attempt"/>.</summary>
     public void AutoReconnecting(int attempt)
     {
         if (Phase == RdpPhase.Ended)
@@ -79,9 +58,7 @@ public sealed class RdpLifecycle
 
         ReconnectAttempt = attempt;
 
-        // The control runs a resize reconnect as its own auto-reconnect: its
-        // first attempt is the resize itself, so the tab keeps saying it is
-        // resizing; from attempt 2 the control is retrying the reconnect.
+        // Attempt 1 is the resize itself; real retries start at 2.
         if (Phase == RdpPhase.ResizeReconnecting && attempt == 1)
         {
             return;
@@ -90,10 +67,8 @@ public sealed class RdpLifecycle
         Enter(RdpPhase.Reconnecting, notifyEvenIfUnchanged: true);
     }
 
-    /// <summary>The control finished reconnecting.</summary>
     public void AutoReconnected() => LoggedIn();
 
-    /// <summary>The control disconnected, with its reasons and the words for them.</summary>
     public void Disconnected(int reason, string description, int extendedReason = 0)
     {
         if (Phase is RdpPhase.Connecting or RdpPhase.Connected or RdpPhase.Reconnecting)
@@ -102,7 +77,6 @@ public sealed class RdpLifecycle
         }
     }
 
-    /// <summary>The control failed, with the line that says so.</summary>
     public void FatalError(string description)
     {
         if (Phase != RdpPhase.Ended)
@@ -111,7 +85,7 @@ public sealed class RdpLifecycle
         }
     }
 
-    /// <summary>A resize needed a reconnect, which the control started at the new size.</summary>
+    /// <summary>The control reconnects to apply a resize.</summary>
     public void ResizeReconnectStarted()
     {
         if (Phase == RdpPhase.Connected)
@@ -120,7 +94,6 @@ public sealed class RdpLifecycle
         }
     }
 
-    /// <summary>The resize reconnect did not complete in time.</summary>
     public void ResizeReconnectTimedOut(string message)
     {
         if (Phase == RdpPhase.ResizeReconnecting)
@@ -130,18 +103,14 @@ public sealed class RdpLifecycle
     }
 
     /// <summary>
-    /// The message for a refused logon Windows has no words for; null to keep
-    /// Windows' description. 2055 is the control's "logon failed": the user
-    /// name or password was refused. GetErrorDescription returns nothing for
-    /// these numbers, and "An internal error has occurred." for 8455 (checked
-    /// 2026-12-26); their meanings are Microsoft's list for OnDisconnected.
-    /// From 50331648 on they are the RD Gateway's: the first three are a user or
-    /// password it did not take, the last the Cancel of the login window that
-    /// Windows then opens (seen 2026-12-27).
+    /// The message for a refused login, or null to keep Windows' text. Windows has no text for these numbers (for 8455
+    /// only "An internal error has occurred."); Microsoft's list for OnDisconnected says what they mean. From 50331648
+    /// on they are the RD Gateway's; the last one here is Cancel in the login window that Windows then opens.
     /// </summary>
     public static string? FailureText(int reason, int extendedReason = 0, bool heldToCredSsp = false) => reason switch
     {
-        // What the held control says to a server that chose TLS, or nothing; without the hold they mean other things too.
+        // While only CredSSP is allowed, these mean that the server chose TLS or nothing; otherwise they mean other
+        // things too.
         4105 or 4361 when heldToCredSsp => "the server offered no protected login (CredSSP) this time · not connecting",
         2055 => LoginRefused,
         5639 => "a policy of this PC does not allow sending the password to this server · ask your administrator to allow it",
@@ -154,16 +123,13 @@ public sealed class RdpLifecycle
         _ => null,
     };
 
-    /// <summary>The end of a tab whose computer did not take the login.</summary>
     public const string LoginRefused = "login failed";
 
-    /// <summary>The end of a tab whose RD Gateway did not take the login.</summary>
     public const string GatewayRefused = "the gateway refused the login";
 
-    // Microsoft's words are "saved credentials": the control calls every password so that the app hands it, a typed one too (seen 2026-12-26).
+    // Microsoft says "saved credentials", but means every password the app hands over, a typed one too.
     private const string PasswordNotTaken = "the server does not accept a password sent by an app · ask its administrator to allow it";
 
-    /// <summary>The user cancelled the control's reconnect: a normal end.</summary>
     public void StopReconnecting()
     {
         if (Phase == RdpPhase.Reconnecting)
@@ -172,7 +138,7 @@ public sealed class RdpLifecycle
         }
     }
 
-    /// <summary>The user closed the tab; it ends quietly.</summary>
+    /// <summary>The user closed the tab: nothing is raised.</summary>
     public void Close()
     {
         if (Phase != RdpPhase.Ended)
@@ -183,19 +149,16 @@ public sealed class RdpLifecycle
     }
 
     /// <summary>
-    /// True for the control's reasons that are not an error: 1, 2 and 3. Not when
-    /// the extended reason says that the server turned the user down (6 to 10:
-    /// out of memory, denied, not authorized, no password from an app; 256 to 267: its
-    /// licences): such an end can come with these reasons too. 4 is the server's
-    /// time limit for a session, a normal end like the idle one.
+    /// Reasons 1, 2 and 3 are no error, unless the extended reason says that the server turned the user down (6 to 10:
+    /// out of memory, denied, not authorized, no password from an app; 256 to 267: its licences). Extended reason 4,
+    /// the server's time limit for a session, is a normal end.
     /// </summary>
     public static bool IsNormalEnd(int reason, int extendedReason) =>
         reason is 1 or 2 or 3 && extendedReason is not ((>= 6 and <= 10) or (>= 256 and <= 267));
 
     /// <summary>
-    /// The message for a normal end, from the control's extended disconnect
-    /// reason (ExtendedDisconnectReasonCode); null when the app has no words
-    /// for it. Windows describes a log-off as "An internal error has occurred."
+    /// The message for a normal end, by ExtendedDisconnectReasonCode; null when the app has no words for it. Windows
+    /// calls a log-off "An internal error has occurred."
     /// </summary>
     public static string? NormalEndText(int extendedReason) => extendedReason switch
     {
@@ -238,7 +201,7 @@ public sealed class RdpLifecycle
         return line.Length == 0 ? fallback : line;
     }
 
-    /// <summary>Collapses runs of whitespace (including CR LF) to one space and trims.</summary>
+    /// <summary>Turns every run of spaces and line breaks into one space.</summary>
     private static string OneLine(string text) =>
         string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

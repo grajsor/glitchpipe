@@ -4,13 +4,12 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// Removing old logs (PLAN.md 5): only files this app wrote, only on a local
-/// fixed disk, and only through the Recycle Bin, so a wrong number of days is
-/// not final.
+/// Removes old logs (PLAN.md 5): only files this app wrote, only on a local fixed disk, and only to the Recycle Bin, so
+/// a wrong number of days is not final.
 /// </summary>
 public static class LogSweep
 {
-    /// <summary>How much of a log's start is read for its header: a local shell's carries a 1,024-character command line and its folder.</summary>
+    /// <summary>A local shell's header holds a command line of 1,024 characters and its folder.</summary>
     private const int HeaderBytes = 8 * 1024;
 
     /// <summary>The app's own log header: <c>== user@host:port · started … ==</c>.</summary>
@@ -19,10 +18,7 @@ public static class LogSweep
         firstLine.EndsWith(" ==", StringComparison.Ordinal) &&
         firstLine.Contains(" · started ", StringComparison.Ordinal);
 
-    /// <summary>
-    /// True only for a folder on a local fixed disk, decided from the path
-    /// alone; a UNC path is false without touching the network.
-    /// </summary>
+    /// <summary>Judged from the path alone, so a UNC path never touches the network.</summary>
     public static bool CanRecycle(string folder)
     {
         if (folder.StartsWith(@"\\", StringComparison.Ordinal))
@@ -41,7 +37,7 @@ public static class LogSweep
         }
     }
 
-    /// <summary>The app's own <c>.log</c> files in the folder top level older than <paramref name="days"/>; never a subfolder.</summary>
+    /// <summary>The app's own <c>.log</c> files older than <paramref name="days"/>, in the folder itself and no subfolder.</summary>
     public static IReadOnlyList<string> Old(string folder, int days, DateTime nowUtc)
     {
         if (days <= 0 || !CanRecycle(folder) || !Directory.Exists(folder))
@@ -73,7 +69,7 @@ public static class LogSweep
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // A file that cannot be read now stays; the next start tries again.
+                    // A file that cannot be read now stays until a later start.
                 }
             }
         }
@@ -85,7 +81,7 @@ public static class LogSweep
         return old;
     }
 
-    /// <summary>Moves the old logs to the Recycle Bin off the caller's thread; never throws.</summary>
+    /// <summary>Runs off the caller's thread and never throws.</summary>
     public static Task SweepAsync(string folder, int days) => Task.Run(async () =>
     {
         foreach (string path in Old(folder, days, DateTime.UtcNow))
@@ -96,7 +92,7 @@ public static class LogSweep
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                // A log still open, or a bin that refused it: it stays.
+                // The log is still open or the bin refused it, so it stays.
             }
         }
     });

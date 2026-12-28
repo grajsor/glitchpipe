@@ -10,9 +10,8 @@ using Renci.SshNet.Sftp;
 namespace Ssh.App;
 
 /// <summary>
-/// The dragged server files, as Windows' virtual files (PLAN.md 7.1). The data
-/// object and its streams live on a thread-pool thread: Explorer reads them
-/// there, never on the window's thread. Created and marshalled by the pane.
+/// Dragged server files as Windows' virtual files (PLAN.md 7.1). The pane creates it; it and its streams live on a pool
+/// thread, where Explorer reads them, never on the window's thread.
 /// </summary>
 [ComVisible(true)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -21,10 +20,10 @@ namespace Ssh.App;
     Justification = "The drag owns the token until EndOnce; Explorer holds the object, not the caller.")]
 public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObjectAsyncCapability
 {
-    /// <summary>The descriptor's entry is 592 bytes: the probe's measured offsets.</summary>
+    /// <summary>The size of a descriptor entry, as measured by the probe.</summary>
     private const int EntrySize = 592;
 
-    /// <summary>After this many entries the walk stops and the drop copies nothing (vetting G-9).</summary>
+    /// <summary>Past this many entries the walk stops and nothing is copied.</summary>
     public const int MaxDragItems = 100_000;
 
     private static readonly short DescriptorFormat = (short)RegisterClipboardFormat("FileGroupDescriptorW");
@@ -70,10 +69,10 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     /// <summary>Between <c>StartOperation</c> and <c>EndOperation</c>.</summary>
     public bool IsReading => _reading;
 
-    /// <summary>True once the drag has ended (Explorer is done, or the tab stopped it).</summary>
+    /// <summary>True once Explorer is done or the tab stopped the drag.</summary>
     internal bool HasEnded => Volatile.Read(ref _ended) != 0;
 
-    /// <summary>What the list could not take, known after it was made.</summary>
+    /// <summary>What the list could not take. It is known only after the list is made.</summary>
     public IReadOnlyList<CopyProblem> Skipped
     {
         get
@@ -85,19 +84,15 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         }
     }
 
-    /// <summary>
-    /// The dragged name whose walk passed <see cref="MaxDragItems"/>, so the drop
-    /// copied nothing; null otherwise (vetting G-9, R45-8).
-    /// </summary>
+    /// <summary>The dragged name whose walk passed <see cref="MaxDragItems"/>, so nothing was copied. Else null.</summary>
     public string? CappedName => _cappedName;
 
     /// <summary>Once, on any thread, when Explorer is done (or the drag is stopped).</summary>
     public event Action? Ended;
 
     /// <summary>
-    /// The server folder the walk is listing now, or null when it is done (also
-    /// when it failed); raised on the walking thread, at most five times a
-    /// second, the first folder always (PLAN.md 7.1).
+    /// The server folder being listed, or null when the walk is done or failed. Raised on the walking thread, at most
+    /// five times a second, and always for the first folder (PLAN.md 7.1).
     /// </summary>
     public event Action<string?>? Listing;
 
@@ -135,10 +130,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     /// <summary>One read-ahead limit for all of the drag's streams.</summary>
     internal int PaceLimit => _pace.Limit;
 
-    /// <summary>
-    /// The file's stream and its size now: a file that changed after the walk
-    /// is read whole, as it is (vetting R45-7 put back the stat G-8 had dropped).
-    /// </summary>
+    /// <summary>Asks the size now, so a file changed since the walk is read whole.</summary>
     internal (SftpFileStream Stream, long Size) OpenStream(string path)
     {
         SftpClient channel = Channel();
@@ -152,7 +144,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         {
             if (_paceStop is not null || HasEnded)
             {
-                // Ended while the file was opened: nobody would stop it any more.
+                // The drag ended while the file was opened, and nobody would stop the pace any more.
                 return;
             }
 
@@ -299,8 +291,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             }
         }
 
-        // The list is made once; the gate is not held while it is made, so the
-        // skips it adds can take it.
+        // The list is made once. _gate is not held meanwhile, so the skips it adds can take it.
         lock (_buildGate)
         {
             lock (_gate)
@@ -320,14 +311,14 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         }
     }
 
-    /// <summary>Before the drop: only what was dragged; nothing is asked of the server.</summary>
+    /// <summary>Only what was dragged; the server is not asked.</summary>
     private List<DragItem> Dragged()
     {
         var items = new List<DragItem>(_entries.Count);
         foreach (FileEntry entry in _entries)
         {
-            // The server picks the name: one Windows could not hold is not offered
-            // (the expansion after the drop says why), and none overruns cFileName.
+            // The server picks names: ones Windows cannot hold are left out, so none overruns cFileName. The walk after
+            // the drop says why.
             if (entry.Name.Length > MaxName || FileNames.WindowsProblem(entry.Name) is not null)
             {
                 continue;
@@ -339,15 +330,14 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         return items;
     }
 
-    /// <summary>After the drop: everything inside the dragged folders, in the queue's rules.</summary>
+    /// <summary>Folder contents too, by the copy queue's rules.</summary>
     private List<DragItem> BuildExpanded()
     {
         var items = new List<DragItem>();
         var seen = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         _capped = false;
         _cappedName = null;
-        // On the pool: a caller with a synchronization context (a test, or any
-        // COM client that has one) must not deadlock on the awaits.
+        // On the pool: a caller with a synchronization context must not deadlock.
         try
         {
             Task.Run(async () =>
@@ -363,8 +353,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             Listing?.Invoke(null);
         }
 
-        // Stopped or over the cap: the drop copies nothing, and the skip line
-        // says why (vetting G-9).
+        // After a stop or past the cap nothing is copied, and the skip line says why.
         return _stopped || HasEnded || _capped ? [] : items;
     }
 
@@ -375,8 +364,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         List<DragItem> items,
         Dictionary<string, HashSet<string>> seen)
     {
-        // The walk stops when the drag ended or the cap is reached; a folder of
-        // a million files must not be walked to its end (vetting G-9).
+        // A folder of a million files must not be walked to its end.
         if (_stopped || HasEnded || _capped)
         {
             return;
@@ -384,7 +372,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
         if (items.Count >= MaxDragItems)
         {
-            // The tab's status line says so, first and on its own (vetting R45-8).
+            // The status line says this first, on its own.
             _capped = true;
             _cappedName = relativeFolder.Length == 0 ? entry.Name : relativeFolder.Split('\\')[0];
             return;
@@ -449,7 +437,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
                 }
                 catch (Exception ex) when (ex is SftpException or IOException && _files.HasConnection)
                 {
-                    // Whatever the server says of one folder, the others go on. An IOException is one with too many names.
+                    // One bad folder does not stop the others. An IOException means it has too many names.
                     Skip(name, "cannot be read");
                     return;
                 }
@@ -475,7 +463,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
         {
             if (file.Size == 0 && CopyQueue.IsMadeUp(path, 0))
             {
-                // Explorer would be told of 0 bytes, and an empty file would arrive without a word.
+                // Explorer would be told 0 bytes, and an empty file would silently arrive.
                 Skip(name, CopyQueue.NoTrueSize);
                 return;
             }
@@ -506,8 +494,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
     {
         int size = 4 + (EntrySize * items.Count);
         IntPtr handle = Marshal.AllocHGlobal(size);
-        // One clear for the whole descriptor, not 592 bytes an entry (vetting G-9),
-        // and no unsafe code for it (vetting R126-9).
+        // One clear, without unsafe code.
         RtlZeroMemory(handle, (nuint)size);
         Marshal.WriteInt32(handle, items.Count);
         for (int i = 0; i < items.Count; i++)
@@ -515,7 +502,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
             DragItem item = items[i];
             IntPtr entry = handle + 4 + (EntrySize * i);
 
-            // A server may not tell the time: then Explorer is given none, and the file has the time of the copy.
+            // A server may not tell the time. Explorer then gets none, and the file has the time of the copy.
             bool timed = item.Changed != DateTime.MinValue;
             int flags = unchecked((int)0x80000000) | 0x4 | (timed ? 0x20 : 0) | 0x4000 | (item.Folder ? 0 : 0x40);
             Marshal.WriteInt32(entry, flags);
@@ -639,8 +626,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
             if (_size >= 0 && _position >= _size)
             {
-                // The whole file has been read: a later read is 0, and the file
-                // is not opened again (Explorer may read once more).
+                // Explorer may read once more: return 0, do not reopen.
                 return 0;
             }
 
@@ -675,8 +661,7 @@ public sealed class ServerDrag : StandardOleMarshalObject, IDataObject, IDataObj
 
                     if (_position >= _size)
                     {
-                        // The whole file has been read: close it now, so a large
-                        // folder never holds more than a few open at a time.
+                        // Close now, so a big folder keeps few files open.
                         _stream.Dispose();
                         _stream = null;
                     }

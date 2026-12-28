@@ -16,7 +16,10 @@ using Microsoft.Terminal.Wpf;
 
 namespace Ssh.App;
 
-/// <summary>What the user sent in a tab, for the tabs that get it too: key records are the keys as Windows' console has them (mode 9001).</summary>
+/// <summary>
+/// What the user sent in a tab, for the other tabs that get it too. KeyRecords are keys as Windows' console has them
+/// (mode 9001).
+/// </summary>
 public enum InputKind
 {
     Text,
@@ -25,9 +28,8 @@ public enum InputKind
 }
 
 /// <summary>
-/// What a duplicated SSH tab reuses for its first connect: the target and the
-/// passphrase or password that logged its original on, encrypted in memory
-/// (PLAN.md 7). Each tab owns a copy and disposes it.
+/// What a duplicated SSH tab needs for its first connect, encrypted in memory (PLAN.md 7). Each tab disposes its own
+/// copy.
 /// </summary>
 public sealed class LoginReuse : IDisposable
 {
@@ -59,7 +61,7 @@ public sealed class LoginReuse : IDisposable
 
     public ProtectedSecret? JumpPassword { get; }
 
-    /// <summary>A copy the receiver owns: disposing one tab never empties another's.</summary>
+    /// <summary>The receiver owns the copy, so disposing one tab never empties another's.</summary>
     public LoginReuse Copy() => new(
         Target,
         CopyOf(Passphrase),
@@ -78,9 +80,8 @@ public sealed class LoginReuse : IDisposable
     }
 
     /// <summary>
-    /// A Duplicate's own copy of one secret. The original tab can close while
-    /// the copy is being prepared, which disposes its secrets: the copy then
-    /// goes without (and asks again) instead of throwing.
+    /// Copies one secret for a Duplicate. Null if the original tab closed and disposed it meanwhile, and then the copy
+    /// asks.
     /// </summary>
     internal static ProtectedSecret? CopyOf(ProtectedSecret? secret)
     {
@@ -101,11 +102,8 @@ public sealed class LoginReuse : IDisposable
 }
 
 /// <summary>
-/// Mouse messages the app posts itself: <c>PostPick</c>'s synthetic
-/// double-click (a Shift+click's pick). An overlay ignores these, so a
-/// terminal gesture still in flight cannot close a drawer or card it opened.
-/// An external mouse message clears the list, so a real click is never
-/// mistaken for one.
+/// Mouse messages the app posts itself, such as PostPick's double-click. Overlays ignore them, so a gesture in flight
+/// cannot close what it opened. A real mouse message clears the list.
 /// </summary>
 internal static class PostedMouse
 {
@@ -160,17 +158,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly ObservableCollection<SavedSession> _savedSessions = [];
     private readonly SavedSessionStore _savedStore = new();
 
-    /// <summary>The load this tab's lists show: an unchanged file does not refill them.</summary>
+    /// <summary>The loaded sessions the lists show. They are not refilled for an unchanged file.</summary>
     private SavedSessionLoadResult? _shownSaved;
     private bool _savedReadOnly;
     private string _savedError = string.Empty;
 
-    // Output goes from the session straight into the native control; it parses
-    // synchronously on the session's reader thread, which is the backpressure.
+    // Output goes straight to the native control. It parses on the session's reader thread, and that is the
+    // backpressure.
     private readonly TerminalBridge _bridge = new();
     private readonly LoginPrompt _login;
 
-    // While titles come: the next one is shown when this has passed (TakeTitle).
+    // The next title is shown only after this delay (TakeTitle).
     private readonly DispatcherTimer _titleTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private string _badgeText = string.Empty;
     private Brush _badgeBrush = Brushes.Gray;
@@ -184,7 +182,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private bool _isShown;
     private string _stateWord = string.Empty;
-    /// <summary>What this tab is doing: connected, connecting, waiting and ended are all asked of it.</summary>
+    /// <summary>The one place to ask whether the tab is connected, connecting, waiting or ended.</summary>
     private readonly TabLifecycle _life = new();
     internal enum TypedSecretKind
     {
@@ -196,64 +194,63 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private CancellationTokenSource? _connectCancel;
     private bool _passphraseMode;
-    private string _passphraseChoice = string.Empty; // the key the list showed when its passphrase was asked for
+    private string _passphraseChoice = string.Empty; // the key the list showed when its passphrase was asked
     private ModalDialog? _dialog;
 
-    /// <summary>The window the form's dialog is owned by; set before a pending view is shown.</summary>
+    /// <summary>The window that owns the form's dialog. Set it before a pending view is shown.</summary>
     internal Window? OwnerWindow { get; set; }
 
-    /// <summary>True while the form is in its modal dialog (not in the tab).</summary>
+    /// <summary>The form is in its modal dialog, not in the tab.</summary>
     internal bool IsFormShown => _dialog is not null;
 
-    /// <summary>The tab is closed: nothing given to it now would be let go again.</summary>
+    /// <summary>The tab is closed, and anything given to it now would never be released.</summary>
     internal bool IsClosed => _life.Phase == TabPhase.Closed;
 
-    /// <summary>The saved session a new tab is about to open, empty otherwise (PLAN.md 7.2).</summary>
+    /// <summary>The saved session a new tab is about to open, else empty (PLAN.md 7.2).</summary>
     internal string OpeningSession { get; set; } = string.Empty;
 
-    /// <summary>A Duplicate that came back and waits for its original is recorded as it was.</summary>
+    /// <summary>The record of a restored Duplicate that still waits for its original.</summary>
     internal LastTab? WaitsAs { get; set; }
 
-    /// <summary>True while this tab's RDP login dialog is open or waiting for its turn.</summary>
+    /// <summary>This tab's RDP login dialog is open or waiting for its turn.</summary>
     internal bool AsksRdpLogin => _rdpQuestions.AsksLogin;
 
-    /// <summary>The form's `open in its own window`, as it stands (PLAN.md 7.2).</summary>
+    /// <summary>The form's <c>open in its own window</c> box (PLAN.md 7.2).</summary>
     internal bool WantsOwnWindow => OwnWindowCheck.IsChecked == true;
 
-    /// <summary>The form's dialog stepped aside (hidden) while a header question has the window.</summary>
+    /// <summary>The form's dialog is hidden while a header question has the window.</summary>
     internal bool IsFormSuspended => _dialog is { IsSuspended: true };
 
-    /// <summary>The dialog was closed by Escape, × or Cancel; the owner decides what that means.</summary>
+    /// <summary>The dialog was closed with Escape, × or Cancel. The owner decides what that means.</summary>
     internal event Action? FormCancelled;
 
-    /// <summary>The pending form's Connect: the owner makes the tab, then calls <see cref="StartConnectAsync"/>.</summary>
+    /// <summary>The pending form's Connect. The owner makes the tab and then calls <see cref="StartConnectAsync"/>.</summary>
     internal event Action? ConnectRequested;
 
-    /// <summary>The pending form's Save succeeded and the dialog closed; no tab was made.</summary>
+    /// <summary>The pending form was saved and closed, and no tab was made.</summary>
     internal event Action? SavedPending;
 
-    /// <summary>True for the form before it becomes a tab.</summary>
+    /// <summary>The form is not yet a tab.</summary>
     internal bool IsPending { get; set; }
 
-    /// <summary>True once this tab has had a live session; an ended tab is not discarded by Cancel.</summary>
+    /// <summary>The tab has had a live session, so Cancel does not discard it.</summary>
     internal bool HasConnected { get; private set; }
 
     private bool _connectFromForm;
-    private bool _editsSaved; // the drawer's Edit opened the form, and its Connect was not pressed
+    private bool _editsSaved; // the drawer's Edit opened the form, and Connect was not pressed
 
-    /// <summary>The field the form is waiting for (<see cref="AskIn"/>); it keeps the focus when the tab comes back.</summary>
+    /// <summary>The field the form waits for (<see cref="AskIn"/>). It gets the focus again when the tab comes back.</summary>
     private Control? _askedField;
     private string _keyPath = string.Empty;
     private const string DefaultFontItem = "default";
 
     private DispatcherTimer? _retryTimer;
 
-    // The status line's round-trip figure: every 5 s for every connected SSH
-    // tab (PLAN.md 3.1, the status line).
+    // The status line's latency is measured for every connected SSH tab (PLAN.md 3.1).
     private DispatcherTimer? _latencyTimer;
     private readonly DispatcherTimer _findTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
 
-    // While the find bar is open its matches follow the text (FollowFind).
+    // The find matches follow the text while the bar is open (FollowFind).
     private readonly DispatcherTimer _findFollowTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private bool _findTextChanged;
     private long _findFollowed;
@@ -261,19 +258,18 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _passingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(5) };
     private bool _findOpen;
-    private bool _findForward; // the way Enter goes on: the last arrow's
+    private bool _findForward; // Enter goes the way of the last arrow
 
-    // Marking with the keyboard (MarkText). What a program does can end it in the control, which does not say so.
+    // Marking with the keyboard (MarkText). A program can end it in the control, and the control does not say so.
     private readonly DispatcherTimer _markingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _marking;
-    private int _markingEndedBy; // the key that ended it, while it may still be held
+    private int _markingEndedBy; // the key that ended it, which may still be held
     private bool _linkPressSwallowed;
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
 
-    // The window each Deactivated handler was added to. The tab is removed from
-    // TabHostsGrid before DisposeSession runs, so Window.GetWindow(this) is null
-    // there and could not remove the handler: the closed view stayed alive.
+    // The windows that have the Deactivated handlers. In DisposeSession, Window.GetWindow(this) is already null, and a
+    // handler left behind keeps the view alive.
     private Window? _pasteBoxWindow;
     private Window? _linkTipWindow;
     private (int Column, int Row)? _hoverCell;
@@ -282,77 +278,76 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string? _hoverTipAddress;
     private IntPtr _hoverPoint;
 
-    /// <summary>The waits and attempts since the loss, added up (PLAN.md 3.7): not the clock's time, which runs on while the PC sleeps.</summary>
+    /// <summary>The waits and attempts since the loss (PLAN.md 3.7). It is not clock time, which runs on while the PC sleeps.</summary>
     private TimeSpan _retrySpent;
     private int _retryAttempt;
 
-    /// <summary>When this tab's connection was made (<see cref="Stopwatch"/>): one that is soon lost again goes on with the count above.</summary>
+    /// <summary>A <see cref="Stopwatch"/> time. A connection that is soon lost again keeps the retry count.</summary>
     private long _connectedAt;
 
-    /// <summary>What ends or reconnects this tab says so itself: <see cref="EndWithoutDialog"/> adds no line in the terminal.</summary>
+    /// <summary>Whatever ends or reconnects the tab announces it itself, so <see cref="EndWithoutDialog"/> adds no terminal line.</summary>
     private bool _endSaid;
     private TypedSecretKind _typedSecret;
 
-    /// <summary>Why a shell ended that the running connect had just opened; null when none did.</summary>
+    /// <summary>Why the shell that the running connect had just opened ended. Null if it did not.</summary>
     private string? _closedInConnect;
 
-    /// <summary>What is still asked for once this tab's password is saved: the status line's Save leaves that.</summary>
+    /// <summary>What is still asked for once the status line's Save has saved the password.</summary>
     private TypedSecretKind _typedOnceSaved;
 
     /// <summary>
-    /// The logins, this tab's own, its jump hosts' and its RD Gateway's, whose saved password the server refused, by target, and
-    /// <see cref="SavedPasswords.Writes"/> then: this tab asks for it from now on, until one works that is saved or
-    /// a password is saved. Written on the connect's thread too.
+    /// Logins whose saved password was refused, by target, with <see cref="SavedPasswords.Writes"/> at that time, jump
+    /// hosts and the RD Gateway included. The tab asks until a saved one works or a password is saved. Also written on
+    /// the connect thread.
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _refusedSaved = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The logins at which the connection was lost right after their saved password was sent, or after a key was
-    /// refused. Twice in a row counts as refused.
+    /// Logins where the connection was lost right after the saved password was sent or a key was refused. Twice in a
+    /// row counts as refused.
     /// </summary>
     private readonly HashSet<string> _lostAtLogin = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The running attempt has asked the user something: it is not tried again on its own.</summary>
+    /// <summary>The attempt asked the user something, so it is not retried by itself.</summary>
     private volatile bool _attemptAsked;
 
     private SshConnectException? _retryFailure;
 
-    /// <summary>Why the last connect was refused when `allow older algorithms` would end that: the form then opens at the box. Empty otherwise.</summary>
+    /// <summary>
+    /// Why the last connect was refused, when <c>allow older algorithms</c> would fix it. The form then opens at that
+    /// box. Else empty.
+    /// </summary>
     private string _olderRefusal = string.Empty;
 
     /// <summary>
-    /// What the form held right after the app filled it, with what the app itself
-    /// put into it since: Save writes only what differs from it (PLAN.md 3.1).
+    /// What the form held after the app filled it, with later changes by the app. Save writes only what differs from it
+    /// (PLAN.md 3.1).
     /// </summary>
     private SavedSession _formFilled = new();
 
-    /// <summary>
-    /// The same without the user and the method the app put there: once the user
-    /// sets one of them, also to the same value, it is an edit.
-    /// </summary>
+    /// <summary>The same without the app's user and method. If the user sets one of them, even to the same value, it is an edit.</summary>
     private SavedSession _formLogin = new();
 
-    /// <summary>
-    /// The form, what it was filled with, its linked session and what an RDP tab
-    /// connected with last, as Edit Session… opened them; Cancel puts them back
-    /// (review F007).
-    /// </summary>
+    /// <summary>The form's state when Edit Session… opened it, which Cancel puts back.</summary>
     private (SavedSession Form, (SavedSession Form, SavedSession Login) Filled, SavedSession? Linked, SavedSession? Rdp)? _formSnapshot;
 
-    /// <summary>Beside the settings <see cref="DuplicateSettings"/> hands out: what their form was filled with, and whose the forwards are.</summary>
+    /// <summary>
+    /// For the settings from <see cref="DuplicateSettings"/>: what their form was filled with, and whose the forwards
+    /// are.
+    /// </summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SavedSession, CopiedTab> s_copied = [];
 
     private sealed record CopiedTab(SavedSession Filled, SavedSession Login, ForwardsGroup Group);
 
     private ForwardsGroup? _forwardsGroup;
 
-    /// <summary>What a Duplicate leaves to the tab that has the group's forwards.</summary>
+    /// <summary>The forwards a Duplicate leaves to the tab that has the group's.</summary>
     private IReadOnlyList<PortForward> _groupForwards = [];
     private string? _saveOfferTarget;
     private ProtectedSecret? _saveOfferPassword;
     private string _passwordStateTarget = string.Empty;
 
-    /// <summary>The session the form was filled with: whose password the state line is about.</summary>
+    /// <summary>The session the state line's password is about.</summary>
     private SavedSession _passwordStateOf = new();
 
     private LoginReuse? _loginReuse;
@@ -360,7 +355,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private string _font = string.Empty;
     private int _fontSize;
 
-    /// <summary>Ctrl+plus/minus and Ctrl+wheel, in points on top of the tab's size; per tab, never saved.</summary>
+    /// <summary>Points added by Ctrl+plus/minus and Ctrl+wheel. Per tab, and never saved.</summary>
     private int _zoom;
     private (string Family, int Size) _appliedFont;
     private ColorScheme _appliedScheme;
@@ -370,8 +365,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private List<PortForward>? _tabForwards;
 
     /// <summary>
-    /// The forwards saved in the form of a connected tab, with what the card
-    /// changed since: the tab's set once the connection ends (PLAN.md 3.5).
+    /// The forwards saved in a connected tab's form, with later changes from the card. The tab uses them once the
+    /// connection ends (PLAN.md 3.5).
     /// </summary>
     private List<PortForward>? _savedForwards;
     private readonly List<PortForward> _formForwards = [];
@@ -387,11 +382,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private int _titlePort;
     private SessionLog? _log;
 
-    /// <summary>1 while a bell item is queued for this tab (vetting I-6).</summary>
+    /// <summary>It is 1 while a bell item is queued for this tab.</summary>
     private int _bellPending;
     private string _logFailure = string.Empty;
 
-    /// <summary>The server tried to set the clipboard on this connection and was refused (PLAN.md 6).</summary>
+    /// <summary>The server tried to set the clipboard and was refused (PLAN.md 6).</summary>
     private bool _clipboardBlocked;
     private bool _logWanted;
     private bool _relayingPaste;
@@ -408,20 +403,20 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The local program running in this tab, if any (PLAN.md 3.15).</summary>
     private LocalShell? _local;
 
-    /// <summary>The tab was made for the drawer's local entry: it runs the local program (PLAN.md 3.15).</summary>
+    /// <summary>The tab was made for the drawer's local entry and runs the local program (PLAN.md 3.15).</summary>
     private bool _localTab;
 
     /// <summary>The shell's first output, so AFTER LOGIN can wait for the prompt (PLAN.md 3.4).</summary>
     private TaskCompletionSource? _firstOutput;
 
-    /// <summary>What this tab's next shell types after login, from the form or the saved session.</summary>
+    /// <summary>What the next shell types after login.</summary>
     private string _loginCommands = string.Empty;
 
-    /// <summary>The running AFTER LOGIN sequence; a new shell or a closed tab cancels it.</summary>
+    /// <summary>A new shell or a closed tab cancels the AFTER LOGIN sequence.</summary>
     private CancellationTokenSource? _loginCommandsRun;
 
     private string _sharedWith = string.Empty;
-    /// <summary>The tab's session wants its agent forwarded; the status line says what came of it, in Warn.</summary>
+    /// <summary>The session wants agent forwarding. The status line warns about the result.</summary>
     private bool _agentWanted;
     private TerminalControl? _terminal;
     private HwndHost? _terminalHost;
@@ -429,14 +424,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private IDisposable? _scrollChangedSubscription;
 
     /// <summary>
-    /// True while a queued <see cref="UpdateScrollHelp"/> is waiting to run: a
-    /// burst of scroll changes then queues one update, not one per change, and
-    /// the queued update reads the position that is current when it runs.
+    /// An <see cref="UpdateScrollHelp"/> is waiting, so a burst of scroll changes queues only one. It reads the latest
+    /// position.
     /// </summary>
     private bool _scrollHelpQueued;
     private ThreadMessageEventHandler? _mouseFilter;
 
-    // Generated Shift+click messages: only these pass through untouched.
+    // The Shift+click messages the app makes. Only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private DispatcherTimer? _singleShiftClick;
     private int _gestureClicks;
@@ -495,7 +489,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TargetField.ItemsSource = _recent;
         TargetField.SelectionChanged += (_, _) =>
         {
-            bool picked = TargetField.SelectedItem is not null; // typing selects nothing: the list has no text search
+            bool picked = TargetField.SelectedItem is not null; // typing selects nothing, as the list has no text search
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => SplitTargetField(picked));
         };
         TargetField.DropDownOpened += (_, _) => ForgetPick(TargetField);
@@ -517,7 +511,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         };
         foreach (ComboBoxItem method in AuthCombo.Items)
         {
-            // The method that is there already, picked again, changes no selection.
+            // Picking the current method again raises no SelectionChanged.
             method.PreviewMouseLeftButtonUp += (_, _) => MethodIsTheUsers();
         }
 
@@ -528,7 +522,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         {
             if (_passphraseMode && ChosenKey(KeyPathField) != _passphraseChoice)
             {
-                LeavePassphraseMode(); // the passphrase was for the key picked before
+                LeavePassphraseMode(); // the passphrase was for the old key
                 ShowMessage(string.Empty, "Dim");
             }
         };
@@ -550,13 +544,13 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>The tab's saved session or target is now known, or changed: tabs.json should follow.</summary>
+    /// <summary>The saved session or target changed, so tabs.json should be updated.</summary>
     public event Action? RecordChanged;
 
-    /// <summary>A press landed on this shown tab while its group did not have the keyboard.</summary>
+    /// <summary>This tab was pressed while its group did not have the keyboard.</summary>
     internal event Action? KeyboardWanted;
 
-    /// <summary>Edit Session… on a local tab: the window opens the local program's box (PLAN.md 3.15).</summary>
+    /// <summary>Edit Session… on a local tab: the window opens the program's box (PLAN.md 3.15).</summary>
     public event Action? LocalEditRequested;
 
     public UIElement Element => this;
@@ -579,8 +573,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, _rdpQuestions.ShowWaiting);
                 }
 
-                // Watched, its output is seen as it arrives and raises nothing;
-                // left, the next output lights it (PLAN.md 6 "Output path").
+                // A watched tab raises no activity mark. After it is left, new output marks it (PLAN.md 6 "Output
+                // path").
                 ResetActivity();
 
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PillStatus)));
@@ -592,10 +586,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     }
 
     /// <summary>
-    /// Its group's front tab, so it is on screen (PLAN.md 7, tab groups).
-    /// Becoming shown clears its marks, as becoming active does: a tab being
-    /// looked at raises nothing. Gone behind, its next output lights it, whether
-    /// or not it had the keyboard.
+    /// The front tab of its group, so it is on screen (PLAN.md 7). Showing it clears its marks. Once it is behind, new
+    /// output marks it, with or without the keyboard.
     /// </summary>
     public bool IsShown
     {
@@ -624,10 +616,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     public bool IsConnected => _life.Phase == TabPhase.Connected;
 
-    /// <summary>True while a connect runs; a tab's first connect has no Edit Session….</summary>
+    /// <summary>A tab's first connect has no Edit Session….</summary>
     internal bool IsConnecting => _life.Phase == TabPhase.Connecting;
 
-    /// <summary>Runs it on the window's thread for the connect's thread, which goes on when the app is ending.</summary>
+    /// <summary>Runs the action on the UI thread for the connect thread. If the app is closing, the connect thread goes on.</summary>
     private void InvokeUnlessClosing(Action action)
     {
         try
@@ -640,15 +632,14 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     }
 
-    /// <summary>A command-line target that cannot be used shows in this tab's form.</summary>
+    /// <summary>A bad command-line target shows in this tab's form.</summary>
     internal void ShowStartupError(string text) => EndWithoutDialog(text);
 
     private string _colourName = string.Empty;
 
     /// <summary>
-    /// The tab moved to another window: its forms and questions follow it
-    /// (OwnerWindow), and the paste box and link tip, which belong to the old
-    /// window, let go of it.
+    /// The tab moved to another window, so its forms and questions follow (OwnerWindow). The paste box and link tip
+    /// leave the old window.
     /// </summary>
     public void MovedTo(Window window)
     {
@@ -701,8 +692,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
         TargetField.Focus();
 
-        // A tab that asked for a password while in the background still waits
-        // for it. Deferred: a tab never shown before has not been laid out yet.
+        // The tab still waits for a password. This is deferred, as a tab never shown is not laid out yet.
         if (_askedField is { } asked && !IsConnecting)
         {
             AskIn(asked);
@@ -711,10 +701,10 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
     private bool _dialogSuspendedForPrompt;
 
-    /// <summary>The X server the tab's connection asked to forward X11 to, or null.</summary>
+    /// <summary>The X server that the connection asked to forward X11 to, or null.</summary>
     private X11Display? _x11Asked;
 
-    /// <summary>The tab's connection asked SSPI to delegate the Kerberos ticket.</summary>
+    /// <summary>The connection asked SSPI to delegate the Kerberos ticket.</summary>
     private bool _delegationAsked;
 
     public void DisposeSession()
@@ -726,31 +716,27 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             group.Owner = null; // its Duplicates may start the forwards now
         }
 
-        // A closed tab stops its sweep: an active Forever clock keeps the
-        // render loop and the whole view alive (A-4).
+        // The animation is stopped, as a Forever clock keeps the whole view alive and rendering.
         StopBusy();
         _passingTimer.Stop();
         _findFollowTimer.Stop();
         _markingTimer.Stop();
         PasteBox.IsOpen = false;
         DetachPasteBoxWindow();
-        // A closed tab stops its AFTER LOGIN lines: nothing more is written (PLAN.md 3.4).
+        // A closed tab writes no more AFTER LOGIN lines (PLAN.md 3.4).
         _loginCommandsRun?.Cancel();
         _loginCommandsRun = null;
         _loginReuse?.Dispose();
         _loginReuse = null;
         _pendingReuse?.Dispose();
         _pendingReuse = null;
-        _rdpQuestions.Close(); // before the form goes: a connect's thread may wait for an answer
+        _rdpQuestions.Close(); // done first, as a connect thread may wait for an answer
         HideForm();
         ForgetRdpPendingSave();
         ForgetRdpGatewayLogin();
 
-        // First, before anything is destroyed: the session's reader thread
-        // stops delivering here. The network teardown below runs in the
-        // background and a session that is still receiving (a tab closed
-        // mid-flood) kept feeding a terminal whose window was gone, which
-        // ended the app.
+        // The reader thread must stop delivering first. The network teardown runs in the background, and a tab closed
+        // mid-flood fed a destroyed terminal and ended the app.
         _bridge.Detach();
         if (_session is { } live)
         {
@@ -764,7 +750,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             live.Backlog.Full -= OnBacklogFull;
         }
 
-        // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
+        // Cancel() would run the rest of the connect on this thread, including closing a jump host's connection.
         _ = _connectCancel?.CancelAsync();
         _connectCancel = null;
         CancelConnectButton.Visibility = Visibility.Collapsed;
@@ -772,8 +758,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _titleTimer.Stop();
         ResetActivity();
 
-        // The log's own thread writes its tail and the stopped line; the end of
-        // the app waits for that (App.OnExit, vetting R45-1).
+        // The log's own thread writes the rest and the stopped line, and App.OnExit waits for it.
         StopLog(update: false);
         _bridge.Shell = null;
         if (_local is { } localShell)
@@ -792,7 +777,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         StopLatencyTimer();
         CancelRdpCauseCheck();
 
-        // The tunnel goes first, then the control, before its host is removed.
+        // The tunnel goes first, then the control, and then its host.
         DisposeRdpTunnel();
         RdpView? rdp = _rdpView;
         _rdpView = null;
@@ -822,9 +807,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             host?.Dispose();
         }
 
-        // The UI side is detached; the network teardown may block on the
-        // channel-close timeout, so it runs on the thread pool and the tab (or
-        // the window) does not wait for it.
+        // The network teardown may block on the channel-close timeout, so the tab does not wait for it.
         if (session is not null)
         {
             _ = DisposeSessionAsync(session);
@@ -839,20 +822,17 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException)
         {
-            // Closing the tab does not need a reason.
+            // A closing tab does not need the reason.
         }
     }
 
-    /// <summary>The form's question before it replaces a live connection: it goes with the form.</summary>
+    /// <summary>The question asked before the form replaces a live connection. It goes away with the form.</summary>
     private Question? _reconnectQuestion;
 
-    /// <summary>This tab has the keyboard, or gets it from Windows: it is active, and no other window of the app is in front.</summary>
+    /// <summary>The tab is active and no other window of the app is in front.</summary>
     internal bool MayAsk => IsActive && !(Window.GetWindow(this) is { } window && AppWindows.AnotherInFront(window));
 
-    /// <summary>
-    /// Not a crash any more, but still a report: the next unknown
-    /// thrower must be found from the user's machine (B-7, F345-3).
-    /// </summary>
+    /// <summary>A fault that no longer crashes the app is still reported, to find unknown errors on the user's machine.</summary>
     private static void ReportFault(Exception fault)
     {
         try
@@ -861,16 +841,16 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
         catch (Exception report) when (report is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // A report that cannot be written must not end the tab's cleanup.
+            // A report that cannot be written must not stop the cleanup.
         }
     }
 
     private (int, int, uint, uint) _cellPixelsKey;
 
-    /// <summary>Whether the tab's form is RDP: what it connects as next.</summary>
+    /// <summary>Whether the tab connects as RDP next.</summary>
     public bool RecordRdp => FormIsRdp;
 
-    /// <summary>Whether this tab's record is the local program (PLAN.md 3.15).</summary>
+    /// <summary>Whether the record is the local program (PLAN.md 3.15).</summary>
     public bool RecordLocal => IsLocal;
 
     private long _pingSentAt;
@@ -878,12 +858,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private TimeSpan _pingLowest;
     private bool _pingLost;
 
-    /// <summary>What the line said before a passing word, while one stands there.</summary>
+    /// <summary>The line that was there before a passing word.</summary>
     private (string Text, Brush Brush, string Full)? _underPassingWord;
 
-    // The palette's own brushes (Theme.xaml), read once on the UI thread at
-    // construction so a theme switch repaints them and the connect thread can
-    // still read them (SetBadgeOnUi("asks", WarnBrush)).
+    // The brushes from Theme.xaml are read once on the UI thread. A theme switch repaints them, and the connect thread
+    // can use them.
     internal Brush AccBrush { get; } = Token("Acc");
     private Brush BadBrush { get; } = Token("Bad");
     internal Brush WarnBrush { get; } = Token("Warn");
@@ -904,32 +883,28 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         return true;
     }
 
-    /// <summary>The method the form had when its protocol was changed to rdp: ssh gets it back.</summary>
+    /// <summary>The SSH login method from before the switch to RDP, which SSH gets back.</summary>
     private int? _sshMethod;
 
-    /// <summary>Whether the tab is a remote desktop: what it last connected as, before that what its form says.</summary>
+    /// <summary>What the tab last connected as, else what the form says.</summary>
     internal bool IsRdp => _ranRdp ?? FormIsRdp;
 
-    /// <summary>Whether the form says RDP: what the tab connects as next (PLAN.md 3.1).</summary>
+    /// <summary>What the tab connects as next (PLAN.md 3.1).</summary>
     private bool FormIsRdp => ProtocolCombo.SelectedIndex == 1;
 
     /// <summary>The tab runs the local program, not a connection (PLAN.md 3.15).</summary>
     internal bool IsLocal => _localTab;
 
     /// <summary>
-    /// A shell takes input: an SSH session's or a local program (PLAN.md 3.15). An
-    /// SSH tab can be connected without one (3.16).
-    /// Paste and mouse reporting go to either; a local tab once lost both to
-    /// an SSH-only check (the wheel scrolled the scrollback as well).
+    /// An SSH tab can be connected without a shell (PLAN.md 3.15, 3.16). Paste and mouse reporting use this, as an
+    /// SSH-only check would break local tabs.
     /// </summary>
     internal bool HasShell => _session is { HasShell: true } || _local is not null;
 }
 
 /// <summary>
-/// A Border UI Automation can see. A plain <see cref="Border"/> has no
-/// automation peer, so a test (or a screen reader) could not find the ended
-/// RDP tab's card by its <c>AutomationId</c> even though its children are in
-/// the tree (PLAN.md 3.13).
+/// A Border that UI Automation can see. A plain <see cref="Border"/> has no automation peer, so the ended RDP card
+/// could not be found by its <c>AutomationId</c> (PLAN.md 3.13).
 /// </summary>
 public sealed class ExposedBorder : Border
 {

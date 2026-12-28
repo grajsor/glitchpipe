@@ -93,7 +93,7 @@ public enum KeyPlace
     PasteBox,
 }
 
-/// <summary>A command: its place, its name in settings.json, its label on the page, its default key.</summary>
+/// <summary><c>Name</c> is the one in settings.json, <c>Label</c> the one on the page.</summary>
 public sealed record KeyCommandInfo(KeyCommand Command, KeyPlace Place, string Name, string Label, KeyChord Default);
 
 /// <summary>The commands in the Keyboard page's order (PLAN.md 5).</summary>
@@ -195,8 +195,8 @@ public static class KeyCommands
 }
 
 /// <summary>
-/// Every command's key: the defaults, with the ones settings.json's <c>keys</c>
-/// changed (PLAN.md 5). Every handler asks it instead of testing a fixed key.
+/// Every command's key: the defaults, changed by settings.json's <c>keys</c> (PLAN.md 5). Handlers ask it rather than
+/// test a fixed key.
 /// </summary>
 public sealed class KeyMap
 {
@@ -212,7 +212,6 @@ public sealed class KeyMap
 
     public static KeyMap Defaults { get; } = new(new Dictionary<KeyCommand, KeyChord>());
 
-    /// <summary>The commands whose key is not the default, with their keys.</summary>
     public IReadOnlyDictionary<KeyCommand, KeyChord> Changed => _changed;
 
     public KeyChord this[KeyCommand command] =>
@@ -220,7 +219,7 @@ public sealed class KeyMap
 
     public bool IsChanged(KeyCommand command) => _changed.ContainsKey(command);
 
-    /// <summary>The key as the menus show it; <c>Alt+1…9</c> for go to tab; empty for a command with no key.</summary>
+    /// <summary>As the menus show it (<c>Alt+1…9</c> for go to tab); empty without a key.</summary>
     public string Text(KeyCommand command) =>
         this[command].IsNone ? string.Empty
         : command == KeyCommand.GoToTab ? $"{this[command]}+1…9"
@@ -248,15 +247,14 @@ public sealed class KeyMap
         return IsGoToTab(key, Keyboard.Modifiers) ? key - Key.D1 : null;
     }
 
-    /// <summary>The key is one of the window's: a terminal lets it through to the window.</summary>
+    /// <summary>True for one of the window's keys, which a terminal lets through to the window.</summary>
     public bool IsEverywhere(int virtualKey, ModifierKeys modifiers) =>
         IsGroupKey(virtualKey, modifiers) ||
         KeyCommands.All.Any(info => info.Place == KeyPlace.Everywhere && Matches(info.Command, virtualKey, modifiers));
 
     /// <summary>
-    /// The press is focus group's or move tab to group's: their chords are
-    /// modifiers alone with an arrow (PLAN.md 7), so <see cref="Matches(KeyCommand, int, ModifierKeys)"/>
-    /// cannot say so.
+    /// True for focus group's or move tab to group's press. Their chords are modifiers alone with an arrow (PLAN.md 7),
+    /// which <see cref="Matches(KeyCommand, int, ModifierKeys)"/> cannot check.
     /// </summary>
     public bool IsGroupKey(int virtualKey, ModifierKeys modifiers)
     {
@@ -278,11 +276,8 @@ public sealed class KeyMap
         _changed.ToDictionary(entry => KeyCommands.Of(entry.Key).Name, entry => entry.Value.ToString());
 
     /// <summary>
-    /// settings.json's <c>keys</c> read: an unknown name or an unreadable key is
-    /// dropped; a default that meets a changed key gives way and has no key,
-    /// while a changed key that breaks a rule by itself or meets another changed
-    /// key goes back to its default (of two, the one higher on the page), and
-    /// the other changed keys stay.
+    /// Reads settings.json's <c>keys</c>. An unknown name or an unreadable key is dropped, and rule breaks are repaired
+    /// as Settled does it.
     /// </summary>
     public static KeyMap Read(IReadOnlyDictionary<string, string>? keys)
     {
@@ -300,20 +295,16 @@ public sealed class KeyMap
     }
 
     /// <summary>
-    /// The changed keys with every rule break repaired: a default that meets a
-    /// changed key gives way and has no key, while a changed key that breaks a
-    /// rule by itself or meets another changed key goes back to its default (of
-    /// two, the one higher on the page), and the other changed keys stay.
-    /// <paramref name="dropped"/> says whether any changed key went back. Each
-    /// pass takes a key away; a removed key is never put back, and a command
-    /// without a key breaks no rule.
+    /// Repairs every rule break. A default meeting a changed key loses its key. A changed key that is bad alone or
+    /// meets another changed key returns to its default (of two, the higher on the page). <paramref name="dropped"/>
+    /// says if any did. Ends because each pass removes a key for good, and no key breaks no rule.
     /// </summary>
     public static IReadOnlyDictionary<KeyCommand, KeyChord> Settled(
         IReadOnlyDictionary<KeyCommand, KeyChord> changed, out bool dropped)
     {
         ArgumentNullException.ThrowIfNull(changed);
-        // An entry equal to its own default is no change: the KeyMap constructor
-        // drops it, and it must not count as a changed key in a clash.
+        // An entry equal to its default is no change. The constructor drops it, and it must not count as a changed key
+        // in a clash.
         var keys = changed
             .Where(entry => entry.Value != KeyCommands.Of(entry.Key).Default)
             .ToDictionary(entry => entry.Key, entry => entry.Value);
@@ -326,7 +317,7 @@ public sealed class KeyMap
             }
             else
             {
-                _ = keys.Remove(broken.Command); // a changed key that breaks a rule: its default
+                _ = keys.Remove(broken.Command); // a changed key that breaks a rule goes back to its default
                 dropped = true;
             }
         }
@@ -335,9 +326,8 @@ public sealed class KeyMap
     }
 
     /// <summary>
-    /// The first rule the changed keys break, as the Settings line says it; null
-    /// when every key is fine. Checked per changed command, in the page's order:
-    /// never-keys, typing, then a clash with any command it would meet.
+    /// The first rule the changed keys break, worded for Settings; null when all are fine. Checks each changed command
+    /// in page order: never-keys, typing, then clashes.
     /// </summary>
     public static string? Problem(IReadOnlyDictionary<KeyCommand, KeyChord> changed) =>
         FirstProblem(changed)?.Message;
@@ -347,9 +337,8 @@ public sealed class KeyMap
         FirstBroken(changed) is { } broken ? (broken.Command, broken.Message) : null;
 
     /// <summary>
-    /// The first rule the changed keys break: the command, its message, and the
-    /// command it met when a clash broke the rule; null when every key is fine.
-    /// Never-keys and typing have no other command.
+    /// Like Problem, with the command too. <c>Other</c> is the command it clashes with, and null for a never-key or the
+    /// typing rule.
     /// </summary>
     private static (KeyCommand Command, string Message, KeyCommand? Other)? FirstBroken(
         IReadOnlyDictionary<KeyCommand, KeyChord> changed)
@@ -399,7 +388,7 @@ public sealed class KeyMap
         return null;
     }
 
-    /// <summary>Go to tab's modifiers with 1–9; never when it has no key, or plain digits would switch tabs.</summary>
+    /// <summary>Go to tab's modifiers with 1–9; never without a key, or plain digits would switch tabs.</summary>
     private bool IsGoToTab(Key key, ModifierKeys modifiers) =>
         !this[KeyCommand.GoToTab].IsNone &&
         key is >= Key.D1 and <= Key.D9 && (modifiers & KeyChord.Used) == this[KeyCommand.GoToTab].Modifiers;
@@ -424,8 +413,8 @@ public sealed class KeyMap
             };
         }
 
-        // Focus group and move tab to group are modifiers alone with an arrow:
-        // that modifier and an arrow is theirs too (review F109).
+        // Focus group and move tab to group are modifiers alone with an arrow, so those modifiers with an arrow are
+        // theirs too.
         if (one is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup || two is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup)
         {
             (KeyChord arrows, KeyChord other) = one is KeyCommand.FocusGroup or KeyCommand.MoveTabToGroup ? (a, b) : (b, a);
@@ -453,10 +442,8 @@ public sealed class KeyMap
     }
 
     /// <summary>
-    /// A key that would type or belong to whatever has the focus: go to tab
-    /// needs Ctrl or Alt; an Everywhere key may not be printable without Ctrl
-    /// or Alt, nor a key without modifiers except an F key; elsewhere only a
-    /// printable key without Ctrl or Alt is refused.
+    /// True for a key that would type or belongs to the focused control. Go to tab and the group commands need Ctrl or
+    /// Alt. Printable keys without Ctrl or Alt are refused; an Everywhere key with no modifier must be an F key.
     /// </summary>
     private static bool TakesTyping(KeyCommandInfo info, KeyChord chord)
     {

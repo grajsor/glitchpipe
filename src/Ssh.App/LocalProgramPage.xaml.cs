@@ -7,9 +7,8 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The local program's box (PLAN.md 3.15): its program and font, and Save or
-/// Cancel. Save checks it as the settings do and writes settings.json; a
-/// running local tab keeps its program until it starts again.
+/// The local program's box (PLAN.md 3.15), for its program and font. Save checks them as Settings does and writes
+/// settings.json. A running local tab keeps its program until it starts again.
 /// </summary>
 public partial class LocalProgramPage : UserControl
 {
@@ -30,7 +29,7 @@ public partial class LocalProgramPage : UserControl
         FontCombo.SelectedItem = current.LocalFont.Length > 0 ? current.LocalFont : DefaultFontItem;
         FontSizeField.Text = current.LocalFontSize > 0 ? current.LocalFontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
 
-        // The full monospace list is filled on first use, as the connection form does.
+        // The full monospace list is filled when first opened.
         FontCombo.DropDownOpened += (_, _) =>
         {
             object? selected = FontCombo.SelectedItem;
@@ -89,7 +88,7 @@ public partial class LocalProgramPage : UserControl
 
         if (!written)
         {
-            // As Settings says it: the program applies until the app closes (F345-1).
+            // As Settings says it: the program applies until the app closes.
             ShowMessage("settings.json is not overwritten this run · this program lasts until the app closes", "Warn");
         }
 

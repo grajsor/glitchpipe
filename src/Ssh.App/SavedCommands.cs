@@ -2,17 +2,17 @@ using System.Globalization;
 
 namespace Ssh.App;
 
-/// <summary>A saved command: a name and one line of text, sent from the tab menu (PLAN.md 7).</summary>
+/// <summary>A name and one line of text, sent from the tab menu (PLAN.md 7).</summary>
 public sealed record SavedCommand(string Name, string Text);
 
-/// <summary>The rule for the app's and a session's commands, and how the two lists merge (PLAN.md 5, 4.1).</summary>
+/// <summary>Rules and merging for the app's and a session's commands (PLAN.md 5, 4.1).</summary>
 public static class SavedCommands
 {
     public const int MaxLines = 20;
     public const int MaxName = 40;
     public const int MaxText = 400;
 
-    /// <summary>False with an <paramref name="error"/> that names the line, counted as the box shows it, and what is wrong with it.</summary>
+    /// <summary>On failure <paramref name="error"/> names the line, counted as the box shows it, and what is wrong with it.</summary>
     public static bool TryParse(string text, out IReadOnlyList<SavedCommand> commands, out string error)
     {
         var parsed = new List<SavedCommand>();
@@ -71,8 +71,8 @@ public static class SavedCommands
     }
 
     /// <summary>
-    /// The commands here with a profile's (PLAN.md 4.3): each stays in its place, with the profile's text when
-    /// that has one of its name, and the profile's others follow, as many as fit.
+    /// The commands here merged with a profile's (PLAN.md 4.3). Each one here keeps its place and takes the profile's
+    /// text if the profile has its name. The profile's others follow, as many as fit.
     /// </summary>
     public static IReadOnlyList<SavedCommand> WithProfile(IReadOnlyList<SavedCommand> here, IReadOnlyList<SavedCommand> profile)
     {

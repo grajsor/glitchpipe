@@ -5,9 +5,8 @@ using Renci.SshNet;
 namespace Ssh.App;
 
 /// <summary>
-/// Kerberos for <c>gssapi-with-mic</c> through Windows SSPI: the logged-on
-/// user's ticket for <c>host/&lt;host&gt;</c>, as PuTTY does it. The ticket is
-/// delegated to the server only when the session asks (PLAN.md 3.12).
+/// Kerberos for <c>gssapi-with-mic</c> through Windows SSPI, with the logged-on user's ticket for
+/// <c>host/&lt;host&gt;</c>, as PuTTY does it. The ticket is delegated only when the session asks (PLAN.md 3.12).
 /// </summary>
 public sealed class SspiKerberosContext : IGssapiContext, IDisposable
 {

@@ -25,67 +25,68 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
 
     public int Deleted { get; init; }
 
-    /// <summary>Files that grew during their copy: the copy holds what each held at
-    /// the start (PLAN.md 7.1, 2026-12-23).</summary>
+    /// <summary>Files that grew while copied; the copy holds what they had at the start (PLAN.md 7.1).</summary>
     public IReadOnlyList<CopyProblem> Grew { get; init; } = [];
 
     public int LeftOut { get; init; }
 
-    /// <summary>Folders that were made there and whose original stays; one that was there already is none.</summary>
+    /// <summary>Newly made folders whose original stays.</summary>
     public int FoldersCopied { get; init; }
 
-    /// <summary>Folders whose original has gone, the renamed ones too.</summary>
+    /// <summary>Folders whose original is gone, the renamed ones too.</summary>
     public int FoldersMoved { get; init; }
 
-    /// <summary>Folders that went by one rename: <see cref="Moved"/> counts each as one, whatever is in it.</summary>
+    /// <summary><see cref="Moved"/> counts each of these as one, whatever it holds.</summary>
     public int FoldersRenamed { get; init; }
 
-    /// <summary>Nothing was copied, moved or deleted, no folder either.</summary>
     public bool DidNothing => Copied + Moved + Deleted + (SaysFoldersCopied ? FoldersCopied : 0) + FoldersMoved == 0;
 
-    /// <summary>Not beside a file that did not arrive: the folder that was made for it is no copy then.</summary>
+    /// <summary>A folder made for a file that did not arrive is no copy.</summary>
     private bool SaysFoldersCopied => Failed.Count == 0 && Skipped.Count == 0;
 
-    /// <summary>The server's file as an edit's download found it at its start: that is what the copy holds.</summary>
+    /// <summary>The server file as an edit's download found it at its start, which is what the copy holds.</summary>
     internal (long Size, DateTime Changed)? Fetched { get; init; }
 
-    /// <summary>Its permissions as an edit's download saw them last: the list it was opened from can be older.</summary>
+    /// <summary>The permissions as an edit's download saw them last; the list it was opened from can be older.</summary>
     internal string? FetchedPermissions { get; init; }
 
-    /// <summary>The server refused the permissions of a file that was put back (<see cref="CopyItem.Permissions"/>): it has the server's own.</summary>
+    /// <summary>
+    /// The server refused the permissions of a restored file (<see cref="CopyItem.Permissions"/>), so it has the
+    /// server's default.
+    /// </summary>
     internal bool PermissionsRefused { get; init; }
 
-    /// <summary>It waited behind a copy that was stopped, and went with it.</summary>
+    /// <summary>It waited behind a copy that was stopped, and was stopped with it.</summary>
     internal bool NeverBegan { get; init; }
 
-    /// <summary>A synchronise's deletes were held back: a copy before them failed, was skipped or was stopped (PLAN.md 7.1).</summary>
+    /// <summary>Synchronise deletes were held back, as an earlier copy failed, was skipped or stopped (PLAN.md 7.1).</summary>
     public bool NothingDeleted { get; init; }
 
-    /// <summary>The server refused to set the changed time of something that was copied: it has the time of the copy.</summary>
+    /// <summary>The server refused to set the changed time of something copied, so it has the time of the copy.</summary>
     public bool TimeNotKept { get; init; }
 
-    /// <summary>A download was stopped and its part stays for the next copy to go on with.</summary>
+    /// <summary>A download was stopped and its part is kept for the next copy to resume.</summary>
     public bool PartKept { get; init; }
 
     /// <summary>What Try Again copies or moves: each item of <see cref="Failed"/> that did not come, and what was left with it.</summary>
     internal IReadOnlyList<CopyAgain> NotCome { get; init; } = [];
 
-    /// <summary>The connection went and ended it, and the user had not stopped it (PLAN.md 7.1).</summary>
+    /// <summary>The connection ended it, and the user had not stopped it (PLAN.md 7.1).</summary>
     internal bool Lost { get; init; }
 
-    /// <summary>It is the rest of a copy that the connection cut, begun by itself.</summary>
+    /// <summary>This is the rest of a copy that the connection cut, started by itself.</summary>
     internal bool WentOn { get; init; }
 
-    /// <summary>A file came, or more of one that the next copy goes on with.</summary>
+    /// <summary>A file arrived, or more of one that the next copy resumes.</summary>
     internal bool GotOn { get; init; }
 
     /// <summary>
-    /// True on <see cref="CopyQueue.Finished"/> when every batch of the run was a
-    /// server file's edit: there is no copy to tell the user of (PLAN.md 7.1).
+    /// True on <see cref="CopyQueue.Finished"/> when all batches were edits, so there is nothing to report (PLAN.md
+    /// 7.1).
     /// </summary>
     public bool Nothing { get; init; }
 
-    /// <summary>What the progress line says when the queue is done (PLAN.md 7.1).</summary>
+    /// <summary>Progress line text when the queue is done (PLAN.md 7.1).</summary>
     public string Summary
     {
         get
@@ -93,7 +94,7 @@ public sealed record CopyReport(int Copied, IReadOnlyList<CopyProblem> Skipped, 
             var parts = new List<string>();
             if (Copied == 0 && Moved == FoldersRenamed)
             {
-                // No file: then the folders are what was done.
+                // With no files, the folders are what was done.
                 if (FoldersCopied > 0 && SaysFoldersCopied)
                 {
                     parts.Add($"{Folders(FoldersCopied)} copied");

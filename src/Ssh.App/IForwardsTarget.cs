@@ -1,9 +1,8 @@
 namespace Ssh.App;
 
 /// <summary>
-/// What the Forwards card edits (UI redo design 4 and 9): the live tab, or the
-/// saved session's working list inside the connection dialog. The card knows
-/// nothing else about either one.
+/// What the Forwards card edits: the live tab, or a saved session's working list in the connection dialog. The card
+/// knows nothing else about either one.
 /// </summary>
 internal interface IForwardsTarget
 {
@@ -14,7 +13,7 @@ internal interface IForwardsTarget
 
     bool CanEdit { get; }
 
-    /// <summary>States and Open in Browser belong to a live tab, never to a saved list.</summary>
+    /// <summary>Only a live tab has states and Open in Browser.</summary>
     bool IsLive { get; }
 
     bool CanSave { get; }

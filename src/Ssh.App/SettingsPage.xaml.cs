@@ -13,7 +13,7 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>The settings card (PLAN.md 5): fonts, the defaults sessions use, copy and paste.</summary>
+/// <summary>The settings card (PLAN.md 5).</summary>
 public partial class SettingsPage : UserControl
 {
     /// <summary>The category list's width and the gap to the page (PLAN.md 5).</summary>
@@ -26,7 +26,7 @@ public partial class SettingsPage : UserControl
     private ListBoxItem[] _categoryItems = [];
     private FrameworkElement[] _pagePanels = [];
 
-    /// <summary>The sessions the page loaded, and the startup list in its order (bare names).</summary>
+    /// <summary>The sessions the page loaded, and the startup list in its order (names without the folder).</summary>
     private IReadOnlyList<SavedSession> _startupSessions = [];
     private List<string> _startupNames = [];
     private string? _startupActive;
@@ -39,17 +39,17 @@ public partial class SettingsPage : UserControl
     /// <summary>The Keyboard page's rows, in <see cref="KeyCommands.All"/>'s order.</summary>
     private readonly List<KeyRow> _keyRows = [];
 
-    /// <summary>The message line shows a key's problem, to clear once it is fixed.</summary>
+    /// <summary>True while the message line shows a key's problem, to clear it once that is fixed.</summary>
     private bool _keyMessage;
 
-    /// <summary>The Keyboard page's index in the category list.</summary>
+    /// <summary>Indexes in the category list.</summary>
     private const int ConnectionsPage = 2;
     private const int KeyboardPage = 5;
 
-    /// <summary>The three font lists are filled once (vetting J-9).</summary>
+    /// <summary>The three font lists are filled once.</summary>
     private bool _fontsFilled;
 
-    /// <summary>The family each font list holds only because it was the setting and is not installed here (vetting R126-7).</summary>
+    /// <summary>Per font list, the family it holds only because it was the setting and is not installed here.</summary>
     private readonly Dictionary<ComboBox, string> _notInstalled = [];
 
     /// <summary>The Commands page's index in the category list.</summary>
@@ -77,7 +77,7 @@ public partial class SettingsPage : UserControl
         KeyChoices.WatchNewKey(AgentKeyField, OpenAgentNewKey);
         TabFontCombo.SelectionChanged += (_, _) => ShowTabFontWidths();
         TerminalFontCombo.SelectionChanged += (_, _) => ShowHighlightPreview();
-        // Weak: the theme rows follow a palette change while the dialog is open.
+        // Weak event: theme rows follow palette changes while the dialog is open.
         PropertyChangedEventManager.AddHandler(Palette.Current, (_, _) => ShowThemeRows(), string.Empty);
         Loaded += (_, _) => FitForm();
         SizeChanged += (_, _) => FitForm();
@@ -85,12 +85,9 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// The form area is as tall as the tallest form page, or as the dialog
-    /// allows if that is less (the dialog sets this page's MaxHeight to its
-    /// content area's, ModalDialog.UpdateHeight), so the dialog keeps one size
-    /// on every page. Only the shown page is laid out (the others are
-    /// collapsed), so a page scrolls only when it is itself taller than the
-    /// area, and the actions stay on screen at the minimum window. The
+    /// Makes the form area as tall as the tallest form page, or less if the dialog allows less (it sets this page's
+    /// MaxHeight, ModalDialog.UpdateHeight). So the dialog keeps one size on every page, and the buttons stay on screen
+    /// at the smallest window. Only the shown page is laid out, so a page scrolls only when it is itself too tall. The
     /// Keyboard and Commands pages take the area's height and scroll inside.
     /// </summary>
     private void FitForm()
@@ -118,9 +115,8 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// The tallest of the five form pages as laid out now (the interface font
-    /// changes it). A collapsed page measures nothing, so each is measured
-    /// hidden: laid out, not shown.
+    /// The tallest of the five form pages, measured now as the interface font changes it. A collapsed page measures
+    /// nothing, so each is measured hidden: laid out, not shown.
     /// </summary>
     private double TallestFormPage()
     {
@@ -148,22 +144,21 @@ public partial class SettingsPage : UserControl
 
     public event Action? CloseRequested;
 
-    /// <summary>OK closed the page with the links box newly ticked, and Windows does not open them here yet (PLAN.md 3.17).</summary>
+    /// <summary>OK closed the page with the links box newly ticked, but Windows does not open the links here yet (PLAN.md 3.17).</summary>
     public event Action? LinksNotChosen;
 
-    /// <summary>A question for the window's card; the dialog has stepped aside for it.</summary>
+    /// <summary>A question for the window's card; the dialog has stepped aside.</summary>
     internal event Action<Question>? Asks;
 
-    /// <summary>The settings that were in the other folder are in use: what is open follows.</summary>
+    /// <summary>The other folder's settings are now in use, and what is open should follow.</summary>
     internal event Action? OtherSettingsTaken;
 
     /// <summary>Fills the page from the saved settings.</summary>
     public void Open(int? page = null)
     {
-        // The window and this page are reused, so clear what the last open left:
-        // its message, the keyboard (a key box would take the next press as its
-        // key), and its scroll offset. FillForm then resets every red mark from
-        // a refused Save by recomputing the rows from the saved settings.
+        // The window and this page are reused, so clear what the last open left: its message, the keyboard (a key box
+        // would take the next press as its key) and its scroll position. FillForm then removes every red mark of a
+        // refused Save.
         ShowMessage(string.Empty, "Dim");
         if (Keyboard.FocusedElement is TextBox { Tag: KeyRow })
         {
@@ -185,7 +180,7 @@ public partial class SettingsPage : UserControl
         HideAgentPassphrase();
         if ((page ?? _lastPage) == _lastPage && _lastPage == ConnectionsPage)
         {
-            // The page shown again: no selection change shows it, so read the agent here.
+            // When the same page is shown again, no selection change shows it, so read the agent here.
             _ = ReadAgentKeysAsync();
         }
 
@@ -198,7 +193,7 @@ public partial class SettingsPage : UserControl
             () => FirstFieldOf(_lastPage).Focus());
     }
 
-    /// <summary>Shows one page and remembers it for the next open (this run only).</summary>
+    /// <summary>Shows one page and remembers it for the next open.</summary>
     private void ShowPage(int index)
     {
         if (index < 0 || index >= _pagePanels.Length)
@@ -214,14 +209,11 @@ public partial class SettingsPage : UserControl
 
         for (int i = 0; i < _pagePanels.Length; i++)
         {
-            // Collapsed: only the shown page is in the scroll extent, so a short
-            // page never scrolls; FitForm keeps the area at the tallest page's
-            // height, so the dialog's height (and the category list) never moves.
+            // Collapsed, so a short page never scrolls. FitForm keeps the dialog's height the same on every page.
             _pagePanels[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        // One scroller for every page: a page shown is shown from its top, not
-        // at the offset the last page was scrolled to.
+        // All pages share one scroller, so each page is shown from its top.
         FormScroll.ScrollToTop();
     }
 
@@ -241,9 +233,8 @@ public partial class SettingsPage : UserControl
         KeyChoices.Refresh(_agentKeyChoices, AgentKeyField.SelectedItem as string, SavedSessionStore.Shared.Read().Sessions);
 
     /// <summary>
-    /// Enter in the agent's key list or passphrase, or on Add, is Add (PLAN.md 3.10),
-    /// not the dialog's default OK, which closed Settings and added nothing; a held
-    /// Enter is one Add.
+    /// Enter in the agent's key list, passphrase or Add means Add (PLAN.md 3.10), not the default OK, which would close
+    /// Settings and add nothing. A held Enter adds once.
     /// </summary>
     private void AgentKey_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -306,7 +297,7 @@ public partial class SettingsPage : UserControl
         string count = keys.Count == 1 ? "1 key" : $"{keys.Count} keys";
         if (done is not null)
         {
-            _agentShare = null; // its warning is gone from the line
+            _agentShare = null; // the share warning is gone from the line
             SayAgent($"{done} · {count}", "Ok");
             return;
         }
@@ -324,12 +315,10 @@ public partial class SettingsPage : UserControl
             "Dim");
     }
 
-    /// <summary>One key: type, short fingerprint (the whole one as its tooltip), comment, Remove.</summary>
+    /// <summary>A row for one key. The tooltip of its short fingerprint has the whole one.</summary>
     private Grid AgentKeyRow(AgentIdentity key)
     {
         var row = new Grid { Margin = new Thickness(0, 1, 0, 1) };
-        // The comment follows the fingerprint and takes what is left, so a row
-        // reads as one line: type, fingerprint, comment … Remove.
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -417,9 +406,9 @@ public partial class SettingsPage : UserControl
                 SayAgent($"key path not supported: {path}", "Bad");
                 return;
 
-            // The list holds every saved session's key: the first Add says that
-            // this one is on a share, the second opens it (PLAN.md 2.3), but
-            // not the second half of a double click, before that was read.
+            // The list holds every session's key, so the first Add warns that this one is on a share and the second
+            // opens it (PLAN.md 2.3). The second half of a double click does not open it, as the warning is not yet
+            // read.
             case PathKind.Network when path != _agentShare:
                 _agentShare = path;
                 _agentShareSaid = Stopwatch.GetTimestamp();
@@ -478,7 +467,7 @@ public partial class SettingsPage : UserControl
         AgentKeyField.Focus();
     }
 
-    /// <summary>New Key… in the add list: the new key page, as a page of the Settings dialog.</summary>
+    /// <summary>For New Key… in the add list: shows the new key page as a page of the Settings dialog.</summary>
     private void OpenAgentNewKey()
     {
         if (Host is not { } dialog || dialog.Page is NewKeyPage)
@@ -551,7 +540,7 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    /// <summary>Selects the page a field lives on; Save's jump to a bad value.</summary>
+    /// <summary>Save uses it to jump to a bad value.</summary>
     private void ShowPageOf(FrameworkElement field)
     {
         for (int i = 0; i < _pagePanels.Length; i++)
@@ -564,7 +553,7 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    /// <summary>What the form was filled with: a save writes only what is another value now.</summary>
+    /// <summary>What the form was filled with: a save writes only what has changed from it.</summary>
     private AppSettings _filled = new();
 
     private void Filled(AppSettings settings)
@@ -574,12 +563,10 @@ public partial class SettingsPage : UserControl
         FillForm(settings);
     }
 
-    /// <summary>Fills every control from <paramref name="settings"/>, saved or not.</summary>
+    /// <summary>Fills every control; the settings need not be saved.</summary>
     private void FillForm(AppSettings settings)
     {
-        // The installed families do not change in a run: the three font lists
-        // are built on the first open and only their selection changes after
-        // that (vetting J-9).
+        // The installed families do not change in a run, so later opens only change the selection.
         if (!_fontsFilled)
         {
             _fontsFilled = true;
@@ -648,9 +635,8 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// The width choice only does something for a family with narrower faces
-    /// (Bahnschrift; most have one width, and WPF never narrows a font itself):
-    /// greyed, keeping its value, with a note otherwise (the user, 2026-12-10).
+    /// Width only works for families with narrower faces, such as Bahnschrift (WPF never narrows a font). Otherwise
+    /// greyed, value kept, with a note.
     /// </summary>
     private void ShowTabFontWidths()
     {
@@ -678,9 +664,8 @@ public partial class SettingsPage : UserControl
     private void Fill(ComboBox combo, string selected) => Fill(combo, selected, MonospaceFonts.All);
 
     /// <summary>
-    /// Selects a family from a list this page has filled already, adding it when
-    /// it is new (vetting J-9). A family added earlier only because it was the
-    /// setting goes once another is selected, as when every open refilled the list.
+    /// Selects a family in a list this page has filled already, adding it if it is missing. A family added only because
+    /// it was the setting goes once another is selected.
     /// </summary>
     private void SelectFont(ComboBox combo, string family)
     {
@@ -736,7 +721,7 @@ public partial class SettingsPage : UserControl
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
-    /// <summary>Sounds the typed tone and length without saving them; a refused value is shown as Save shows it.</summary>
+    /// <summary>Plays the typed tone and length without saving them. A refused value is shown as Save shows it.</summary>
     private void PlayBellTone_Click(object sender, RoutedEventArgs e)
     {
         var typed = AppSettings.Current with
@@ -760,7 +745,7 @@ public partial class SettingsPage : UserControl
         BellSignal.PlayTone(typed.BellToneHertz, typed.BellToneMilliseconds);
     }
 
-    /// <summary>Fills the form with the built-in values; nothing is written until Apply or OK.</summary>
+    /// <summary>Nothing is written until Apply or OK.</summary>
     private void Defaults_Click(object sender, RoutedEventArgs e)
     {
         FillForm(new AppSettings());
@@ -770,14 +755,13 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// Writes and applies the form; false means a message is showing or a question
-    /// is asked, and the card must stay open (a refused value or a failed sessions write). A
-    /// settings file that could not be opened at start is not rewritten: the
-    /// line says so and the result is still true, as the settings apply.
+    /// Writes and applies the form. False keeps the card open: a message shows (refused value, failed sessions write)
+    /// or a question is asked. A settings file unreadable at start is not rewritten; that still returns true, as the
+    /// settings apply.
     /// </summary>
     private bool Apply(bool closes, KeepSettings? keep)
     {
-        // A key's problem is said as the page says it, on the Keyboard page.
+        // A key's problem is shown as the Keyboard page shows it, on that page.
         if (KeyMap.FirstProblem(ChangedKeys()) is { } keyProblem)
         {
             ShowKeyProblem(keyProblem.Message);
@@ -878,20 +862,19 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
-        // Every value is good, and none is written yet: they go into the settings that are in use after the move.
+        // All values are good and none is written yet, so they go into the settings that are in use after the move.
         if (!MoveFolder(closes, keep))
         {
             return false;
         }
 
-        // The settings in force before this save: tabs re-apply only what this
-        // save changed (vetting J-4).
+        // The settings before this save, so that tabs re-apply only what this save changed.
         AppSettings before = AppSettings.Current;
         bool written;
         try
         {
-            // Only what the user changed here: another window may have imported a profile, and a tab
-            // added to the save offer's Never list, since the form was filled (vetting R126-4).
+            // Only the user's changes: since the form was filled, an import or a tab's Never answer may have changed
+            // settings.
             AppSettings form = settings;
             written = AppSettings.Update(
                 latest => AppSettings.WithForm(latest, _filled, form) with { NeverOfferSave = latest.NeverOfferSave }, out settings);
@@ -907,10 +890,8 @@ public partial class SettingsPage : UserControl
         // The interface font may have changed the pages' heights.
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitForm);
 
-        // The settings are applied before the sessions write, so a write that
-        // fails leaves them in force and only keeps the dialog open. The
-        // Startup page's order goes to sessions.json even when settings.json
-        // was refused: that is another file, and it loaded (F345-1).
+        // Settings apply before the sessions write, so its failure only keeps the dialog open. The Startup order is
+        // written even if settings.json was refused: sessions.json is another file, and it loaded.
         if (!SaveStartup() || !SaveLinks())
         {
             return false;
@@ -918,9 +899,8 @@ public partial class SettingsPage : UserControl
 
         if (!written)
         {
-            // The file could not be opened at start: the settings apply in
-            // memory only, and the line says so. Apply stays open to show it;
-            // OK closes, as the change is in force (T67-2, F345-1).
+            // Unreadable at start: the settings apply in memory only, and the line says so. Apply stays open to show
+            // it; OK closes, as the change is in force.
             ShowMessage("settings.json is not overwritten this run · these settings last until the app closes", "Warn");
             return true;
         }
@@ -933,12 +913,12 @@ public partial class SettingsPage : UserControl
 
     // ------------------------------------------------------------ ssh:// links
 
-    /// <summary>What the links box was filled with: only a box that was changed writes.</summary>
+    /// <summary>Only a changed links box writes.</summary>
     private bool _linksLoaded;
 
     /// <summary>
-    /// How it stands with <c>ssh://</c> links (PLAN.md 3.17), beside a box that is as saved: whether Windows opens them
-    /// here, or which other copy has them.
+    /// Shows the state of <c>ssh://</c> links (PLAN.md 3.17) beside the box, while the box is as saved: whether Windows
+    /// opens them here, or which other copy has them.
     /// </summary>
     internal void ShowLinks()
     {
@@ -983,13 +963,13 @@ public partial class SettingsPage : UserControl
 
     // ---------------------------------------------------------- settings folder
 
-    /// <summary>What the folder box was filled with: only a box that was changed moves the settings.</summary>
+    /// <summary>Only a changed folder box moves the settings.</summary>
     private bool _folderLoaded;
 
     /// <summary>The question about the two folders, while it waits for its answer.</summary>
     internal Question? Asked { get; private set; }
 
-    /// <summary>Where the settings are (PLAN.md 5): the box, and the line that says it and why it cannot be otherwise.</summary>
+    /// <summary>Shows where the settings are (PLAN.md 5): the box, and a line with the folder and why it cannot be another.</summary>
     private void ShowFolder()
     {
         _folderLoaded = AppFolders.Place == SettingsPlace.Roaming;
@@ -1017,8 +997,8 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// Moves the settings when the box was changed. When the other folder holds settings already, the window's card asks
-    /// first, and its answer saves again with <paramref name="keep"/>. False when it asks, or says why nothing moved.
+    /// Moves the settings if the box was changed. If the other folder has settings, the window's card asks first and
+    /// its answer saves again with <paramref name="keep"/>. False when it asks, or says why nothing moved.
     /// </summary>
     private bool MoveFolder(bool closes, KeepSettings? keep)
     {
@@ -1034,7 +1014,7 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
-        // What is still on its way into the files is written where they are now.
+        // Write what is still pending while the files are where they are now.
         LastTabs.Flush();
         JumpListBuilder.FlushPending();
         SessionView.FinishForwardWrites();
@@ -1054,13 +1034,13 @@ public partial class SettingsPage : UserControl
             Saved?.Invoke(before, taken);
             OtherSettingsTaken?.Invoke();
             RefreshAgentKeyChoices();
-            LoadStartup(); // these sessions' own list: one changed on the page was of the sessions that are put away
+            LoadStartup(); // shows these sessions' own list; a change made on the page belonged to the sessions now put away
         }
 
         return true;
     }
 
-    /// <summary>Both folders hold settings: which ones are used is the user's to say, and Cancel puts the box back.</summary>
+    /// <summary>Asks the user which settings to use when both folders hold some. Cancel puts the box back.</summary>
     private void AskWhichSettings(SettingsPlace place, FoundSettings there, bool closes)
     {
         FoundSettings here = AppFolders.InUse();
@@ -1086,7 +1066,7 @@ public partial class SettingsPage : UserControl
             OnCancel = () => Answered(() => FolderCheck.IsChecked = _folderLoaded),
         };
         ShowMessage(string.Empty, "Dim");
-        Asks?.Invoke(Asked); // while the keyboard is still in the dialog, where it comes back to
+        Asks?.Invoke(Asked); // asked while the keyboard is still in the dialog, so it comes back there
         Host?.SuspendForPrompt();
 
         void Answered(Action answer)
@@ -1095,7 +1075,7 @@ public partial class SettingsPage : UserControl
             answer();
             if (Host is not { IsSuspended: true } dialog)
             {
-                return; // OK, and it is closed
+                return; // OK has closed the dialog
             }
 
             dialog.ResumeAfterPrompt();
@@ -1293,10 +1273,8 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// Writes the list on Apply/OK when it differs from what the page loaded:
-    /// load again and number the named sessions in the page's order (PLAN.md 5).
-    /// A file that does not load writes nothing; a failed write shows its
-    /// message and selects the page.
+    /// On Apply/OK, if changed: reloads and numbers the named sessions in page order (PLAN.md 5). A file that does not
+    /// load writes nothing; a failed write shows its message and selects the page.
     /// </summary>
     private bool SaveStartup()
     {
@@ -1338,7 +1316,6 @@ public partial class SettingsPage : UserControl
         return true;
     }
 
-    /// <summary>One row of the Startup list: its name and whether it shows the active mark.</summary>
     private sealed class StartupRow(string display, bool showMark, bool chosen)
     {
         public string Display { get; } = display;
@@ -1352,7 +1329,6 @@ public partial class SettingsPage : UserControl
 
     // ------------------------------------------------------------------ keyboard
 
-    /// <summary>One command's row on the Keyboard page.</summary>
     private sealed class KeyRow(KeyCommandInfo info, FrameworkElement dot, TextBlock label, TextBox field, Button reset)
     {
         public KeyCommandInfo Info { get; } = info;
@@ -1363,24 +1339,19 @@ public partial class SettingsPage : UserControl
         public KeyChord Chord { get; set; } = info.Default;
     }
 
-    /// <summary>The changed row's dot; a Border with an automation peer, so a test can see it.</summary>
+    /// <summary>The dot on a changed row. It has an automation peer, so a test can see it.</summary>
     private sealed class KeyDot : Border
     {
         protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
     }
 
-    /// <summary>
-    /// The form's 144 label column, split: the label, then the changed row's
-    /// 6 px dot 4 px before the key box at the value edge.
-    /// </summary>
+    /// <summary>Splits the form's 144 px label column: the label, then the 6 px dot of a changed row, 4 px before the key box.</summary>
     internal const double KeyLabelWidth = 130;
     internal const double KeyDotWidth = 14;
 
     /// <summary>
-    /// Builds a row per command in its place's section card (PLAN.md 5), on
-    /// the form grid: the label, the key in a box from the value edge to the
-    /// value column's end, the key left in it; ↺ and the waiting hint sit
-    /// inside the box at its right end.
+    /// Builds a row per command in the section card of its place (PLAN.md 5). The key box fills the value column, with
+    /// the key at its left. The waiting hint and ↺ sit inside the box at its right end.
     /// </summary>
     private void BuildKeyRows()
     {
@@ -1467,7 +1438,6 @@ public partial class SettingsPage : UserControl
                 field.Focus();
             };
 
-            // Inside the box's right end: the hint, then ↺.
             var inside = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -1517,9 +1487,8 @@ public partial class SettingsPage : UserControl
         _keyRows.Where(row => row.Chord != row.Info.Default).ToDictionary(row => row.Info.Command, row => row.Chord);
 
     /// <summary>
-    /// Shows every row's key, marks the changed ones (the dot, the key in
-    /// Acc, ↺) and says the first problem at once, its key in Bad; an
-    /// unchanged <c>none</c> is Dim.
+    /// Shows every row's key and marks the changed ones (the dot, the key in Acc, ↺). It says the first problem at
+    /// once, with its key in Bad. An unchanged <c>none</c> is Dim.
     /// </summary>
     private void ShowKeys()
     {
@@ -1551,11 +1520,9 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>
-    /// A press in a key field: the field's new key. Tab, Escape and Enter alone
-    /// keep their work, Backspace alone is no key (<c>none</c>) and a modifier
-    /// alone waits; false lets the press go on. Go to tab takes the modifiers
-    /// of a press with a digit, the two group commands those of one with an arrow.
-    /// A press that types a character with AltGr is refused.
+    /// A press sets the field's key. Tab, Escape and Enter alone keep their work, Backspace alone means <c>none</c>, a
+    /// lone modifier waits. Go to tab takes a digit press's modifiers, the group commands an arrow press's. AltGr
+    /// characters are refused. False lets the press go on.
     /// </summary>
     private bool CaptureKey(KeyRow row, KeyEventArgs e)
     {
@@ -1591,7 +1558,7 @@ public partial class SettingsPage : UserControl
             chord = new KeyChord(chord.Modifiers, Key.None);
         }
 
-        // Only here, not in KeyMap's rules: a key saved before goes on working.
+        // Checked only here, not by KeyMap's rules, so a key saved before goes on working.
         IEnumerable<KeyChord> presses = row.Info.Command == KeyCommand.GoToTab
             ? Enumerable.Range(0, 9).Select(digit => new KeyChord(chord.Modifiers, Key.D1 + digit))
             : [chord];
@@ -1629,7 +1596,7 @@ public partial class SettingsPage : UserControl
 
     private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowThemeRows();
 
-    /// <summary>The dark shade applies to dark only (greyed, keeping its value, while the theme is light); high contrast disables both rows and shows the note.</summary>
+    /// <summary>The dark shade is for dark only (greyed but kept in light); high contrast disables both rows and shows the note.</summary>
     private void ShowThemeRows()
     {
         bool high = Palette.Current.IsHighContrast;
@@ -1649,7 +1616,7 @@ public partial class SettingsPage : UserControl
 
     private void HighlightCheck_Changed(object sender, RoutedEventArgs e) => ShowHighlightPreview();
 
-    /// <summary>Rebuilds the card's swatches and preview from the form's scheme and words, saved or not.</summary>
+    /// <summary>From the form's scheme and words, saved or not.</summary>
     private void ShowHighlightPreview()
     {
         ColorScheme scheme = ColorSchemeCombo.SelectedIndex >= 0 ? (ColorScheme)ColorSchemeCombo.SelectedIndex : ColorScheme.Xterm;
@@ -1676,7 +1643,7 @@ public partial class SettingsPage : UserControl
             HighlightCyan = HighlightCyanField.Text,
         };
         IReadOnlyList<(string Colour, string Pattern)> slow = KeywordHighlight.TooSlow(preview);
-        // Not on the message line: that one may say why Apply refused a value.
+        // Not the message line, which may say why Apply refused a value.
         HighlightWarning.Text = slow.Count > 0
             ? $"highlight {slow[0].Colour}: /{slow[0].Pattern}/ is too slow and is left out"
             : string.Empty;
@@ -1767,7 +1734,7 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    /// <summary>Picks the wake program (PLAN.md 3.14); the folder of the one set, if any, comes first.</summary>
+    /// <summary>Picks the wake program (PLAN.md 3.14), starting in the folder of the current one.</summary>
     private void BrowseWakeProgram_Click(object sender, RoutedEventArgs e)
     {
         string current = WakeProgramField.Text.Trim();
@@ -1790,7 +1757,7 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    /// <summary>Picks the viewer a file opens in with F3; the editor's picker with its own field.</summary>
+    /// <summary>Picks the viewer a file opens in with F3.</summary>
     private void BrowseViewer_Click(object sender, RoutedEventArgs e)
     {
         string current = ViewerField.Text.Trim();
@@ -1813,7 +1780,7 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    /// <summary>Picks the editor a server file opens in (PLAN.md 5, 7.1); the folder of the one set, if any, comes first.</summary>
+    /// <summary>Picks the editor a server file opens in (PLAN.md 5, 7.1), starting in the folder of the current one.</summary>
     private void BrowseEditor_Click(object sender, RoutedEventArgs e)
     {
         string current = EditorField.Text.Trim();

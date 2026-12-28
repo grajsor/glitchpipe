@@ -8,7 +8,7 @@ namespace Ssh.App;
 /// <summary>Where a drop on the list goes: into the folder whose row it is on, else into the folder shown (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
-    /// <summary>On the row a drop would go into: it is lit as under the pointer, which a drag does not do.</summary>
+    /// <summary>Lights the drop's row as on hover, which a drag does not do.</summary>
     public static readonly DependencyProperty TakesDropProperty = DependencyProperty.RegisterAttached(
         "TakesDrop",
         typeof(bool),
@@ -17,10 +17,10 @@ public partial class FilePane
 
     private FileRow? _dropRow;
 
-    /// <summary>The drag has looked at the rows as they are now: a drop goes where that look said.</summary>
+    /// <summary>Set once the drag has looked at the current rows: a drop goes where that look said.</summary>
     private bool _dropSeen;
 
-    /// <summary>What the drag over the list brings; not held, as another program may wait for it to be let go.</summary>
+    /// <summary>The dragged data, held weakly because another program may be waiting for its release.</summary>
     private readonly WeakReference<IDataObject> _dropData = new(null!);
 
     /// <summary>The link a drag was over last, and whether it leads to a folder; null while that is not known.</summary>
@@ -39,7 +39,7 @@ public partial class FilePane
         row.SetValue(TakesDropProperty, value);
     }
 
-    /// <summary>What a drop does here, the folder it goes into, and that folder's row unless it is the folder shown.</summary>
+    /// <summary>The returned row is null for the folder shown.</summary>
     private (DragDropEffects Effect, string Folder, FileRow? Row) DropPlace(DragEventArgs e)
     {
         DragDropEffects effect = EffectFor(e);
@@ -50,8 +50,8 @@ public partial class FilePane
             return (effect, Folder, null);
         }
 
-        // No place at all: a link while it is asked for, the list of drives above a drive's top, and
-        // a folder whose name ends with a dot, for which Windows would take its neighbour.
+        // No target for a link still being checked, the drive list above a drive's root,
+        // or a name ending with a dot, for which Windows would take the neighbour.
         string? into = isFolder is null ? null
             : row.IsUp ? Side.Parent(Folder)
             : Side is LocalFiles && FileNames.LeadsToNeighbour(row.Entry.Name) is not null ? null
@@ -72,7 +72,7 @@ public partial class FilePane
         _dropLink = null;
     }
 
-    /// <summary>Lights this row, and no other; null: none.</summary>
+    /// <summary>Lights only this row; null lights none.</summary>
     private void LightDrop(FileRow? row)
     {
         if (ReferenceEquals(_dropRow, row))
@@ -92,7 +92,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>A folder or a link to one; null for a link while it is asked for.</summary>
+    /// <summary>True for a folder or a link to one; null while a link is being checked.</summary>
     private bool? LeadsToFolder(FileRow row)
     {
         if (row.Entry.Kind != FileKind.Link)
@@ -102,7 +102,7 @@ public partial class FilePane
 
         if (!ReferenceEquals(_dropLink, row))
         {
-            // A drag asks over and over while it is on the row: the answer is there for one of the next times.
+            // The drag asks over and over while on the row, so a later ask gets the answer.
             _dropLink = row;
             _dropLinkIsFolder = null;
             _ = AskDropLinkAsync(row, Side, Side.Join(Folder, row.Entry.Name));

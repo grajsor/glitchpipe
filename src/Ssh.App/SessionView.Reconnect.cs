@@ -8,23 +8,21 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-// How a connection ends and comes back: the ways on in the status line, the retries, and Reconnect.
 public partial class SessionView
 {
     private IReadOnlyList<int> _retryDelays = ReconnectSchedule.DefaultDelays;
     private TimeSpan _retryGiveUp = TimeSpan.FromMinutes(ReconnectSchedule.DefaultGiveUpMinutes);
 
-    // PLAN.md 3.7: the settings say the schedule; SSH_RECONNECT_INTERVAL /
-    // SSH_RECONNECT_GIVEUP (seconds) are for tests and replace every delay and
-    // the give-up time.
+    // The retry schedule comes from Settings (PLAN.md 3.7). For tests, SSH_RECONNECT_INTERVAL and SSH_RECONNECT_GIVEUP
+    // (seconds) replace every delay and the give-up time.
     private static readonly TimeSpan? RetryInterval = SecondsFromEnvironment("SSH_RECONNECT_INTERVAL");
 
     private static readonly TimeSpan? RetryGiveUp = SecondsFromEnvironment("SSH_RECONNECT_GIVEUP");
 
-    /// <summary>An ended tab: it tries nothing by itself any more, and its form is closed.</summary>
+    /// <summary>The tab no longer retries by itself, and its form is closed.</summary>
     internal bool IsEnded => _life.Phase == TabPhase.Ended && !IsFormShown;
 
-    /// <summary>A failure outside the dialog ends the tab: failed pill, the reason on the status line and the two ways on.</summary>
+    /// <summary>A failure outside the dialog ends the tab, with the reason on the status line and the two ways on.</summary>
     private void EndWithoutDialog(string? message = null)
     {
         string text = message ?? MessageText.Text;
@@ -51,11 +49,9 @@ public partial class SessionView
         }
     }
 
-    /// <summary>
-    /// Shows what the tab is doing: Cancel while it connects, and an ended tab's Reconnect and Edit Session… (design 10),
-    /// with Stop while it waits for the next try. Called after the texts: a remote desktop's card takes its reason from them.
-    /// </summary>
-    /// <param name="cancelled">The connect that runs was cancelled in the form: the tab has its ways on while that ends.</param>
+    /// <summary>Shows what the tab is doing. Call it after setting the texts, as the RDP card takes its reason from them.</summary>
+    /// <param name="cancelled">The running connect was cancelled in the form, so the ways on show while it
+    /// ends.</param>
     private void ShowPhase(bool cancelled = false)
     {
         CancelConnectButton.Visibility = IsConnecting ? Visibility.Visible : Visibility.Collapsed;
@@ -70,7 +66,7 @@ public partial class SessionView
         StatusStop.Visibility = _life.Phase == TabPhase.Waiting ? Visibility.Visible : Visibility.Collapsed;
         if (show)
         {
-            // A local program starts again; a connection reconnects (PLAN.md 3.15).
+            // A local program is restarted, a connection is reconnected (PLAN.md 3.15).
             string wayOn = IsLocal ? "Restart" : "Reconnect";
             StatusReconnect.Content = wayOn;
             AutomationProperties.SetName(StatusReconnect, wayOn);
@@ -78,7 +74,7 @@ public partial class SessionView
 
         FitStatusLinks();
 
-        // An ended RDP tab says why in the middle of its area too (PLAN.md 3.13).
+        // An ended RDP tab also shows the reason in the middle of its area (PLAN.md 3.13).
         bool card = show && IsRdp;
         RdpEndedCard.Visibility = card ? Visibility.Visible : Visibility.Collapsed;
         if (card)
@@ -92,10 +88,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>
-    /// Where a waiting tab is too narrow for its three buttons, and for the find bar beside them, Edit Session…
-    /// goes, then Reconnect: Stop stays. The tab's menu has both, and r retries.
-    /// </summary>
+    /// <summary>A narrow waiting tab hides Edit Session…, then Reconnect, and keeps Stop. The tab's menu has both, and r retries.</summary>
     private void FitStatusLinks()
     {
         StatusEditSession.Visibility = Visibility.Visible;
@@ -105,7 +98,7 @@ public partial class SessionView
             return;
         }
 
-        // The tab's width, not the bar's: the bar grows with what does not fit in it.
+        // The tab's width is used, as the bar grows with what does not fit.
         double room = Surface.ActualWidth - StatusBar.Margin.Left - StatusBar.Margin.Right - (_findOpen ? FindBar.LeastWidth : 0);
         foreach (Button button in new[] { StatusEditSession, StatusReconnect })
         {
@@ -125,10 +118,10 @@ public partial class SessionView
         FitStatusLinks();
     }
 
-    /// <summary>The find bar's own width is known only once it was laid out.</summary>
+    /// <summary>The find bar's width is only known after layout.</summary>
     private void FindBar_SizeChanged(object sender, SizeChangedEventArgs e) => FitStatusLinks();
 
-    /// <summary>The session ended but the surface stays: the status says why and offers the two ways on.</summary>
+    /// <summary>The session ended but the tab's content stays. The status says why and offers the ways on.</summary>
     private void ShowEnded(string reason, string badge, Brush brush, bool gaveUp = false)
     {
         StopReconnect();
@@ -139,7 +132,7 @@ public partial class SessionView
         SetBadge(badge, brush);
         SetStatus($"{(IsLocal ? "ended" : "disconnected")} · {reason}", brush);
         ShowPhase();
-        if (_terminal is not null && !IsRdp) // an ended remote desktop's card has the keyboard
+        if (_terminal is not null && !IsRdp) // for RDP the ended card has the keyboard
         {
             FocusTerminalByItself();
         }
@@ -152,8 +145,8 @@ public partial class SessionView
             return;
         }
 
-        _retryTimer?.Stop(); // its wait is not the new count's
-        _connectFromForm = false; // what is missing is asked for in the tab, not in a form
+        _retryTimer?.Stop(); // the old wait must not count
+        _connectFromForm = false; // the tab asks for what is missing, not a form
         _life.Paused();
         ShowPhase();
         _endSaid = true;
@@ -168,7 +161,7 @@ public partial class SessionView
         _retryAttempt = 0;
         if (FormIsRdp)
         {
-            // An RDP tab reconnects once; its control owns any retry policy.
+            // RDP reconnects once. Its control handles any retries.
             if (_rdpSession is { } rdpSession)
             {
                 _ = await ConnectRdpAsync(rdpSession);
@@ -180,10 +173,10 @@ public partial class SessionView
         await RetryAsync();
     }
 
-    /// <summary>Reconnect All takes this tab (PLAN.md 3.7): a connection's tab that shows Reconnect.</summary>
+    /// <summary>Whether Reconnect All takes this tab: a connection's tab that shows Reconnect (PLAN.md 3.7).</summary>
     internal bool CanReconnect => !IsLocal && !IsFormShown && _life.Phase is TabPhase.Waiting or TabPhase.Ended;
 
-    /// <summary>Reconnect All: what this tab's own Reconnect does.</summary>
+    /// <summary>Reconnect All does the same as the tab's own Reconnect.</summary>
     internal void ReconnectFromMenu()
     {
         if (CanReconnect)
@@ -196,7 +189,7 @@ public partial class SessionView
     internal bool CanReconnectFromTabMenu =>
         !IsLocal && !IsConnecting && !IsFormShown && !AsksRdpLogin && (CanReconnect || IsConnected);
 
-    /// <summary>The tab menu's Reconnect: reconnect an ended tab, or drop and connect a live one.</summary>
+    /// <summary>Reconnects an ended tab, or drops a live connection and connects again.</summary>
     internal void ReconnectFromTabMenu()
     {
         if (!CanReconnectFromTabMenu)
@@ -254,9 +247,8 @@ public partial class SessionView
     private void StatusStop_Click(object sender, RoutedEventArgs e) => StopWaitingToReconnect();
 
     /// <summary>
-    /// Connect or Save &amp; Connect on a connected tab: the tab's question asks
-    /// before the live connection is replaced. Cancel changes nothing; Reconnect
-    /// closes the form and connects again in this tab as Reconnect does.
+    /// Asks before Connect or Save &amp; Connect replaces a live connection. Cancel changes nothing. Reconnect closes
+    /// the form and connects again in this tab.
     /// </summary>
     private void AskReconnect()
     {
@@ -280,19 +272,18 @@ public partial class SessionView
         }
     }
 
-    /// <summary>Reconnect on demand: drop the live session, then connect again in this tab.</summary>
     private async Task ReconnectNowAsync()
     {
         if (!FormCanConnect())
         {
-            return; // changed since the question was asked
+            return; // the form changed after the question was asked
         }
 
         _connectFromForm = false;
         HideForm();
         if (FormIsRdp)
         {
-            // The question says "with these settings": read the form as Connect does.
+            // The question says "with these settings", so the form is read as Connect reads it.
             string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
             _ = TryReadForm(formName, out SavedSession rdpSession, out _);
             await DropLiveConnectionAsync();
@@ -302,7 +293,7 @@ public partial class SessionView
         }
 
         await DropLiveConnectionAsync();
-        _tabForwards = [.. _formForwards]; // "with these settings": they are the tab's set from here on
+        _tabForwards = [.. _formForwards]; // they are the tab's forwards from now on
         _savedForwards = null;
         LeaveForwardsGroup();
         GoToOwnWindow();
@@ -313,10 +304,10 @@ public partial class SessionView
         await RetryAsync();
     }
 
-    /// <summary>Drops the tab's live connection without ending the tab (PLAN.md 3.7).</summary>
+    /// <summary>Drops the live connection but does not end the tab (PLAN.md 3.7).</summary>
     private async Task DropLiveConnectionAsync()
     {
-        if (_rdpView is not null) // what is connected: the form may say the other protocol by now
+        if (_rdpView is not null) // the form may show the other protocol by now
         {
             DisposeRdpView();
             _life.Paused();
@@ -330,7 +321,7 @@ public partial class SessionView
         if (old is not null)
         {
             old.ShellEndedAtOnce -= OnShellEndedAtOnce;
-            old.DataReceived -= _bridge.Output; // its shell may print until it has closed
+            old.DataReceived -= _bridge.Output; // the old shell may print until it has closed
             old.DataReceived -= NoteShellFirstOutput;
             old.ForwardsChanged -= OnForwardsChanged;
             old.AgentSignatureUsed -= OnAgentSignatureUsed;
@@ -340,13 +331,13 @@ public partial class SessionView
         }
 
         StopLog(update: false); // one file per connection (PLAN.md 4.1)
-        _session = null; // from here on its end is not the tab's: OnSessionClosed
+        _session = null; // from here on OnSessionClosed ignores its end
         _bridge.Shell = null;
         _life.Paused();
         StopLatencyTimer();
         if (old is not null)
         {
-            SetStatus("closing the old connection…", DimBrush); // some seconds on a line that is dead
+            SetStatus("closing the old connection…", DimBrush); // this takes some seconds on a dead line
             StartBusy();
             await DisposeSessionAsync(old);
             StopBusy();
@@ -357,7 +348,7 @@ public partial class SessionView
         ResetTerminalModes();
     }
 
-    /// <summary>A connection ended; one that is not the tab's any more, or never came to be, ends nothing here.</summary>
+    /// <summary>A session that is no longer the tab's, or never became it, ends nothing here.</summary>
     private void OnSessionClosed(Session session, string reason)
     {
         if (IsClosed)
@@ -374,7 +365,7 @@ public partial class SessionView
 
             if (IsConnecting)
             {
-                // The shell ended before the tab had its session: the connect takes it as its next step.
+                // The shell ended before the tab had its session, so the connect handles it as its next step.
                 _closedInConnect = reason;
                 return;
             }
@@ -393,11 +384,11 @@ public partial class SessionView
             session.SharedLeft -= OnSharedLeft;
 
             _bridge.Shell = null;
-            _life.Paused(); // whether it tries again or has ended is settled below
+            _life.Paused(); // whether it retries or has ended is decided below
             TakeSavedForwards();
             if (!IsFormShown || FormForwardsText == _formFilled.Forwards)
             {
-                SyncFormForwards(); // not over forwards being edited just now
+                SyncFormForwards(); // forwards that are being edited are kept
             }
 
             TabForwardsChanged?.Invoke();
@@ -416,8 +407,8 @@ public partial class SessionView
             Brush brush = !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush;
             ShowEnded(reason, localFailure ? "failed" : "closed", brush);
 
-            // An ending (exit, logout) is never retried on its own; the terminal
-            // and the status line say how to come back (PLAN.md 3.7).
+            // An exit or logout is never retried by itself. The terminal and status line say how to come back (PLAN.md
+            // 3.7).
             ShowNotice($"\r\n[{reason} · press r to reconnect]\r\n");
             SetStatus($"disconnected · {reason} · press r to reconnect", brush);
             ShowMessage(string.Empty, "Dim");
@@ -434,7 +425,7 @@ public partial class SessionView
             ? span.TotalMinutes == 1 ? "1 minute" : $"{span.TotalMinutes:0} minutes"
             : $"{span.TotalSeconds:0} s";
 
-    /// <summary>The reconnect settings, read wherever a reconnect starts: after `exit` too (review F103).</summary>
+    /// <summary>The reconnect settings are read wherever a reconnect starts, also after `exit`.</summary>
     private void ReadRetrySettings()
     {
         AppSettings settings = AppSettings.Current;
@@ -443,26 +434,24 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The connection broke (not exit, not Disconnect): the terminal stays with
-    /// its scrollback and says so. Without a typed secret, and with automatic
-    /// reconnect on, it retries on its own; the delays and the give-up time are
-    /// the settings' at this loss (PLAN.md 3.7).
+    /// For a connection that broke, not one ended by exit or Disconnect. The tab retries by itself if automatic
+    /// reconnect is on and no secret was typed (PLAN.md 3.7).
     /// </summary>
     private void StartReconnect(string reason)
     {
         HideSaveOffer();
         _retryTimer?.Stop();
-        _retryTimer = null; // the attempt that just connected left it: a tab that waits for r has none
+        _retryTimer = null; // the last attempt left its timer, and a tab waiting for r has none
         _endSaid = true;
         _connectFromForm = false;
         if (Stopwatch.GetElapsedTime(_connectedAt) >= ReconnectSchedule.LastingConnection)
         {
-            // Not before: a server that drops the connection after every login would never be given up.
+            // Not reset earlier, or a server that drops every login would never be given up.
             _retrySpent = TimeSpan.Zero;
             _retryAttempt = 0;
         }
 
-        FocusTerminalByItself(); // the save offer's button may have had the keyboard
+        FocusTerminalByItself(); // the save offer's button may have had the focus
         AppSettings settings = AppSettings.Current;
         ReadRetrySettings();
         if (_typedSecret != TypedSecretKind.None || !settings.ReconnectAutomatically)
@@ -477,7 +466,7 @@ public partial class SessionView
 
         if (ReconnectSchedule.GiveUpReached(_retrySpent, _retryGiveUp))
         {
-            // It did reconnect, and lost it again.
+            // The tab did reconnect, and then lost the connection again.
             ShowNotice($"\r\n[connection lost: {reason} · given up after {Describe(_retryGiveUp)} · press r to retry]\r\n");
             ShowEnded(reason, "closed", BadBrush, gaveUp: true);
             return;
@@ -500,17 +489,17 @@ public partial class SessionView
             _retryTimer?.Stop();
             if (_life.Phase != TabPhase.Waiting)
             {
-                return; // another connect took the tab: a remote desktop's from the form, say
+                return; // another connect has taken the tab
             }
 
             if (IsFormShown)
             {
-                // Never a try with a half-edited form: the next tick looks again, and this wait was not an attempt's.
+                // A half-edited form is never tried. The next tick looks again, and this wait is not counted.
                 ScheduleRetry();
                 return;
             }
 
-            _retrySpent += delay; // its own length, not the time that passed: the PC may have slept
+            _retrySpent += delay; // the delay, not elapsed time, as the PC may have slept
 
             await RetryAsync();
         };
@@ -536,17 +525,17 @@ public partial class SessionView
         _retryAttempt++;
         _retryFailure = null;
         _attemptAsked = false;
-        _connectFromForm = false; // r and the timer: what is missing is asked for in the terminal
+        _connectFromForm = false; // missing things are asked in the terminal
         _connectCancel?.Dispose();
-        _connectCancel = null; // an earlier attempt's cancel is not this one's
+        _connectCancel = null; // an earlier attempt's cancel does not apply
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
         long started = Stopwatch.GetTimestamp();
         if (await ConnectAsync(retrying: true))
         {
-            CountAttempt(started); // for a connection that does not last
+            CountAttempt(started); // in case the connection does not last
             if (!IsConnected)
             {
-                return; // lost again at once: that end has started its own reconnect
+                return; // lost again at once, and that started its own reconnect
             }
 
             _bridge.Show($"[reconnected after {_retryAttempt} {(_retryAttempt == 1 ? "attempt" : "attempts")}]\r\n");
@@ -559,8 +548,7 @@ public partial class SessionView
             return;
         }
 
-        // Cancel or Escape while it connects ends the reconnect (PLAN.md 2.3, 3.7);
-        // r or Reconnect starts it again (review F009).
+        // Cancel or Escape while connecting ends the reconnect (PLAN.md 2.3, 3.7). r or Reconnect starts it again.
         if (_retryFailure is { Cancelled: true } || _connectCancel?.IsCancellationRequested == true)
         {
             _bridge.Show("[reconnect cancelled · press r to retry]\r\n");
@@ -570,10 +558,8 @@ public partial class SessionView
 
         if (_retryFailure is null)
         {
-            // Escape at Username:, a declined network-key question or a jump
-            // host that is no longer saved ends ConnectAsync without a
-            // connection failure. Leave the tab as it ended, waiting for the
-            // user's Reconnect, and do not schedule another attempt (PLAN.md 3.7).
+            // Some ends are not connection failures: Escape at Username:, a declined network key or a jump host that is
+            // no longer saved. The tab waits for Reconnect and is not retried (PLAN.md 3.7).
             _retryTimer?.Stop();
             _retryTimer = null;
             _life.Ended();
@@ -585,13 +571,13 @@ public partial class SessionView
         string why = _retryFailure?.Message ?? StatusText.Text;
         if (_retryFailure is { Retryable: false } refusedRetry)
         {
-            // Refused (auth, host key): another try would only fail again.
+            // The login or host key was refused, so another try would fail too.
             StopReconnect();
             ShowNotice($"[reconnect refused: {why} · press r to retry]\r\n");
             ShowEnded(why, "failed", BadBrush);
             if (refusedRetry.ChangedHostKey is { } changedKey)
             {
-                // A Reconnect asks again, after the ending has taken its focus.
+                // The question is asked again after the ended tab has taken its focus.
                 AskReplaceChangedHostKey(changedKey);
             }
 
@@ -600,8 +586,8 @@ public partial class SessionView
 
         if (_attemptAsked)
         {
-            // The connection went with the question. Nobody may be there: on its own
-            // it would ask again and again (PLAN.md 3.7).
+            // The attempt asked a question and then the connection was lost. Nobody may be there, and retrying would
+            // ask again and again (PLAN.md 3.7).
             ShowNotice($"[could not reconnect: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush);
             return;
@@ -613,7 +599,7 @@ public partial class SessionView
         {
             ShowNotice($"[could not reconnect for {Describe(_retryGiveUp)}: {why} · press r to retry]\r\n");
             ShowEnded(why, "closed", BadBrush, gaveUp: true);
-            return; // waits for r, or the network
+            return; // it waits for r, or for the network
         }
 
         TimeSpan next = RetryInterval ?? ReconnectSchedule.DelayFor(_retryAttempt + 1, _retryDelays);
@@ -636,7 +622,7 @@ public partial class SessionView
         _endSaid = false;
     }
 
-    /// <summary>Escape and Stop while the tab waits for its next attempt: it ends, and r and Reconnect still work.</summary>
+    /// <summary>Escape and Stop end a tab that waits for its next attempt. r and Reconnect still work.</summary>
     private void StopWaitingToReconnect()
     {
         if (_life.Phase != TabPhase.Waiting)
@@ -648,7 +634,7 @@ public partial class SessionView
         ShowEnded("reconnect stopped · press r to reconnect", "closed", DimBrush);
     }
 
-    /// <summary><c>r</c> reconnects now (and starts the schedule and the give-up time again); Escape gives up.</summary>
+    /// <summary><c>r</c> reconnects now and restarts the schedule and give-up time. Escape gives up.</summary>
     private void OnInputWithoutSession(string text)
     {
         if (_login.Feed(text))
@@ -674,7 +660,7 @@ public partial class SessionView
         });
     }
 
-    /// <summary>Tries now, with the schedule and the give-up time from their start.</summary>
+    /// <summary>Tries now, with the schedule and give-up time starting again.</summary>
     private async Task RetryAnewAsync(string says)
     {
         _retryTimer?.Stop();
@@ -686,8 +672,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The network is back or the PC has woken (<paramref name="why"/>): a tab that waits for its next attempt, or gave up
-    /// after the give-up time, does what <c>r</c> does. No other does, nor one whose form is open (PLAN.md 3.7).
+    /// When the network is back or the PC woke, this acts like <c>r</c>, but only for a tab that waits for a retry or
+    /// gave up after the give-up time, with no form open (PLAN.md 3.7).
     /// </summary>
     internal async void ReconnectByItself(string why)
     {

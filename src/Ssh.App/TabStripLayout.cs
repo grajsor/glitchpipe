@@ -1,24 +1,21 @@
 namespace Ssh.App;
 
 /// <summary>
-/// The tab strip's arithmetic (PLAN.md 7): every pill's title shrinks evenly
-/// with the space available, from <see cref="MaxTitle"/> down to
-/// <see cref="MinTitle"/>; below that the strip overflows and scrolls, so
-/// <c>+</c> stays reachable.
+/// PLAN.md 7: titles shrink evenly from <see cref="MaxTitle"/> to <see cref="MinTitle"/>; then the strip scrolls,
+/// keeping <c>+</c> reachable.
 /// </summary>
 public static class TabStripLayout
 {
     public const double MaxTitle = 120;
 
-    /// <summary>The widest title while tabs show the shell's title too, so that a folder has room.</summary>
+    /// <summary>Room for a folder in the shell's title.</summary>
     public const double MaxShellTitle = 200;
 
     public const double MinTitle = 40;
 
     /// <summary>
-    /// The width of one pill's title when <paramref name="available"/> is the
-    /// strip's width and <paramref name="chrome"/> each pill's width without
-    /// its title (padding, border, margin, badge, ×), at most <paramref name="widest"/>.
+    /// <paramref name="available"/> is the strip's width; <paramref name="chrome"/> each pill's width without its title
+    /// (padding, border, margin, badge, ×).
     /// </summary>
     public static double TitleWidth(double available, IReadOnlyList<double> chrome, double widest = MaxTitle)
     {
@@ -38,12 +35,8 @@ public static class TabStripLayout
     }
 
     /// <summary>
-    /// Where a tab dropped into a strip at <paramref name="slot"/> is marked
-    /// (PLAN.md 7): the middle of the gap before the pill now at that slot,
-    /// the end of the last pill for the last slot, the strip's start when it
-    /// has none. <paramref name="others"/> are the strip's pills but the
-    /// dragged one, in order, as left and right edges in the strip's own
-    /// coordinates.
+    /// The mark for a drop at <paramref name="slot"/> (PLAN.md 7): mid-gap, the last pill's end, or 0 with no pills.
+    /// <paramref name="others"/> are the pills but the dragged one, in strip coordinates.
     /// </summary>
     public static double InsertX(IReadOnlyList<(double Left, double Right)> others, int slot)
     {

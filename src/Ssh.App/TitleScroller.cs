@@ -10,10 +10,9 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// Scrolls a truncated tab title back and forth while the pointer rests on its
-/// pill (PLAN.md 7). The title stays in the template's clipping box; the
-/// move is a translation driven by <see cref="TitleMarquee"/>. A title that
-/// fits never moves, and reduced motion leaves the tooltip in place.
+/// Scrolls a truncated tab title back and forth while the pointer rests on its pill, whatever Windows' animation
+/// setting says (PLAN.md 7). The title stays in the template's clipping box, and <see cref="TitleMarquee"/> moves it. A
+/// title that fits never moves.
 /// </summary>
 public static class TitleScroller
 {
@@ -37,18 +36,16 @@ public static class TitleScroller
         DependencyPropertyDescriptor.FromProperty(FrameworkElement.MaxWidthProperty, typeof(FrameworkElement));
 
     /// <summary>
-    /// Starts <paramref name="title"/>'s scroll now, as the hover delay does
-    /// once it has passed (the timer also checks the pointer is still on the
-    /// pill). False when the title has no scroller, fits, or motion is off.
+    /// Starts the scroll of <paramref name="title"/> without the hover delay. False when the title has no scroller, or
+    /// fits.
     /// </summary>
     public static bool Start(TextBlock title) =>
         title?.GetValue(StateProperty) is Scroller scroller && scroller.StartScroll();
 
-    /// <summary>How far a scrolling <paramref name="title"/> travels (its hidden part, in DIP); 0 when it is not scrolling.</summary>
+    /// <summary>The DIP a scrolling title travels; 0 when not scrolling.</summary>
     public static double Distance(TextBlock title) =>
         title?.GetValue(StateProperty) is Scroller { Scrolling: true } scroller ? scroller.Overflow : 0;
 
-    /// <summary>Whether <paramref name="title"/> is scrolling.</summary>
     public static bool IsScrolling(TextBlock title) =>
         title?.GetValue(StateProperty) is Scroller { Scrolling: true };
 
@@ -200,10 +197,8 @@ public static class TitleScroller
         }
 
         /// <summary>
-        /// Unloaded (a drag reorder can move a pill out of the tree and back):
-        /// let go of everything, the state marker included, and attach again
-        /// when the title is loaded once more. Detaching only this scroller
-        /// left the marker set, so the title never scrolled again.
+        /// A drag reorder can unload a pill and bring it back: detach fully, state marker too (or it never scrolls
+        /// again), and reattach on load.
         /// </summary>
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
@@ -216,10 +211,8 @@ public static class TitleScroller
         }
 
         /// <summary>
-        /// The pointer rests on the pill: after the delay a truncated title
-        /// scrolls. Whatever Windows' animation setting says: this motion only
-        /// runs while the user deliberately holds the pointer on a tab, and
-        /// Remote Desktop sessions often turn animations off (PLAN.md 7).
+        /// Scrolls even with Windows' animations off, as Remote Desktop often has them: the user holds the pointer
+        /// there on purpose (PLAN.md 7).
         /// </summary>
         private void OnEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
@@ -234,10 +227,8 @@ public static class TitleScroller
         private void OnPress(object sender, System.Windows.Input.MouseButtonEventArgs e) => Stop();
 
         /// <summary>
-        /// The strip relaid out (a tab opened or closed, the window resized): the
-        /// slot changed, so the distance did. The box's own size is not watched:
-        /// starting a scroll widens a box whose trimmed title was narrower than
-        /// the slot, and that stopped the scroll it belonged to.
+        /// A relayout changed the slot. The box's size is not watched: starting a scroll can widen it, which stopped
+        /// that scroll.
         /// </summary>
         private void OnSlotChanged(object? sender, EventArgs e) => Stop();
 
@@ -263,16 +254,12 @@ public static class TitleScroller
                 return false;
             }
 
-            // The title must be laid out wide enough to hold the rest of its
-            // text; the box clips what is beyond the pill. Its width binding
-            // comes from the pill's template, which ClearBinding cannot remove,
-            // so a local value (which wins over the template) lifts it, and
-            // Stop clears that value to give the template's binding back.
+            // Lay out the whole text; the box clips it. ClearBinding cannot lift the template's width binding, so a
+            // local value overrides it; Stop clears that.
             _title.TextTrimming = TextTrimming.None;
             _title.MaxWidth = double.PositiveInfinity;
 
-            // Measured as WPF lays it out (Display text, layout rounding), not
-            // with FormattedText, which came out a few pixels short.
+            // Measured by WPF: FormattedText came out some pixels short.
             _title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double overflow = _title.DesiredSize.Width - SlotWidth();
             if (overflow <= 0.5)
@@ -322,7 +309,7 @@ public static class TitleScroller
 
         private bool Overflows() => NaturalWidth() - SlotWidth() > 0.5;
 
-        /// <summary>The window the title scrolls through: the slot, else the box as it is.</summary>
+        /// <summary>The slot, else the box's width.</summary>
         private double SlotWidth() =>
             double.IsFinite(_clip.MaxWidth) && _clip.MaxWidth > 0
                 ? _clip.MaxWidth

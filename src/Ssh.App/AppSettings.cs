@@ -10,14 +10,14 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// App-wide settings (PLAN.md 5) in <c>settings.json</c> in the settings folder (PLAN.md 4.7);
-/// <c>SSH_SETTINGS</c> replaces the path for tests.
+/// The app's settings, in <c>settings.json</c> in the settings folder (PLAN.md 4.7, 5); <c>SSH_SETTINGS</c> replaces
+/// the path for tests.
 /// </summary>
 public sealed record AppSettings
 {
     public const string DefaultFont = "Cascadia Mono";
 
-    /// <summary>The tab font's default: Windows Terminal's tab font, installed on every Windows 10/11.</summary>
+    /// <summary>Windows Terminal's tab font, which every Windows 10/11 has.</summary>
     public const string DefaultTabFont = "Segoe UI";
     public const int DefaultFontSize = 10;
     public const int MinFontSize = 6;
@@ -28,15 +28,12 @@ public sealed record AppSettings
     public const int MinScrollbackLines = 1_000;
     public const int MaxScrollbackLines = TerminalNative.MaxHistory;
 
-    /// <summary>How far the pointer may move and still be a click, not a drag.</summary>
     public const int DefaultClickDrift = 5;
     public const int MaxClickDrift = 50;
-    /// <summary>The bell tone's pitch in hertz.</summary>
     public const int DefaultBellToneHertz = 800;
     public const int MinBellToneHertz = 200;
     public const int MaxBellToneHertz = 4000;
 
-    /// <summary>The bell tone's length in milliseconds.</summary>
     public const int DefaultBellToneMilliseconds = 120;
     public const int MinBellToneMilliseconds = 20;
     public const int MaxBellToneMilliseconds = 1000;
@@ -114,8 +111,8 @@ public sealed record AppSettings
     };
 
     /// <summary>
-    /// A list nobody filled in: <c>commands</c>, <c>keys</c> or <c>renames</c> with nothing in it. An export
-    /// leaves it out and an import does not take it, or it would clear the one here (PLAN.md 4.3).
+    /// True for an empty <c>commands</c>, <c>keys</c> or <c>renames</c> list. An export leaves it out and an import
+    /// skips it, or it would clear the list here (PLAN.md 4.3).
     /// </summary>
     internal static bool IsEmptyList(string name, JsonNode? value) =>
         name is "commands" or "keys" or "renames" && value switch
@@ -130,8 +127,8 @@ public sealed record AppSettings
     internal JsonObject ToJsonObject() => JsonSerializer.SerializeToNode(this, JsonOptions)!.AsObject();
 
     /// <summary>
-    /// <paramref name="current"/> with a profile's settings of these <paramref name="names"/>: each replaces the
-    /// one here, but the saved commands are merged by name (PLAN.md 4.3).
+    /// <paramref name="current"/> with the profile's values for <paramref name="names"/>. Each replaces the one here,
+    /// but saved commands are merged by name (PLAN.md 4.3).
     /// </summary>
     internal static AppSettings WithProfile(
         AppSettings current,
@@ -197,7 +194,7 @@ public sealed record AppSettings
 
         if (counted.Contains("checkForUpdates") && !incoming.ContainsKey("updateInterval"))
         {
-            resultJson["updateInterval"] = null; // from before it was a setting: UpdatesEvery
+            resultJson["updateInterval"] = null; // the profile is from before this setting: see UpdatesEvery
         }
 
         var resultNotRead = new List<string>();
@@ -216,8 +213,9 @@ public sealed record AppSettings
     }
 
     /// <summary>
-    /// <paramref name="now"/> with what the user changed in a form: the values of <paramref name="form"/> that are
-    /// others than those it was <paramref name="filled"/> with. An import may have changed the rest meanwhile.
+    /// <paramref name="now"/> with only what the user changed in a form: the values of <paramref name="form"/> that
+    /// differ from <paramref name="filled"/>, which the form was filled with. An import may have changed other settings
+    /// meanwhile.
     /// </summary>
     internal static AppSettings WithForm(AppSettings now, AppSettings filled, AppSettings form)
     {
@@ -225,7 +223,7 @@ public sealed record AppSettings
         JsonObject was = filled.ToJsonObject();
         foreach ((string name, JsonNode? value) in form.ToJsonObject())
         {
-            // One never chosen (updateInterval) is chosen by the first save.
+            // A setting that was never chosen (updateInterval) is chosen by the first save.
             if (result[name] is null || !JsonNode.DeepEquals(was[name], value))
             {
                 result[name] = value?.DeepClone();
@@ -235,7 +233,7 @@ public sealed record AppSettings
         return result.Deserialize<AppSettings>(JsonOptions)!;
     }
 
-    /// <summary>Prepares the first read for <see cref="App"/>'s start: a made-up text, no file, and nothing of it is kept.</summary>
+    /// <summary>At <see cref="App"/>'s start, gets the first read ready with a made-up text. No file is read and nothing is kept.</summary>
     internal static void Warm() => _ = JsonSerializer.Deserialize<AppSettings>(
         """{ "terminalFontSize": 12, "tabTitle": "name", "keys": {}, "renames": [], "neverOfferSave": [], "reconnectDelaysSeconds": [1] }""", JsonOptions);
 
@@ -250,31 +248,31 @@ public sealed record AppSettings
     /// <summary>The interface's monospace family (DESIGNGUIDE 3, SCREENS.md 3).</summary>
     public string InterfaceFont { get; init; } = DefaultFont;
 
-    /// <summary>The terminal font of every session that has none of its own.</summary>
+    /// <summary>For every session that has no font of its own.</summary>
     public string TerminalFont { get; init; } = DefaultFont;
 
     /// <summary>Points, as the terminal control takes them.</summary>
     public int TerminalFontSize { get; init; } = DefaultFontSize;
 
-    /// <summary>Seconds between keepalives for sessions that say default; 0 is off.</summary>
+    /// <summary>For sessions set to default; 0 is off.</summary>
     public int KeepAliveSeconds { get; init; } = DefaultKeepAlive;
 
-    /// <summary>Compression for sessions that say default (PLAN.md 5: off).</summary>
+    /// <summary>For sessions set to default; off by default (PLAN.md 5).</summary>
     public bool Compression { get; init; }
 
-    /// <summary>Retry a lost SSH connection on its own (PLAN.md 3.7); on by default.</summary>
+    /// <summary>For lost SSH connections (PLAN.md 3.7).</summary>
     public bool ReconnectAutomatically { get; init; } = true;
 
-    /// <summary>The retry delays in seconds, in order; the last repeats (PLAN.md 3.7).</summary>
+    /// <summary>In seconds, used in order; the last one repeats (PLAN.md 3.7).</summary>
     public DelayList ReconnectDelaysSeconds { get; init; } = new(ReconnectSchedule.DefaultDelays);
 
-    /// <summary>Minutes before a lost connection gives up retrying; 0 is never (PLAN.md 3.7).</summary>
+    /// <summary>A lost connection stops retrying after this many minutes; 0 is never (PLAN.md 3.7).</summary>
     public int ReconnectGiveUpMinutes { get; init; } = ReconnectSchedule.DefaultGiveUpMinutes;
 
-    /// <summary>A program that wakes a host (PLAN.md 3.14); empty sends the packet on this network.</summary>
+    /// <summary>Wakes a host (PLAN.md 3.14); empty sends the packet on this network.</summary>
     public string WakeProgram { get; init; } = string.Empty;
 
-    /// <summary>The command line the built-in local entry runs (PLAN.md 3.15); empty is the default shell.</summary>
+    /// <summary>The built-in local entry's command line (PLAN.md 3.15); empty is the default shell.</summary>
     public string LocalProgram { get; init; } = string.Empty;
 
     /// <summary>A local tab's terminal font (PLAN.md 3.15); empty is <see cref="TerminalFont"/>.</summary>
@@ -283,55 +281,51 @@ public sealed record AppSettings
     /// <summary>A local tab's font size in points (PLAN.md 3.15); 0 is <see cref="TerminalFontSize"/>.</summary>
     public int LocalFontSize { get; init; }
 
-    /// <summary>The program a server file opens in with F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
+    /// <summary>Opens a server file on F4; empty is Windows' app for its type (PLAN.md 5, 7.1).</summary>
     public string Editor { get; init; } = string.Empty;
 
-    /// <summary>The program a file opens in with F3 View; empty is the app’s own viewer.</summary>
+    /// <summary>Opens a file on F3 View; empty is the app's own viewer.</summary>
     public string Viewer { get; init; } = string.Empty;
 
-    /// <summary>History lines for terminals created after a change; open tabs keep theirs.</summary>
+    /// <summary>A change applies to new terminals; open tabs keep their number of history lines.</summary>
     public int ScrollbackLines { get; init; } = DefaultScrollbackLines;
 
-    /// <summary>What ends a word for double-click and Shift+click (whitespace always does).</summary>
+    /// <summary>The characters that end a word for double-click and Shift+click. Whitespace always does.</summary>
     public string WordDelimiters { get; init; } = DefaultWordDelimiters;
 
-    /// <summary>Colour the words of the four highlight lines in terminal output; off by default (PLAN.md 6).</summary>
+    /// <summary>Colours the words of the four highlight lines in terminal output (PLAN.md 6).</summary>
     public bool HighlightKeywords { get; init; }
 
-    /// <summary>The red highlight line: words split by whitespace, or /regex/ (PLAN.md 6).</summary>
+    /// <summary>Words split by whitespace, or a /regex/ (PLAN.md 6).</summary>
     public string HighlightRed { get; init; } = "error failed fatal";
 
-    /// <summary>The yellow highlight line, as <see cref="HighlightRed"/>.</summary>
     public string HighlightYellow { get; init; } = "warning timeout";
 
-    /// <summary>The green highlight line, as <see cref="HighlightRed"/>.</summary>
     public string HighlightGreen { get; init; } = string.Empty;
 
-    /// <summary>The cyan highlight line, as <see cref="HighlightRed"/>.</summary>
     public string HighlightCyan { get; init; } = string.Empty;
 
     /// <summary>
-    /// Pixels the pointer may move between a press and its release (or a
-    /// double-click's two presses) and still count as a click, not a drag.
+    /// Pointer movement in pixels, between press and release or a double-click's presses, that is still a click, not a
+    /// drag.
     /// </summary>
     public int ClickDriftPixels { get; init; } = DefaultClickDrift;
 
-    /// <summary>A typed key or a paste jumps back to the bottom of the buffer.</summary>
+    /// <summary>Input means a typed key or a paste.</summary>
     public bool ScrollToBottomOnInput { get; init; } = true;
 
-    /// <summary>The master switch for agent forwarding; off by default.</summary>
+    /// <summary>The master switch for agent forwarding.</summary>
     public bool AgentForwarding { get; init; }
 
-    /// <summary>Ask before each signature the forwarded agent is asked for; off by default.</summary>
+    /// <summary>Ask before every signature the forwarded agent is asked for.</summary>
     public bool AskBeforeAgentSigns { get; init; }
 
     /// <summary>A plain right-click pastes; off means only Shift+right-click does.</summary>
     public bool RightClickPastes { get; init; } = true;
 
     /// <summary>
-    /// Credential targets whose save offer was dismissed with Never. Read
-    /// leniently: a missing, null or wrong-typed value is an empty list and
-    /// the rest of the file still loads (PLAN.md 2.4).
+    /// Credential targets answered Never to saving. A missing, null or wrong-typed value is an empty list; the rest of
+    /// the file loads (PLAN.md 2.4).
     /// </summary>
     [JsonConverter(typeof(NeverOfferSaveConverter))]
     public NeverOfferList NeverOfferSave { get; init; } = NeverOfferList.CreateEmpty();
@@ -339,61 +333,56 @@ public sealed record AppSettings
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
 
-    /// <summary>A program on the server may set the clipboard (OSC 52), as in Windows Terminal; on by default (PLAN.md 6).</summary>
+    /// <summary>A program on the server may set the clipboard (OSC 52), as in Windows Terminal (PLAN.md 6).</summary>
     public bool ServerSetsClipboard { get; init; } = true;
 
-    /// <summary>What a tab pill says: the saved session's name by default (<see cref="TabTitles"/>).</summary>
+    /// <summary>What a tab pill says (<see cref="TabTitles"/>).</summary>
     [JsonConverter(typeof(TabTitleConverter))]
     public TabTitleMode TabTitle { get; init; } = TabTitleMode.Name;
 
-    /// <summary>Where the session drawer opens: inside the keyboard tab group by default (PLAN.md 7).</summary>
+    /// <summary>Where the session drawer opens. Group is inside the keyboard tab group (PLAN.md 7).</summary>
     [JsonConverter(typeof(DrawerPlacementConverter))]
     public DrawerPlacement DrawerPlacement { get; init; } = DrawerPlacement.Group;
 
-    /// <summary>
-    /// The tab pills' title font: any installed family, not only monospace
-    /// (SCREENS.md 3), so a narrow one fits more of each title.
-    /// </summary>
+    /// <summary>Tab title font: any installed family, so a narrow one fits more (SCREENS.md 3).</summary>
     public string TabFont { get; init; } = DefaultTabFont;
 
-    /// <summary>The tab font's width, where the family has it (Bahnschrift does).</summary>
+    /// <summary>Only for a family that has widths, as Bahnschrift does.</summary>
     [JsonConverter(typeof(TabFontWidthConverter))]
     public TabFontWidth TabFontWidth { get; init; } = TabFontWidth.Normal;
 
-    /// <summary>The terminal cursor's shape; a bad value reads as the default (PLAN.md 5).</summary>
+    /// <summary>A bad value reads as the default (PLAN.md 5).</summary>
     [JsonConverter(typeof(CursorShapeConverter))]
     public CursorShape CursorShape { get; init; } = CursorShape.Block;
 
-    /// <summary>Whether the cursor blinks; reduced motion always means steady.</summary>
+    /// <summary>With reduced motion the cursor is always steady.</summary>
     public bool CursorBlink { get; init; } = true;
 
     /// <summary>The terminal's ANSI palette; a bad value reads as xterm (PLAN.md 5).</summary>
     [JsonConverter(typeof(ColorSchemeConverter))]
     public ColorScheme ColorScheme { get; init; } = ColorScheme.Xterm;
 
-    /// <summary>The app's own colours (PLAN.md 5): dark or light, or as Windows' app mode is; high contrast wins over it.</summary>
+    /// <summary>The app's own colours: dark, light or as Windows' app mode is. High contrast wins over this (PLAN.md 5).</summary>
     [JsonConverter(typeof(AppThemeConverter))]
     public AppTheme Theme { get; init; } = AppTheme.Dark;
 
-    /// <summary>The app's own background shade (PLAN.md 5); the terminal's colours are <see cref="ColorScheme"/>.</summary>
+    /// <summary>The app's background shade (PLAN.md 5), not the terminal's <see cref="ColorScheme"/>.</summary>
     [JsonConverter(typeof(WindowColoursConverter))]
     public WindowColours WindowColours { get; init; } = WindowColours.BlueGrey;
 
-    /// <summary>What a bell from the remote does; a bad value reads as flash (PLAN.md 5).</summary>
+    /// <summary>For a bell from the remote; a bad value reads as flash (PLAN.md 5).</summary>
     [JsonConverter(typeof(BellConverter))]
     public Bell Bell { get; init; } = Bell.Flash;
 
-    /// <summary>The bell tone's pitch in hertz.</summary>
     public int BellToneHertz { get; init; } = DefaultBellToneHertz;
 
-    /// <summary>The bell tone's length in milliseconds.</summary>
     public int BellToneMilliseconds { get; init; } = DefaultBellToneMilliseconds;
 
-    /// <summary>The session logs' folder; empty means <see cref="DefaultLogFolder"/> (PLAN.md 5).</summary>
+    /// <summary>Empty means <see cref="DefaultLogFolder"/> (PLAN.md 5).</summary>
     [JsonConverter(typeof(LogFolderConverter))]
     public string LogFolder { get; init; } = string.Empty;
 
-    /// <summary>The app's saved commands, one <c>name = text</c> a line (PLAN.md 5); empty is none.</summary>
+    /// <summary>One <c>name = text</c> per line (PLAN.md 5).</summary>
     public string Commands { get; init; } = string.Empty;
 
     /// <summary>What the rename window keeps under a name (PLAN.md 7.1).</summary>
@@ -403,41 +392,36 @@ public sealed record AppSettings
     /// <summary>Whether each log line starts with the time its first character arrived.</summary>
     public bool LogTimestamps { get; init; }
 
-    /// <summary>Days after which old logs go to the Recycle Bin; 0 keeps them all (PLAN.md 5).</summary>
+    /// <summary>Older logs go to the Recycle Bin; 0 keeps them all (PLAN.md 5).</summary>
     public int LogKeepDays { get; init; }
 
-    /// <summary>Where logs go when the setting is empty.</summary>
     public static string DefaultLogFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GlitchPipe logs");
 
-    /// <summary>The folder a log is written in, with <c>~</c> and <c>%…%</c> filled in.</summary>
+    /// <summary>The log folder with <c>~</c> and <c>%…%</c> filled in.</summary>
     [JsonIgnore]
     public string EffectiveLogFolder => Session.ExpandPath(LogFolder) is { Length: > 0 } folder ? folder : DefaultLogFolder;
 
-    /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6); off by default.</summary>
+    /// <summary>Reopen the tabs recorded in tabs.json at startup (PLAN.md 3.6).</summary>
     public bool ReopenTabs { get; init; }
 
-    /// <summary>Check for a newer signed release when the app starts (PLAN.md Updates); on by default.</summary>
+    /// <summary>Check for a newer signed release when the app starts (PLAN.md Updates).</summary>
     public bool CheckForUpdates { get; init; } = true;
 
-    /// <summary>How often to check while the app runs; null until it is chosen: <see cref="UpdatesEvery"/>.</summary>
+    /// <summary>How often to check while the app runs. Null until it is chosen; UpdatesEvery() gives the interval then.</summary>
     public CheckEvery? UpdateInterval { get; init; }
 
-    /// <summary>
-    /// The interval in use. A file from before it was a setting has only <see cref="CheckForUpdates"/>, and off
-    /// meant no check at all.
-    /// </summary>
+    /// <summary>The interval in use. Older files have only <see cref="CheckForUpdates"/>, where off meant no check at all.</summary>
     public CheckEvery UpdatesEvery() => UpdateInterval ?? (CheckForUpdates ? CheckEvery.Day : CheckEvery.Never);
 
     /// <summary>
-    /// The commands whose key was changed on the Keyboard page, name → key
-    /// (PLAN.md 5); empty means every default. A wrong-typed value reads as
-    /// empty and the rest of the file still loads.
+    /// Changed keys, command name → key (PLAN.md 5); empty means all defaults. A wrong-typed value reads as empty; the
+    /// rest of the file loads.
     /// </summary>
     [JsonConverter(typeof(KeyListConverter))]
     public KeyList Keys { get; init; } = new();
 
-    /// <summary>Every command's key, from <see cref="Keys"/>; read once per <see cref="Keys"/>.</summary>
+    /// <summary>Every command's key, read again only when <see cref="Keys"/> is another object.</summary>
     [JsonIgnore]
     public KeyMap KeyMap
     {
@@ -460,11 +444,9 @@ public sealed record AppSettings
     public static AppSettings Current { get; private set; } = new();
 
     /// <summary>
-    /// Puts the in-memory settings back to the defaults without touching disk:
-    /// a test's cleanup must not read — or write a .bad copy of — the user's
-    /// own settings.json (vetting M-15). It also clears the
-    /// unreadable-file flag a test may leave, so a later Save is not refused,
-    /// and does so under the write lock Save and Update take.
+    /// Resets the settings in memory without touching disk: a test's cleanup must not read the user's settings.json or
+    /// write a .bad copy of it. Also clears the unreadable-file flag, so a later Save is not refused. Takes Save's
+    /// write lock.
     /// </summary>
     internal static void ResetForTests()
     {
@@ -479,23 +461,18 @@ public sealed record AppSettings
 
     public static string FilePath => AppFile.Settings.FilePath;
 
-    /// <summary>The connect screen's recent-target list (PLAN.md 3.1); <c>SSH_RECENT</c> replaces the path for tests.</summary>
+    /// <summary>Recent targets (PLAN.md 3.1); <c>SSH_RECENT</c> replaces the path for tests.</summary>
     public static string RecentPath => AppFile.Recent.FilePath;
 
-    /// <summary>
-    /// What the last <see cref="Load"/> could not read, as the start's notice
-    /// says it; null when the file was read whole (or there is none).
-    /// </summary>
+    /// <summary>What the last <see cref="Load"/> could not read, as the start's notice says it; null if nothing.</summary>
     public static string? LoadNotice { get; private set; }
 
-    /// <summary>Where a file that was not read whole is kept, beside it.</summary>
+    /// <summary>The copy of a file that was not read whole, beside that file.</summary>
     public static string BadFilePath => AppFile.Settings.BadPath;
 
     /// <summary>
-    /// Reads settings.json. A value that cannot be read or breaks its rule
-    /// becomes its default and the rest of the file stays; a file that is not
-    /// JSON at all means the defaults. Either way <see cref="LoadNotice"/>
-    /// says what was not read, and the file is copied to
+    /// Reads settings.json. An unreadable or rule-breaking value gets its default, the rest stays; a file that is not
+    /// JSON gives all defaults. <see cref="LoadNotice"/> says what was not read, and the file is copied to
     /// <see cref="BadFilePath"/> before any save can replace it (PLAN.md 5).
     /// </summary>
     public static AppSettings Load()
@@ -514,20 +491,20 @@ public sealed record AppSettings
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Held or out of reach: the defaults, and never written over (vetting J-8).
+            // The file is held or out of reach: use the defaults and never write over it.
             unreadable = true;
             _readFailed = true;
         }
         catch (Exception)
         {
-            // Whatever else is in the file: nothing in it is worth not starting for.
+            // Nothing in the file is worth failing to start for.
             unreadable = true;
         }
 
         if (unreadable || notRead.Count > 0)
         {
             bool kept = AppFile.Settings.KeepBad();
-            _readFailed |= !kept && File.Exists(FilePath); // the only copy of what was not read
+            _readFailed |= !kept && File.Exists(FilePath); // never overwrite the only copy of what was not read
             string what = (unreadable
                 ? $"{Path.GetFileName(FilePath)} could not be read · the defaults are in use"
                 : $"{Path.GetFileName(FilePath)}: {string.Join(", ", notRead)} not read · {(notRead.Count == 1 ? "its default is" : "their defaults are")} in use") +
@@ -540,13 +517,19 @@ public sealed record AppSettings
         return settings;
     }
 
-    /// <summary>True when this run fell back to defaults on a file that could not be opened, or not be kept as <see cref="BadFilePath"/>.</summary>
+    /// <summary>
+    /// True when the file must not be overwritten this run: it could not be opened, or not be copied to
+    /// <see cref="BadFilePath"/>.
+    /// </summary>
     private static bool _readFailed;
 
-    /// <summary>The names the most recent <see cref="Load"/> could not read, as the file held them then.</summary>
+    /// <summary>The names the last <see cref="Load"/> could not read, as the file held them then.</summary>
     private static List<string> _lastNotRead = [];
 
-    /// <summary>The file's settings with every bad value at its default and named in <paramref name="notRead"/>; null when it is not a settings object at all.</summary>
+    /// <summary>
+    /// Bad values get their defaults and are named in <paramref name="notRead"/>. Null when the text is not a settings
+    /// object at all.
+    /// </summary>
     private static AppSettings? Read(string text, List<string> notRead)
     {
         AppSettings? read;
@@ -562,7 +545,7 @@ public sealed record AppSettings
         return read is null ? null : Repaired(read, notRead);
     }
 
-    /// <summary>A file with a value of the wrong kind: each property is tried alone, and the ones that cannot be read are left out.</summary>
+    /// <summary>For a file with a value of the wrong kind: tries each property alone and leaves out those that cannot be read.</summary>
     private static AppSettings? ReadValueByValue(string text, List<string> notRead)
     {
         try
@@ -591,13 +574,16 @@ public sealed record AppSettings
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
-            // Not JSON, a name given twice (JsonObject refuses it) or a name with
-            // half a character: not a settings object to read value by value.
+            // Not JSON, a name given twice (JsonObject refuses it) or half a character in a name: cannot be read value
+            // by value.
             return null;
         }
     }
 
-    /// <summary>Each value that breaks its rule (<see cref="TryValidate"/>) at its default, named by its settings.json name.</summary>
+    /// <summary>
+    /// Gives each value that breaks its rule (<see cref="TryValidate"/>) its default and adds its settings.json name to
+    /// <paramref name="notRead"/>.
+    /// </summary>
     private static AppSettings Repaired(AppSettings read, List<string> notRead)
     {
         var defaults = new AppSettings();
@@ -614,7 +600,7 @@ public sealed record AppSettings
 
         if (read.ScrollbackLines > MaxScrollbackLines)
         {
-            // Above the cap is the cap, as before: nothing to say.
+            // A value above the cap is cut to the cap, with no notice.
             read = read with { ScrollbackLines = MaxScrollbackLines };
         }
 
@@ -665,8 +651,7 @@ public sealed record AppSettings
         read = Fix(read.LogFolder is null || LogFolderProblem(read.LogFolder) is not null, "logFolder", s => s with { LogFolder = defaults.LogFolder });
         read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
         read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
-        // An unknown command or an unreadable key drops that one entry, not every
-        // changed key (review F083); the rest is settled rule by rule.
+        // An unknown command or unreadable key drops only its entry. The rest is settled rule by rule.
         if (read.Keys is { } keys)
         {
             KeyList readable = ReadableKeys(keys);
@@ -707,8 +692,8 @@ public sealed record AppSettings
         read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
         read = Fix(read.Viewer is null, "viewer", s => s with { Viewer = defaults.Viewer });
 
-        // Every rule above is TryValidate's own; a rule added there and not
-        // here still never lets a bad value through.
+        // The rules above are TryValidate's own. A rule added only there still lets no bad value through: all settings
+        // get their defaults.
         if (!TryValidate(read, out string error))
         {
             notRead.Add(error);
@@ -718,16 +703,14 @@ public sealed record AppSettings
         return read;
     }
 
-    /// <summary>One settings write at a time, its read of <see cref="Current"/> included (vetting R126-4).</summary>
+    /// <summary>Allows one settings write at a time; its read of <see cref="Current"/> is inside the lock too.</summary>
     private static readonly object WriteGate = new();
 
     /// <summary>
-    /// Changes <see cref="Current"/> and writes it as one locked step, so two
-    /// writers from any thread never drop each other's change (vetting R126-4).
-    /// Only the settings this save changed go into the file as it is on disk
-    /// (<see cref="TextOver"/>), so another build's values survive. False
-    /// when this run's file could not be read, so nothing was written; an
-    /// <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the write failed.
+    /// Changes and writes <see cref="Current"/> under one lock, so no writer drops another's change. Only what this
+    /// save changed is replaced on disk (<see cref="TextOver"/>), so another build's values survive. False, writing
+    /// nothing, if this run could not read the file. Throws <see cref="IOException"/> or
+    /// <see cref="UnauthorizedAccessException"/> when the write fails.
     /// </summary>
     public static bool Update(Func<AppSettings, AppSettings> change, out AppSettings saved)
     {
@@ -738,9 +721,8 @@ public sealed record AppSettings
             saved = change(before);
             if (_readFailed && File.Exists(FilePath))
             {
-                // Writing the defaults over the file that could not be read would
-                // lose it, with no copy if the copy failed too (vetting J-8). The
-                // new settings still apply in memory until the app closes (T67-2).
+                // Never write over an unreadable file: it may have no copy. The new settings still apply until the app
+                // closes.
                 Current = saved;
                 return false;
             }
@@ -763,11 +745,9 @@ public sealed record AppSettings
     }
 
     /// <summary>
-    /// The JSON a save writes: the file on disk with only the settings this
-    /// save changed replaced. Unknown names stay, a setting missing from the
-    /// file is added, and a value that was unreadable at <see cref="Load"/> and
-    /// still is gets the value in use. A file that is not a settings object, or
-    /// that gives a name twice, is kept as <see cref="BadFilePath"/> and written whole.
+    /// The JSON a save writes: the file on disk with only this save's changes. Unknown names stay, missing settings are
+    /// added, and a value still unreadable since <see cref="Load"/> gets the one in use. A file that is no settings
+    /// object, or gives a name twice, is kept as <see cref="BadFilePath"/> and written whole.
     /// </summary>
     private static string TextOver(AppSettings before, AppSettings after)
     {
@@ -797,8 +777,8 @@ public sealed record AppSettings
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
-                // A name given twice: JsonObject refuses it at the first look-up. Or half a character in a value that
-                // stays as it is (a setting this build does not know): it cannot be written again.
+                // A name given twice (JsonObject refuses it at the first look-up), or half a character in a kept value
+                // (a setting unknown to this build), which cannot be written again.
             }
         }
 
@@ -810,11 +790,11 @@ public sealed record AppSettings
         return whole.ToJsonString(JsonOptions);
     }
 
-    /// <summary>True when this Credential Manager target's save offer is marked never (case-insensitive).</summary>
+    /// <summary>True when the user answered Never to saving a password for this Credential Manager target. Ignores case.</summary>
     public bool NeverOffers(string target) =>
         NeverOfferSave.Any(item => string.Equals(item, target, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>This settings copy with <paramref name="target"/> added once or removed, ignoring case.</summary>
+    /// <summary>A copy with <paramref name="target"/> added once or removed, ignoring case.</summary>
     public AppSettings WithNeverOffer(string target, bool never)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -828,7 +808,6 @@ public sealed record AppSettings
         return this with { NeverOfferSave = new NeverOfferList(targets) };
     }
 
-    /// <summary>What is wrong with <paramref name="keys"/>: a name or key that does not read, or a broken rule.</summary>
     /// <summary>The entries that name a command and a key this build can read.</summary>
     private static KeyList ReadableKeys(KeyList keys)
     {
@@ -866,12 +845,11 @@ public sealed record AppSettings
         return KeyMap.Problem(changed);
     }
 
-    /// <summary>True when the delays list is outside the retry field's rule (PLAN.md 3.7).</summary>
+    /// <summary>True when the delays break the retry field's rule (PLAN.md 3.7).</summary>
     private static bool BadReconnectDelays(DelayList delays) =>
         delays.Count is < 1 or > ReconnectSchedule.MaxDelays ||
         delays.Any(seconds => seconds is < 1 or > ReconnectSchedule.MaxDelaySeconds);
 
-    /// <summary>A highlight line's validation message, or null when it is fine.</summary>
     private static string? HighlightProblem(string colour, string? line)
     {
         if (line is null)
@@ -882,7 +860,6 @@ public sealed record AppSettings
         return KeywordHighlight.InvalidRegex(line) is { } problem ? $"highlight {colour}: {problem}" : null;
     }
 
-    /// <summary>True when the local program is too long or holds a control character.</summary>
     private static bool BadLocalProgram(string? program) =>
         program is null || program.Length > MaxLocalProgram || program.Any(char.IsControl);
 
@@ -1021,7 +998,7 @@ public sealed record AppSettings
             return false;
         }
 
-        // What Repaired would reset at the next start is refused now, not saved (review F028).
+        // Refuse now, not save, what Repaired would reset at the next start.
         if (settings.Commands is { } commands && !SavedCommands.TryParse(commands, out _, out string commandsError))
         {
             error = commandsError.StartsWith("commands", StringComparison.Ordinal) ? commandsError : "commands: " + commandsError;
@@ -1033,11 +1010,9 @@ public sealed record AppSettings
     }
 
     /// <summary>
-    /// Null for no folder and for one a Windows path can take, with <c>~</c>
-    /// and <c>%…%</c> filled in: a drive prefix (<c>X:\</c> or <c>X:/</c>) or
-    /// UNC prefix (<c>\\</c>), then no <c>&lt; &gt; " | ? * :</c> and no control
-    /// character. Else what is wrong: without the prefix the logs would go
-    /// below whatever folder the app was started in.
+    /// Null for no folder or a usable Windows path once <c>~</c> and <c>%…%</c> are filled in: <c>X:\</c>, <c>X:/</c>
+    /// or <c>\\</c>, then no <c>&lt; &gt; " | ? * :</c> or control character. Else what is wrong; without the prefix
+    /// logs would go below the app's starting folder.
     /// </summary>
     private static string? LogFolderProblem(string folder)
     {
@@ -1076,7 +1051,7 @@ public sealed record AppSettings
         }
     }
 
-    /// <summary>Puts <see cref="TabFont"/> and <see cref="TabFontWidth"/> into the <c>TabFont</c> and <c>TabFontStretch</c> resources the pills use.</summary>
+    /// <summary>Puts the tab font into the resources the pills use.</summary>
     public void ApplyTabFont()
     {
         if (Application.Current is { } app)
@@ -1091,7 +1066,7 @@ public sealed record AppSettings
         }
     }
 
-    /// <summary>Puts the theme and shade into the palette the theme's brushes bind to. UI thread only.</summary>
+    /// <summary>Puts theme and shade into the palette the brushes bind to. UI thread only.</summary>
     public void ApplyTheme()
     {
         if (Application.Current is not null)
@@ -1102,12 +1077,8 @@ public sealed record AppSettings
 }
 
 /// <summary>
-/// Reads any JSON value as the log folder string: a wrong type reads as the
-/// default and the rest of the file still loads.
-/// </summary>
-/// <summary>
-/// A choice setting read as the others are: an unknown word is the default,
-/// with no notice (PLAN.md 5, review F086). Written camelCase, as before.
+/// A choice setting, read like the others: an unknown word is the default, with no notice (PLAN.md 5). Written in
+/// camelCase.
 /// </summary>
 internal abstract class LenientEnumConverter<T>(T fallback) : JsonConverter<T>
     where T : struct, Enum
@@ -1142,6 +1113,7 @@ internal sealed class DrawerPlacementConverter() : LenientEnumConverter<DrawerPl
 
 internal sealed class TabFontWidthConverter() : LenientEnumConverter<TabFontWidth>(TabFontWidth.Normal);
 
+/// <summary>Reads any JSON value as the log folder: a wrong type is the default and the rest of the file still loads.</summary>
 internal sealed class LogFolderConverter : JsonConverter<string>
 {
     public override bool HandleNull => true;
@@ -1162,10 +1134,8 @@ internal sealed class LogFolderConverter : JsonConverter<string>
 }
 
 /// <summary>
-/// <see cref="AppSettings.NeverOfferSave"/> writes a string array and reads
-/// only the strings from whatever is there: a number, null, an object or a
-/// mixed array becomes an empty or partial list instead of failing the whole
-/// settings file (the rest still loads).
+/// Writes a string array; reads only the strings from whatever is there, so a bad value never fails the whole settings
+/// file.
 /// </summary>
 internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
 {
@@ -1210,11 +1180,7 @@ internal sealed class NeverOfferSaveConverter : JsonConverter<NeverOfferList>
     }
 }
 
-/// <summary>
-/// The "never offer" targets, with value equality so an <see cref="AppSettings"/>
-/// round trip through the file compares equal to the settings that were saved.
-/// </summary>
-/// <summary>settings.json's <c>keys</c>: changed commands, name → key; equal when they hold the same pairs.</summary>
+/// <summary>settings.json's <c>keys</c>: the changed commands, name → key; equal when they hold the same pairs.</summary>
 public sealed class KeyList : Dictionary<string, string>, IEquatable<KeyList>
 {
     public KeyList()
@@ -1246,9 +1212,8 @@ public sealed class KeyList : Dictionary<string, string>, IEquatable<KeyList>
 }
 
 /// <summary>
-/// <see cref="AppSettings.Keys"/> writes an object of strings and reads only the
-/// string pairs from whatever is there: a number, null or an array becomes no
-/// change instead of failing the whole settings file.
+/// Writes an object of strings; reads only the string pairs from whatever is there, so a bad value never fails the
+/// whole settings file.
 /// </summary>
 internal sealed class KeyListConverter : JsonConverter<KeyList>
 {
@@ -1294,6 +1259,9 @@ internal sealed class KeyListConverter : JsonConverter<KeyList>
     }
 }
 
+/// <summary>
+/// The "never offer" targets, equal by value, so an <see cref="AppSettings"/> read back from the file equals the one saved.
+/// </summary>
 public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
 {
     public static NeverOfferList CreateEmpty() => new();
@@ -1324,11 +1292,7 @@ public sealed class NeverOfferList : List<string>, IEquatable<NeverOfferList>
     }
 }
 
-/// <summary>
-/// The auto-reconnect delays, in seconds, with value equality so an
-/// <see cref="AppSettings"/> round trip through the file compares equal to the
-/// settings that were saved (an <c>int[]</c> would compare by reference).
-/// </summary>
+/// <summary>Reconnect delays in seconds, equal by value so settings read back equal those saved.</summary>
 public sealed class DelayList : List<int>, IEquatable<DelayList>
 {
     public DelayList()
@@ -1356,7 +1320,7 @@ public sealed class DelayList : List<int>, IEquatable<DelayList>
     }
 }
 
-/// <summary>Every installed font family, for the tab font (any family, PLAN.md 5).</summary>
+/// <summary>For the tab font, which may be any family (PLAN.md 5).</summary>
 public static class InstalledFonts
 {
     private static readonly Lazy<IReadOnlyList<string>> Installed = new(() => Fonts.SystemFontFamilies
@@ -1368,7 +1332,6 @@ public static class InstalledFonts
     public static IReadOnlyList<string> All => Installed.Value;
 }
 
-/// <summary>The installed font families whose glyphs all have one width.</summary>
 public static class MonospaceFonts
 {
     private static readonly Lazy<IReadOnlyList<string>> Installed = new(() => Fonts.SystemFontFamilies

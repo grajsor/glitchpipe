@@ -1,20 +1,14 @@
 namespace Ssh.App;
 
 /// <summary>
-/// Where a dragged tab pill lands, and how the pills around it make room
-/// (PLAN.md 7). Pure slot arithmetic: <c>widths</c> are the item
-/// containers' widths in order, each including the pill's 4 px right margin;
-/// <c>offset</c> is how far the dragged pill has moved, in DIP (negative is
-/// left). No WPF types, so the drag gesture stays a thin layer over this.
+/// Where a dragged pill lands and how others make room (PLAN.md 7); no WPF types. <c>widths</c> include each pill's 4
+/// px right margin; <c>offset</c> is the drag in DIP, negative left.
 /// </summary>
 public static class TabReorder
 {
     /// <summary>
-    /// The slot <paramref name="from"/> lands in after moving
-    /// <paramref name="offset"/>: it passes a neighbour to the right only when
-    /// its right edge is strictly past that neighbour's centre, and one to the
-    /// left only when its left edge is strictly before it. Clamped to the
-    /// strip, so dragging past either end lands in the first or last slot.
+    /// The slot the pill lands in: a neighbour is passed only when the dragged pill's leading edge is strictly past its
+    /// centre. Clamped to the strip.
     /// </summary>
     public static int TargetIndex(IReadOnlyList<double> widths, int from, double offset)
     {
@@ -56,9 +50,8 @@ public static class TabReorder
     }
 
     /// <summary>
-    /// How far pill <paramref name="index"/> slides to open the slot: towards
-    /// the dragged pill's old place by its width, and zero for the dragged
-    /// pill and for everything outside the range that moves.
+    /// How far the pill slides: the dragged pill's width towards its old place; zero for the dragged pill and outside
+    /// the moved range.
     /// </summary>
     public static double Shift(IReadOnlyList<double> widths, int from, int to, int index)
     {
@@ -76,10 +69,7 @@ public static class TabReorder
         return 0;
     }
 
-    /// <summary>
-    /// Where the dragged pill settles, relative to its old place: the width of
-    /// everything between the two slots, with the sign of the move.
-    /// </summary>
+    /// <summary>Relative to the old place: the widths between the slots, signed.</summary>
     public static double SlotOffset(IReadOnlyList<double> widths, int from, int to)
     {
         ArgumentNullException.ThrowIfNull(widths);

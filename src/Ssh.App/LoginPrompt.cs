@@ -4,11 +4,9 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// A question printed in the terminal and answered there. The connect thread
-/// calls <see cref="Ask"/> and waits; the UI thread hands over the keys typed
-/// while no session is attached with <see cref="Feed"/>. Echoed questions show
-/// the typed text, hidden ones never do. What a server says during the login is
-/// printed here too, so that it never comes between a question and who asks it.
+/// A question asked and answered in the terminal. <see cref="Ask"/> blocks the connect thread, and the UI thread passes
+/// keys to <see cref="Feed"/> while no session is attached. The server's text is printed here too, so it never comes
+/// between a question and who asks it. Hidden input is never shown.
 /// </summary>
 public sealed class LoginPrompt
 {
@@ -19,8 +17,8 @@ public sealed class LoginPrompt
     private bool _asking;
     private bool _hidden;
     private string? _answer;
-    private string? _named; // the login whose lines were printed last; null since a server said something
-    private string _held = string.Empty; // what a server said while a question is open
+    private string? _named; // the last login whose lines were printed, or null after server text
+    private string _held = string.Empty; // server text held back while a question is open
     private static int _hiddenOpen;
 
     public LoginPrompt(Action<string> show)
@@ -29,10 +27,7 @@ public sealed class LoginPrompt
         _show = show;
     }
 
-    /// <summary>
-    /// How long a question waits for its answer, read once per process from
-    /// <c>SSH_LOGIN_PROMPT_SECONDS</c> (the test seam); 120 s otherwise.
-    /// </summary>
+    /// <summary>How long a question waits: 120 s, or <c>SSH_LOGIN_PROMPT_SECONDS</c> (for tests), read once per process.</summary>
     public static int TimeoutSeconds { get; } = ReadTimeoutSeconds();
 
     private static int ReadTimeoutSeconds()
@@ -46,7 +41,6 @@ public sealed class LoginPrompt
     /// <summary>The number of hidden questions waiting, process-wide.</summary>
     public static int HiddenOpen => Volatile.Read(ref _hiddenOpen);
 
-    /// <summary>Whether a question is waiting for an answer.</summary>
     public bool IsAsking
     {
         get
@@ -59,18 +53,15 @@ public sealed class LoginPrompt
     }
 
     /// <summary>
-    /// Prints <paramref name="question"/> and blocks the calling thread until
-    /// it is answered, cancelled or <paramref name="cancel"/> is signalled. One
-    /// that is still open ends as cancelled: the login went on without its answer.
+    /// Prints <paramref name="question"/> and blocks until it is answered or cancelled. A question that is still open
+    /// is cancelled first, as the login went on without its answer.
     /// </summary>
-    /// <param name="question">The question, printed as it is.</param>
-    /// <param name="hidden">Whether what is typed is not shown.</param>
+    /// <param name="question">Printed as it is.</param>
+    /// <param name="hidden">The typed text is not shown.</param>
     /// <param name="cancel">Ends the question.</param>
-    /// <param name="login">
-    /// The lines that say whose login asks, one string for each login of a connect. They are printed right above the
-    /// question, unless they were printed last for this login and no server has said anything since.
-    /// </param>
-    /// <param name="serversWords">The question itself is what a server says, with who asks in front of it.</param>
+    /// <param name="login">Lines that say whose login asks, one string for each login of a connect. They are printed
+    /// above the question, unless they were printed last and no server has said anything since.</param>
+    /// <param name="serversWords">The question is what a server says, with who asks in front.</param>
     /// <returns>The answer, or <see langword="null"/> when cancelled.</returns>
     public string? Ask(string question, bool hidden, CancellationToken cancel, string? login = null, bool serversWords = false)
     {
@@ -132,7 +123,7 @@ public sealed class LoginPrompt
         }
     }
 
-    /// <summary>The <paramref name="login"/>'s lines are there already: its user was typed in them.</summary>
+    /// <summary>The login's lines are on screen already, as its user was typed in them.</summary>
     public void Named(string login)
     {
         lock (_gate)
@@ -142,8 +133,8 @@ public sealed class LoginPrompt
     }
 
     /// <summary>
-    /// What a server said, cleaned already. While a question is open it waits for the
-    /// answer: below the question it could pass for another one.
+    /// The text is cleaned already. It is held while a question is open, as below the question it could pass for
+    /// another one.
     /// </summary>
     public void ShowServerText(string text)
     {
@@ -199,8 +190,8 @@ public sealed class LoginPrompt
     }
 
     /// <summary>
-    /// Takes keys typed while no session is attached. Returns
-    /// <see langword="false"/> when no question is open, and drops the keys.
+    /// Takes keys typed while no session is attached. Returns <see langword="false"/> and drops them when no question
+    /// is open.
     /// </summary>
     public bool Feed(string keys)
     {
@@ -336,7 +327,7 @@ public sealed class LoginPrompt
 
     private void Finish()
     {
-        // The answer is handed over once; the editor keeps no copy of it.
+        // The answer is handed over once, and no copy is kept.
         _line.Clear();
         _asking = false;
         if (_hidden)

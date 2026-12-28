@@ -1,35 +1,33 @@
 namespace Ssh.App;
 
-/// <summary>An upload that the connection cut: what tells its file and its part again, and where to go on.</summary>
-/// <param name="ChangeTime">Windows' own time of the file's last change (<see cref="LocalCopy.ChangeTimeOf"/>); 0 on a drive that has none.</param>
-/// <param name="From">All of the part before it has arrived: the next upload goes on here.</param>
+/// <summary>An upload that the connection cut: what identifies its file and part again, and where to go on.</summary>
+/// <param name="ChangeTime">Windows' own time of the file's last change (<see cref="LocalCopy.ChangeTimeOf"/>); 0 on a
+/// drive that has none.</param>
+/// <param name="From">The part is whole up to here, and the next upload goes on here.</param>
 /// <param name="Confirmed">The server has confirmed bytes up to here, so the part is no shorter.</param>
-/// <param name="Sent">No byte after it was sent, so the part is no longer.</param>
+/// <param name="Sent">No byte after this was sent, so the part is no longer.</param>
 /// <param name="Made">When the part was made, by the server's clock.</param>
-/// <param name="MadeAt">Right before that, by this PC's (<see cref="Environment.TickCount64"/>).</param>
-/// <param name="Written">When its last byte can have been written, by the server's clock: one written later is another copy's.</param>
-/// <param name="Accessed">The part's access time, which a write leaves alone: that of when it was made, or of when this app last read it.</param>
+/// <param name="MadeAt">Right before that, by this PC's clock (<see cref="Environment.TickCount64"/>).</param>
+/// <param name="Written">The latest its last byte can have been written, by the server's clock. A later write is
+/// another copy's.</param>
+/// <param name="Accessed">The part's access time, which a write leaves alone. It is from when the part was made, or
+/// when this app last read it.</param>
 /// <param name="Owner">The part's owner there.</param>
-/// <param name="Replaces">It was made to replace a file, with that one's permissions.</param>
+/// <param name="Replaces">The part was made to replace a file, and has that file's permissions.</param>
 internal sealed record CutUpload(
     long Size, DateTime Changed, long ChangeTime, long From, long Confirmed, long Sent, DateTime Made, long MadeAt, DateTime Written, DateTime Accessed, int Owner, bool Replaces);
 
 /// <summary>
-/// The uploads that the connection cut and that left a part on the server, so that the next upload of
-/// that file to that place continues it (PLAN.md 7.1, 2026-12-10). One list belongs to a file tab and
-/// outlives its queues, which a reconnect replaces.
+/// Cut uploads with a part on the server, to be continued (PLAN.md 7.1). Each file tab has one list, which outlives the
+/// queues a reconnect replaces.
 /// </summary>
 public sealed class ContinuedUploads
 {
     private readonly object _gate = new();
 
-    /// <summary>By the place there.</summary>
     private readonly Dictionary<string, CutUpload> _cut = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// The tab whose cut part lies at a place, by the account and the place: a place has one part, and one that another
-    /// tab makes there is not the one that was cut.
-    /// </summary>
+    /// <summary>The tab that holds the cut part at a place. A part that another tab makes there is not the one that was cut.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ContinuedUploads> s_left = new(StringComparer.Ordinal);
 
     internal void Remember(string account, string place, CutUpload upload)
@@ -42,7 +40,7 @@ public sealed class ContinuedUploads
         s_left[$"{account} {place}"] = this;
     }
 
-    /// <summary>What lies at the place from now on is another part, or the same one written on: nobody goes on with what was cut.</summary>
+    /// <summary>The place now holds another part, or this one is being written on, so nobody continues what was cut.</summary>
     internal void Forget(string account, string place)
     {
         Remove(place);
@@ -60,7 +58,6 @@ public sealed class ContinuedUploads
         }
     }
 
-    /// <summary>The upload to that place, when it was cut and its part is still to be continued.</summary>
     internal bool TryGet(string place, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out CutUpload? upload)
     {
         lock (_gate)
@@ -69,14 +66,15 @@ public sealed class ContinuedUploads
         }
     }
 
-    /// <summary>Server files a copy began to write in place and did not finish: newer than the whole ones, and not whole (PLAN.md 7.1).</summary>
-    /// <remarks>
-    /// By the folder with every link resolved, and in any case: a mark only keeps a file from being taken for whole, so
-    /// one too many on a server that tells <c>A</c> from <c>a</c> costs nothing.
-    /// </remarks>
+    /// <summary>
+    /// Server files that a copy began to write in place and did not finish, so they are newer than whole ones but half
+    /// (PLAN.md 7.1).
+    /// </summary>
+    /// <remarks>Folder links are resolved and case is ignored: a mark only stops a file counting as whole, so one too
+    /// many on a case-sensitive server costs nothing.</remarks>
     private readonly HashSet<string> _half = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>False nearly always: then nobody has to ask the server where a folder's links lead.</summary>
+    /// <summary>Nearly always false: then nobody has to ask the server where folder links lead.</summary>
     internal bool HasHalf
     {
         get
@@ -96,7 +94,7 @@ public sealed class ContinuedUploads
         }
     }
 
-    /// <summary>A copy has written the file whole or never touched it, or it is gone, with all that was below it.</summary>
+    /// <summary>The file was written whole or never touched, or it is gone. Everything below it is unmarked too.</summary>
     internal void MarkWhole(string path)
     {
         lock (_gate)
@@ -105,7 +103,7 @@ public sealed class ContinuedUploads
         }
     }
 
-    /// <summary>A server file was copied from this one: half a file is half there too.</summary>
+    /// <summary>A server file was copied from <c>source</c> to <c>path</c>: the copy of a half file is half too.</summary>
     internal void MarkLike(string source, string path)
     {
         lock (_gate)
@@ -122,8 +120,8 @@ public sealed class ContinuedUploads
     }
 
     /// <summary>
-    /// A server file or folder was renamed: the marks at and below its old path go with it, and replace any that were
-    /// left at the new one.
+    /// A server file or folder was renamed. The marks at and below the old path move with it, and replace any left at
+    /// the new one.
     /// </summary>
     internal void MoveMarks(string from, string to)
     {

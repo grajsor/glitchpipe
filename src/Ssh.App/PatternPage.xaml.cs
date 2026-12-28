@@ -4,13 +4,10 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The page of the pattern's window (PLAN.md 7.1): the field, how patterns are
-/// written and the last ones. FileView reads the pattern and marks.
-/// </summary>
+/// <summary>The page of the pattern's window (PLAN.md 7.1). FileView reads the pattern and marks.</summary>
 public partial class PatternPage : UserControl
 {
-    /// <summary>The key that opened the window may still be held: until another press its repeats do not type.</summary>
+    /// <summary>True until the next fresh press: the key that opened the window may still be held, and its repeats must not type.</summary>
     private bool _openingKey = true;
 
     /// <summary>The second press of a double click is down.</summary>
@@ -38,7 +35,7 @@ public partial class PatternPage : UserControl
 
     public event Action? CancelRequested;
 
-    /// <summary>The pattern cannot be used: say why and give the field the keyboard.</summary>
+    /// <summary>Says why the pattern cannot be used and focuses the field.</summary>
     public void ShowProblem(string problem)
     {
         ProblemText.Text = problem;
@@ -63,7 +60,7 @@ public partial class PatternPage : UserControl
     {
         if (e.Key is Key.Up or Key.Down && Keyboard.Modifiers == ModifierKeys.None && LastList.Items.Count > 0)
         {
-            // From the pattern in the field; from one that is not in the list to the newest.
+            // Steps from the pattern in the field. From one that is not in the list, it goes to the newest.
             e.Handled = true;
             int at = LastList.Items.IndexOf(PatternField.Text) + (e.Key == Key.Down ? 1 : -1);
             LastList.SelectedIndex = Math.Clamp(at, 0, LastList.Items.Count - 1);
@@ -91,11 +88,11 @@ public partial class PatternPage : UserControl
 
     private void LastList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        // Its rows take no keyboard, and WPF selects only a row that does.
+        // The rows take no keyboard, and WPF selects only a row that does, so select it here.
         _twice = false;
         if (ItemsControl.ContainerFromElement(LastList, (DependencyObject)e.OriginalSource) is ListBoxItem { Content: string picked })
         {
-            // Twice on the same pattern: a problem line that goes moves the list under the pointer.
+            // Only twice on the same pattern counts: when a problem line goes away, the list moves under the pointer.
             e.Handled = true;
             _twice = e.ClickCount == 2 && PatternField.Text == picked;
             LastList.SelectedItem = picked;
@@ -103,7 +100,7 @@ public partial class PatternPage : UserControl
         }
     }
 
-    /// <summary>Marks on the release, which would otherwise go to what is behind the closed window.</summary>
+    /// <summary>On release, or the release would reach what is behind the closed window.</summary>
     private void LastList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_twice)

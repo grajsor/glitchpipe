@@ -4,9 +4,9 @@ using Microsoft.Win32.SafeHandles;
 namespace Ssh.App;
 
 /// <summary>
-/// Asks Windows not to put the PC to sleep by itself (PLAN.md 7.1). The screen may go dark, the lid, the power button and
-/// Sleep do what they always do, and on battery Windows may end it early. It is no setting of the PC: it goes with
-/// <see cref="Dispose"/>, and with the app however that ends. Where Windows refuses it, nothing is different.
+/// Keeps Windows from going to sleep by itself (PLAN.md 7.1). The screen may still go dark, the lid and the buttons
+/// work as always, and on battery Windows may end this early. It ends with <see cref="Dispose"/> or with the app,
+/// however that ends. If Windows refuses, nothing changes.
 /// </summary>
 internal sealed class AwakeRequest : IDisposable
 {
@@ -16,14 +16,13 @@ internal sealed class AwakeRequest : IDisposable
     private readonly SafeFileHandle _request;
     private bool _stands;
 
-    /// <param name="reason">What Windows shows to somebody who asks why the PC stays awake (<c>powercfg /requests</c>).</param>
+    /// <param name="reason">Shown by <c>powercfg /requests</c>.</param>
     public AwakeRequest(string reason)
     {
         var context = new ReasonContext { Flags = SimpleString, Reason = reason };
         _request = PowerCreateRequest(ref context);
     }
 
-    /// <summary>Whether it stands now.</summary>
     public bool Stands
     {
         get => _stands;
@@ -42,7 +41,7 @@ internal sealed class AwakeRequest : IDisposable
         _request.Dispose();
     }
 
-    /// <summary>Windows' <c>REASON_CONTEXT</c>: the two last fields are only room for its other form.</summary>
+    /// <summary>Windows' <c>REASON_CONTEXT</c>. The last two fields only make room for its other form.</summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ReasonContext
     {

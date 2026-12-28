@@ -3,7 +3,7 @@ namespace Ssh.App;
 /// <summary>How a run of the ended card's text is drawn (PLAN.md 3.13).</summary>
 public enum ReasonPart
 {
-    /// <summary>Everything but the list's numbers: the text as it is.</summary>
+    /// <summary>Everything but the list's numbers.</summary>
     Plain,
 
     /// <summary>A list item's digits, drawn white.</summary>
@@ -14,17 +14,16 @@ public enum ReasonPart
 }
 
 /// <summary>
-/// Windows' disconnect text for the ended RDP card: cut after its numbered
-/// list, split into runs so the numbers stand out (PLAN.md 3.13).
+/// Windows' disconnect text for the ended RDP card: cut after its numbered list and split into runs, so the numbers
+/// stand out (PLAN.md 3.13).
 /// </summary>
 public static class ReasonText
 {
-    /// <summary>A list item's number has at most this many digits.</summary>
     private const int MaxDigits = 2;
 
     /// <summary>
-    /// Windows' text cut after its numbered list. The advice after the list
-    /// ("Make sure …") is dropped; a text with no numbered item is unchanged.
+    /// Cuts Windows' text after its numbered list, so the advice that follows ("Make sure …") is dropped. A text with
+    /// no numbered item is unchanged.
     /// </summary>
     public static string ForCard(string description)
     {
@@ -36,15 +35,14 @@ public static class ReasonText
 
         if (description.Contains('\n'))
         {
-            // Lines: keep everything through the last numbered line.
+            // Text with line breaks: keep everything up to the last numbered line, that line too.
             int lineEnd = description.IndexOf('\n', last + 1);
             string kept = lineEnd < 0 ? description : description[..lineEnd];
             return kept.TrimEnd('\r', ' ', '\t');
         }
 
-        // One line: after the item's first word, cut before the first later
-        // word that starts with an upper-case letter (Windows' advice). Each
-        // item then starts a line of its own, as the lines form has it.
+        // One line: cut before the first word with a capital letter that follows the last item's first word; that is
+        // Windows' advice. Each item then gets a line of its own, as in the form with lines.
         int at = description.IndexOf(')', last) + 1;
         while (at < description.Length && char.IsWhiteSpace(description[at]))
         {
@@ -105,10 +103,9 @@ public static class ReasonText
     }
 
     /// <summary>
-    /// Splits <paramref name="text"/> into runs: each numbered item's digits
-    /// (<see cref="ReasonPart.Number"/>) and its <c>)</c>
-    /// (<see cref="ReasonPart.Paren"/>), everything else
-    /// <see cref="ReasonPart.Plain"/>. Concatenating the runs gives the input.
+    /// Splits <paramref name="text"/> into runs: each numbered item's digits (<see cref="ReasonPart.Number"/>), its
+    /// <c>)</c> (<see cref="ReasonPart.Paren"/>) and everything else (<see cref="ReasonPart.Plain"/>). The runs joined
+    /// give the input.
     /// </summary>
     public static IReadOnlyList<(string Text, ReasonPart Part)> Parts(string text)
     {
@@ -157,7 +154,7 @@ public static class ReasonText
         return null;
     }
 
-    /// <summary>The digits of a list item starting at <paramref name="at"/>, if one does.</summary>
+    /// <summary>How many digits the list item starting at <paramref name="at"/> has; null when no item starts there.</summary>
     private static int? MarkerAt(string text, int at)
     {
         if (!char.IsAsciiDigit(text[at]))
@@ -180,8 +177,8 @@ public static class ReasonText
     }
 
     /// <summary>
-    /// At the text's start, after a line break, or after a space whose text
-    /// before it holds a colon (Windows' one-line "reasons: 1)" form).
+    /// True at the text's start, after a line break, or after a space when there is a colon somewhere before it
+    /// (Windows' one-line "reasons: 1)" form).
     /// </summary>
     private static bool AtItemStart(string text, int at)
     {

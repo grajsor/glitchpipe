@@ -11,14 +11,12 @@ namespace Ssh.App;
 public partial class MainWindow
 {
     private static bool _updateDismissed;
-    private static string? _updateDownloading; // the release the user clicked for in About, while it comes
+    private static string? _updateDownloading; // the release the user clicked for in About, while it downloads
     private static DispatcherTimer? _updateTimer;
-    private static long _updateCountedFrom; // the start's check, or its time with none; then each one the timer made
+    private static long _updateCountedFrom; // the timer's last tick, the start's check included; 0 before it
     private static DispatcherTimer? _buildAgeTimer;
 
-    // ----------------------------------------------------------------- update
-
-    /// <summary>30 s after the window shows, when the start checks, then at the chosen interval while it runs (PLAN.md Updates).</summary>
+    /// <summary>The first check comes 30 s after the window shows, then one at the chosen interval (PLAN.md Updates).</summary>
     private static void StartUpdateTimer()
     {
         // A test's copy asks no server unasked: an answer from Forgejo would download an exe and show the pill in the middle of a test.
@@ -55,7 +53,7 @@ public partial class MainWindow
         _updateTimer.Start();
     }
 
-    /// <summary>Sets the timer for the next check while the app runs: after each one, and when the interval was changed.</summary>
+    /// <summary>Call after each check, and when the interval changes.</summary>
     private static void ScheduleUpdateCheck()
     {
         if (_updateTimer is null || _updateCountedFrom == 0)
@@ -86,7 +84,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>A check, with its download when a setting allows one or the user clicked for <paramref name="clicked"/>.</summary>
+    /// <summary>Downloads when a setting allows it or the user clicked for <paramref name="clicked"/>.</summary>
     private static async Task RunUpdateCheckAsync(string? clicked = null)
     {
         if (_updateChecking)
@@ -117,9 +115,7 @@ public partial class MainWindow
 
     private static void ApplyUpdateResult(UpdateResult result)
     {
-        // Only an answer that this version is the latest withdraws the
-        // downloaded, verified update; a check that fails or finds a release
-        // without a good signature does not (review F084).
+        // Only "up to date" withdraws a verified download; a failed check or a badly signed release does not.
         if (result is UpdateResult.Failed or UpdateResult.NotOffered { Kind: not NotOfferedKind.UpToDate } &&
             _updateReady is { } keptReady)
         {
@@ -153,7 +149,7 @@ public partial class MainWindow
         SetAboutVersionNote(result, checking: false);
     }
 
-    /// <summary>Shows or hides this window's update pill from the app-wide update state (PLAN.md Updates).</summary>
+    /// <summary>Follows the app-wide update state (PLAN.md Updates).</summary>
     private void ShowUpdatePill()
     {
         if (_updateReady is { } ready && (_updating || !_updateDismissed))
@@ -170,11 +166,7 @@ public partial class MainWindow
         RequestStripLayout();
     }
 
-    /// <summary>
-    /// A dev build never updates itself, so where the update pill would be it
-    /// says how long ago it was built; one app-wide timer ticks only when that
-    /// text changes (PLAN.md Updates).
-    /// </summary>
+    /// <summary>A dev build never updates itself; the pill's place shows its age, on one app-wide timer (PLAN.md Updates).</summary>
     private void ShowBuildAge()
     {
         string version = AppVersion.Current();
@@ -210,9 +202,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A right-click on the logo opens Windows' window menu under it, where an
-    /// app's icon has always kept it: the title bar's own right-click opens
-    /// the tab menu, and Alt+Space may belong to another program (PowerToys).
+    /// Right-click on the logo opens Windows' window menu: the title bar's right-click opens the tab menu, and
+    /// Alt+Space may be another program's (PowerToys).
     /// </summary>
     private void DrawerButton_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
@@ -224,8 +215,7 @@ public partial class MainWindow
         SystemCommands.ShowSystemMenu(this, screen);
     }
 
-    // The badge takes the title bar's clicks so its tooltip can show; it hands
-    // them back as the title bar would: drag, double-click and the tab menu.
+    // The badge takes the title bar's clicks for its tooltip, and passes them on: drag, double-click, tab menu.
     private void BuildAge_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
@@ -242,8 +232,7 @@ public partial class MainWindow
     private void BuildAge_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        // The title bar's right-click (WindowProc): the tab menu at the click,
-        // in screen pixels as the title bar's message gives them.
+        // As the title bar's right-click (WindowProc), in screen pixels.
         OpenTabMenuAt(PointToScreen(e.GetPosition(this)));
     }
 
@@ -273,7 +262,7 @@ public partial class MainWindow
 
     private void OpenUpdateCard() => OpenUpdateCard(focus: true);
 
-    /// <summary>With no click behind it the card opens without the keyboard, which may be in a terminal: an Enter meant for that would press Restart Now.</summary>
+    /// <summary>Without a click the card takes no keyboard: an Enter meant for a terminal would press Restart Now.</summary>
     private void OpenUpdateCard(bool focus)
     {
         if (_updateReady is not { } ready)
@@ -301,7 +290,7 @@ public partial class MainWindow
         });
     }
 
-    /// <summary>What the card says, and whether it has Restart Now; while an update starts, in every window that it does.</summary>
+    /// <summary>While an update starts, every window's card says so.</summary>
     private void FillUpdateCard(UpdateResult.Ready ready)
     {
         UpdateCardTitle.Text = $"GlitchPipe {ready.Tag} is ready";
@@ -393,8 +382,7 @@ public partial class MainWindow
             _updating = false;
         }
 
-        // Restart Now asks nothing: an edit not yet on the server is listed for
-        // the next start, as logoff lists it (review F024).
+        // Unsent edits are listed for the next start, as at logoff.
         foreach (MainWindow window in AppWindows.All)
         {
             window.SaveUnsentEdits();

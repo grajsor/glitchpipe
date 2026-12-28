@@ -15,10 +15,10 @@ public sealed record AgentIdentity(byte[] Blob, string Comment)
     /// <summary><c>ed25519</c>, <c>rsa 3072</c>, <c>ecdsa 384</c>, else the blob's own name.</summary>
     public string Type => AgentKeyring.TypeOf(Blob);
 
-    /// <summary><c>SHA256:</c> and the blob's SHA-256 in base64 without padding, as ssh-keygen -l prints it.</summary>
+    /// <summary><c>SHA256:…</c> in base64 without padding, as <c>ssh-keygen -l</c> prints it.</summary>
     public string Fingerprint => "SHA256:" + Convert.ToBase64String(SHA256.HashData(Blob)).TrimEnd('=');
 
-    /// <summary>The fingerprint shortened for a row: its first four and last three characters.</summary>
+    /// <summary>The fingerprint shortened for a row.</summary>
     public string ShortFingerprint
     {
         get
@@ -30,9 +30,8 @@ public sealed record AgentIdentity(byte[] Blob, string Comment)
 }
 
 /// <summary>
-/// The agent's keys (PLAN.md 3.10): list, add from a key file, remove. Each call
-/// is one request on a fresh connection to the agent's pipe; all block, so
-/// call them off the UI thread.
+/// The agent's keys (PLAN.md 3.10): list, add from a key file, remove. Each call is one request on a fresh pipe
+/// connection and blocks: not on the UI thread.
 /// </summary>
 public static class AgentKeyring
 {
@@ -45,7 +44,6 @@ public static class AgentKeyring
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>What the card says when there is no agent to talk to.</summary>
     public static string NoAgentText =>
         $"no SSH agent at {SshAgent.PipePath} · start the OpenSSH Authentication Agent service (Windows' Services, as an administrator)";
 
@@ -88,10 +86,9 @@ public static class AgentKeyring
     }
 
     /// <summary>
-    /// Adds the key in <paramref name="keyPath"/>, with its <c>.pub</c>'s comment
-    /// (else the file name). An encrypted key without <paramref name="passphrase"/>
-    /// throws <see cref="SshPassPhraseNullOrEmptyException"/>; a wrong one, SSH.NET's
-    /// own exception; a refusal, <see cref="SshConnectException"/>.
+    /// Adds the key in <paramref name="keyPath"/> with the comment <see cref="CommentFor"/> gives. An encrypted key
+    /// without <paramref name="passphrase"/> throws <see cref="SshPassPhraseNullOrEmptyException"/>; a wrong one,
+    /// SSH.NET's own exception; a refusal, <see cref="SshConnectException"/>.
     /// </summary>
     public static void Add(string keyPath, string? passphrase)
     {
@@ -104,7 +101,6 @@ public static class AgentKeyring
         }
     }
 
-    /// <summary>Removes the key with this public blob from the agent.</summary>
     public static void Remove(byte[] blob)
     {
         ArgumentNullException.ThrowIfNull(blob);
@@ -168,7 +164,7 @@ public static class AgentKeyring
         return message.ToArray();
     }
 
-    /// <summary>The comment a key goes to the agent with: its <c>.pub</c>'s, else the file's name.</summary>
+    /// <summary>The <c>.pub</c>'s comment, else the file's name.</summary>
     public static string CommentFor(string keyPath)
     {
         ArgumentNullException.ThrowIfNull(keyPath);
@@ -188,7 +184,6 @@ public static class AgentKeyring
         return Path.GetFileName(keyPath);
     }
 
-    /// <summary>The key's type for a row.</summary>
     public static string TypeOf(byte[] blob)
     {
         ArgumentNullException.ThrowIfNull(blob);
@@ -212,7 +207,7 @@ public static class AgentKeyring
         }
     }
 
-    /// <summary>The length of an RSA public key; an <see cref="SshConnectException"/> when it cannot be read.</summary>
+    /// <summary>In bits. Throws <see cref="SshConnectException"/> when it cannot be read.</summary>
     internal static int RsaBits(byte[] blob)
     {
         int position = 0;
@@ -230,12 +225,10 @@ public static class AgentKeyring
         }
         catch (SshAgent.BadPipeNameException ex)
         {
-            // The name itself is wrong: say that, not "no agent".
             throw new SshConnectException(ex.Message, ex);
         }
         catch (SshAgent.UntrustedPipeException ex)
         {
-            // Not "no agent": the message says whose pipe it is.
             throw new SshConnectException(ex.Message, ex);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or UnauthorizedAccessException ||

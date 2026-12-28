@@ -5,9 +5,8 @@ using System.Windows.Controls;
 namespace Ssh.App;
 
 /// <summary>
-/// The new key box (PLAN.md 2.3): a name in <c>~/.ssh</c>, a passphrase twice
-/// (both empty: none), Make Key or Cancel. The key is made off the UI thread
-/// (bcrypt's rounds take a moment) and never written over a file.
+/// The new key box (PLAN.md 2.3) makes a key in <c>~/.ssh</c>; two empty passphrase boxes mean no passphrase. The key
+/// is made off the UI thread, as bcrypt is slow, and never overwrites a file.
 /// </summary>
 public partial class NewKeyPage : UserControl
 {
@@ -41,7 +40,7 @@ public partial class NewKeyPage : UserControl
 
     private async void Make_Click(object sender, RoutedEventArgs e)
     {
-        // Both boxes are emptied by every Make Key, whatever it ends in.
+        // Every Make Key empties both boxes, whatever the result.
         string first = PassphraseField.Password;
         string again = AgainField.Password;
         PassphraseField.Clear();
@@ -64,8 +63,8 @@ public partial class NewKeyPage : UserControl
             return;
         }
 
-        // The dialog's page is set and cleared synchronously by Cancel, Escape
-        // and the close, so it says whether anyone still wants this key.
+        // Cancel, Escape and close set the dialog's page synchronously, so the page tells whether the key is still
+        // wanted.
         ModalDialog? host = Window.GetWindow(this) as ModalDialog;
         string path = Path.Combine(Session.KeyDirectory, name);
         string? passphrase = first.Length > 0 ? first : null;

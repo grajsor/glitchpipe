@@ -13,14 +13,12 @@ public enum MessageIcon
 /// <summary>What a finished sheet says (MainWindow.FinishSheet); <c>File</c> adds Open Folder.</summary>
 public sealed record SheetResult(string Title, string Heading, string Text, string? File = null);
 
-/// <summary>A button of a <see cref="MessagePage"/>; Escape and the caption × count as the cancel one.</summary>
+/// <summary>A <see cref="MessagePage"/> button; Escape and the caption × count as cancel.</summary>
 public sealed record MessageButton(string Label, string AutomationId, bool IsDefault = false, bool IsCancel = false);
 
 /// <summary>
-/// A page of the one modal dialog (DESIGNGUIDE.md 4, The message page): an
-/// icon, a heading, text, and buttons in the order given, right-aligned. The
-/// default button has the keyboard; the owner decides what a choice means and
-/// closes the dialog.
+/// The modal dialog's message page (DESIGNGUIDE.md 4). Buttons are right-aligned in the order given; the default has
+/// the keyboard. The owner acts on the choice and closes.
 /// </summary>
 public partial class MessagePage : UserControl
 {
@@ -59,7 +57,7 @@ public partial class MessagePage : UserControl
                 first ??= button;
                 if (heading.Length == 0)
                 {
-                    // A question with nothing over it: heard with the button that has the keyboard.
+                    // With no heading, the question is heard with the button that has the keyboard.
                     AutomationProperties.SetHelpText(button, said);
                 }
             }
@@ -68,6 +66,5 @@ public partial class MessagePage : UserControl
         Loaded += (_, _) => _ = first?.Focus();
     }
 
-    /// <summary>A button was pressed.</summary>
     public event Action<MessageButton>? Chosen;
 }

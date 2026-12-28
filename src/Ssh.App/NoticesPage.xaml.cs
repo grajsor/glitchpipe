@@ -4,7 +4,7 @@ using System.Windows.Controls;
 
 namespace Ssh.App;
 
-/// <summary>THIRD-PARTY-NOTICES.txt, built into the exe: the notices of the parts others made (PLAN.md Updates).</summary>
+/// <summary>THIRD-PARTY-NOTICES.txt, built into the exe (PLAN.md Updates).</summary>
 public partial class NoticesPage : UserControl
 {
     public NoticesPage()

@@ -18,9 +18,8 @@ public static class PathKinds
         ArgumentNullException.ThrowIfNull(path);
         string value = path.Trim();
 
-        // Windows reads '/' and '\' alike here: "/\server\share" is a share
-        // and "//?/C:/x" a device path, so every position of the prefix
-        // accepts either separator. "\??\C:\x" is a device path as well.
+        // Windows takes '/' and '\' alike in prefixes: "/\server\share" is a share, "//?/C:/x" and "\??\C:\x" are
+        // devices.
         if (value.Length >= 2 && IsSeparator(value[0]) && IsSeparator(value[1]))
         {
             return value.Length >= 4 && value[2] is '?' or '.' && IsSeparator(value[3])
@@ -47,11 +46,8 @@ public static class PathKinds
     }
 
     /// <summary>
-    /// Whether the file's name is a device's (<c>COM1</c>, <c>NUL:</c>), by this
-    /// Windows' own rule: Windows 11 has <c>COM1</c> only without a folder,
-    /// <c>NUL</c> in every folder, and <c>con.pem</c> is a file. The name is
-    /// asked about in place of the path, and without a "~", for which
-    /// GetFullPath would ask the disk.
+    /// Follows this Windows' rule: Windows 11 has <c>COM1</c> only without a folder, <c>NUL</c> everywhere, and
+    /// <c>con.pem</c> is a file. Only the name is asked, without "~", which would make GetFullPath read the disk.
     /// </summary>
     private static bool NamesDevice(string value)
     {

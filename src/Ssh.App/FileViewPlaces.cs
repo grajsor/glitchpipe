@@ -1,24 +1,21 @@
 namespace Ssh.App;
 
-/// <summary>Swapping the panes, the same folder in both, and folder back and forward (PLAN.md 7.1).</summary>
+/// <summary>Swaps the panes, shows the same folder in both, and goes back and forward (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>
-    /// Each pane shows what the other showed; nothing is listed again and the keyboard
-    /// stays. A folder still opening in either pane is given up, as by any newer one.
-    /// </summary>
+    /// <summary>Swaps what the panes show without listing again, and the keyboard stays. A folder still opening is given up.</summary>
     private void SwapSides()
     {
         if (_disposed || LeftPane.HoldsRow || RightPane.HoldsRow)
         {
-            // A row under a mouse button belongs to the pane it was pressed in.
+            // A row being pressed belongs to the pane it was pressed in.
             return;
         }
 
         FilePane.Shown left = OnThisConnection(LeftPane.TakeShown());
         FilePane.Shown right = OnThisConnection(RightPane.TakeShown());
 
-        // Before the rows: the pane with the keyboard says its new row itself.
+        // The cursors move before the rows, so that the pane with the keyboard announces its new row itself.
         _ = _cursors.Remove(LeftPane, out FilePane.FileRow? leftCursor);
         _ = _cursors.Remove(RightPane, out FilePane.FileRow? rightCursor);
         if (rightCursor is not null)
@@ -34,7 +31,7 @@ public partial class FileView
         LeftPane.PutShown(right);
         RightPane.PutShown(left);
 
-        // The pane in use last: it stands for its side when both show the same one.
+        // The active pane comes last, so it stands for its side when both show the same one.
         OnPaneFolderChanged(OtherPane(_activePane));
         OnPaneFolderChanged(_activePane);
         OnPaneChanged(_activePane);
@@ -49,19 +46,15 @@ public partial class FileView
         }
     }
 
-    /// <summary>
-    /// A reconnect takes the panes one by one: what one of them still has from the
-    /// old connection could land in the pane that is already done.
-    /// </summary>
+    /// <summary>A reconnect updates the panes one at a time, so old data from one pane could land in a pane already updated.</summary>
     private FilePane.Shown OnThisConnection(FilePane.Shown shown) =>
         shown.Side is RemoteFiles files && !ReferenceEquals(files, _files)
             ? shown with { Side = _files, ReadAgain = true }
             : shown;
 
     /// <summary>
-    /// A folder is not there after half a second: said until it is, then the line is the usual one again, or the
-    /// reason that it did not open. An open viewer's line stays, and what the line says of the pane in use too while
-    /// it is the other one that opens.
+    /// Says after half a second that a folder is opening, then shows the usual line or why it failed. An open viewer's
+    /// line stays, and so does the active pane's message while only the other pane opens.
     /// </summary>
     private void SayOpening()
     {
@@ -71,7 +64,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>The other pane shows the side and folder of the pane in use; the keyboard stays.</summary>
+    /// <summary>The keyboard stays where it is.</summary>
     private async Task ShowSameFolderAsync()
     {
         FilePane pane = OtherPane(_activePane);
@@ -82,12 +75,11 @@ public partial class FileView
         }
         else if (pane.IsOpening)
         {
-            // It is about to leave that very folder: read again, which gives up the one on its way.
+            // The pane is about to leave that folder, so it is read again, which gives up the pending one.
             _ = await pane.GoAsync(pane.Folder).ConfigureAwait(true);
         }
     }
 
-    /// <summary>The pane's folder before this one, or the one after it.</summary>
     private async Task GoInHistoryAsync(FilePane pane, bool back)
     {
         if (pane.PlaceBeside(back) is not { } place)
@@ -98,13 +90,13 @@ public partial class FileView
 
         if (ReferenceEquals(place, pane.History.Current))
         {
-            // Back and at once forward: the folder shown is read again, which gives
-            // up the one on its way and keeps the marks.
+            // Back and at once forward reads the shown folder again, which gives up the pending one and keeps the
+            // marks.
             _ = await pane.GoAsync(pane.Folder).ConfigureAwait(true);
             return;
         }
 
-        // While the connection is lost no server folder opens: that says nothing about this one.
+        // While the connection is lost, a folder that does not open says nothing about itself.
         if (await ShowPlaceAsync(pane, place.Local, place.Folder, place).ConfigureAwait(true) is false &&
             (place.Local || _files.IsConnected))
         {
@@ -113,8 +105,8 @@ public partial class FileView
     }
 
     /// <summary>
-    /// Shows a side and folder in a pane without giving it the keyboard. False: it did
-    /// not open, the pane stays as it was and the status says why. Null: a newer folder took over.
+    /// Does not give the pane the keyboard. False means it did not open, the pane is unchanged and the status says why.
+    /// Null means a newer folder took over.
     /// </summary>
     private async Task<bool?> ShowPlaceAsync(FilePane pane, bool local, string folder, FolderPlace? place = null, string? row = null)
     {
@@ -123,7 +115,7 @@ public partial class FileView
             return null;
         }
 
-        // Counted as a switch of side: an older one still on its way ends here.
+        // This counts as a switch of side, so an older one still on its way ends here.
         SideSwitch state = SwitchOf(pane);
         int version = ++state.Version;
         bool? shown = local

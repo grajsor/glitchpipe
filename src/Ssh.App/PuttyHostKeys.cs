@@ -8,8 +8,8 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// The host keys PuTTY trusts, from <c>HKCU\Software\SimonTatham\PuTTY\SshHostKeys</c> (PLAN.md 2.1): a hint beside
-/// the question about an unknown key, never an answer to it. Only read, and its text is never shown.
+/// The host keys PuTTY trusts, from <c>HKCU\Software\SimonTatham\PuTTY\SshHostKeys</c> (PLAN.md 2.1): only a hint
+/// beside the unknown-key question, never an answer. Read only; its text is never shown.
 /// </summary>
 public static class PuttyHostKeys
 {
@@ -95,7 +95,7 @@ public static class PuttyHostKeys
             byte[] a = AgentKeyring.ReadBytes(blob, ref position);
             if (type == "ssh-ed25519")
             {
-                // y, the lowest byte first, and in the top bit whether x is odd: with y that says which x it is.
+                // This is y with the lowest byte first; its top bit says whether x is odd, which picks the x.
                 if (a.Length != 32 || position != blob.Length)
                 {
                     return null;
@@ -115,7 +115,7 @@ public static class PuttyHostKeys
 
             if (type == "ssh-rsa")
             {
-                // A number with its top bit set is a negative one.
+                // A number with its top bit set is negative.
                 return a is [< 0x80, ..] && b is [< 0x80, ..] ? Hex(a) == first && Hex(b) == second : null;
             }
 

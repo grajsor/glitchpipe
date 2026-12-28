@@ -29,12 +29,9 @@ public interface ITabDragSink
 }
 
 /// <summary>
-/// Drags a tab pill along the strip to reorder the tabs (PLAN.md 7). A left
-/// press that moves past Windows' drag distance becomes a
-/// drag: the pressed pill follows the pointer, the others slide aside, and the
-/// drop calls <c>move(from, to)</c> once. A shorter press stays an ordinary
-/// click; a press on a pill's × never drags; losing the capture, or a tab
-/// opened or closed meanwhile, puts everything back. The slot arithmetic is in
+/// Reorders tabs by dragging their pills (PLAN.md 7). A left press becomes a drag past Windows' drag distance, and the
+/// drop calls <c>move(from, to)</c> once. A shorter press stays a click, and a press on a pill's × never drags. Losing
+/// the capture, or a tab opened or closed meanwhile, puts everything back. The slot arithmetic is in
 /// <see cref="TabReorder"/>.
 /// </summary>
 public sealed class TabStripDrag
@@ -161,8 +158,7 @@ public sealed class TabStripDrag
             }
         }
 
-        // Over another group: the drag becomes a group drop (PLAN.md 7), and the
-        // pills stay where they are.
+        // Over another group this becomes a group drop (PLAN.md 7); the pills stay put.
         if (_sink is not null && _tabAt is not null && LeavesTheStrip(e))
         {
             _overGroups = true;
@@ -201,13 +197,10 @@ public sealed class TabStripDrag
     }
 
     /// <summary>
-    /// True when the pointer is more than the strip's height above or below it,
-    /// or that far past either end of the part of the strip on screen and over
-    /// another group's strip: the strips of the title bar's groups sit side by
-    /// side (PLAN.md 7). Past an end over anything else (the app's icon, the
-    /// title bar's free room) it is still a reorder, and the pill stops at that
-    /// end: a drag past the first pill lands first (2026-12-14: it became a
-    /// drop onto nothing, since the strip is only as wide as its pills).
+    /// True when the pointer is more than the strip's height above or below it, or that far past either visible end and
+    /// over another group's strip (they sit side by side in the title bar, PLAN.md 7). Past an end over anything else
+    /// it is still a reorder, so a drag past the first pill lands first. The strip is only as wide as its pills, so
+    /// that would otherwise be a drop onto nothing.
     /// </summary>
     private bool LeavesTheStrip(MouseEventArgs e)
     {
@@ -252,8 +245,7 @@ public sealed class TabStripDrag
 
         DragTrace.Write($"tab release dragging={_dragging} left={Mouse.LeftButton}");
 
-        // Every release ends the press. A click (no drag) that left it set
-        // made the next hover along the strip, no button held, a drag.
+        // Every release ends the press. A click that left it set made the next hover, with no button held, a drag.
         if (!_dragging)
         {
             _pressed = false;
@@ -311,18 +303,16 @@ public sealed class TabStripDrag
     {
         DragTrace.Write($"tab lost capture source={e.OriginalSource} dragging={_dragging} left={Mouse.LeftButton}");
 
-        // Before a drag, the pill's button losing the capture ends the press
-        // (its release, or the press taken away), even when the release itself
-        // never reached the strip.
+        // Before a drag, the pill's button losing the capture ends the press, even if the release never reached the
+        // strip.
         if (!_dragging)
         {
             _pressed = false;
             return;
         }
 
-        // The pill's own button loses the capture when the strip takes it (the
-        // drag has begun by then); only the strip's loss (Alt+Tab, the window
-        // going away) cancels the drag.
+        // The pill's button also loses the capture when the strip takes it. Only the strip's own loss (Alt+Tab, the
+        // window going away) cancels the drag.
         if (!ReferenceEquals(e.OriginalSource, _strip) || _settling)
         {
             return;
@@ -368,10 +358,9 @@ public sealed class TabStripDrag
     }
 
     /// <summary>
-    /// A tab opened or closed (Ctrl+Shift+T/W, a startup session, Duplicate
-    /// tab) while a pill is pressed, held or settling: the measured places are
-    /// stale, so the gesture ends with nothing moved. The window's own
-    /// <c>move</c> raises this too, after the gesture has finished.
+    /// A tab opened or closed (Ctrl+Shift+T/W, a startup session, Duplicate tab) during the gesture makes the measured
+    /// places stale, so it ends with nothing moved. The window's own <c>move</c> raises this too, after the gesture has
+    /// finished.
     /// </summary>
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -409,7 +398,6 @@ public sealed class TabStripDrag
         }
     }
 
-    /// <summary>True while a pill is being dragged.</summary>
     public bool IsDragging => _dragging || _overGroups;
 
     /// <summary>Escape during a drag: the gesture ends and nothing moves (PLAN.md 7).</summary>
@@ -446,10 +434,7 @@ public sealed class TabStripDrag
         _sink?.Ended();
     }
 
-    /// <summary>
-    /// Measures the strip and gives every container a transform. False while
-    /// the containers are not all generated yet: the press stays a click.
-    /// </summary>
+    /// <summary>False while not all containers exist yet: the press then stays a click.</summary>
     private bool BeginDrag()
     {
         int count = _strip.Items.Count;

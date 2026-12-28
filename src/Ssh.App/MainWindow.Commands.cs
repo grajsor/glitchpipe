@@ -7,8 +7,8 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// Search Commands… (PLAN.md 7). Its rows are read from the filled menus and the key table each time
-/// it opens, so a new menu item is in it by itself.
+/// Search Commands… (PLAN.md 7). Rows are read from the menus and the key table on every open, so a new menu item shows
+/// up by itself.
 /// </summary>
 public partial class MainWindow
 {
@@ -49,12 +49,12 @@ public partial class MainWindow
             };
             content.Chosen += row =>
             {
-                // The keyboard is back in the tab before the command runs: it may want to move it on.
+                // Close first: the command may move the keyboard on from the tab.
                 card.Close();
                 _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, row.Run);
             };
             _commandList = card;
-            _ = TabMenuButton.Focus(); // a popup does not take Windows' keyboard, and while a terminal has it WPF gives that the arrows
+            _ = TabMenuButton.Focus(); // a popup does not take Windows' keyboard, and while a terminal has it, WPF gives the terminal the arrows
             card.Open();
             content.FocusField();
         }
@@ -64,7 +64,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The window's keys work in the list too, and one that did something ends it.</summary>
+    /// <summary>The window's keys work in the list too; one that did something closes it.</summary>
     private bool HandleCommandListKey(KeyEventArgs e)
     {
         if (AppSettings.Current.KeyMap.Matches(KeyCommand.SearchCommands, e))
@@ -126,8 +126,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A menu's items and its submenus', each run by its own click. <paramref name="held"/>: why the
-    /// submenu itself is greyed, and so all that is in it.
+    /// Each item runs by its own click. <paramref name="held"/> says why the submenu is greyed, and so all that is in
+    /// it.
     /// </summary>
     private void AddMenuRows(List<CommandRow> rows, ItemsControl parent, string path, bool shown, string? held)
     {
@@ -164,7 +164,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The file tab's commands: its two menus', for the pane in use, then the keys that no menu has.</summary>
+    /// <summary>The two menus' commands for the pane in use, then the keys that no menu has.</summary>
     private static void AddFileRows(List<CommandRow> rows, FileView files)
     {
         var inMenus = new HashSet<KeyCommand>();
@@ -189,7 +189,7 @@ public partial class MainWindow
 
     private static void Click(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
 
-    /// <summary>The window's commands that no menu has, each before the menu item it stands nearest to.</summary>
+    /// <summary>The commands no menu has, each listed before the menu item nearest to it.</summary>
     private static KeyCommand[] KeysBefore(string id) => id switch
     {
         "TabMenuDuplicate" => [KeyCommand.NewTab],
@@ -230,18 +230,17 @@ public partial class MainWindow
             KeyCommand.PreviousTab => TableRow(command, alone, () => CycleTab(-1)),
             KeyCommand.MoveTabLeft => TableRow(command, at > 0 ? null : "it is the first", () => MoveActiveTab(-1)),
             KeyCommand.MoveTabRight => TableRow(command, at < group.Tabs.Count - 1 ? null : "it is the last", () => MoveActiveTab(1)),
-            _ => TableRow(command, PressItsKey(command), () => { }), // which tab or group is in the key itself
+            _ => TableRow(command, PressItsKey(command), () => { }), // the key itself says which tab or group
         };
     }
 
-    /// <summary>A command with its name and key from the Keyboard page's table.</summary>
     private static CommandRow TableRow(KeyCommand command, string? why, Action run) =>
         new(Titled(KeyCommands.Of(command).Label), string.Empty, AppSettings.Current.KeyMap.Text(command), why, run);
 
     private static string PressItsKey(KeyCommand command) =>
         AppSettings.Current.KeyMap[command].IsNone ? "it has no key" : "press its key";
 
-    /// <summary>Where a command works that this tab's menu does not have.</summary>
+    /// <summary>Says where a command this tab's menu lacks does work.</summary>
     private string Elsewhere(string id) => (id, _active) switch
     {
         ("TabMenuFullScreen", SessionView { IsRdp: true }) => "not connected",
@@ -253,7 +252,7 @@ public partial class MainWindow
         _ => "in a terminal tab",
     };
 
-    /// <summary>A menu item's words without the mark of its letter.</summary>
+    /// <summary>Removes the underscore that marks the access key.</summary>
     private static string WithoutLetter(string header)
     {
         int mark = header.Replace("__", "\0\0", StringComparison.Ordinal).IndexOf('_', StringComparison.Ordinal);

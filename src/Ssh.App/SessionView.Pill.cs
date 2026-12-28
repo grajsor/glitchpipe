@@ -71,10 +71,9 @@ public partial class SessionView
         private set => Set(ref _hasBadge, value);
     }
 
-    /// <summary>The pill's look: "on" with the keyboard, "shown" without it, else "off".</summary>
     public string PillLook => IsActive ? "on" : IsShown ? "shown" : "off";
 
-    /// <summary>New normal-screen output arrived while this tab was not active.</summary>
+    /// <summary>New normal-screen output arrived while this tab was not on the screen.</summary>
     public bool HasActivity
     {
         get => _hasActivity;
@@ -90,7 +89,7 @@ public partial class SessionView
     /// <summary>The mark is for a connected SSH tab; RDP and every other state show their word.</summary>
     public bool ShowsActivityMark => IsConnected && _rdpView is null;
 
-    /// <summary>A bell rang while this tab was not active; looking at the tab clears it.</summary>
+    /// <summary>A bell rang while this tab was not on the screen; looking at the tab clears it.</summary>
     public bool HasBell
     {
         get => _hasBell;
@@ -105,7 +104,6 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The bell mark shows on a background connected SSH tab that rang.</summary>
     public bool ShowsBellMark => ShowsActivityMark && HasBell && !IsShown && !ShowsAsksMark && !ServerSilent;
 
     /// <summary>The tab's server has not answered for a while: the activity mark is a Warn "?" until it does (PLAN.md 7).</summary>
@@ -123,7 +121,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The tab asks: a Warn "!" in the mark's slot, over the other marks, and no badge (PLAN.md 7).</summary>
+    /// <summary>A question waits: a Warn "!" covers the other marks, and there is no badge (PLAN.md 7).</summary>
     public bool ShowsAsksMark => _stateWord == "asks";
 
     public bool ShowsFailedMark => false;
@@ -142,8 +140,8 @@ public partial class SessionView
 
         SavedSession? fresh = current.Sessions.FirstOrDefault(session => string.Equals(session.Name, linked.Name, StringComparison.OrdinalIgnoreCase));
 
-        // A session renamed or deleted meanwhile keeps the tab's link, coloured
-        // as the read in hand says, not as this tab's own older read (vetting R126-2).
+        // A session renamed or deleted meanwhile keeps the tab's link, coloured as the read in hand says, not as this
+        // tab's older one.
         string freshColour = fresh is not null
             ? fresh.Colour.Length > 0
                 ? fresh.Colour
@@ -181,7 +179,6 @@ public partial class SessionView
         }
     }
 
-    /// <summary>True while this tab's question waits behind the one on screen.</summary>
     public bool ShowsQuestionMark
     {
         get => _showsQuestionMark;
@@ -219,8 +216,8 @@ public partial class SessionView
     public string TabAutomationName => $"{TabTitle} tab";
 
     /// <summary>
-    /// What the tab's title is made of once it connects: the user, the host and
-    /// the saved session's name (none for a target typed into the form).
+    /// The parts of the tab's title once it connects. The name is the saved session's, empty for a target typed into
+    /// the form.
     /// </summary>
     private void SetTitleParts(string user, string host, int port)
     {
@@ -312,9 +309,9 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The bridge says the title is another one, on the reader thread or at a reset. It says so
-    /// once until <see cref="NextTitle"/> listens again, so titles queue one UI
-    /// item at a time however many come (PLAN.md 6 "Output path").
+    /// The bridge says the title changed, on the reader thread or at a reset. It says so once until
+    /// <see cref="NextTitle"/> listens again, so titles queue one UI item at a time however many come (PLAN.md 6
+    /// "Output path").
     /// </summary>
     private void OnTitleArrived()
     {
@@ -332,7 +329,10 @@ public partial class SessionView
         });
     }
 
-    /// <summary>Shows the title that is set now, and the next one no sooner than the timer. Not wanted, nothing listens until Settings ask for it.</summary>
+    /// <summary>
+    /// Shows the current title; the next one no sooner than the timer. When not wanted, nothing listens until Settings
+    /// ask for it.
+    /// </summary>
     private void TakeTitle()
     {
         if (IsClosed || AppSettings.Current.TabTitle != TabTitleMode.NameShellTitle)
@@ -374,9 +374,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The session's reader thread says a chunk carried a bell. The setting's
-    /// actions and the mark run on the UI thread; the reader thread queues at
-    /// most one item per tab until it has run (PLAN.md 6 "Output path", vetting I-6).
+    /// Called on the session's reader thread: a chunk carried a bell. The setting's actions and the mark run on the UI
+    /// thread (PLAN.md 6 "Output path").
     /// </summary>
     private void OnBellRang()
     {
@@ -385,9 +384,8 @@ public partial class SessionView
             return;
         }
 
-        // At most one bell item is queued per tab: a flood of chunks rings
-        // thousands of times a second and the flash and tone are throttled
-        // anyway (vetting I-6).
+        // The reader thread queues at most one bell item per tab until it has run: a flood of chunks rings thousands of
+        // times a second, and the flash and tone are throttled anyway.
         if (Interlocked.Exchange(ref _bellPending, 1) == 1)
         {
             return;
@@ -414,9 +412,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// No news on the tab. An active tab marks its output seen, so a flood in
-    /// the tab being watched raises nothing; any other tab is cleared, so its
-    /// next normal-screen output lights it.
+    /// Clears the news on the tab. A tab on the screen marks its output as seen, so a flood there raises nothing; in
+    /// any other tab the next normal-screen output lights the mark.
     /// </summary>
     private void ResetActivity()
     {

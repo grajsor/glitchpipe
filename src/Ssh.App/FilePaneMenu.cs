@@ -4,10 +4,10 @@ using System.Windows.Controls.Primitives;
 
 namespace Ssh.App;
 
-/// <summary>The pane's ≡ menu: what has a key and stands nowhere else on the screen, with the key beside it (PLAN.md 7.1).</summary>
+/// <summary>The ≡ menu: commands with a key that are nowhere else on screen (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
-    /// <summary>The ≡ menu or the drives' closed, maybe by a key that is still held.</summary>
+    /// <summary>The ≡ or drives menu closed, maybe by a key that is still held.</summary>
     public event Action? MenuClosed;
 
     /// <summary>One of the pane's menus is open: the keys are the menu's.</summary>
@@ -33,8 +33,8 @@ public partial class FilePane
     private void PaneMenu_Opened(object sender, RoutedEventArgs e) => FillPaneMenu();
 
     /// <summary>
-    /// The commands of both menus, the rows' first, each with its key and, greyed, why in its tooltip:
-    /// for the list of all commands (PLAN.md 7), which runs one by its own click.
+    /// Row commands first, with keys and greyed reasons, for the list of all commands (PLAN.md 7), which runs one by
+    /// its own click.
     /// </summary>
     internal IEnumerable<MenuItem> CommandItems()
     {
@@ -75,7 +75,7 @@ public partial class FilePane
     {
         PaneMenu.IsOpen = false;
 
-        // On this pane, and the keyboard on its row: the command may take it further, to the filter's field.
+        // The command may move the keyboard on, to the filter's field.
         FocusRow();
         Activated?.Invoke(this);
         KeyRequested?.Invoke(Enum.Parse<KeyCommand>((string)((MenuItem)sender).Tag));

@@ -4,18 +4,17 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>Making the two panes' folders alike (PLAN.md 7.1).</summary>
+/// <summary>Makes the two panes' folders alike (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>Wider than a form: two files and the arrow between them on a line.</summary>
+    /// <summary>Wide enough for two files and an arrow on one line.</summary>
     private const double SynchroniseWidth = 960;
 
     private ModalDialog? _synchroniseDialog;
 
-    /// <summary>Stops the reading of the folders.</summary>
     private CancellationTokenSource? _synchroniseStop;
 
-    /// <summary>What <c>skip</c> said last, for this tab's next time.</summary>
+    /// <summary>The text last typed in <c>skip</c>, kept for this tab.</summary>
     private string _synchroniseSkip = string.Empty;
 
     /// <summary>Opens the window that lists what differs and which way it goes.</summary>
@@ -41,14 +40,14 @@ public partial class FileView
         var page = new SynchronisePage(left, right, _synchroniseSkip);
         double width = Math.Min(SynchroniseWidth, owner.ActualWidth - 48);
 
-        // Both must be seen, whatever their length: 8 px a character, less the words between them and the ×.
+        // Both folder names must fit, at 8 px a character, without the other words and the ×.
         int each = Math.Max(20, ((int)((width - 70) / 8) - "synchronise  and ".Length) / 2);
         string title = $"synchronise {TitleOf(left, each)} and {TitleOf(right, each)}";
         var dialog = new ModalDialog(owner, page, title, "SynchroniseDialog") { Width = width };
         _synchroniseDialog = dialog;
         page.ReadRequested += () =>
         {
-            // What was typed last in skip can ask for it a moment after the window has closed.
+            // What was typed last in skip can ask for this after the window has closed.
             if (ReferenceEquals(_synchroniseDialog, dialog))
             {
                 _ = ReadToSynchroniseAsync(page, left, right);
@@ -63,7 +62,7 @@ public partial class FileView
         page.CancelRequested += Close;
         dialog.Cancelled += Close;
 
-        // The question is a page over the list: Escape leaves only that one, and × the window.
+        // The question is a page over the list, so Escape closes only the question and × closes the window.
         page.AskingChanged += asking =>
         {
             if (asking)
@@ -77,7 +76,7 @@ public partial class FileView
         };
         dialog.PageBackRequested += () =>
         {
-            // Held on, the same Escape would close the window as well.
+            // The same Escape, if still held, would close the window too.
             dialog.SkipsHeldKey = true;
             page.GoBack();
         };
@@ -91,7 +90,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>The panes' folders, called by their sides, or by where they stand when both show the same side.</summary>
+    /// <summary>The panes are named by side, or as left and right when both show the same side.</summary>
     private (SyncSide Left, SyncSide Right) SyncSides()
     {
         bool leftLocal = LeftPane.Side is LocalFiles;
@@ -105,7 +104,7 @@ public partial class FileView
     private string TitleOf(SyncSide side, int most) =>
         FileText.Shortened(FileWords.Visible(side.Local ? side.Folder : $"{(_files.CommandUser is { } user ? user + "@" : string.Empty)}{_files.Name}:{side.Folder}"), most);
 
-    /// <summary>Reads both folders for the window, from the start; a reading that still runs is stopped.</summary>
+    /// <summary>A reading that is still running is stopped first.</summary>
     private async Task ReadToSynchroniseAsync(SynchronisePage page, SyncSide left, SyncSide right)
     {
         StopReadingToSynchronise();
@@ -122,7 +121,7 @@ public partial class FileView
 
         ShowRead(0);
 
-        // Made here, so its reports come back on this thread.
+        // It is made here so that the reports come back on this thread.
         var progress = new Progress<int>(ShowRead);
         bool inside = page.Inside;
         FileFilter skip = page.Skip;
@@ -136,7 +135,7 @@ public partial class FileView
         }
         catch (Exception ex)
         {
-            // Nobody awaits this task: nothing may escape it.
+            // Nobody awaits this task, so nothing may escape it.
             if (!stop.IsCancellationRequested)
             {
                 bool usesServer = !left.Local || !right.Local;
@@ -147,7 +146,7 @@ public partial class FileView
         }
     }
 
-    /// <summary>Not Cancel: the reading would go on, and close its channel, on this thread.</summary>
+    /// <summary>Not Cancel, because the reading would go on, and close its channel, on this thread.</summary>
     private void StopReadingToSynchronise()
     {
         _ = _synchroniseStop?.CancelAsync();
@@ -172,14 +171,14 @@ public partial class FileView
         }
     }
 
-    /// <summary>The tab closes: its dialog goes, and the reading stops, a compare's too.</summary>
+    /// <summary>The tab is closing, so the dialog closes and the reading stops, also a compare's.</summary>
     private void StopSynchronise()
     {
         _ = _comparing?.CancelAsync();
         CloseSynchronise(focus: false);
     }
 
-    /// <summary>Does what the list says; the window has asked about what is lost by it.</summary>
+    /// <summary>Does what the list says. The window has already asked about what is lost.</summary>
     private void Synchronise(SyncList list)
     {
         if (_disposed)
@@ -195,7 +194,7 @@ public partial class FileView
 
         SyncCounts counts = list.Count();
 
-        // This PC's folder that is written to is read again less often meanwhile (vetting G-6).
+        // A folder on this PC that is written to is read again less often meanwhile.
         _copyTargetFolder = counts.ToRight > 0 && list.Right.Local ? list.Right.Folder
             : counts.ToLeft > 0 && list.Left.Local ? list.Left.Folder
             : null;
@@ -203,7 +202,7 @@ public partial class FileView
             counts.Copies > 0 ? FileWork.Copy : FileWork.Delete,
             string.Create(CultureInfo.InvariantCulture, $"{(counts.Copies > 0 ? "copying" : "deleting")} {(counts.Copies > 0 ? counts.Copies : counts.Deletes):N0}…"));
 
-        // Its folders are read again as they are copied, and counted: without what the list left out.
+        // The folders are read again while copying, and the items the list left out are not counted.
         _ = Queue().Add(list.Items(), CopyOptions.None with { Filter = list.Skip });
     }
 }

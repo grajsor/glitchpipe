@@ -8,21 +8,15 @@ namespace Ssh.App;
 
 public delegate void SessionDataHandler(ReadOnlySpan<byte> data);
 
-/// <summary>
-/// One SSH connection and its interactive shell, if the account has one, with no UI dependency. The
-/// allow-list is applied, the host key is checked against
-/// <c>known_hosts</c>, and raw shell bytes are raised through
-/// <see cref="DataReceived"/>.
-/// </summary>
+/// <summary>One SSH connection and its shell, if the account has one. Nothing in here depends on the UI.</summary>
 public sealed partial class Session : IShellInput, IAsyncDisposable
 {
-    // 32 KiB keeps each read's string under the large-object threshold
-    // (documentation/BENCHMARKS.md). SSH_READ_KIB=64 is the measuring seam for
-    // comparing the two; anything else is the default. A local tab reads as much.
+    // 32 KiB keeps each read's string under the large-object threshold (documentation/BENCHMARKS.md). SSH_READ_KIB=64
+    // is for comparing the two.
     internal static readonly int ShellBufferSize =
         (Environment.GetEnvironmentVariable("SSH_READ_KIB") == "64" ? 64 : 32) * 1024;
 
-    /// <summary>The key trace, read once: null when SSH_KEY_TRACE is unset or empty, as StartupTrace.</summary>
+    /// <summary>The file for the key trace (SSH_KEY_TRACE), or null.</summary>
     private static readonly string? KeyTrace =
         Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } trace ? trace : null;
     private static readonly string[] DefaultKeyNames = ["id_rsa", "id_ecdsa", "id_ed25519"];
@@ -30,7 +24,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private static readonly System.Buffers.SearchValues<char> NotInHost =
         System.Buffers.SearchValues.Create(" \t,*?!#|[]\"'\\/@");
 
-    // The cell the control draws pictures on, whatever the font, and answers to CSI 16 t.
+    // The cell size the control draws pictures on and reports (CSI 16 t), whatever the font.
     private const uint CellPixelWidth = 10;
     private const uint CellPixelHeight = 20;
 
@@ -39,13 +33,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private readonly List<ForwardRuntime> _forwardRuntimes = [];
 
     /// <summary>
-    /// Held for each request about an R on this connection, asking again included: one that is removed while the server
-    /// is asked for it is stopped once it listens. Never taken inside <see cref="_forwardsGate"/>.
+    /// Held while the server is asked about a remote forward: one removed meanwhile is stopped once it listens. Never
+    /// taken inside <see cref="_forwardsGate"/>.
     /// </summary>
     private readonly Lock _remoteForwardRequests = new();
 
     /// <summary>
-    /// How long after the last answer a refused R is asked for again (PLAN.md 3.5), 5 minutes in all: the server can
+    /// The waits before a refused remote forward is asked for again (PLAN.md 3.5), 5 minutes in all: the server can
     /// hold the old connection's port until it notices the loss.
     /// </summary>
     private static readonly TimeSpan[] AskAgainAfter =
@@ -64,7 +58,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private bool _writerFailed;
     private string? _hostKeyReject;
 
-    /// <summary>The changed key of this attempt, for the tab's Replace question.</summary>
     private ChangedHostKey? _changedHostKey;
     private string? _lastError;
     private CancellationTokenSource? _monitor;
@@ -72,28 +65,26 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>When the server gave the shell; 0 until then.</summary>
     private long _shellStartedAt;
 
-    /// <summary>Something was written to the shell that the terminal did not answer by itself.</summary>
+    /// <summary>Something other than the terminal's own answers was sent to the shell.</summary>
     private volatile bool _shellWrittenTo;
 
-    /// <summary>The shell failed right after its start, with nothing sent to it (PLAN.md 3.16).</summary>
     private volatile bool _shellFailedAtOnce;
 
-    /// <summary>The reader is handing a piece of output over, which a log whose folder is behind can hold up.</summary>
+    /// <summary>The reader is handing output over; a log in a slow folder can hold it up.</summary>
     private volatile bool _delivering;
 
-    /// <summary>The thread that hands the output to the terminal: what is written from it is the terminal's own answer.</summary>
+    /// <summary>What is written from this thread is the terminal's own answer, not the user's typing.</summary>
     private int _readerThread;
 
     /// <summary>1 once a shared shell's reader, writer and monitor have started.</summary>
     private int _shellStarted;
 
-    /// <summary>The shell's writer, once started; tests wait for it to end after a close.</summary>
     private Task? _writeLoop;
     private CancellationTokenSource? _tunnelMonitor;
     private int _tunnelLostRaised;
     private int _closedRaised;
 
-    /// <summary><see cref="Closed"/> has been raised, or is being raised.</summary>
+    /// <summary>Also true while <see cref="Closed"/> is being raised.</summary>
     public bool HasClosed => Volatile.Read(ref _closedRaised) != 0;
     private readonly ManualResetEventSlim _shellExited = new();
     private readonly System.Threading.Channels.Channel<byte[]> _outgoing =
@@ -101,38 +92,35 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private int _sizePending;
 
     /// <summary>
-    /// Raised on the session's reader thread, in order. A slow handler slows
-    /// the remote down instead of buffering without limit. The span is valid only
-    /// during the call; keep a copy if you need it.
+    /// Raised in order on the reader thread; a slow handler slows the server down instead of filling memory. The span
+    /// is valid only during the call.
     /// </summary>
     public event SessionDataHandler? DataReceived;
 
     public event Action<string>? Closed;
 
     /// <summary>
-    /// Raised once by <see cref="ConnectAsync"/>, on its thread, when the login is through and before the shell's first
-    /// output is read: what the terminal answers to that output must find its way back.
+    /// Raised once, on <see cref="ConnectAsync"/>'s thread, after the login and before the shell's first output is
+    /// read: the terminal may have to answer that output.
     /// </summary>
     public event Action? ShellStarting;
 
     /// <summary>
-    /// Raised at most once, on the reader thread, after the last output: the server ended the shell at once and
-    /// the connection goes on without one (PLAN.md 3.16). <see cref="HasShell"/> is false from here.
+    /// Raised at most once, on the reader thread after the last output: the shell ended at once and the connection goes
+    /// on without one (PLAN.md 3.16).
     /// </summary>
     public event Action? ShellEndedAtOnce;
 
     /// <summary>
-    /// Raised at most once, on a thread-pool thread, when the jump connection
-    /// of a tunnel opened by <see cref="OpenTunnelAsync"/> is lost. The argument
-    /// is the jump client's last error, one line, or <c>connection lost</c>.
-    /// Never raised once <see cref="DisposeAsync"/> has started, and never for
-    /// a shell session.
+    /// Raised at most once, on a thread-pool thread, when a tunnel (<see cref="OpenTunnelAsync"/>) loses its jump
+    /// connection. Never for a shell session, nor once <see cref="DisposeAsync"/> has started. The argument is the last
+    /// error, or <c>connection lost</c>.
     /// </summary>
     public event Action<string>? TunnelLost;
 
     /// <summary>
-    /// Set before <see cref="Closed"/>: true when the connection broke, false
-    /// when the server closed the shell (exit, logout).
+    /// True when the connection broke, false when the server ended the shell (exit, logout). Set before
+    /// <see cref="Closed"/>.
     /// </summary>
     public bool ConnectionLost { get; private set; }
 
@@ -142,16 +130,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public string User { get; private set; } = string.Empty;
 
-    /// <summary>The passphrase that opened the key; encrypted in memory, never stored (PLAN.md 7).</summary>
+    /// <summary>The passphrase that opened the key. Never stored (PLAN.md 7).</summary>
     public ProtectedSecret? PassphraseUsed { get; private set; }
 
-    /// <summary>The password the server accepted; encrypted in memory; null when none was used.</summary>
+    /// <summary>The password the server accepted, or null.</summary>
     public ProtectedSecret? PasswordUsed { get; private set; }
 
-    /// <summary>The passphrase that opened the jump host's key; encrypted in memory, never stored.</summary>
+    /// <summary>The same for the jump host's key.</summary>
     public ProtectedSecret? JumpPassphraseUsed { get; private set; }
 
-    /// <summary>The password the jump host accepted; encrypted in memory; null when none was used.</summary>
+    /// <summary>The password the jump host accepted, or null.</summary>
     public ProtectedSecret? JumpPasswordUsed { get; private set; }
 
     public uint Columns { get; private set; } = 120;
@@ -160,28 +148,21 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public bool IsConnected => _client is { IsConnected: true };
 
-    /// <summary>
-    /// False for an account the server gives no terminal or no shell (PLAN.md 3.16): the
-    /// connection stays, for Files and the forwards, and nothing can be typed.
-    /// </summary>
+    /// <summary>False when the server gives the account no terminal or shell (PLAN.md 3.16): Files and the forwards still work.</summary>
     public bool HasShell => _shell is not null;
 
-    /// <summary>The server gave a shell and ended it at once (PLAN.md 3.16).</summary>
+    /// <summary>The server gave a shell and ended it at once, before anything was sent to it (PLAN.md 3.16).</summary>
     public bool ShellFailedAtOnce => _shellFailedAtOnce;
 
     /// <summary>The tab's terminal has said that there is no shell.</summary>
     internal bool MissingShellNoted { get; set; }
 
-    /// <summary>True while another session shares this one's connection (PLAN.md 3.6).</summary>
+    /// <summary>Another session uses this connection too (PLAN.md 3.6).</summary>
     public bool IsShared => _shared is { Count: > 1 };
 
-    /// <summary>
-    /// Bytes the shell has received that the terminal has not read yet (a test
-    /// seam for the paced window, PLAN.md 6).
-    /// </summary>
+    /// <summary>Bytes received that the terminal has not read yet. For tests of the flow control (PLAN.md 6).</summary>
     public long UnreadOutput => _shell?.Length ?? 0;
 
-    /// <summary>How many sessions, this one included, run on the connection.</summary>
     public int SharedCount => _shared?.Count ?? 1;
 
     public string KeyExchangeAlgorithm { get; private set; } = string.Empty;
@@ -190,13 +171,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public string MacAlgorithm { get; private set; } = string.Empty;
 
-    /// <summary>The older algorithms the connection to the target uses (PLAN.md 2.2); empty for most.</summary>
+    /// <summary>The older algorithms this connection uses (PLAN.md 2.2); usually empty.</summary>
     public IReadOnlyList<string> OlderAlgorithms { get; private set; } = [];
 
     /// <summary>The jump hosts whose own connection uses older ones, nearest first.</summary>
     private readonly List<(string Name, IReadOnlyList<string> Algorithms)> _olderJumps = [];
 
-    /// <summary><c> · older algorithms</c>, <c> · older algorithms to bastion</c>, or empty while none is in use: a status line's warning.</summary>
+    /// <summary>The status line's warning; empty when none is in use.</summary>
     internal string OlderWarning
     {
         get
@@ -208,7 +189,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    /// <summary>Which they are, for the tooltip: <c> · older: aes256-ctr, hmac-sha2-256</c>.</summary>
+    /// <summary>The same with the names, for the tooltip.</summary>
     internal string OlderDetails =>
         (OlderAlgorithms.Count > 0 ? $" · older: {string.Join(", ", OlderAlgorithms)}" : string.Empty) +
         string.Concat(_olderJumps.Select(jump => $" · older to {jump.Name}: {string.Join(", ", jump.Algorithms)}"));
@@ -218,8 +199,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public string HostKeyFingerprint { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The server and its key, for <see cref="NewHostKeys"/>: of the one that logs in now, each jump host in turn and
-    /// the target last. There before any login, so also before <see cref="Host"/> is.
+    /// The server being logged in to and its key, for <see cref="NewHostKeys"/>: each jump host in turn, the target
+    /// last. Set before the login, so before <see cref="Host"/>.
     /// </summary>
     internal string HostKeyId { get; private set; } = string.Empty;
 
@@ -230,27 +211,25 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>The TERM value sent to the server.</summary>
     public string TerminalType { get; private set; } = TerminalTypes.Default;
 
-    /// <summary>True when the server accepted <c>COLORTERM=truecolor</c>.</summary>
+    /// <summary>The server accepted <c>COLORTERM=truecolor</c>.</summary>
     public bool ColorTermAdvertised { get; private set; }
 
-    /// <summary>The session's environment variables the server did not accept.</summary>
+    /// <summary>The names of the environment variables the server refused.</summary>
     public IReadOnlyList<string> RefusedEnvironment { get; private set; } = [];
 
     private readonly ForwardedChannelBudget _x11Budget = new(16);
 
-    /// <summary>At most 8 agent channels at once; the ninth ends at once (PLAN.md 3.10).</summary>
+    /// <summary>A channel over the budget is ended at once (PLAN.md 3.10).</summary>
     public ForwardedChannelBudget AgentChannels { get; } = new(8);
 
-    /// <summary>The input queue's 8 MiB budget; a write over it is refused, not queued.</summary>
+    /// <summary>A write that would go over the budget is refused, not queued.</summary>
     public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
 
-    /// <summary>The server accepted agent forwarding (asked for with <see cref="ConnectOptions.ForwardAgent"/>).</summary>
     public bool AgentForwarded { get; private set; }
 
-    /// <summary>This shell asked the server for agent forwarding.</summary>
     public bool AgentForwardingAsked { get; private set; }
 
-    /// <summary>The authenticated public key blob; null for password, keyboard-interactive and Kerberos.</summary>
+    /// <summary>The public key that logged in; null when another method did.</summary>
     public byte[]? AuthenticatedKeyBlob { get; private set; }
 
     public bool AgentForwardedAllKeys { get; private set; }
@@ -261,91 +240,76 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private int _agentRefusalSaid;
     private int _x11RefusalSaid;
 
-    // The session whose connection this one shares (a Duplicate): the agent
-    // handlers belong to the connection and count on the session that made it.
+    // For a Duplicate: the session that made the connection. The agent's signatures are counted there.
     private Session? _agentCounter;
 
-    // "Allow for this connection": the forwarded agent then signs without a
-    // second question (PLAN.md 3.10).
+    // "Allow for this connection": the forwarded agent signs without asking again (PLAN.md 3.10).
     private int _agentSigningAllowed;
 
-    // The tab's host-key question, read through this field: the connection's
-    // HostKeyReceived handler holds this session, never the tab, and once
-    // DisposeAsync clears it a later host key (a re-key) is refused (F12-2).
+    // The connection's handler reaches the tab's question only through this field: once DisposeAsync clears it, the
+    // closed tab is let go and a later host key (a re-key) is refused.
     private Func<HostKeyQuestion, bool>? _askHostKey;
 
-    // The logins this session made: their questions point at the tab, and the
-    // connection's auth methods keep them; DisposeAsync forgets them (F12-2).
+    // The connection keeps these logins, and their questions point at the tab: DisposeAsync clears those.
     private readonly List<AuthRequest> _logins = [];
 
-    // Of the session that answers the connection's agent channels.
+    // One signature question at a time, on the session that answers the connection's agent channels.
     private readonly SemaphoreSlim _signTurn = new(1, 1);
 
     /// <summary>
-    /// Whether to ask before each signature. Read as each "every key" agent channel opens, too: with it off
-    /// that channel also signs with SHA-1 for an RSA key.
+    /// Whether to ask before each signature. Also read when an "every key" agent channel opens: with it off, that
+    /// channel signs with SHA-1 for an RSA key too.
     /// </summary>
     public Func<bool> AsksBeforeAgentSigns { get; set; } = () => false;
 
-    /// <summary>
-    /// Whether agent forwarding is allowed at all (Settings), read as a shell asks for it, as an agent channel opens and
-    /// at each of its requests: taken back, it holds for a connection that is already up (PLAN.md 3.10).
-    /// </summary>
+    /// <summary>What Settings say. Read at every use, so turning it off also stops it on connections that are up (PLAN.md 3.10).</summary>
     public Func<bool> MayForwardAgent { get; set; } = () => true;
 
     private static long _made;
 
-    /// <summary>Which session was made earlier: its login's turn comes earlier too (PLAN.md 3.6).</summary>
+    /// <summary>Sessions made earlier log in earlier (PLAN.md 3.6).</summary>
     private readonly long _order = Interlocked.Increment(ref _made);
 
-    /// <summary>Whether its tab is on the screen, where it logs in before the others that wait; asked on any thread.</summary>
+    /// <summary>A tab on the screen logs in before the others that wait. Called on any thread.</summary>
     public Func<bool> IsOnScreen { get; set; } = () => false;
 
-    /// <summary>The host whose login waits for its turn, and null once it has come; told on any thread.</summary>
+    /// <summary>Told the host whose login waits for its turn, then null when the turn comes. Called on any thread.</summary>
     public Action<string?>? LoginWaits { get; set; }
 
-    // The forwarding handlers belong to the client, not to one shell: a shared
-    // Duplicate registers them once with the first shell and then copies these
-    // (PLAN.md 3.6, 3.10 and 3.11).
+    // The forwarding handlers belong to the connection, not to one shell: the first shell registers them, and a
+    // Duplicate copies these fields (PLAN.md 3.6, 3.10, 3.11).
     private bool _agentAnswered;
     private bool _x11Answered;
     private byte[]? _x11Cookie;
 
-    /// <summary>The server accepted X11 forwarding (asked for with <see cref="ConnectOptions.X11"/>).</summary>
     public bool X11Forwarded { get; private set; }
 
-    /// <summary>The jump host's saved-session name, or empty.</summary>
+    /// <summary>The jump host's saved-session name, <c>a → b</c> for a chain, or empty.</summary>
     public string JumpDisplay { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Whether the other session is on the same server. One address can be two machines, in two networks behind two jump
-    /// hosts or proxies: another host key by another way in is another server. By the same way in it counts as the same: its
-    /// key was replaced, or several machines answer to the name.
+    /// The same address with another host key is another machine only when it is also reached another way (jump host,
+    /// proxy). Reached the same way, its key was replaced or several machines share the name.
     /// </summary>
     internal bool IsOnServerOf(Session other) =>
         User == other.User && Host == other.Host && Port == other.Port &&
         (HostKeyFingerprint == other.HostKeyFingerprint || (JumpDisplay == other.JumpDisplay && ProxyDisplay == other.ProxyDisplay));
 
     /// <summary>
-    /// How long the server took to answer the last <see cref="MeasureRoundTrip"/>,
-    /// or how long the one on its way has waited when that is longer: the whole
-    /// way, jump host and proxy included, and what a key press waits for too
-    /// (queues, lost packets, a busy server). Null until a first answer.
+    /// How long the last <see cref="MeasureRoundTrip"/> took, or how long the current one has waited if that is longer;
+    /// null until a first answer. It covers the whole way, jump host and proxy included.
     /// </summary>
     public TimeSpan? RoundTrip => (_client ?? _jumpClient)?.RoundTrip;
 
-    /// <summary>The fastest answer on this connection, or null like <see cref="RoundTrip"/>.</summary>
+    /// <summary>The fastest answer on this connection; null like <see cref="RoundTrip"/>.</summary>
     public TimeSpan? LowestRoundTrip => (_client ?? _jumpClient)?.LowestRoundTrip;
 
-    /// <summary>
-    /// Where <see cref="RoundTrip"/> is measured to when that is not the tab's
-    /// own host: the jump host's name for an RDP tunnel, else empty.
-    /// </summary>
+    /// <summary>The jump host's name when <see cref="RoundTrip"/> reaches only that far (an RDP tunnel), else empty.</summary>
     public string RoundTripTo => _client is null && _jumpClient is not null ? JumpDisplay : string.Empty;
 
     /// <summary>
-    /// Asks the server for a reply, for <see cref="RoundTrip"/>; returns at once.
-    /// Nothing is sent with keepalives off: such a connection is left to idle.
+    /// Asks the server for a reply, for <see cref="RoundTrip"/>, and returns at once. Sends nothing with keepalives
+    /// off: such a connection is left to idle.
     /// </summary>
     public void MeasureRoundTrip()
     {
@@ -355,26 +319,24 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    /// <summary>The proxy the connection went through (<c>socks5 host:1080</c>), or empty.</summary>
+    /// <summary>Such as <c>socks5 host:1080</c>; empty without a proxy.</summary>
     public string ProxyDisplay => _options.Proxy?.Display ?? string.Empty;
 
-    /// <summary><c>zlib@openssh.com</c> or <c>none</c>, as negotiated.</summary>
+    /// <summary><c>zlib@openssh.com</c> or <c>none</c>.</summary>
     public string CompressionAlgorithm { get; private set; } = string.Empty;
 
     private ConnectOptions _options = new();
 
-    /// <summary>Display form used in messages: <c>host:22</c> or <c>[host]:2222</c>.</summary>
     public static string DisplayHost(string host, int port) => port == 22 ? $"{host}:{port}" : $"[{host}]:{port}";
 
-    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // a refusal took over 3 s on a busy laptop: Windows retries a connect after a reset (nightly 856)
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // Windows retries a refused connect, which took over 3 s on a busy laptop
 
     /// <summary>How <see cref="ProbeAsync"/>'s answer begins when nobody answered in time.</summary>
     internal const string TimedOutConnecting = "timed out connecting to ";
 
     /// <summary>
-    /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>, whichever of its
-    /// addresses answers, closed at once: null when the port answers, or the check was cancelled;
-    /// otherwise the message a connect gives. Never throws for network errors.
+    /// One plain TCP connect to any of the host's addresses, closed at once. Null when the port answers or the check
+    /// was cancelled, otherwise the error text; network errors never throw.
     /// </summary>
     public static async Task<string?> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -450,8 +412,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             }
         }
 
-        // More than one colon without brackets is only a bare IPv6 address
-        // (as ssh(1) accepts it, port 22); anything else is ambiguous.
+        // More than one colon without brackets can only be a bare IPv6 address, as in ssh(1).
         if (host.Contains(':', StringComparison.Ordinal) &&
             !(System.Net.IPAddress.TryParse(host, out System.Net.IPAddress? address) &&
               address.AddressFamily == AddressFamily.InterNetworkV6))
@@ -459,8 +420,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             throw new SshConnectException("target must be user@host[:port]");
         }
 
-        // These would change the meaning of a known_hosts line (a list, a
-        // pattern, a comment or a second field), so they are never a host.
+        // These would change the meaning of a known_hosts line (a list, a pattern, a comment or a second field).
         if (host.Length == 0 || host.AsSpan().IndexOfAny(NotInHost) >= 0 || host.Any(char.IsControl))
         {
             throw new SshConnectException("target must be user@host[:port]");
@@ -520,9 +480,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             knownHosts = DefaultKnownHostsPath;
         }
 
-        // A jump host (PLAN.md 3.9): its own connection, host-key check and
-        // login first, through the proxy if there is one; the target is then
-        // dialled through a local forward on it and checked under its own name.
+        // The jump host comes first (PLAN.md 3.9): its own connection, host-key check and login, through the proxy if
+        // any. The target is then dialled through it and checked under its own name.
         string connectHost = host;
         int connectPort = port;
         ProxySetting? proxy = _options.Proxy;
@@ -565,8 +524,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         ShellStream? shell;
         try
         {
-            // The connect token can expire between authentication and the
-            // shell; clean up the half-open connection instead of surviving it.
+            // The connect can time out between login and shell: the half-open connection must go too.
             cancellationToken.ThrowIfCancellationRequested();
 
             // Off the UI thread: a remote forward waits for the server's answer.
@@ -618,8 +576,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         if (Volatile.Read(ref _agentSigningAllowed) != 0)
         {
-            // "Allow for this connection" was given before the connection
-            // existed (a login script's signature): it holds for it (F12-5).
+            // "Allow for this connection" was given before there was one (a login script's signature).
             _shared.AllowAgentSigning();
         }
 
@@ -643,9 +600,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Listens for a shell's errors and its close. A shared shell does this as
-    /// soon as it opens: it may exit before its tab starts reading it, and that
-    /// close must still read as an exit, not a loss.
+    /// A shared shell is watched as soon as it opens: it may exit before its tab reads it, and that must still count as
+    /// an exit, not a loss.
     /// </summary>
     private void WatchShell(ShellStream? shell)
     {
@@ -655,8 +611,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
 
         shell.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
-        // SSH.NET raises this only for the server's channel close, never for a
-        // broken connection: it is what tells an exit from a loss.
+        // Raised only when the server closes the channel, never for a broken connection: it tells an exit from a loss.
         shell.Closed += (_, _) => _shellExited.Set();
         if (!shell.CanWrite && _client is { IsConnected: true })
         {
@@ -664,14 +619,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    /// <summary>Starts a watched shell: backpressure, the reader, the writer and the monitor; without a shell the monitor alone.</summary>
     private void StartShell(ShellStream? shell)
     {
         if (shell is not null)
         {
-            // Backpressure is the shell channel's window, paced by the reader
-            // (fkshh.14): SSH.NET's receive thread never stops, so the connection's
-            // other channels keep running while the terminal is behind.
+            // The reader paces the shell channel's window: a slow terminal slows only its own shell, not the
+            // connection's other channels.
             _ = Task.Factory.StartNew(() => ReadLoop(shell), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             _writeLoop = Task.Run(() => WriteLoopAsync(shell), CancellationToken.None);
         }
@@ -681,16 +634,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _ = AskForForwardsAgainAsync(_client, _monitor.Token);
     }
 
-    /// <summary>The shell's writer task, null before the shell starts (tests).</summary>
+    /// <summary>Null before the shell starts. For tests, which wait for it to end after a close.</summary>
     internal Task? WriteLoop => _writeLoop;
 
-    /// <summary>The command that serves the files from now on (PLAN.md 7.1): the session's as it connected, or as Save has it since.</summary>
+    /// <summary>The command that serves the files (PLAN.md 7.1): the one the session connected with, or the one saved since.</summary>
     internal string FilesCommand { get; set; } = string.Empty;
 
-    /// <summary>How long a close waits for a server that does not take it.</summary>
+    /// <summary>How long a close waits for a server that has stopped taking anything.</summary>
     internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
 
-    /// <summary>The connection is there. A client that was closed meanwhile throws instead of saying so.</summary>
+    /// <summary>False also for a client closed meanwhile, whose IsConnected throws.</summary>
     internal static bool IsLive(SshClient client)
     {
         try
@@ -703,7 +656,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    /// <summary>Closes a client whose opening failed; the reason is known already, whatever the close throws.</summary>
+    /// <summary>Closes a client that failed to open.</summary>
     private static void DisposeQuietly(IDisposable? client)
     {
         try
@@ -716,7 +669,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
     }
 
-    /// <summary>The last session on a connection: the client, the jump host and the keys go with it.</summary>
+    /// <summary>Called when the last session leaves the connection.</summary>
     private static void DisposeConnection(
         SshClient? client, SshClient? jump, List<PrivateKeyFile>? jumpKeys, List<PrivateKeyFile>? keys)
     {
@@ -742,10 +695,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         DisposeKeys(keys);
     }
 
-    /// <summary>
-    /// Queues bytes for the remote. Never blocks: a large paste or a full
-    /// remote window must not stall the caller (the UI thread).
-    /// </summary>
+    /// <summary>Queues bytes for the server and returns at once: a large paste or a slow server must not block the UI thread.</summary>
     public bool Write(ReadOnlySpan<byte> data)
     {
         if (_shell is null || data.IsEmpty)
@@ -756,7 +706,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         return Write(data.ToArray(), takeOwnership: true);
     }
 
-    /// <summary>Hands an already-encoded array to the queue; ownership avoids a copy.</summary>
+    /// <summary><paramref name="takeOwnership"/> saves a copy: the caller must not change the array afterwards.</summary>
     public bool Write(byte[] data, bool takeOwnership = false)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -786,9 +736,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Drains ShellStream. ShellStream keeps every received byte until Read is
-    /// called, so reading (not its DataReceived event) is what frees memory.
-    /// Read returns 0 once the channel or session is gone and the buffer is empty.
+    /// Reading is what frees ShellStream's memory; its DataReceived event does not. Read returns 0 once the channel or
+    /// the connection is gone and the buffer is empty.
     /// </summary>
     private void ReadLoop(ShellStream shell)
     {
@@ -806,10 +755,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
                 {
-                    // The terminal side is the consumer; if it fails, the tab
-                    // must end visibly instead of staying "connected" while
-                    // this loop is gone. A handler failure is not a network
-                    // loss and must not be retried into.
+                    // If the terminal fails, end the tab visibly instead of leaving it "connected" with no reader. This
+                    // is not a network loss: no reconnect.
                     _handlerFailed = true;
                     _lastError = $"terminal handler failed: {OneLine(ex.Message)}";
                     break;
@@ -884,20 +831,19 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         {
             if (!shell.CanWrite)
             {
-                return; // its channel is closed: the reader ends it after the last output, or says that the connection goes on
+                return; // its channel is closed: the reader reports the end after the last output, or that the connection goes on
             }
 
-            // An end the receiver saw ends this send too, and its reason comes a moment later: that is the one to give.
+            // If the receiver saw the connection end, its reason is the one to give, and it comes a moment later.
             _ = SpinWait.SpinUntil(() => _lastError is not null || !shell.CanWrite, TimeSpan.FromMilliseconds(200));
 
-            // A send that waited for the server's window is let go before the channel or the client says that it ended.
+            // A send that waits for the server's window fails before the channel or the client reports the end.
             if (!shell.CanWrite || _client is not { IsConnected: true, EndedWith: null })
             {
-                return; // the reader or the monitor ends it, after the last output and as the exit or the loss it is
+                return; // the reader or the monitor reports it after the last output, as an exit or a loss
             }
 
-            // Input can no longer reach the remote: the session is over even if
-            // reads still work. Say why instead of ignoring keystrokes.
+            // Nothing can be sent any more: end the session and say why, instead of ignoring keys.
             _writerFailed = true;
             _lastError ??= ServerClosed(ex) ?? $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
@@ -905,9 +851,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// The terminal was resized. The size is the session's at once, and the
-    /// window-change is sent by the writer, in order with the keys around it, so
-    /// a stalled connection never holds the window (V12).
+    /// Takes the new size at once. The writer tells the server, in order with the keys around it, so a stalled
+    /// connection never holds the window up.
     /// </summary>
     public void Resize(uint columns, uint rows)
     {
@@ -915,8 +860,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         Rows = Math.Max(rows, 1);
         if (Interlocked.Exchange(ref _sizePending, 1) == 0)
         {
-            // A marker with no bytes: the writer sends the latest size before the
-            // next item, and a burst of resizes queues one marker.
+            // An empty item makes the writer send the latest size before the next one; a burst of resizes queues only
+            // one.
             _ = _outgoing.Writer.TryWrite(Array.Empty<byte>());
         }
     }
@@ -931,17 +876,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         _disposed = true;
         _disposing = true;
 
-        // A disposing tab must not be asked for signatures any more: the
-        // connection's handler then asks the newest tab still alive (A-9).
+        // From here the newest tab still open is asked about signatures.
         _shared?.RemoveAsker(_agentSignQuestion);
-        // Drop the closure over this tab's view: a closed original otherwise
-        // stays reachable through the connection for as long as a copy lives (T-3).
+        // A Duplicate can keep the connection alive: clear all that points at this tab, or the closed tab stays in
+        // memory.
         _agentSignQuestion = null;
         ShellStarting = null;
         IsOnScreen = () => false;
         LoginWaits = null;
-        // The same for the host-key question and the login questions, which
-        // the connection's handlers and auth methods keep (F12-2).
         Volatile.Write(ref _askHostKey, null);
         AuthRequest[] logins;
         lock (_logins)
@@ -983,19 +925,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             _jumpKeys = null;
         }
 
-        // The shell/client teardown can wait on the channel-close timeout, or
-        // on a socket that is gone but not reset. Never do that on the caller's
-        // thread (the UI thread, for a tab close or the window close). A write
-        // loop blocked in Socket.Send can hold a ShellStream lock, so the
-        // cleanup is bounded too; process exit finishes an abandoned one.
+        // Closing can wait on a timeout or a dead socket: never on the UI thread, and not for ever, since a write stuck
+        // in Socket.Send can hold a ShellStream lock. Process exit finishes an abandoned one.
         Task cleanup = Task.Run(() =>
         {
             Task ending = Task.Run(() =>
             {
-                // A closed tab's forwards belong to the tab, not to the shared
-                // connection: stop them before the count is released (D-3). All
-                // at once, and before the shell: a reconnect needs their ports,
-                // and on a dead line each close waits for the server.
+                // This tab's forwards stop before the shared connection is released, all at once and before the shell:
+                // a reconnect needs their ports, and on a dead line each close waits for the server.
                 List<ForwardedPort> ports;
                 lock (_forwardsGate)
                 {
@@ -1015,8 +952,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 }
             });
 
-            // A server that takes nothing more holds these for ever: the connection is given up all the
-            // same, and its close ends them.
+            // A server that takes nothing more holds these for ever: closing the connection ends them.
             _ = Task.WaitAny([ending], CloseWait);
             if (_shared is { } shared)
             {
@@ -1031,7 +967,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
         try
         {
-            // Longer than the wait inside it: a reconnect needs the ports that the connection's own end frees.
+            // Longer than the wait inside it: closing the connection frees the ports a reconnect needs.
             await cleanup.WaitAsync(CloseWait + CloseWait).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -1050,7 +986,6 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         DisposeSecrets();
     }
 
-    /// <summary>Drops the typed secrets: a close or a fresh connect does not keep them.</summary>
     private void DisposeSecrets()
     {
         PassphraseUsed?.Dispose();
@@ -1063,18 +998,17 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         JumpPasswordUsed = null;
     }
 
-    /// <summary>A secret for the tab to keep, or null for none; encrypted at once (PLAN.md 7).</summary>
+    /// <summary>Encrypts a secret for the tab to keep (PLAN.md 7); null for none.</summary>
     private static ProtectedSecret? Protect(string? secret) =>
         string.IsNullOrEmpty(secret) ? null : new ProtectedSecret(secret);
 
-    /// <summary>A Duplicate's own copy, so disposing one tab never empties another's.</summary>
+    /// <summary>A Duplicate's own copy: closing one tab must not empty another's.</summary>
     private static ProtectedSecret? CopyOf(ProtectedSecret? secret) =>
         secret is null ? null : new ProtectedSecret(secret.Reveal());
 
     /// <summary>
-    /// ShellStream disposes itself when the session drops but does not raise
-    /// Closed; poll the client so a killed server or lost socket reaches the
-    /// UI even when no data was flowing.
+    /// Notices a killed server or a lost socket while no data flows: ShellStream then disposes itself without raising
+    /// Closed.
     /// </summary>
     private async Task MonitorConnectionAsync(CancellationToken token)
     {
@@ -1095,7 +1029,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 {
                     if (_shell is { DataAvailable: true } || _delivering)
                     {
-                        continue; // the end comes after the last output, for the log and the modes it leaves (PLAN.md 5, 6)
+                        continue; // the last output comes first, for the log and the modes it leaves (PLAN.md 5, 6)
                     }
 
                     RaiseClosed(_lastError is { Length: > 0 } error ? error : "connection lost");
@@ -1112,14 +1046,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     private static readonly TimeSpan MonitorEvery = TimeSpan.FromMilliseconds(500);
     private volatile int _silentLooks;
 
-    /// <summary>How long an answer has been due with nothing at all from the server; zero again with its next byte.</summary>
+    /// <summary>How long an answer has been due with nothing from the server; any byte sets it back to zero.</summary>
     public TimeSpan NoAnswerFor => _silentLooks * MonitorEvery;
 
     /// <summary>
-    /// A server that died behind a connection that stays up (a jump host's, a proxy's) is a loss: an answer has been
-    /// due for three keepalives, and nothing at all came meanwhile (PLAN.md 3.7). The tab asks for the answers
-    /// (<see cref="MeasureRoundTrip"/>). Counted in the monitor's looks, not by the clock, which runs on while the
-    /// PC sleeps; whichever tab on the connection sees it first ends it for all.
+    /// Ends a connection whose server died behind a jump host or a proxy that keeps the line up: for three keepalives
+    /// an answer was due and nothing came (PLAN.md 3.7). The tab asks for the answers (<see cref="MeasureRoundTrip"/>).
+    /// Counted in the monitor's looks: the clock runs on while the PC sleeps. The first tab to see it ends it for all.
     /// </summary>
     private void GiveUpWhenSilent(SshClient client, ref long? received)
     {
@@ -1145,9 +1078,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             return;
         }
 
-        // Called on the reader, writer or monitor thread, never the UI's. After
-        // an exit the server drops TCP at once, and SSH.NET raises the channel's
-        // Closed on yet another thread: give it a moment before calling it a loss.
+        // After an exit the server drops TCP at once, and SSH.NET reports the channel's close on another thread: wait a
+        // moment before calling it a loss. Never called on the UI thread.
         ConnectionLost = _handlerFailed
             ? false
             : _writerFailed
@@ -1157,8 +1089,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// How a proxy says that it does not take the user or does not allow the target, and what no proxy can be asked
-    /// for, in SSH.NET's words: it has no kinds for these. Any other answer is about now (PLAN.md 3.8).
+    /// SSH.NET's texts, since it has no error codes for these, for a proxy that refuses the user or the target, or
+    /// cannot do what is asked. Trying again does not help; after any other answer it may (PLAN.md 3.8).
     /// </summary>
     private static readonly string[] ProxyRefusals =
     [

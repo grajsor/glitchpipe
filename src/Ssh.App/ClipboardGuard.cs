@@ -4,19 +4,14 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// Keeps a server from setting the clipboard (PLAN.md 6): it follows the
-/// server's output the way the terminal control's parser does
-/// (<see cref="VtModes"/>: CAN and SUB cancel, other C0 and DEL leave the
-/// state alone, and C1 is ignored) and, at the <c>;</c> that makes a sequence
-/// an OSC 52, puts CAN in its place. The control cancels the sequence itself,
-/// and the rest of that OSC, up to its BEL, CAN, SUB or ST, is dropped. A
-/// macro's definition (<c>DCS … ! z</c>) and call (<c>CSI … * z</c>) are
-/// cancelled the same way, without the warning, because a macro could replay
-/// an OSC 52 behind the guard. C1 controls (U+0080 to U+009F) are cut out and
-/// change no state: the control ignores them unless a program turned them on,
-/// which the guard cannot tell. Nothing is held back or rebuilt otherwise, so
-/// every other character reaches the control as it came. One per terminal;
-/// not thread-safe (the bridge calls it under its lock).
+/// Keeps a server from setting the clipboard (PLAN.md 6). It follows the output as the terminal control's parser does
+/// (<see cref="VtModes"/>: CAN and SUB cancel, other C0 and DEL leave the state alone, C1 is ignored). At the <c>;</c>
+/// that makes a sequence an OSC 52 it puts CAN in its place: the control cancels the sequence, and the rest of that
+/// OSC, up to its BEL, CAN, SUB or ST, is dropped. A macro's definition (<c>DCS … ! z</c>) and call (<c>CSI … * z</c>)
+/// are cancelled the same way, without the warning, as a macro could replay an OSC 52 behind the guard. C1 controls
+/// (U+0080 to U+009F) are cut out and change no state: the control ignores them unless a program turned them on, which
+/// the guard cannot tell. Otherwise nothing is held back or rebuilt: every other character reaches the control as it
+/// came. One per terminal; not thread-safe (the bridge calls it under its lock).
 /// </summary>
 public sealed class ClipboardGuard
 {
@@ -36,7 +31,7 @@ public sealed class ClipboardGuard
     private const char Sub = '\u001a';
     private const char Bel = '\a';
 
-    /// <summary>An OSC number stops growing here: past it, it is no number the guard cares about.</summary>
+    /// <summary>An OSC number stops growing here: a larger one never matters to the guard.</summary>
     private const int MaxParameter = 100_000;
 
     /// <summary>ESC and every C1 control end a plain-text run in ground.</summary>
@@ -47,10 +42,8 @@ public sealed class ClipboardGuard
     private int _parameter;
     private char _intermediate;
 
-    /// <summary>
-    /// The text to show: the same string instance when nothing was cut.
-    /// <paramref name="blocked"/> is true when an OSC 52 was cancelled in it.
-    /// </summary>
+    /// <summary>Returns the same string instance when nothing was cut.</summary>
+    /// <param name="blocked">True when an OSC 52 was cancelled.</param>
     public string Filter(string text, out bool blocked)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -89,8 +82,6 @@ public sealed class ClipboardGuard
             char c = text[at];
             if (c is >= '\u0080' and <= '\u009f')
             {
-                // C1 controls are ignored by the control unless enabled: cut
-                // them and leave the parser where it was.
                 Cut(text, at, ref output, ref kept);
                 at++;
                 continue;
@@ -111,8 +102,7 @@ public sealed class ClipboardGuard
                     {
                         if (_parameter == 52)
                         {
-                            // CAN in place of the ';': the control cancels the
-                            // sequence, and the rest of it is dropped here.
+                            // The control cancels the sequence; the rest of it is dropped here.
                             Cut(text, at, ref output, ref kept);
                             _ = output!.Append(Can);
                             blocked = true;
@@ -144,8 +134,8 @@ public sealed class ClipboardGuard
                     {
                         if (_intermediate == '!' && c == 'z')
                         {
-                            // DECDMAC: a macro could replay an OSC 52 inside the
-                            // control, behind this guard. CAN cancels it, its body is dropped.
+                            // DECDMAC: a macro could replay an OSC 52 behind this guard. CAN cancels it, its body is
+                            // dropped.
                             Cut(text, at, ref output, ref kept);
                             _ = output!.Append(Can);
                             _state = State.Blocked;
@@ -280,7 +270,6 @@ public sealed class ClipboardGuard
         }
     }
 
-    /// <summary>Drops the character at <paramref name="at"/>: what came before it is kept.</summary>
     private static void Cut(string text, int at, ref StringBuilder? output, ref int kept)
     {
         output ??= new StringBuilder(text.Length);

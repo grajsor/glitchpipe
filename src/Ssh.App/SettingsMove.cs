@@ -5,41 +5,43 @@ using System.Text.Json;
 namespace Ssh.App;
 
 /// <summary>
-/// The settings' way from one folder to the other (PLAN.md 4.7). A note in the folder they go to says how far it is:
-/// until it says that they are there, the folder they come from counts; from then on the new one does. So the app can
-/// end between any two steps, and the next start goes back or finishes.
+/// Moves the settings between folders (PLAN.md 4.7). A note in the new folder tracks progress: the old folder counts
+/// until it says the settings are there. So the app can end between any steps; the next start goes back or finishes.
 /// </summary>
 internal static class SettingsMove
 {
     private const string NoteName = "settings-move.json";
 
-    /// <summary>A file of the settings, one that waits to go, or the note, which names files to move.</summary>
+    /// <summary>True for a settings file, one that waits to go, or the note, which names files to move.</summary>
     internal static bool IsOfTheSettings(string name) =>
         AppFile.InSettingsFolder.Append(NoteName).Contains(name.EndsWith(Moved, StringComparison.OrdinalIgnoreCase) ? name[..^Moved.Length] : name, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A copy on its way, and a file that has been copied and goes.</summary>
+    /// <summary>The endings of a copy on its way, and of a file that has been copied and is to go.</summary>
     private const string Coming = ".coming", Moved = ".moved";
 
     /// <param name="From">The folder that they come from.</param>
     /// <param name="Here">They count here from now on.</param>
-    /// <param name="Others">The ones that were here stay in use, and those of <paramref name="From"/> are put aside.</param>
-    /// <param name="Aside">Where those go that give way, the ones here or the ones there; null when there are none.</param>
+    /// <param name="Others">The ones that were here stay in use, and those of <paramref name="From"/> are put
+    /// aside.</param>
+    /// <param name="Aside">Where the files that give way go, from here or from there; null when there are none.</param>
     /// <param name="Had">The files that were here before.</param>
-    /// <param name="Files">The files that were there, each with the SHA-256 of what was in it.</param>
+    /// <param name="Files">The files that were there, each with the SHA-256 of its content.</param>
     private sealed record Note(string From, bool Here, bool Others, string? Aside, IReadOnlyList<string> Had, IReadOnlyDictionary<string, string> Files);
 
-    /// <summary>A trial's: called before each step, so that it can end the app or hold a file there.</summary>
+    /// <summary>For trials: called before each step, so that one can end the app or hold a file there.</summary>
     internal static Action<string>? AtStep { get; set; }
 
-    /// <summary>Whether a folder with these names has the settings only in part: they come, or they went.</summary>
+    /// <summary>Whether a folder with these file names has the settings only in part: they are coming, or they have left.</summary>
     internal static bool IsHalf(string folder, HashSet<string> names) =>
         (names.Contains(NoteName) && Read(folder) is { Here: false }) || AppFile.InSettingsFolder.Any(name => names.Contains(name + Moved));
 
     /// <summary>
-    /// The move itself; the turn is the caller's. Throws when it cannot be done, and all is as it was then.
-    /// <paramref name="use"/> says which folder the app reads from now on: there is no moment in which one lacks a file.
+    /// Does the move; the caller holds the turn. Throws when it cannot be done, and then all is as it was.
+    /// <paramref name="use"/> says which folder the app reads from now on, and there is no moment in which that folder
+    /// lacks a file.
     /// </summary>
-    /// <param name="leave">Nothing can be changed in <paramref name="from"/>: its files stay, and from now on those in <paramref name="to"/> go before them.</param>
+    /// <param name="leave">Nothing can be changed in <paramref name="from"/>: its files stay, and from now on those in
+    /// <paramref name="to"/> go before them.</param>
     internal static void Start(AppRoots roots, string from, string to, KeepSettings keep, bool leave, Action<string> use)
     {
         _ = Settle(roots);
@@ -140,7 +142,7 @@ internal static class SettingsMove
         _ = Finish(roots, to, note);
     }
 
-    /// <summary>The settings files in a folder; throws when it cannot be read, as that is not the same as none.</summary>
+    /// <summary>Throws when the folder cannot be read, which is not the same as no files.</summary>
     private static string[] FilesIn(string folder)
     {
         try
@@ -181,7 +183,7 @@ internal static class SettingsMove
             throw new IOException($"{name} did not arrive as it was");
         }
 
-        File.SetLastWriteTimeUtc(target + Coming, File.GetLastWriteTimeUtc(source)); // an open list takes it for the same file
+        File.SetLastWriteTimeUtc(target + Coming, File.GetLastWriteTimeUtc(source)); // so an open list takes it for the same file
         if (SafeFile.IsReadOnly(source))
         {
             File.SetAttributes(target + Coming, FileAttributes.ReadOnly);
@@ -192,8 +194,8 @@ internal static class SettingsMove
     }
 
     /// <summary>
-    /// The files in the folder they come from give way: renamed first, which can be taken back when another program holds
-    /// one. When even that fails, the move goes on: every file is in the new folder, and the note says so.
+    /// The old files give way: renamed first, which can be undone if a program holds one. If even undoing fails, the
+    /// move goes on: every file is in the new folder, as the note says.
     /// </summary>
     private static void LetGo(string from, string to, Note note, Action<string> use)
     {
@@ -219,7 +221,7 @@ internal static class SettingsMove
                     Patiently(() => File.Move(now, was));
                 }
 
-                // Only with all of them back: the new folder has every one until then.
+                // Only once all of them are back: until then the new folder has every one.
                 AtStep?.Invoke("not here");
                 if (note.Others)
                 {
@@ -247,12 +249,12 @@ internal static class SettingsMove
     }
 
     /// <summary>
-    /// Goes back or finishes, when the app ended in the middle or a file was held. Returns the folder that counts while a
-    /// move there is not finished: the one it comes from can still have files then. Never throws.
+    /// Goes back or finishes, when the app ended in the middle or a file was held. Returns the folder that counts while
+    /// a move into it is not finished, as the old folder can still have files then. Never throws.
     /// </summary>
     internal static string? Settle(AppRoots roots)
     {
-        // Another user's folder beside the exe has no say: a note names files to move.
+        // A folder beside the exe that is another user's has no say, as a note names files to move.
         string? beside = AppFolders.NotOurs(roots) is null ? roots.Beside : null;
         string? counts = null;
         bool unread = false, noted = false;
@@ -283,7 +285,7 @@ internal static class SettingsMove
             }
         }
 
-        // The folder they went to was deleted, with the note in it: what was to go is all there is.
+        // If the new folder was deleted, with the note in it, the files that were to go are all there is.
         if (counts is null && !unread)
         {
             if (beside is not null)
@@ -291,7 +293,8 @@ internal static class SettingsMove
                 TryBring(beside);
             }
 
-            // In %APPDATA% they can be those of another copy's move, which is to finish it: only when there are no others at all.
+            // In %APPDATA% they can belong to another copy's move, which that copy is to finish. So bring them back
+            // only when there are no other settings at all.
             string[] places = [.. new[] { beside, roots.Roaming, roots.OldRoaming }.OfType<string>()];
             if (!noted && !Array.Exists(places, place => AppFolders.Look(place) is AppFolders.Held.Sessions or AppFolders.Held.Unknown))
             {
@@ -307,7 +310,10 @@ internal static class SettingsMove
             AppFolders.Same(note.From, beside) || AppFolders.Same(note.From, roots.Roaming) || AppFolders.Same(note.From, roots.OldRoaming);
     }
 
-    /// <summary>Half a move goes back: the copies go, what was here comes back. What is neither is put aside, not deleted.</summary>
+    /// <summary>
+    /// Undoes half a move: the copies are deleted and what was here comes back. What is neither is put aside, not
+    /// deleted.
+    /// </summary>
     private static void TryUndo(string to, Note note)
     {
         string? strays = null;
@@ -350,9 +356,9 @@ internal static class SettingsMove
     }
 
     /// <summary>
-    /// The settings are here, and what is left there goes. False when they are not here after all, or were used there since
-    /// (this folder was away at a start, or another copy of the exe brought them back): then all of both stays, and which
-    /// counts says the ordinary rule.
+    /// The settings are here, so the old folder's go. False if not all are here or they were used there since (this
+    /// folder away at a start, or another copy brought them back): then both keep everything and the ordinary rule
+    /// decides.
     /// </summary>
     private static bool Finish(AppRoots roots, string to, Note note)
     {
@@ -378,7 +384,7 @@ internal static class SettingsMove
                 AtStep?.Invoke($"finish {name}");
                 string was = Path.Combine(note.From, name);
                 Delete(was + Moved);
-                if (there.Contains(name) && note.Files.TryGetValue(name, out string? hash) && HashOf(was) == hash) // else it is somebody's since
+                if (there.Contains(name) && note.Files.TryGetValue(name, out string? hash) && HashOf(was) == hash) // otherwise somebody has changed it since
                 {
                     if (note.Others)
                     {
@@ -437,7 +443,7 @@ internal static class SettingsMove
         }
         catch (Exception ex) when (AppFolders.IsFault(ex))
         {
-            // The next start.
+            // Left for the next start.
         }
     }
 
@@ -460,7 +466,7 @@ internal static class SettingsMove
     private static void Write(string folder, Note note) =>
         SafeFile.WriteAllText(Path.Combine(folder, NoteName), JsonSerializer.Serialize(note));
 
-    /// <summary>A virus scanner or a backup lets go of a file in moments.</summary>
+    /// <summary>Tries again for a while: a virus scanner or a backup lets go of a file in moments.</summary>
     private static void Patiently(Action step)
     {
         long begun = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -486,7 +492,7 @@ internal static class SettingsMove
         return hash;
     }
 
-    /// <summary>Only what is a copy of another file, or was copied: the rest is put aside.</summary>
+    /// <summary>Only for a copy of another file, or a file that was copied; the rest is put aside.</summary>
     private static void Delete(string path)
     {
         if (File.Exists(path))

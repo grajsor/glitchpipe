@@ -1,9 +1,8 @@
 namespace Ssh.App;
 
 /// <summary>
-/// The form's forwards as the Forwards card edits them (UI redo design 9): a
-/// working copy of the saved list with the rules a live tab applies and no
-/// connection. Done copies it back; Cancel throws it away.
+/// The form's forwards as the Forwards card edits them: a working copy of the saved list, with a live tab's rules and
+/// no connection. Done copies it back and Cancel throws it away.
 /// </summary>
 internal sealed class SavedForwardsTarget : IForwardsTarget
 {
@@ -67,6 +66,6 @@ internal sealed class SavedForwardsTarget : IForwardsTarget
         return Task.FromResult(true);
     }
 
-    /// <summary>The card offers no Save for a saved list: nothing reaches the disk before the form's Save.</summary>
+    /// <summary>A saved list has no Save here: nothing reaches the disk before the form's Save.</summary>
     public Task<string?> SaveAsync() => Task.FromResult<string?>(null);
 }

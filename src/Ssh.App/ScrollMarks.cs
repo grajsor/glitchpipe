@@ -4,8 +4,8 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The find's matches on the terminal's scroll bar: a line for each row that has one, over the bar's right third
-/// (PLAN.md 6). The bar has no arrows, so its whole height is the history and the screen.
+/// The find's matches as lines over the right third of the terminal's scroll bar (PLAN.md 6). The bar has no arrows, so
+/// its whole height is the history and the screen.
 /// </summary>
 internal sealed class ScrollMarks : FrameworkElement
 {

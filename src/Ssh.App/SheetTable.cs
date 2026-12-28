@@ -5,8 +5,8 @@ using System.Windows.Input;
 namespace Ssh.App;
 
 /// <summary>
-/// A session in the import's or the export's table (PLAN.md 4.3, 4.4): its tick, its columns, and what there is to
-/// say about it on a second line under them (<c>SheetRowItem</c> in Theme.xaml).
+/// A row of the import or export table (PLAN.md 4.3, 4.4): a tick, columns, and a second line about the session
+/// (<c>SheetRowItem</c> in Theme.xaml).
 /// </summary>
 internal abstract class SheetRow(SavedSession session) : INotifyPropertyChanged
 {
@@ -35,13 +35,13 @@ internal abstract class SheetRow(SavedSession session) : INotifyPropertyChanged
 
     public virtual bool IsRefused => false;
 
-    /// <summary>What to be careful about, in <c>Warn</c>, before the <see cref="Notes"/>.</summary>
+    /// <summary>Warnings, shown in <c>Warn</c> before the <see cref="Notes"/>.</summary>
     public string Does => string.Join(" · ", _does);
 
-    /// <summary>The rest of the line, with the dot between the two.</summary>
+    /// <summary>Starts with a dot when <see cref="Does"/> comes before it.</summary>
     public string Notes => (_does.Count > 0 && _notes.Count > 0 ? " · " : string.Empty) + string.Join(" · ", _notes);
 
-    /// <summary>The whole line, for a screen reader; empty: no second line.</summary>
+    /// <summary>The whole second line, for a screen reader. Empty means there is none.</summary>
     public string Line => Does + Notes;
 
     public bool Selected
@@ -70,7 +70,7 @@ internal abstract class SheetRow(SavedSession session) : INotifyPropertyChanged
 
 internal static class SheetTable
 {
-    /// <summary>The header's box: on when all <paramref name="rows"/> are ticked, off when none is, else neither.</summary>
+    /// <summary>The state of the header's tick box: null when only some rows are ticked.</summary>
     public static bool? StateOf(IReadOnlyCollection<SheetRow> rows)
     {
         int ticked = rows.Count(row => row.Selected);
@@ -78,8 +78,8 @@ internal static class SheetTable
     }
 
     /// <summary>
-    /// The rows Space ticks or unticks, all as the first: the focused one and the selected ones, when a row has the
-    /// keyboard (a box that has it takes Space itself), without those that cannot be ticked. Empty for any other key.
+    /// The rows Space ticks or unticks, all like the first: the focused and selected ones that can be ticked. Empty for
+    /// other keys, or with no row focused (a tick box takes Space itself).
     /// </summary>
     public static IReadOnlyList<SheetRow> RowsForSpace(ListView list, KeyEventArgs e) =>
         e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && e.OriginalSource is ListViewItem { Content: SheetRow focused }

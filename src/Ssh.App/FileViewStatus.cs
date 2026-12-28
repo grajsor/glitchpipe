@@ -3,29 +3,32 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>What the status line says of the selected rows, and where a server's link points (PLAN.md 7.1).</summary>
+/// <summary>Shows the selected rows in the status line, and where a server link points (PLAN.md 7.1).</summary>
 public partial class FileView
 {
-    /// <summary>How long a server's link is the selected row before the server is asked where it points.</summary>
+    /// <summary>How long a server link must be selected before the server is asked where it points.</summary>
     private static readonly TimeSpan LinkAskedAfter = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>Where the servers' links point, each remembered as long as its row is there: read again, a link that changed has a new entry.</summary>
+    /// <summary>The targets are cached as long as the row exists. A reload gives a changed link a new entry.</summary>
     private readonly ConditionalWeakTable<FileEntry, string> _linkTargets = [];
 
-    /// <summary>One question at a time: a target that does not answer holds one channel, not one for each link passed.</summary>
+    /// <summary>Only one question runs at a time, so a target that does not answer holds only one channel.</summary>
     private readonly SemaphoreSlim _linkGate = new(1, 1);
 
-    /// <summary>The selected link the server is asked about, also when it gave no answer; null when none is.</summary>
+    /// <summary>The link that is being or was asked about, even without an answer, or null.</summary>
     private FileEntry? _linkAsked;
     private CancellationTokenSource? _linkStop;
 
-    /// <summary>How often the line still says that holding the right button opens the menu, in every file tab since the app started.</summary>
+    /// <summary>How many more times the hint to hold the right button is shown. All file tabs share it until the app ends.</summary>
     private static int s_holdHints = 3;
 
-    /// <summary>The line says it now, until the keyboard or the selection moves on.</summary>
+    /// <summary>The line shows the hint until the keyboard or the selection moves.</summary>
     private bool _holdHint;
 
-    /// <summary>A right click marked a row, or the button was <paramref name="held"/> and opened the menu: whoever did that knows.</summary>
+    /// <summary>
+    /// A right click marked a row, or <paramref name="held"/> opened the menu. Someone who held it already knows the
+    /// menu.
+    /// </summary>
     private void OnRightUsed(bool held)
     {
         if (held)
@@ -45,11 +48,11 @@ public partial class FileView
         }
     }
 
-    /// <summary>A line cut at its end is whole in the tooltip, which is also its help text for a screen reader; one that fits has none.</summary>
+    /// <summary>A line that is cut off is shown whole in the tooltip, which is also its help text for a screen reader.</summary>
     private void ShowWholeLine() => StatusLine.ToolTip =
         StatusLine.ActualWidth > 0 && ProgressNotice.WidthOf(StatusLine, StatusLine.Text) > StatusLine.ActualWidth ? StatusLine.Text : null;
 
-    /// <summary><c> · notes.txt, 4 KB</c>, <c> · 4 selected, 12 KB and 3 folders</c>; empty with nothing selected.</summary>
+    /// <summary>Gives <c> · notes.txt, 4 KB</c> or <c> · 4 selected, 12 KB and 3 folders</c>, or nothing without a selection.</summary>
     private string SelectionWords(FilePane pane)
     {
         IReadOnlyList<FileEntry> selected = pane.Selected;
@@ -70,7 +73,7 @@ public partial class FileView
         }
         else if (selected.Count > 0)
         {
-            // A folder has no size until Space has counted it, and 0 B would say that it is empty.
+            // A folder that Space has not counted would show 0 B, which would say it is empty.
             int folders = selected.Count(entry => entry.Kind == FileKind.Folder && pane.FolderSizes.SizeOf(entry.Name) is null);
             string uncounted = $"{folders} {(folders == 1 ? "folder" : "folders")}";
             words = folders == selected.Count
@@ -82,15 +85,12 @@ public partial class FileView
         return words;
     }
 
-    /// <summary>
-    /// Asks the server where this one selected link points; the line says it when the answer comes. Null: there is
-    /// none to ask about, and a question still on its way is given up.
-    /// </summary>
+    /// <summary>The line shows the answer when it comes. A null link gives up a question on its way.</summary>
     private void AskLink(FilePane pane, FileEntry? link)
     {
         if (ReferenceEquals(link, _linkAsked))
         {
-            // Only the line is written anew.
+            // The same link: only the line is written again.
             return;
         }
 
@@ -117,10 +117,11 @@ public partial class FileView
             await _linkGate.WaitAsync(stop).ConfigureAwait(true);
             try
             {
-                // Not given up on the way: the server would work on, and the next question start beside it.
+                // It is not cancelled, because the server would go on working and the next question would run beside
+                // it.
                 string target = await files.LinkTargetAsync(path).ConfigureAwait(true);
 
-                // The same path: a server that follows no links, or says nothing of them.
+                // The same path comes from a server that follows no links, or says nothing about them.
                 _linkTargets.AddOrUpdate(link, target == path ? string.Empty : target);
             }
             finally
@@ -135,8 +136,8 @@ public partial class FileView
         }
         catch (Exception)
         {
-            // Nobody awaits this task: nothing may escape it. Another row is selected, or the server does not say:
-            // the name stands alone then, and opening the link says why.
+            // Nobody awaits this task, so nothing may escape it. If it fails, only the name is shown, and opening the
+            // link says why.
         }
     }
 }

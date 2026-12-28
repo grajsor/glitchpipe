@@ -60,12 +60,12 @@ public static class SavedPasswords
         }
     }
 
-    /// <summary>How many times this app has saved a password: one that was refused may have been replaced since.</summary>
+    /// <summary>Counts the app's saves: a refused password may have been replaced since.</summary>
     public static int Writes => Volatile.Read(ref s_writes);
 
     private static int s_writes;
 
-    /// <summary>Whether a password is saved, without making a copy of it.</summary>
+    /// <summary>Checks without making a copy of the password.</summary>
     public static bool Exists(string target)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -141,7 +141,7 @@ public static class SavedPasswords
         }
     }
 
-    /// <summary>The user name an entry was saved with, which is its target as it was written; null when there is none.</summary>
+    /// <summary>The user name of the entry, which is its target as it was written; null when there is none.</summary>
     private static string? NameOf(string target)
     {
         if (!CredRead(Prefix + target, CredTypeGeneric, 0, out IntPtr pointer))
@@ -187,10 +187,8 @@ public static class SavedPasswords
     }
 
     /// <summary>
-    /// <c>SSH_CREDENTIAL_TRACE=&lt;file&gt;</c>: one line per Credential Manager
-    /// call, naming only the target and the result. A failed delete that a test
-    /// never saw is what leaves the old target behind (2026-12-01); no secret
-    /// is ever written.
+    /// <c>SSH_CREDENTIAL_TRACE=&lt;file&gt;</c>: one line per Credential Manager call, naming only the target and the
+    /// result, never a secret. It shows a failed delete, which leaves the old target behind.
     /// </summary>
     private static void Trace(string what, string target, string result)
     {
@@ -218,10 +216,8 @@ public static class SavedPasswords
         error == ErrorNotFound ? "not-found" : string.Create(CultureInfo.InvariantCulture, $"error {error}");
 
     /// <summary>
-    /// After an edit saved <paramref name="original"/> as <paramref name="updated"/>:
-    /// a changed target takes its saved password along, and switching to key
-    /// auth forgets it, unless another password session in
-    /// <paramref name="sessions"/> (the list as saved) still uses the old target.
+    /// After an edit: a changed target takes its password along; switching to key auth forgets it, unless another
+    /// password session in <paramref name="sessions"/> (the list as saved) still uses the old target.
     /// </summary>
     public static void Follow(SavedSession original, SavedSession updated, IReadOnlyList<SavedSession> sessions)
     {
@@ -253,10 +249,10 @@ public static class SavedPasswords
     private const string ViaGateway = Via + "gateway ";
 
     /// <summary>
-    /// The Credential Manager target a session's own password lives under. A remote desktop's (<c>rdp:</c>) ends
-    /// in its jump host, <c> via jump:port</c>, as its line in rdp_known_hosts does (PLAN.md 3.13), or in its RD
-    /// Gateway, <c> via gateway gw:port</c>: the same private address behind two of them is two computers. The jump host's address is the one it has in
-    /// <paramref name="sessions"/>; for one that is not there its name stands in, after a <c>?</c> no address has.
+    /// The Credential Manager target of a session's own password. A remote desktop's (<c>rdp:</c>) ends in <c> via
+    /// jump:port</c>, as in rdp_known_hosts (PLAN.md 3.13), or in <c> via gateway gw:port</c>, because the same private
+    /// address behind two of them is two computers. A jump host that is not in <paramref name="sessions"/> appears as
+    /// <c>?name</c>, and no address has a <c>?</c>.
     /// </summary>
     public static string CredentialTargetOf(SavedSession session, IReadOnlyList<SavedSession> sessions)
     {
@@ -278,8 +274,8 @@ public static class SavedPasswords
     }
 
     /// <summary>
-    /// The name without the jump host, which every remote desktop's password had before 2026-12-24; null when there is
-    /// none in it. Behind a gateway there never was a shorter one: that name is the computer's here.
+    /// The older name of a remote desktop's password, without the jump host; null when there is none in it. Behind a
+    /// gateway there never was a shorter one: that name is the computer's here.
     /// </summary>
     private static string? OlderTargetOf(string target)
     {
@@ -299,9 +295,9 @@ public static class SavedPasswords
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Once, at the first start of a version that has the jump host in the name: each password under the older
-    /// name gets the new one, when all saved sessions with that user, host and port go one way. When they go
-    /// several ways nobody can tell whose it is, and it goes; a session without a jump host keeps its name.
+    /// Run once, when a version first puts the jump host in the name. Each older password gets the new name when all
+    /// saved sessions with that user, host and port go one way. When they go several ways nobody can tell whose it is,
+    /// so it is deleted. A session without a jump host keeps its name.
     /// </summary>
     public static void NameJumpHosts(IReadOnlyList<SavedSession> sessions)
     {
@@ -334,7 +330,6 @@ public static class SavedPasswords
         }
     }
 
-    /// <summary>Whether a password session in <paramref name="remaining"/> uses <paramref name="target"/>'s password.</summary>
     public static bool IsUsed(string target, IReadOnlyList<SavedSession> remaining)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -362,15 +357,14 @@ public static class SavedPasswords
             ForgetUnused(target, others);
         }
 
-        // As ReadForLogin: a server's users do not ignore case.
+        // A server's user names are case-sensitive.
         bool LogsInWith(SavedSession one) => one.Protocol == SessionProtocol.Ssh && Same(one.Target, target) &&
             name.StartsWith(one.EffectiveUser + "@", StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// The saved sessions changed from <paramref name="before"/> to <paramref name="after"/>: a remote desktop's
-    /// password goes along when its jump host's address changed. Not <paramref name="except"/>'s: its own Save
-    /// decides about it.
+    /// When a jump host's address changes, the remote desktop passwords behind it move along. <paramref name="except"/>
+    /// is left to its own Save.
     /// </summary>
     public static void FollowJumpHosts(IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> after, string except = "")
     {
@@ -430,16 +424,16 @@ public static class SavedPasswords
     }
 
     /// <summary>
-    /// The list came from an import or the backup: a remote desktop's password that waited under the name of a
-    /// jump host nobody had (<c>via ?name</c>) goes along with the one that is there again. The names they have now.
+    /// For a list from an import or the backup: a remote desktop's password that waited under a missing jump host
+    /// (<c>via ?name</c>) moves to the one that is back. Returns the new names.
     /// </summary>
     public static (List<string> Moved, List<string> Failed) FollowReturnedJumpHosts(IReadOnlyList<SavedSession> sessions) =>
         Follow([.. sessions.Where(session => session.Protocol == SessionProtocol.Rdp)], sessions, except: string.Empty);
 
     /// <summary>
-    /// The password an export file has for <paramref name="target"/>. A file made before 2026-12-24 has a remote
-    /// desktop's under its older name: taken when all sessions in the file with that user, host and port
-    /// go one way, through the jump host in <paramref name="target"/> or one the file does not have.
+    /// The password an export file has for <paramref name="target"/>. An older file has a remote desktop's under the
+    /// name without the jump host: taken when all sessions in the file with that user, host and port go one way,
+    /// through the jump host in <paramref name="target"/> or one the file does not have.
     /// </summary>
     public static string? FromFile(IReadOnlyDictionary<string, string> passwords, string target, IReadOnlyList<SavedSession> file)
     {
@@ -475,8 +469,8 @@ public static class SavedPasswords
     }
 
     /// <summary>
-    /// The Credential Manager target of what a session goes through and logs in to on the way: its proxy, a remote
-    /// desktop's gateway. Null when there is none, or it has no user of its own.
+    /// The Credential Manager target for a session's proxy, or for a remote desktop's gateway. Null when there is none
+    /// or it has no user of its own.
     /// </summary>
     public static string? WayTargetOf(SavedSession session)
     {

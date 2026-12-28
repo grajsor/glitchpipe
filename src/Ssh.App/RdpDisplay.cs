@@ -1,8 +1,8 @@
 namespace Ssh.App;
 
 /// <summary>
-/// The remote desktop size for a surface: device pixels, rounded down to even
-/// and clamped, and the two scale factors the control takes (PLAN.md 3.13).
+/// The remote desktop size for a surface: device pixels, rounded down to even and clamped, plus the control's two scale
+/// factors (PLAN.md 3.13).
 /// </summary>
 public readonly record struct RdpFit(int Width, int Height, uint DesktopScale, uint DeviceScale);
 
@@ -12,10 +12,7 @@ public static class RdpDisplay
     public const int MinDimension = 200;
     public const int MaxDimension = 8192;
 
-    /// <summary>
-    /// A surface of <paramref name="widthDip"/> × <paramref name="heightDip"/> on
-    /// a monitor whose scale is <paramref name="dpiScale"/> (1.0 = 100 %).
-    /// </summary>
+    /// <summary><paramref name="dpiScale"/> is the monitor's scale: 1.0 = 100 %.</summary>
     public static RdpFit For(double widthDip, double heightDip, double dpiScale)
     {
         double percent = Math.Round(dpiScale * 100);
@@ -42,10 +39,7 @@ public static class RdpDisplay
         return Math.Clamp(even, MinDimension, MaxDimension);
     }
 
-    /// <summary>
-    /// <c>DOMAIN\user</c> is split at the last backslash; <c>user@domain</c> is a
-    /// user name (UPN) and is not split, as mstsc leaves it.
-    /// </summary>
+    /// <summary>Splits <c>DOMAIN\user</c> at the last backslash. <c>user@domain</c> (UPN) stays one user name, as in mstsc.</summary>
     public static (string User, string Domain) SplitUser(string typed)
     {
         ArgumentNullException.ThrowIfNull(typed);

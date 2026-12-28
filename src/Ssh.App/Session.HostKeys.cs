@@ -15,15 +15,15 @@ public sealed partial class Session
         "known_hosts");
 
     /// <summary>
-    /// The tab's host-key question while this session is open; refused once it
-    /// is disposed. The connection holds this, so it never holds the tab (F12-2).
+    /// Asks the tab's host-key question while the session is open, and refuses once it is disposed. The connection
+    /// holds this method, so it never holds the tab.
     /// </summary>
     private bool AskHostKeyWhileOpen(HostKeyQuestion question) =>
         Volatile.Read(ref _askHostKey) is { } ask && ask(question);
 
     /// <summary>
-    /// The keys of an open connection are renewed: the host key it began with goes on, whatever became of its entry, and
-    /// no other does. Nobody can be asked now, the terminal is the shell's. A <c>@revoked</c> line still ends it.
+    /// For key renewal on an open connection: only the key it began with is accepted, whatever became of its entry.
+    /// Nobody can be asked, as the terminal is the shell's. A <c>@revoked</c> line still ends it.
     /// </summary>
     private static void VerifyRenewal(HostKeyEventArgs e, byte[] accepted, string host, int port, string knownHostsPath)
     {
@@ -37,7 +37,7 @@ public sealed partial class Session
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Not to be read just now: the key was checked when the connection began.
+            // known_hosts cannot be read now, but the key was checked at connect.
         }
     }
 
@@ -61,7 +61,8 @@ public sealed partial class Session
         string friendly = FriendlyKeyType(keyType);
         if (friendly == "RSA" && e.KeyLength < MinRsaHostKeyBits)
         {
-            // Before known_hosts: whoever can work out so short a key passes for the server, also with a key accepted once.
+            // This comes before known_hosts, as whoever can break so short a key can pose as the server, even if the
+            // key was accepted before.
             e.CanTrust = false;
             _hostKeyReject = string.Create(
                 CultureInfo.InvariantCulture,
@@ -163,11 +164,9 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// What ssh(1) does: when known_hosts already holds keys for this host,
-    /// ask for those types first, so a server that still has them presents one
-    /// we can verify instead of a new type that could only be trusted blindly. An RSA
-    /// key too short to be taken is no reason to ask for RSA: the server may have another.
-    /// With none there, the types PuTTY has, so that the question can say whether it is the key PuTTY trusts.
+    /// As ssh(1) does, ask first for the key types that known_hosts holds, so the server's key can be verified instead
+    /// of trusted blindly. A too short RSA key does not count. With none there, ask for PuTTY's types, so the question
+    /// can say whether PuTTY trusts the key.
     /// </summary>
     private static void PreferKnownHostKeyTypes(ConnectionInfo info, string host, int port, string knownHostsPath)
     {
@@ -199,7 +198,6 @@ public sealed partial class Session
         }
     }
 
-    /// <summary>The key type as the sentences name it: <c>ED25519</c>, <c>RSA</c>, …</summary>
     public static string FriendlyKeyType(string keyType) => keyType switch
     {
         "ssh-ed25519" => "ED25519",

@@ -3,11 +3,9 @@ using System.Runtime.InteropServices;
 namespace Ssh.App;
 
 /// <summary>
-/// Keeps the Remote Desktop control's own connection bar off the screen
-/// (PLAN.md 3.13): the control shows it in full screen whatever
-/// <c>DisplayConnectionBar</c> says, and its "connection information" ends the
-/// process in this host. Any <c>BBarWindowClass</c> window of this process is
-/// hidden the moment it is shown.
+/// Hides the Remote Desktop control's own connection bar (PLAN.md 3.13). The control shows it in full screen whatever
+/// <c>DisplayConnectionBar</c> says, and its "connection information" ends the process in this host. Any
+/// <c>BBarWindowClass</c> window of this process is hidden as soon as it shows.
 /// </summary>
 internal static class RdpConnectionBar
 {
@@ -21,7 +19,7 @@ internal static class RdpConnectionBar
 
     private delegate void WinEventProc(IntPtr hook, uint @event, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
 
-    /// <summary>Installs the watch once, on the UI thread (its message loop delivers the events).</summary>
+    /// <summary>Call on the UI thread, whose message loop delivers the events. Installs once.</summary>
     public static void Watch()
     {
         if (hook != IntPtr.Zero)

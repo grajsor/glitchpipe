@@ -5,16 +5,16 @@ using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
-// A copy from the server to this PC, the part it leaves here when it is cut, and reading a file there.
+// Copies from the server to this PC, the part a cut one leaves here, and reading a server file.
 public sealed partial class CopyQueue
 {
-    /// <summary>A move that copied over a file nobody can tell from its original.</summary>
+    /// <summary>A move copied over a file that cannot be told apart from its original.</summary>
     private const string OriginalKept = "copied, but the original is kept: it could be the same file";
 
-    /// <summary>The most that is taken of a made-up file: some never end.</summary>
+    /// <summary>The most that is taken of a made-up file, because some never end.</summary>
     private const long MostMadeUp = 16L * 1024 * 1024;
 
-    /// <summary>The file is there, and who may open it can have changed (<see cref="LocalCopy.RulesOf"/>).</summary>
+    /// <summary>The file arrived, but its access rights may have changed (<see cref="LocalCopy.RulesOf"/>).</summary>
     private const string RulesNotKept = "the old file's access rules could not be kept · it has the folder's";
 
     private async Task CopyToHereAsync(CopyItem item, Batch batch, FileWork work, bool ask, CancellationToken askToken)
@@ -41,8 +41,8 @@ public sealed partial class CopyQueue
         {
             string name = toName ?? entry.Name;
 
-            // A folder's name is checked before it is joined to a path here: a
-            // server name such as "..\..\x" or "C:\x" must not leave the target.
+            // Checked before the name is joined to a local path: a server name such as "..\..\x" or "C:\x" must not
+            // leave the target.
             if (FileNames.WindowsProblem(name) is { } folderProblem)
             {
                 batch.Skipped.Add(new CopyProblem(entry.Name, folderProblem));
@@ -108,9 +108,8 @@ public sealed partial class CopyQueue
             return;
         }
 
-        // Makefile and makefile are one file here: the first to start owns the
-        // destination and its part file, the other is already there (review F032).
-        // The same item asked again in order keeps its claim.
+        // Makefile and makefile are one file here: the first to start owns the file and its part, and the other counts
+        // as already there. The same item asked again in order keeps its claim.
         if (batch.Written.Contains(destination) || !batch.Claims.TryClaim(destination, remotePath))
         {
             batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
@@ -179,11 +178,11 @@ public sealed partial class CopyQueue
         (long Size, DateTime Changed)? before;
         bool grew = false;
 
-        // A small one is soon fetched again; a move, an edit and a made-up file begin anew anyway.
+        // A small file is soon fetched again, and a move, an edit and a made-up file always start over.
         bool MayStay() => work == FileWork.Copy && !batch.ForEdit && !madeUp && before?.Size > SmallFile;
 
-        // Once the part is closed: what the connection or the server cut stays, and so does what a Stop ended when it is of
-        // use to the next copy, which knows it by the source's time.
+        // Run after the part is closed. A part cut by the connection or the server stays. After a Stop it stays only if
+        // the next copy can use it, which knows it by the source's time.
         void LeavePart()
         {
             if (!_stopped)
@@ -200,25 +199,23 @@ public sealed partial class CopyQueue
             }
         }
 
-        // The listing is older than the open, so the check after the copy covers
-        // at least today's window; a mismatch is an old listing or a change, and
-        // is copied again from a fresh stat.
+        // A small file skips the stat and uses the list's size and time, so the later check covers no less time. On a
+        // mismatch (old list or change) it is copied again from a fresh stat.
         for (bool listed = work == FileWork.Copy && entry.Size > 0 && entry.Size <= SmallFile &&
             entry.Changed != DateTime.MinValue && !File.Exists(part); ; listed = false)
         {
             before = listed ? (entry.Size, entry.Changed) : await RemoteSourceAsync(remotePath).ConfigureAwait(false);
             grew = false;
 
-            // A part left by a connection or server failure or a Stop continues when the
-            // server's file is the one it was cut from: the same size and time, a
-            // plain file, no longer than the source (PLAN.md 7.1, 2026-12-10). A whole
-            // one, whose last step failed, is only put in place. Two reads of a made-up
-            // file do not fit together.
+            // A part left by a failed connection or a Stop is continued when it was cut from the server's file as it is
+            // now: the same time, a plain file, and no longer than the source (PLAN.md 7.1). A whole part whose last
+            // step failed is only put in place. A made-up file is never continued, as two reads of it do not fit
+            // together.
             long startAt = work != FileWork.Move && !madeUp && before is { } cutFrom && PartCanContinue(part, cutFrom)
                 ? new FileInfo(part).Length
                 : 0;
-            // It can have been for a file here that is gone by now: that one's access rules, which the part has, are not for
-            // the new file.
+            // The part may be for a local file that is gone by now. The part has that file's access rules, which are
+            // not for the new file.
             if (startAt > 0 && ((s_partOf.TryGetValue(part, out string? cut) && cut != partOf) ||
                 (rules is null && LocalCopy.HasOwnRules(part)) ||
                 !await IsPartOfAsync(part, startAt, remotePath).ConfigureAwait(false)))
@@ -251,8 +248,8 @@ public sealed partial class CopyQueue
             Task<SftpFileAttributes?>? looked = null;
             using (partStream)
             {
-                // Before the next byte, a continued part's too; nobody else can
-                // open the part while this stream has it.
+                // The rules are set before the next byte, for a continued part too. Nobody else can open the part while
+                // this stream has it.
                 if (rules is not null)
                 {
                     rulesKept = LocalCopy.KeepRules(part, partStream.SafeFileHandle, rules);
@@ -269,14 +266,14 @@ public sealed partial class CopyQueue
                 }
                 catch
                 {
-                    // The server side failed: the part is what a later attempt continues.
-                    // Closed before it is stamped, so the close cannot move its time.
+                    // The server side failed, so a later attempt continues the part. It is closed before it is stamped,
+                    // so the close cannot change its time.
                     partStream.Dispose();
                     LeavePart();
                     throw;
                 }
 
-                // Behind the close, so that both cost one wait: every byte has come by then.
+                // Sent right behind the close, so both cost one wait; all bytes have arrived by then.
                 void LookAgain()
                 {
                     if (looksAtOnce)
@@ -289,11 +286,8 @@ public sealed partial class CopyQueue
                 {
                     byte[] buffer = new byte[ReadBlock];
 
-                    // Reads stop at the size the file had at the start: what was
-                    // written is what the file held then. A size of 0 is no known
-                    // size (files under /proc say 0) and is read to its end as
-                    // before (PLAN.md 7.1, 2026-12-23). A made-up file is read to its
-                    // end whatever its size says, or until it is seen to hold too much.
+                    // Stop at the size the file had at the start. Size 0 means unknown (/proc), so read to the end
+                    // (PLAN.md 7.1), as for a made-up file, until it proves too big.
                     long limit = toItsEnd ? MostMadeUp + 1 : before is { Size: > 0 } held ? held.Size : 0;
                     while (!_stopped && (limit == 0 || done < limit))
                     {
@@ -310,7 +304,7 @@ public sealed partial class CopyQueue
                             LeavePart();
                             if (work != FileWork.Move && done > startAt)
                             {
-                                batch.GotFurther = true; // a move begins anew
+                                batch.GotFurther = true; // a move starts over anyway
                             }
 
                             throw;
@@ -329,8 +323,8 @@ public sealed partial class CopyQueue
                         }
                         catch
                         {
-                            // Writing here failed (a full disk, a locked file): no part.
-                            // The stream is closed first, or the delete could not run.
+                            // Writing here failed (a full disk, a locked file), so no part is kept. The stream is
+                            // closed first, or the delete would fail.
                             partStream.Dispose();
                             DeleteLocal(part);
                             throw;
@@ -343,14 +337,13 @@ public sealed partial class CopyQueue
 
                     if (!_stopped)
                     {
-                        // Stamped on the open file, after the last byte is flushed:
-                        // by path it is an open, a set and a close of its own, about
-                        // 23 ms a file on a share over VPN (PLAN.md 7.1, 2026-12-13).
+                        // Stamped on the open file after the flush. By path it takes an open, a set and a close, about
+                        // 23 ms a file on a share over VPN (PLAN.md 7.1).
                         try
                         {
                             await partStream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-                            // The time of the bytes read, not of the old listing (review F091). A server that tells none:
-                            // the file has the time of the copy.
+                            // The time of the bytes read, not of the old list. If the server gives none, the copy's
+                            // time stays.
                             DateTime changed = before?.Changed ?? entry.Changed;
                             if (changed != DateTime.MinValue)
                             {
@@ -359,7 +352,7 @@ public sealed partial class CopyQueue
 
                             if (work == FileWork.Move)
                             {
-                                // On the disk before the original is removed (PLAN.md 7.1).
+                                // It must be on the disk before the original is removed (PLAN.md 7.1).
                                 LocalCopy.FlushToDisk(partStream);
                             }
                         }
@@ -388,15 +381,10 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            // The server's file must be the one the copy started with: a file that
-            // shrank or grew, or was replaced, is a copy that changed under us, and
-            // its part is not a whole file (2026-12-10). A file larger at the end
-            // than at the start, with every byte of that size written, has grown (a
-            // log): what was written is what it held at the start, and the copy is
-            // kept (2026-12-23). A move keeps the original of a file that has changed,
-            // so there it never replaces an old file here; and with the original gone
-            // meanwhile, what came is the only one there is. A made-up file is what came
-            // until its end; one that states another size now is an ordinary file after all.
+            // A source that shrank, grew or was replaced means the part is not whole. But one that only grew, with the
+            // start size all written (a log), is kept. A move keeps a changed original, so it then never replaces a
+            // file here, but if the original is gone, this is the only copy. A made-up file that now states another
+            // size is ordinary after all.
             SftpFileAttributes? now = await (looked ?? RemoteAttributesAsync(remotePath)).ConfigureAwait(false);
             (long Size, DateTime Changed)? after = now is null ? null : ((long)now.Size, now.LastWriteTimeUtc);
             if (batch.ForEdit && now is not null)
@@ -406,7 +394,7 @@ public sealed partial class CopyQueue
 
             bool oneSize = madeUp && before?.Size == after?.Size;
 
-            // With as many bytes as it says it can be an ordinary file all the same: then its time counts too.
+            // With exactly the bytes it states, it may still be an ordinary file, so its time counts too.
             bool toTheEnd = toItsEnd && oneSize && (done == 0 || done != before?.Size || before?.Changed == after?.Changed);
             bool same = toTheEnd || (before is { } from && after is { } to &&
                 done == from.Size && done == to.Size && from.Changed == to.Changed);
@@ -434,7 +422,7 @@ public sealed partial class CopyQueue
 
         try
         {
-            // The download took its time: once more, right before it is put in place.
+            // The download took a while, so check again right before it is put in place.
             await EnsureAsSeenAsync(seen, remote: false, destination, askToken).ConfigureAwait(false);
             if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
             {
@@ -511,11 +499,11 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A part that cannot be deleted is not the copy's failure.
+            // A leftover part is not the copy's failure.
         }
     }
 
-    /// <summary>A part that a connection or server failure or a Stop left, cut from this source, or a whole one that could not be put in place.</summary>
+    /// <summary>A part that a failure or a Stop left, cut from this source, or a whole one that could not be put in place.</summary>
     private static bool PartCanContinue(string part, (long Size, DateTime Changed) source)
     {
         var info = new FileInfo(part);
@@ -527,9 +515,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Whether the part is of this very file, by 16 pieces of 64 KiB from its start to its end. Its size and time do not say
-    /// it: whatever came out of one archive has one time, and a newer version of the file can have the old one's. Two
-    /// images can also have the same start and the same padding, so its two ends alone do not say it either.
+    /// Compares 16 pieces of 64 KiB across the part. Size and time are not enough (files from one archive share a time,
+    /// and a newer version can keep the old one), nor the two ends (images can share a start and padding).
     /// </summary>
     private async Task<bool> IsPartOfAsync(string part, long length, string remotePath)
     {
@@ -540,14 +527,14 @@ public sealed partial class CopyQueue
         }
         catch (UnauthorizedAccessException)
         {
-            // It has the access rules of the file it is to replace, which may not let the user read it.
+            // The part has the access rules of the file it replaces, which may not let the user read it.
             return false;
         }
 
         await using (here)
         {
             await using SftpFileStream there = await OpenSourceAsync(remotePath).ConfigureAwait(false);
-            there.MaxReadAhead = 1; // pieces of it are read, not all of it
+            there.MaxReadAhead = 1; // only pieces of it are read
             return await StartsWithAsync(there, here, length, pieces: 16).ConfigureAwait(false);
         }
     }
@@ -575,9 +562,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// A part with bytes is a partial file a later attempt continues; an empty
-    /// one is deleted, so a refused download leaves nothing behind (vetting
-    /// F-1).
+    /// Keeps a part that has bytes, for a later attempt to continue. An empty one is deleted, so a refused download
+    /// leaves nothing behind.
     /// </summary>
     /// <returns>Whether there is one now that has the source's time.</returns>
     private static bool KeepPartIfAny(string part, DateTime? changed)
@@ -594,16 +580,13 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The next attempt to this name deletes it.
+            // The next attempt on this name deletes it.
         }
 
         return false;
     }
 
-    /// <summary>
-    /// Keeps the part of a copy that was cut or stopped, marked with the
-    /// source's time so the next attempt recognises it (PLAN.md 7.1).
-    /// </summary>
+    /// <summary>Marks the part with the source's time, so the next attempt knows it (PLAN.md 7.1).</summary>
     private static void KeepPart(string part, DateTime? changed)
     {
         try
@@ -618,10 +601,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>
-    /// A server file, to read. A Windows server answers a file that another program
-    /// has locked with a bare "Failure" (measured 2026-12-22): the reason says what that can mean.
-    /// </summary>
+    /// <summary>A Windows server answers a locked file with a bare "Failure", so the reason says what that may mean.</summary>
     private async Task<SftpFileStream> OpenSourceAsync(string path)
     {
         try
@@ -635,10 +615,10 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Closes a server file that was read. When the server has stopped answering nobody waits for that: it would be
-    /// another minute, and the file goes with its channel.
+    /// A server that stopped answering is not waited for: that would take another minute, and the file goes with its
+    /// channel.
     /// </summary>
-    /// <param name="asked">Called once the close is asked for, before the answer.</param>
+    /// <param name="asked">Called once the close is sent, before the answer.</param>
     private readonly struct SourceEnd(SftpFileStream source, Action? asked = null) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

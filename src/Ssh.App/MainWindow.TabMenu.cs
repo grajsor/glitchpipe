@@ -10,7 +10,6 @@ namespace Ssh.App;
 // The tab menu: filling it, its items, and the commands sent from it.
 public partial class MainWindow
 {
-    /// <summary>Sets one checkable item's state by the AutomationId its XAML carries.</summary>
     private static void SetTabItemCheck(ContextMenu menu, string automationId, bool isChecked)
     {
         if (TabItem(menu, automationId) is MenuItem item)
@@ -25,7 +24,7 @@ public partial class MainWindow
 
     private void TabMenuExport_Click(object sender, RoutedEventArgs e) => OpenExport();
 
-    /// <summary>The window's tabs that show Reconnect (PLAN.md 3.7), in the order they came to it; one that waits with its rdp login goes on with that.</summary>
+    /// <summary>In the order they came (PLAN.md 3.7). A tab waiting with its rdp login is left out, as it goes on with that.</summary>
     private IEnumerable<SessionView> ReconnectableTabs() =>
         TabInfos.Select(info => info.View).OfType<SessionView>().Where(view => view.CanReconnect && !view.AsksRdpLogin);
 
@@ -38,7 +37,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The tab menu, as the menu button opens it (the active tab, Settings and About), at a screen point in pixels.</summary>
+    /// <summary>Takes the screen point in pixels.</summary>
     private void OpenTabMenuAt(Point screen)
     {
         if (FindResource("TabMenu") is not ContextMenu menu)
@@ -46,8 +45,7 @@ public partial class MainWindow
             return;
         }
 
-        // Placed relative to the menu button, so the menu is the button's own
-        // (Settings and About), at the clicked point.
+        // Relative to the menu button, so it counts as the button's menu (Settings, About).
         Point offset = TabMenuButton.PointFromScreen(screen);
         menu.PlacementTarget = TabMenuButton;
         menu.Placement = PlacementMode.Relative;
@@ -69,10 +67,7 @@ public partial class MainWindow
         menu.IsOpen = true;
     }
 
-    /// <summary>
-    /// The window's one tab menu, for the tab it was opened on: ▾ opens it for the
-    /// active tab, a pill's right-click or menu key for that pill's tab.
-    /// </summary>
+    /// <summary>One menu per window: ▾ opens it for the active tab, a pill's right-click or menu key for that tab.</summary>
     private void TabMenu_Opened(object sender, RoutedEventArgs e)
     {
         if (sender is ContextMenu menu)
@@ -81,10 +76,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// What the tab menu shows for its tab, and each greyed item's reason in its tooltip. The list
-    /// of all commands (PLAN.md 7) reads the filled menu without opening it.
-    /// </summary>
+    /// <summary>Greyed items say why in their tooltip. The command list (PLAN.md 7) reads the menu without opening it.</summary>
     private void FillTabMenu(ContextMenu menu)
     {
         TabInfo? info = menu.PlacementTarget is FrameworkElement { DataContext: TabInfo fromPill }
@@ -133,7 +125,7 @@ public partial class MainWindow
         string noShell = local ? "the program has ended" : view?.IsConnected == true ? "this account has no shell" : "not connected";
         BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
-        // Join All Tabs joins groups: with one group it is greyed (rule 11).
+        // One group has nothing to join.
         SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, "already together");
         SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), "nothing to reconnect");
         SetTabItem(menu, "TabMenuSearchCommands", !QuestionCardOpen, "answer the question first");
@@ -221,8 +213,7 @@ public partial class MainWindow
         ShowTabItem(menu, "TabMenuReconnectAll", tab);
         ShowTabItem(menu, "TabMenuArrange", tab);
         SetTabItem(menu, "TabMenuArrange", tab, null);
-        // Save Layout… needs a tab whose place and session can be recorded; a
-        // file tab's menu above has already hidden it (PLAN.md 4.5).
+        // Save Layout… needs a tab that can be recorded (PLAN.md 4.5).
         ShowTabItem(menu, "TabMenuSaveLayout", tab);
         SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, "no tab can be saved");
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
@@ -243,7 +234,7 @@ public partial class MainWindow
         TidySeparators(menu);
     }
 
-    /// <summary>An item of the tab menu by its AutomationId, in a submenu too.</summary>
+    /// <summary>Looks in submenus too.</summary>
     private static FrameworkElement? TabItem(ItemsControl items, string automationId)
     {
         foreach (object entry in items.Items)
@@ -297,7 +288,6 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Shows or hides one item of the shared menu by the AutomationId its XAML carries.</summary>
     private static void ShowTabItem(ContextMenu menu, string automationId, bool visible)
     {
         if (TabItem(menu, automationId) is { } element)
@@ -315,7 +305,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Enables or disables one item; a disabled one has the reason in its tooltip.</summary>
+    /// <summary><paramref name="why"/> is the disabled item's tooltip.</summary>
     private static void SetTabItem(ContextMenu menu, string automationId, bool enabled, string? why)
     {
         if (TabItem(menu, automationId) is MenuItem item)
@@ -407,11 +397,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// The menu's tab, made active first: the items about what a tab shows act on
-    /// the tab the menu came from, and a pill's menu can come from a tab that is
-    /// not the active one (spec 5).
-    /// </summary>
+    /// <summary>Makes the menu's tab active first: a pill's menu can be another tab's.</summary>
     private SessionView? ActivateFromMenu(object sender)
     {
         SessionView? view = ViewFromMenu(sender);
@@ -501,7 +487,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The tab menu command whose key this press is; null for none.</summary>
+    /// <summary>Null when the press is no tab menu command's key.</summary>
     private static KeyCommand? MenuCommandOf(KeyMap keys, KeyEventArgs e)
     {
         foreach (KeyCommand command in MenuCommands)
@@ -515,7 +501,7 @@ public partial class MainWindow
         return null;
     }
 
-    /// <summary>The tab menu's Send Command submenu: the session's, then the app's, then Edit Commands….</summary>
+    /// <summary>The session's commands, the app's, then Edit Commands….</summary>
     private void BuildSendCommandMenu(ContextMenu menu, SessionView? view)
     {
         if (TabItem(menu, "TabMenuSendCommand") is not MenuItem parent)
@@ -552,7 +538,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>What the tab menu's item does for the active tab, under the condition that enables it there.</summary>
+    /// <summary>Runs the command under the same condition that enables its menu item.</summary>
     private void RunMenuCommand(KeyCommand command)
     {
         switch (command)
@@ -595,9 +581,7 @@ public partial class MainWindow
                 ToggleFullScreen();
                 break;
             case KeyCommand.SendCommand when _active is SessionView { HasShell: true }:
-                // The button has no ContextMenu of its own: the menu is the
-                // window's resource, opened here as the button's click does,
-                // and then its Send Command submenu (vetting B-4).
+                // The button has no ContextMenu of its own, so open the window's and its submenu.
                 if (FindResource("TabMenu") is ContextMenu sendMenu)
                 {
                     sendMenu.PlacementTarget = TabMenuButton;

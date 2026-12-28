@@ -9,7 +9,6 @@ public sealed class ForwardedChannelBudget(int limit)
     private int _open;
     private int _openedOnPoolThreads;
 
-    /// <summary>Channels open now.</summary>
     public int Open => Volatile.Read(ref _open);
 
     /// <summary>Channels whose local end was opened on a thread pool thread.</summary>
@@ -84,7 +83,7 @@ public sealed class ForwardedChannelBudget(int limit)
         {
             if (allowed?.Invoke() == false)
             {
-                // The read that waits for an answer ends with it, and so does the channel: the server's program is told.
+                // This ends the waiting read and the channel, so the server's program is told.
                 Dispose();
             }
 
@@ -92,7 +91,7 @@ public sealed class ForwardedChannelBudget(int limit)
             inner.Write(buffer, offset, count);
         }
 
-        /// <summary>An answer that comes after the no goes nowhere: the stream has ended.</summary>
+        /// <summary>An answer that arrives after a refusal is dropped.</summary>
         private async ValueTask<int> ReadWhileAllowedAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         {
             int read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);

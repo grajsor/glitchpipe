@@ -1,6 +1,6 @@
 namespace Ssh.App;
 
-/// <summary>What a row in a file pane is (PLAN.md 7.1). <c>Other</c> is a device, pipe or socket.</summary>
+/// <summary><c>Other</c> is a device, pipe or socket (PLAN.md 7.1).</summary>
 public enum FileKind
 {
     Folder,
@@ -9,7 +9,6 @@ public enum FileKind
     Other,
 }
 
-/// <summary>The column a pane sorts by.</summary>
 public enum FileSort
 {
     Name,
@@ -20,12 +19,12 @@ public enum FileSort
     Group,
 }
 
-/// <summary>One row in a file pane, on either side.</summary>
+/// <summary>A row in either file pane.</summary>
 public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime Changed, bool Hidden)
 {
     /// <summary>
-    /// The sizes added up, stopping at <see cref="long.MaxValue"/>: they are the
-    /// server's own 64-bit values, and LINQ's checked Sum threw on two 7 EiB files.
+    /// The sum stops at <see cref="long.MaxValue"/>: the sizes are the server's, and LINQ's Sum would throw on two 7
+    /// EiB files.
     /// </summary>
     public static long TotalSize(IEnumerable<FileEntry> entries)
     {
@@ -40,31 +39,31 @@ public sealed record FileEntry(string Name, FileKind Kind, long Size, DateTime C
         return total;
     }
 
-    /// <summary>The server's <c>rwxr-xr-x 1000 1000</c>; empty here.</summary>
+    /// <summary>Like <c>rwxr-xr-x 1000 1000</c>; empty on this PC.</summary>
     public string Details { get; init; } = string.Empty;
 
-    /// <summary>The server's <c>rwxr-xr-x</c>; empty here.</summary>
+    /// <summary>Like <c>rwxr-xr-x</c>; empty on this PC.</summary>
     public string Permissions { get; init; } = string.Empty;
 
-    /// <summary>The server's owner name; empty here.</summary>
+    /// <summary>Empty on this PC.</summary>
     public string Owner { get; init; } = string.Empty;
 
-    /// <summary>The server's group name; empty here.</summary>
+    /// <summary>Empty on this PC.</summary>
     public string Group { get; init; } = string.Empty;
 
-    /// <summary>Where a link on this PC points, read with the listing; null for anything else.</summary>
+    /// <summary>The target of a link on this PC, read with the listing; else null.</summary>
     public string? LinkTarget { get; init; }
 
     /// <summary>
-    /// What a name on this PC is that looks like an empty file and is none, such as a link or a socket that WSL made; null
-    /// for all others. It is moved and deleted as the file it looks like; synchronise, which could never copy it, leaves it out.
+    /// Set for a name on this PC that looks like an empty file but is not one, such as WSL's links and sockets. It is
+    /// moved and deleted as a file, but synchronise, which could never copy it, leaves it out.
     /// </summary>
     public FileKind? NotAFile { get; init; }
 
-    /// <summary>The entry as synchronise takes it (<see cref="NotAFile"/>).</summary>
+    /// <summary>The entry as synchronise sees it (<see cref="NotAFile"/>).</summary>
     public FileEntry AsItIs => NotAFile is { } kind ? this with { Kind = kind } : this;
 
-    /// <summary>A file of this PC whose content is only in the cloud: reading it would fetch it.</summary>
+    /// <summary>True for a file that is only in the cloud: reading it downloads it.</summary>
     public bool OnlyInCloud { get; init; }
 
     /// <summary>Folders first, always; then the column, ties by name ignoring case.</summary>

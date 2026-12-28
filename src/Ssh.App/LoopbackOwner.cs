@@ -6,8 +6,8 @@ using System.Runtime.InteropServices;
 namespace Ssh.App;
 
 /// <summary>
-/// Answers whether a loopback connection was made by this process, from
-/// Windows' own TCP table (V4: a jump host's tunnel is for this app alone).
+/// Whether a loopback connection was made by this process, from Windows' own TCP table: a jump host's tunnel is for
+/// this app alone.
 /// </summary>
 internal static class LoopbackOwner
 {
@@ -15,10 +15,7 @@ internal static class LoopbackOwner
     private const int TcpTableOwnerPidConnections = 4;
     private const uint ErrorInsufficientBuffer = 122;
 
-    /// <summary>
-    /// True when <paramref name="client"/> is a connection this process made.
-    /// Anything else — an IPv6 endpoint, no matching row, a failed call — is false.
-    /// </summary>
+    /// <summary>False for anything else, such as an IPv6 endpoint, no matching row or a failed call.</summary>
     public static bool IsThisProcess(IPEndPoint client)
     {
         if (client.AddressFamily != AddressFamily.InterNetwork)
@@ -26,8 +23,7 @@ internal static class LoopbackOwner
             return false;
         }
 
-        // The table keeps an address's four bytes in memory order, which is what
-        // the DWORD's little-endian value holds on Windows.
+        // The table keeps the address bytes in memory order, which matches the DWORD read as little-endian.
         uint address = BinaryPrimitives.ReadUInt32LittleEndian(client.Address.GetAddressBytes());
         int size = 0;
         uint result = GetExtendedTcpTable(IntPtr.Zero, ref size, false, AfInet, TcpTableOwnerPidConnections, 0);
@@ -36,9 +32,8 @@ internal static class LoopbackOwner
             return false;
         }
 
-        // The table grows between the size query and the read whenever another
-        // connection opens; the failed read reports the size it needs, so try
-        // again with that size a few times before refusing the client.
+        // The table can grow between the size query and the read. The failed read gives the new size, so try again a
+        // few times.
         for (int attempt = 0; attempt < 5; attempt++)
         {
             IntPtr table = Marshal.AllocHGlobal(size);
@@ -61,8 +56,7 @@ internal static class LoopbackOwner
                 {
                     var row = Marshal.PtrToStructure<TcpRow>(IntPtr.Add(table, sizeof(int) + (i * rowSize)));
 
-                    // The port is held in network byte order in the low 16 bits, so its
-                    // two bytes read as a little-endian value are the port, swapped.
+                    // The port is in network byte order in the low 16 bits, so swap its bytes.
                     int port = BinaryPrimitives.ReverseEndianness((ushort)row.LocalPort);
                     if (row.LocalAddress == address &&
                         port == client.Port &&
@@ -84,14 +78,13 @@ internal static class LoopbackOwner
     }
 
     /// <summary>
-    /// True when this process has an established IPv4 connection to
-    /// <paramref name="remotePort"/> (the RDP control runs in this process).
-    /// A failed read is true, so a caller that acts on false never acts on it.
+    /// An established IPv4 connection from this process (the RDP control runs in it) to <paramref name="remotePort"/>.
+    /// A failed read gives true, so a caller that acts on false never acts on a failed read.
     /// </summary>
     public static bool HasEstablishedTo(int remotePort, IReadOnlyCollection<IPAddress>? to = null)
     {
-        // Another tab to the same port on another host is not this one (review
-        // F062): with the host's IPv4 addresses, only a row to one of them counts.
+        // Another tab to the same port on another host is not this one: with the host's IPv4 addresses, only a row to
+        // one of them counts.
         HashSet<uint>? addresses = to?.Where(address => address.AddressFamily == AddressFamily.InterNetwork)
             .Select(address => BinaryPrimitives.ReadUInt32LittleEndian(address.GetAddressBytes()))
             .ToHashSet();

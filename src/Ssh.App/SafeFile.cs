@@ -5,14 +5,11 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// Writes a small settings or sessions file in one step: a unique temp name in
-/// the target folder, a flush to disk, then an atomic replace. A named mutex
-/// per path serializes two app instances; the temp is removed on failure so a
-/// failed save leaves the old file intact.
+/// Writes a small settings file in one step: temp file, flush to disk, atomic replace. A mutex per path makes app
+/// instances take turns. A failed save leaves the old file.
 /// </summary>
 public static class SafeFile
 {
-    /// <summary>Writes <paramref name="text"/> over <paramref name="path"/> atomically.</summary>
     public static void WriteAllText(string path, string text, Encoding? encoding = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -47,21 +44,18 @@ public static class SafeFile
         }
     }
 
-    /// <summary>The file a symbolic link stands for, so that a save goes there and the link stays; any other file is itself.</summary>
+    /// <summary>A link's target, so a save goes there and the link stays.</summary>
     internal static string BehindLink(FileInfo file) =>
         file.Exists && file.Attributes.HasFlag(FileAttributes.ReparsePoint) && file.ResolveLinkTarget(returnFinalTarget: true) is { } target
             ? target.FullName
             : file.FullName;
 
-    /// <summary>How long a replace waits for another program to let go of the file.</summary>
+    /// <summary>How long a replace waits for another program to release the file.</summary>
     internal static readonly TimeSpan HeldFileWait = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// The atomic replace. Windows refuses it while any other program has the
-    /// target open without sharing delete (a virus scanner, a sync or backup
-    /// tool, a reader that is slow to close): that passes in moments, so the
-    /// replace is tried again for up to a second. A read-only target will not
-    /// pass and fails at once.
+    /// Windows refuses while another program (virus scanner, backup, slow reader) has the target open without sharing
+    /// delete. That passes, so it retries for a second. A read-only target fails at once.
     /// </summary>
     private static void Replace(string temp, string fullPath)
     {
@@ -97,16 +91,12 @@ public static class SafeFile
         }
     }
 
-    /// <summary>How long a save waits for another window's save of the same file.</summary>
     public static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Serializes a check-then-write for one path across threads and app
-    /// instances in one Windows session. The same user's app in a second session (a remote
-    /// login) is not held back: each file still stays whole, but of two changes at once one can be lost. A save
-    /// never waits forever: past <paramref name="timeout"/> (5 s by default) it
-    /// gives up with an <see cref="IOException"/> the callers show as one line.
-    /// A lock whose owner ended without releasing it is taken over.
+    /// Guards a check-then-write across threads and app instances in one Windows session. A second session (remote
+    /// login) is not held back: files stay whole, but one of two changes can be lost. Throws <see cref="IOException"/>,
+    /// shown as one line, after <paramref name="timeout"/> (default 5 s). A lock left by a dead owner is taken over.
     /// </summary>
     public static IDisposable Lock(string path, TimeSpan? timeout = null)
     {
@@ -122,8 +112,7 @@ public static class SafeFile
             }
             catch (AbandonedMutexException)
             {
-                // The previous owner ended (a crashed window) without releasing
-                // it; Windows hands it to this waiter, which now owns it.
+                // The owner died; the mutex is ours now.
                 acquired = true;
             }
 

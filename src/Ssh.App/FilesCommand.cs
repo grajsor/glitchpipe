@@ -4,9 +4,8 @@ using Renci.SshNet.Common;
 namespace Ssh.App;
 
 /// <summary>
-/// A session's own command for its files (PLAN.md 3.4, 7.1), such as
-/// <c>sudo /usr/lib/openssh/sftp-server</c>: it runs on the server in place of
-/// the server's own SFTP. Empty is the server's own.
+/// A session's own file command (PLAN.md 3.4, 7.1), such as <c>sudo /usr/lib/openssh/sftp-server</c>, run instead of
+/// the server's SFTP. Empty means the server's.
 /// </summary>
 internal static partial class FilesCommand
 {
@@ -14,14 +13,14 @@ internal static partial class FilesCommand
 
     public const string Rule = "files command: at most 200 characters, no control characters";
 
-    /// <summary>What every refusal of a command begins with: its cure is in the session's form.</summary>
+    /// <summary>Every refusal of a command begins with this, because the fix is in the session's form.</summary>
     private const string Words = "the files command";
 
     public static bool IsValid(string command) => command.Length <= MaxLength && !command.Any(char.IsControl);
 
     /// <summary>
-    /// The account the command names: <c>root</c> for sudo and doas, or the one after their <c>-u</c>.
-    /// Null for any other command, whose account is not known here. Read, not asked of the server.
+    /// <c>root</c> for sudo and doas, or the <c>-u</c> account; null for other commands. Read from the text, not asked
+    /// of the server.
     /// </summary>
     public static string? UserOf(string command)
     {
@@ -77,7 +76,7 @@ internal static partial class FilesCommand
         return UserPattern().IsMatch(user) ? user : null;
     }
 
-    /// <summary>The words beside the server's name; empty without a command.</summary>
+    /// <summary>The result is empty without a command.</summary>
     public static string MarkOf(string command) =>
         command.Length == 0 ? string.Empty : UserOf(command) is { } user ? $"as {user}" : "own command";
 

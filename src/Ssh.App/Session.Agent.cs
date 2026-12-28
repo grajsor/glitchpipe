@@ -1,22 +1,21 @@
-// The forwarded agent: its count of signatures, the question before one, and what is said
+// The forwarded agent: its count of signatures, the question before one, and what is said when too many agent or X11
+// channels are open.
 namespace Ssh.App;
 
-// when too many agent or X11 channels are open.
 public sealed partial class Session
 {
     private const string AgentRefusal = "agent: more than 8 at once, one was refused";
 
-    /// <summary>The agent holds the session's key, as last looked up for any tab on this connection.</summary>
+    /// <summary>As last looked up by any tab on this connection.</summary>
     public bool AgentForwardedHasKey => Volatile.Read(ref (_agentCounter ?? this)._agentHasKey);
 
     /// <summary>
-    /// Signature requests the server made through this connection's forwarded
-    /// agent (agent message 13, refused ones included), its own count from zero
-    /// (PLAN.md 3.10).
+    /// How many signatures the server asked of this connection's forwarded agent (agent message 13), refused ones
+    /// included (PLAN.md 3.10).
     /// </summary>
     public int AgentSignatures => Volatile.Read(ref (_agentCounter ?? this)._agentSignatures);
 
-    /// <summary>Raised off the UI thread each time <see cref="AgentSignatures"/> rises.</summary>
+    /// <summary>Raised off the UI thread.</summary>
     public event Action? AgentSignatureUsed
     {
         add
@@ -39,8 +38,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// Raised off the UI thread with what to say when an agent or X11 channel is refused
-    /// because too many are open: once a connection for each (PLAN.md 3.10, 3.11).
+    /// Raised off the UI thread with the text to show, when a channel is refused because too many are open. This
+    /// happens once per connection for agent channels and once for X11 (PLAN.md 3.10, 3.11).
     /// </summary>
     public event Action<string>? ChannelRefused
     {
@@ -67,10 +66,9 @@ public sealed partial class Session
     private Action<string>? _channelRefused;
 
     /// <summary>
-    /// Asked before a forwarded agent signs; it says yes at once while the
-    /// setting is off (PLAN.md 3.10). A tab registers its question on the
-    /// shared connection so the connection's one handler asks a tab that is
-    /// still alive, never the one that happened to open the first shell (A-9).
+    /// Asked before a forwarded agent signs; it says yes at once while the setting is off (PLAN.md 3.10). A tab
+    /// registers it on the shared connection, so a tab that is still open is asked, not just the one that opened the
+    /// first shell.
     /// </summary>
     public Func<SignQuestion, bool>? AgentSignQuestion
     {
@@ -92,12 +90,12 @@ public sealed partial class Session
 
     private Func<SignQuestion, bool>? _agentSignQuestion;
 
-    /// <summary>The live tab that answers a sign question now, or null when none is left.</summary>
+    /// <summary>Null when no tab is left.</summary>
     internal Func<SignQuestion, bool>? NewestAgentSignQuestion => _shared?.NewestAsker ?? _agentSignQuestion;
 
     /// <summary>
-    /// Whether the agent may make this signature. Those asked for together take turns (PLAN.md 3.10): one tab
-    /// shows no second question with the same words, and it would count as refused without having been seen.
+    /// Whether the agent may make this signature. Requests made together take turns (PLAN.md 3.10), as a tab shows no
+    /// second question with the same words, and it would count as refused unseen.
     /// </summary>
     private bool MaySign(SignQuestion question)
     {
@@ -120,10 +118,9 @@ public sealed partial class Session
         }
     }
 
-    /// <summary>True once the user allowed every signature on this connection.</summary>
     public bool AgentSigningAllowed => _shared?.AgentSigningAllowed ?? Volatile.Read(ref _agentSigningAllowed) != 0;
 
-    /// <summary>Stops asking for this connection: later signatures pass (PLAN.md 3.10).</summary>
+    /// <summary>Later signatures on this connection are not asked about (PLAN.md 3.10).</summary>
     public void AllowAgentSigning()
     {
         Volatile.Write(ref _agentSigningAllowed, 1);
@@ -138,7 +135,7 @@ public sealed partial class Session
 
     private void SayRefused(ref int said, string word)
     {
-        // Before a tab listens nothing is said: the next refusal is.
+        // While no tab listens nothing is said, and a later refusal still is.
         if (Volatile.Read(ref _channelRefused) is { } say && Interlocked.Exchange(ref said, 1) == 0)
         {
             say(word);

@@ -7,26 +7,22 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// One session's log file (PLAN.md 5): plain text, UTF-8 without a BOM, one
-/// file per run in the configured folder. At <see cref="MaxBytes"/> it ends and
-/// continues in a new file. The caller only filters the text and puts it in a
-/// queue; the log's own thread writes the files, so no lock is held for a
-/// folder that is slow or gone. The session's reader waits for such a folder in
-/// <see cref="WaitForRoom"/>. A failure to write, or a folder that takes nothing
-/// for 5 s, stops the log and is raised once as <see cref="Failed"/>.
+/// One session's log file (PLAN.md 5): plain text, UTF-8 without BOM, one file per run, continued in a new file at
+/// <see cref="MaxBytes"/>. Callers only queue text and the log's own thread writes it, so no lock is held for a slow or
+/// missing folder; the session's reader waits for it in <see cref="WaitForRoom"/>. A failed write, or a folder that
+/// takes nothing for 5 s, stops the log and raises <see cref="Failed"/> once.
 /// </summary>
 public sealed class SessionLog : IDisposable
 {
-    /// <summary>A log ends at this size and continues in a new file (PLAN.md 5).</summary>
     public const long MaxBytes = 100L * 1024 * 1024;
 
-    /// <summary>With these bytes waiting for the folder the output waits too (PLAN.md 5).</summary>
+    /// <summary>With this many bytes waiting, the output waits too (PLAN.md 5).</summary>
     private const int MaxWaiting = 4 * 1024 * 1024;
 
-    /// <summary>What a waiting text takes besides its bytes, about: the array's own and its place in the queue.</summary>
+    /// <summary>About what a waiting text takes besides its bytes.</summary>
     private const int TextOverhead = 32;
 
-    /// <summary>With this much waiting the file is written at once; less waits a second for more.</summary>
+    /// <summary>With this much waiting the file is written at once, otherwise after a second.</summary>
     private const int BufferSize = 1 << 16;
 
     /// <summary>How long the end of the app waits for the last text, of all logs together (PLAN.md 5).</summary>
@@ -40,13 +36,13 @@ public sealed class SessionLog : IDisposable
     /// <summary>When the app's end began to wait for <see cref="s_ends"/>; 0 before.</summary>
     private static long s_waitBegan;
 
-    /// <summary>Guards what follows it up to <see cref="_stoppedAt"/>; never held while a file is touched.</summary>
+    /// <summary>Guards the fields down to <see cref="_stoppedAt"/>. It is never held while a file is touched.</summary>
     private readonly object _gate = new();
     private Queue<byte[]> _waiting = new();
     private bool _stopped;
     private DateTime _stoppedAt;
 
-    /// <summary>What is not yet written, each text with its <see cref="TextOverhead"/>.</summary>
+    /// <summary>The bytes not yet written, plus <see cref="TextOverhead"/> for each text.</summary>
     private int _size;
     private readonly TaskCompletionSource _ended = new();
     private readonly LogText _filter;
@@ -55,7 +51,7 @@ public sealed class SessionLog : IDisposable
     private readonly string _header;
     private readonly long _maxBytes;
 
-    // The log's own thread alone uses these once it runs.
+    // Once it runs, only the log's own thread uses these.
     private FileStream _file;
     private long _bytes;
     private bool _lineEnded = true;
@@ -78,7 +74,6 @@ public sealed class SessionLog : IDisposable
     /// <summary>Raised once, with the status line's words, when the log stops by itself; on any thread.</summary>
     public event Action<string>? Failed;
 
-    /// <summary>Makes the folder, picks a free name and writes the header.</summary>
     public static SessionLog Start(string folder, string name, string header, bool timestamps, long maxBytes = MaxBytes)
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
@@ -89,10 +84,7 @@ public sealed class SessionLog : IDisposable
         return log;
     }
 
-    /// <summary>
-    /// Filters one chunk of the remote's output and leaves it to the log's
-    /// thread; never waits for the folder. One call at a time.
-    /// </summary>
+    /// <summary>Filters output and queues it, without waiting for the folder. Only one caller at a time.</summary>
     public void Write(string text)
     {
         string filtered = _filter.Write(text);
@@ -119,10 +111,9 @@ public sealed class SessionLog : IDisposable
     }
 
     /// <summary>
-    /// The session's reader asks this before each piece of output, with no lock
-    /// held; never the window's thread. While the folder is behind it waits
-    /// here, and with it the server. A log that was stopped lets it go at once,
-    /// and a folder that takes nothing for 5 s ends the log.
+    /// The session's reader calls this before each piece of output, with no lock held, never on the UI thread. It waits
+    /// while the folder is behind, and so does the server. A stopped log returns at once, and a folder that takes
+    /// nothing for 5 s ends the log.
     /// </summary>
     public void WaitForRoom()
     {
@@ -133,7 +124,7 @@ public sealed class SessionLog : IDisposable
 
         lock (_gate)
         {
-            // In looks, not by the clock, which runs on while the PC sleeps.
+            // Counts looks, not time: the clock runs on while the PC sleeps.
             int before = 0;
             int looks = 0;
             while (!_stopped && Volatile.Read(ref _size) is int size && size >= MaxWaiting)
@@ -160,7 +151,7 @@ public sealed class SessionLog : IDisposable
         GiveUp();
     }
 
-    /// <summary>The folder does not keep up: the log ends with the text it has, and the tab hears why.</summary>
+    /// <summary>The folder cannot keep up, so the log ends with the text it has.</summary>
     public void GiveUp()
     {
         lock (_gate)
@@ -188,7 +179,7 @@ public sealed class SessionLog : IDisposable
         }
     }
 
-    /// <summary><see cref="Close"/>, and waits for the file.</summary>
+    /// <summary>Like <see cref="Close"/>, but waits for the file.</summary>
     public void Stop()
     {
         Close();
@@ -198,9 +189,8 @@ public sealed class SessionLog : IDisposable
     public void Dispose() => Stop();
 
     /// <summary>
-    /// The app ends, and the logs' threads with it: waits until every log that
-    /// was stopped has written its last text, 2 s at most for all of them,
-    /// counted from the first call (a sign-out calls twice).
+    /// Called when the app ends: waits until all stopped logs are written, at most 2 s in all from the first call (a
+    /// sign-out calls twice).
     /// </summary>
     public static void WaitForEnds()
     {
@@ -236,8 +226,8 @@ public sealed class SessionLog : IDisposable
     }
 
     /// <summary>
-    /// The log's own thread. Compiled in full before it begins: .NET otherwise
-    /// does that in the middle of a flood, and 60 to 80 ms of text pile up meanwhile.
+    /// The log's own thread. Compiled in full before it begins: otherwise .NET does that in the middle of a flood, and
+    /// 60 to 80 ms of text pile up.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void WriteFiles()
@@ -255,8 +245,7 @@ public sealed class SessionLog : IDisposable
                         _ = Monitor.Wait(_gate);
                     }
 
-                    // One wait, not one after each text: output that keeps
-                    // coming reaches the file every second too (I-2).
+                    // One wait, not one after each text: output that keeps coming reaches the file every second too.
                     if (!_stopped && Volatile.Read(ref _size) < BufferSize)
                     {
                         _ = Monitor.Wait(_gate, 1000);
@@ -306,8 +295,8 @@ public sealed class SessionLog : IDisposable
 
     private void WriteText(byte[] text)
     {
-        // In pieces: what was held for a log that opened late is one text of
-        // up to 6 MiB, and WaitForRoom must see that the folder takes it.
+        // Write in pieces. A log that opened late may hold 6 MiB in one text, and WaitForRoom must see the folder take
+        // it.
         for (int at = 0; at < text.Length; at += BufferSize)
         {
             int length = Math.Min(BufferSize, text.Length - at);
@@ -351,7 +340,7 @@ public sealed class SessionLog : IDisposable
         EndLine();
         string previous = System.IO.Path.GetFileName(Path);
 
-        // The next file first: the line that names it is written once it is there.
+        // Open the next file first, so the line that names it is true.
         using FileStream full = _file;
         _file = OpenNext();
         WriteLine(full, $"== continued in {System.IO.Path.GetFileName(Path)} ==");
@@ -360,10 +349,7 @@ public sealed class SessionLog : IDisposable
         _bytes = 0;
     }
 
-    /// <summary>
-    /// Makes the next file and sets <see cref="Path"/>. Making it is what takes
-    /// the name: another tab's log may start in the same moment.
-    /// </summary>
+    /// <summary>Creating the file is what takes the name, as another tab's log may start at the same moment.</summary>
     private FileStream OpenNext()
     {
         string name = $"{_name}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";

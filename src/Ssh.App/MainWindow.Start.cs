@@ -11,16 +11,15 @@ public partial class MainWindow
     /// <summary>The start's notice offered the last tabs: only its answer brings them back.</summary>
     private bool _askedToReopen;
 
-    /// <summary>The start could not read the saved sessions: it goes on once a drawer can, in whichever window.</summary>
+    /// <summary>The saved sessions could not be read: the start goes on once any window's drawer can.</summary>
     private static bool s_startWaitsForSessions;
 
     /// <summary>The start was asked for something of its own: no startup sessions (PLAN.md 7.2).</summary>
     private static bool s_skipsStartup;
 
     /// <summary>
-    /// Sessions marked "connect at startup" open in their own tabs, in folder
-    /// and name order, and connect; a tab that needs the user asks in place
-    /// and the next one carries on (PLAN.md 3.6). Without any, one new tab.
+    /// Opens and connects the "connect at startup" sessions, in folder and name order. A tab that needs the user asks
+    /// in place and the next one carries on (PLAN.md 3.6). Without any, one new tab opens.
     /// </summary>
     private async Task OpenStartupTabsAsync()
     {
@@ -30,8 +29,7 @@ public partial class MainWindow
         }
         finally
         {
-            // Every way out (and an exception) turns recording on, so a window
-            // with no startup tabs still writes tabs.json.
+            // Recording turns on even after an exception, so a window without startup tabs writes tabs.json.
             s_tabsRecordable = true;
             _startupBegun.TrySetResult();
             RecordTabs();
@@ -52,7 +50,7 @@ public partial class MainWindow
             await WaitForNoticesAsync();
             await s_restoring;
 
-            // A notice may have stood for hours: the sessions as they are now.
+            // A notice may have stood for hours, so read the sessions again.
             loaded = SavedSessionStore.Shared.Read();
             s_startWaitsForSessions = loaded.Error is not null;
             waits = s_startWaitsForSessions && s_toReopen is { NamesSessions: true };
@@ -92,7 +90,7 @@ public partial class MainWindow
             await restored;
             return;
 
-            // The last tabs, up to where they connect; what the user asked for keeps the keyboard.
+            // Restores the last tabs up to where they connect; the user's request keeps the keyboard.
             async Task RestoreBesideAsync(IReadOnlyList<LastTab> asked)
             {
                 connects = asked.Count > 0;
@@ -125,7 +123,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The saved sessions can be read after a start that could not: what that start could not open.</summary>
+    /// <summary>Opens what a start could not while the sessions were unreadable.</summary>
     private async Task GoOnWithStartAsync()
     {
         await s_restoring; // a tab that does not connect yet has no name in the record, and would come twice
@@ -137,7 +135,7 @@ public partial class MainWindow
         SavedSessionLoadResult loaded = SavedSessionStore.Shared.Read();
         if (loaded.Error is not null)
         {
-            return; // gone again since: nothing of the last tabs could open, and they stay in the record
+            return; // unreadable again; the last tabs stay in the record
         }
 
         s_startWaitsForSessions = false;
@@ -151,7 +149,7 @@ public partial class MainWindow
             _ = await Task.WhenAny(RestoreWindowsAsync(recorded, loaded.Sessions, startup, front: FrontTab(), built: built), built.Task);
             if (drawer && IsEnabled && ReferenceEquals(AppWindows.Last, this))
             {
-                ReopenDrawer(reload: false, underPlus); // the tabs closed it, and the user was in it: with its message
+                ReopenDrawer(reload: false, underPlus); // the tabs closed the drawer the user was in
             }
         }
         else
@@ -162,7 +160,7 @@ public partial class MainWindow
     }
 
     /// <summary>One tab per command-line target, in order; startup sessions are skipped.</summary>
-    /// <param name="beforeConnects">What else is to be built before any of them connects; gets those that will.</param>
+    /// <param name="beforeConnects">Builds what else must exist before any connects; gets those that will.</param>
     private async Task OpenCommandTargetsAsync(Func<IReadOnlyList<LastTab>, Task> beforeConnects)
     {
         IReadOnlyList<CommandTarget> targets = _commandTargets;
@@ -194,7 +192,7 @@ public partial class MainWindow
         await OpenTargetsAsync(targets, beforeConnects);
     }
 
-    /// <summary>A second start handed its arguments over: open them in this window (PLAN.md 7).</summary>
+    /// <summary>Opens here what a second start handed over (PLAN.md 7).</summary>
     internal void Handoff(IReadOnlyList<string> args)
     {
         try
@@ -202,8 +200,7 @@ public partial class MainWindow
             Task first = _startupBegun.Task.IsCompleted ? s_restoring : _startupBegun.Task;
             if (!first.IsCompleted)
             {
-                // The window is drawn before its own tabs are made: what a second
-                // start hands over comes after them, as it always did.
+                // The window is drawn before its own tabs are made, and a second start's come after them.
                 _ = first.ContinueWith(
                     _ => Dispatcher.BeginInvoke(() => AppWindows.Last?.Handoff(args)), // this window may have closed meanwhile
                     TaskScheduler.Default);
@@ -220,7 +217,7 @@ public partial class MainWindow
             {
                 if (LinkAskedIn is { } asking)
                 {
-                    // The new link is dropped, and the click shows the card that waits; in front already, that keeps the keyboard.
+                    // The new link is dropped and the waiting card shown; a window in front keeps the keyboard.
                     if (asking.WindowState == WindowState.Minimized || !AppWindows.IsOf(asking, GetForegroundWindow()))
                     {
                         asking.BringForward();
@@ -242,8 +239,7 @@ public partial class MainWindow
 
             if (command.NewConnection)
             {
-                // A connection dialog is already up: a second start waits instead
-                // of stacking another modal on it (vetting J-2).
+                // An open dialog comes forward instead: another modal must not be stacked on it.
                 if (!CanOpenDialog())
                 {
                     BringForwardConnectionForm();
@@ -272,15 +268,14 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or InvalidOperationException or IOException or ObjectDisposedException or InvalidCastException)
         {
-            // A handoff the window cannot use is dropped, and the next one is
-            // listened for (vetting B-5/T45-7).
+            // A handoff the window cannot use is dropped, and the next one is listened for.
         }
     }
 
-    /// <summary>The last card about a link, in whichever window it is.</summary>
+    /// <summary>The latest link card, in any window.</summary>
     private static Question? s_linkQuestion;
 
-    /// <summary>The window in which a card about a link stands or waits: links that come meanwhile are dropped (PLAN.md 3.17).</summary>
+    /// <summary>Links that come while this window has a link's card are dropped (PLAN.md 3.17). Null when none has.</summary>
     private static MainWindow? LinkAskedIn => s_linkQuestion is not { } asked ? null :
         AppWindows.All.FirstOrDefault(window => ReferenceEquals(window._questions.Current, asked) || window._questions.Waiting.Contains(asked));
 
@@ -306,7 +301,7 @@ public partial class MainWindow
 
         void Open()
         {
-            // The card may have stood for hours: the session it named only while it still is that user, host and port.
+            // After hours, use the named session only if it still has that user, host and port.
             SavedSession? now = session is null ? null : link.SessionIn(SavedSessionStore.Shared.Read().Sessions);
             _ = OpenTargetsAsync([new CommandTarget(now?.Name == session?.Name ? now : null, (link.User, link.Host, link.Port), null)]);
         }
@@ -378,9 +373,8 @@ public partial class MainWindow
             }
         }
 
-        // First the tabs that stay in this window (rule 4, typed targets and
-        // errors), in their order, each terminal prepared while its tab is
-        // selected (PLAN.md 7.2).
+        // First the tabs that stay here (rule 4, typed targets, errors), each terminal prepared while selected (PLAN.md
+        // 7.2).
         int firstOpened = Tabs.Count;
         for (int index = 0; index < targets.Count; index++)
         {
@@ -407,9 +401,7 @@ public partial class MainWindow
             SelectTab(Tabs[firstOpened]);
         }
 
-        // Then the sessions of rules 1–3. Rule 2's connect starts where it is
-        // placed and is not awaited here; every other connect starts after all
-        // the tabs exist, and only then is a connect awaited.
+        // Then rules 1–3. Rule 2 connects at once, unawaited; the rest connect after all tabs exist.
         for (int index = 0; index < targets.Count; index++)
         {
             if (targets[index].Session is { } session &&
@@ -427,7 +419,7 @@ public partial class MainWindow
                 .Select(one => one.Session.Name.Length > 0 ? LastTab.OfSession(one.Session.Name) : LastTab.OfTyped(one.Session) ?? LastTab.Missing)]);
         }
 
-        // The start's own targets are built: a second start's may come. Their logins may wait for the user.
+        // The start's own targets are built, so a second start's may come. Their logins may wait for the user.
         _startupBegun.TrySetResult();
         var starts = new List<Task>();
         foreach ((SessionView view, SavedSession session) in pending.Connects)
@@ -439,10 +431,7 @@ public partial class MainWindow
         await Task.WhenAll(starts);
     }
 
-    /// <summary>
-    /// Logoff could not ask: the next start names the edits it left, once,
-    /// with the copy folder (PLAN.md 7.1/T67-7).
-    /// </summary>
+    /// <summary>Logoff could not ask, so the next start names the edits it left, once, with the copy folder (PLAN.md 7.1).</summary>
     private void ShowUnsentEditsNotice()
     {
         if (UnsentEditStore.DamagedList() is { } damaged)
@@ -460,7 +449,7 @@ public partial class MainWindow
             return;
         }
 
-        // Told only once it is on screen: another notice may stand before it, and the app may end first.
+        // Told only once on screen: another notice may stand before it, and the app may end first.
         AskNotice(
             UnsentEditStore.NoticeText(edits),
             "Open Folder",
@@ -469,8 +458,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// What the saved passwords still have to follow: a session that was deleted while its Undo was offered, and, once,
-    /// the jump hosts in the remote desktops' names (PLAN.md 3.13, 4.1). Not while sessions.json cannot be read.
+    /// Catches the saved passwords up: a session deleted while its Undo was offered, and, once, jump hosts in remote
+    /// desktops' names (PLAN.md 3.13, 4.1). Not while sessions.json cannot be read.
     /// </summary>
     private static void FollowSessionsAtStart(WindowPlacement? placement)
     {
@@ -489,7 +478,7 @@ public partial class MainWindow
 
         try
         {
-            // With the deleted one, or its password could be taken for another's.
+            // Or the deleted one's password could be taken for another's.
             List<SavedSession> before = deleted is null ? [.. stored.Sessions] : [.. stored.Sessions, deleted];
             if (!named)
             {
@@ -528,8 +517,8 @@ public partial class MainWindow
             report = null;
         }
 
-        // With reopenTabs, or after an update that did not take, the tabs come back by themselves; not when the run that
-        // did so ended without closing too: one of them may be why.
+        // Tabs return by themselves (reopenTabs, or a failed update), unless the run that restored them also ended
+        // without closing: they may be why.
         bool comeBack = _reopenAfterCrash is not null || (AppSettings.Current.ReopenTabs && RunMark.Ended < 2);
         if (report is null && (RunMark.Ended == 0 || comeBack))
         {
@@ -564,8 +553,7 @@ public partial class MainWindow
             }
 
             total += openable.Length;
-            // Only the tabs that can open are kept, so the layout's indexes
-            // would point past them: a crashed window's tabs come back as one strip.
+            // Only openable tabs are kept, so the layout's indexes would not fit; the tabs come back as one strip.
             kept.Add(new LastWindow(new LastTabsFile(openable, null, null), window.Placement));
         }
 
@@ -635,8 +623,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The first start with no sessions file offers what the other programs'
-    /// sessions can bring, once (PLAN.md 4.3). Scanned off the window's thread;
+    /// Offers once, with no sessions file, to import other programs' sessions (PLAN.md 4.3). Scanned off the UI thread;
     /// a source that throws counts as nothing.
     /// </summary>
     private void ShowImportOffer()
@@ -698,8 +685,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The settings beside the exe are another user's (PLAN.md 4.7), as this user's own are after Windows was installed anew:
-    /// the sessions would seem to be gone. Once for each folder.
+    /// Says, once per folder, that the settings beside the exe are another user's (PLAN.md 4.7). After a Windows
+    /// reinstall your own count as another's, and the sessions seem gone.
     /// </summary>
     private void ShowOtherSettingsNotice()
     {
@@ -743,9 +730,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The start has no recorded or startup tabs to open: the drawer, the form or a named session comes after the
-    /// notices, which have the keyboard. What the user or a second start opens meanwhile is recorded: a notice may
-    /// stand for hours. Not after Reopen or an update, whose tabs come next.
+    /// The drawer, form or named session waits for the notices, which have the keyboard. What is opened meanwhile is
+    /// recorded, as a notice may stand for hours. Not after Reopen or an update.
     /// </summary>
     private Task WaitForNoticesAsync()
     {

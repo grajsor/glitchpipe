@@ -6,8 +6,7 @@ using Renci.SshNet.Messages.Transport;
 
 namespace Ssh.App;
 
-// The key files: where they are, how a path is shown, and opening them,
-// the default ones too, with the passphrase asked for when one is encrypted.
+// The key files: their paths and names, opening them and asking for passphrases.
 public sealed partial class Session
 {
     public static string ExpandPath(string path)
@@ -34,7 +33,7 @@ public sealed partial class Session
         return Environment.ExpandEnvironmentVariables(trimmed);
     }
 
-    /// <summary>The folder OpenSSH's default key lookup uses; SSH_KEY_DIR overrides it for tests.</summary>
+    /// <summary>Where OpenSSH looks for default keys. Tests override it with SSH_KEY_DIR.</summary>
     public static string KeyDirectory
     {
         get
@@ -46,10 +45,7 @@ public sealed partial class Session
         }
     }
 
-    /// <summary>
-    /// The files OpenSSH without -i tries, in its order, if they exist:
-    /// id_rsa, id_ecdsa, id_ed25519.
-    /// </summary>
+    /// <summary>The default key files that exist, in the order ssh tries them without -i.</summary>
     public static IReadOnlyList<string> DefaultKeyFiles()
     {
         string directory = KeyDirectory;
@@ -60,8 +56,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// A key path as typed or saved: <c>~/.ssh/name</c> means the key folder,
-    /// so it names the same file <see cref="DisplayKey"/> shows (SSH_KEY_DIR in tests).
+    /// Resolves a typed or saved path. <c>~/.ssh/name</c> means <see cref="KeyDirectory"/>, so it is the file that
+    /// <see cref="DisplayKey"/> shows.
     /// </summary>
     public static string ResolveKeyPath(string path)
     {
@@ -72,11 +68,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// What kind of file a key path as typed or saved names: that of
-    /// <paramref name="opened"/>, the file that would be opened, with
-    /// <c>~</c> and <c>%…%</c> filled in (PLAN.md 2.3). Nothing is opened.
-    /// The user's own profile is no share to ask about, also when Windows keeps
-    /// it on one: it is open already.
+    /// The kind of path of the file that would be opened, with <c>~</c> and <c>%…%</c> filled in (PLAN.md 2.3). Nothing
+    /// is opened. The user's own profile never counts as a share, as it is open already.
     /// </summary>
     public static PathKind KindOfKey(string path, out string opened)
     {
@@ -87,7 +80,7 @@ public sealed partial class Session
             : kind;
     }
 
-    /// <summary>By the text alone, so nothing is asked of a share; a way up again (<c>..</c>) counts as outside.</summary>
+    /// <summary>Judged from the text alone, so no share is touched. A path with <c>..</c> counts as outside.</summary>
     internal static bool IsInOwnProfile(string opened, string profile) =>
         profile.Length > 0 &&
         opened.Replace('/', '\\').StartsWith(profile.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase) &&
@@ -96,8 +89,8 @@ public sealed partial class Session
     /// <summary>Display name for a key: ~/.ssh/name for the key folder, else the path.</summary>
     public static string DisplayKey(string path)
     {
-        // GetFullPath asks the disk for the long name of a part with "~" in it:
-        // a share's path is compared as it is, since a key list shows it unasked.
+        // GetFullPath asks the disk for the long name of a part with "~". A share's path is left as it is, as the key
+        // list shows it unasked.
         string full = KindOfKey(path, out string opened) is PathKind.Network or PathKind.Device ? opened : Path.GetFullPath(opened);
         string directory = Path.GetFullPath(KeyDirectory);
         if (string.Equals(Path.GetDirectoryName(full), directory, StringComparison.OrdinalIgnoreCase))
@@ -109,9 +102,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// A key file's public key blob without opening the key: the <c>.pub</c>
-    /// beside it, else the clear header of an OpenSSH key file (an encrypted
-    /// one too). Null when neither gives it.
+    /// The public key without opening the key, from the <c>.pub</c> file or the clear header of an OpenSSH key file,
+    /// encrypted ones too. Null when neither gives it.
     /// </summary>
     public static byte[]? PublicKeyOf(string path)
     {
@@ -244,7 +236,7 @@ public sealed partial class Session
             }
             catch (Exception ex) when (ex is SshConnectException or SshException or CryptographicException or IOException or UnauthorizedAccessException)
             {
-                // Passed over, as ssh(1) does: named only when no key is left to offer.
+                // Skipped as ssh(1) does, and reported only if no key is left.
                 unreadable ??= ex is SshConnectException ? ex.Message : $"could not read default key {DisplayKey(path)}: {OneLine(ex.Message)}";
             }
         }
@@ -285,10 +277,7 @@ public sealed partial class Session
         }
     }
 
-    /// <summary>
-    /// Asks for the passphrase at most three times, as ssh(1) does; a null
-    /// answer cancels the login, and three wrong ones fail as before.
-    /// </summary>
+    /// <summary>Asks at most three times, as ssh(1) does. A null answer cancels the login.</summary>
     private static (List<PrivateKeyFile> Keys, string? PassphraseUsed) AskForEncryptedKey(
         string keyPath,
         AuthRequest auth,
@@ -297,7 +286,7 @@ public sealed partial class Session
         string name = KeyDisplayName(keyPath);
         for (int attempt = 0; ; attempt++)
         {
-            // Null once the session was disposed meanwhile (ForgetQuestions): a cancel.
+            // Null once the session was disposed (ForgetQuestions), which is a cancel.
             string? passphrase = auth.AskPassphrase?.Invoke(name, attempt);
             if (passphrase is null)
             {
@@ -312,9 +301,8 @@ public sealed partial class Session
             }
             catch (Exception ex) when (ex is SshPassPhraseNullOrEmptyException || IsWrongPassphrase(ex))
             {
-                // Enter alone is a wrong passphrase too: it asks again, and the
-                // third ends the tab. It used to escape the connect (a frozen
-                // tab, and a crash from Duplicate, 2026-12-11).
+                // An empty answer is wrong too: ask again, and the third ends the tab. Uncaught, it would escape the
+                // connect and freeze the tab or crash Duplicate.
                 if (attempt == 2)
                 {
                     string message = isDefault
@@ -344,7 +332,8 @@ public sealed partial class Session
             if (File.Exists(publicKey))
             {
                 string[] parts = File.ReadAllText(publicKey).Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-                // It is printed in the terminal, and the file may be somebody else's: one line, no escapes.
+                // This is printed in the terminal from a file that may be somebody else's, so keep one line and no
+                // escapes.
                 if (parts.Length == 3 && KeyboardInteractivePolicy.PromptText(parts[2].Trim().Split('\n')[0]) is { Length: > 0 } comment)
                 {
                     return comment;
@@ -360,8 +349,8 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// A key and, as OpenSSH finds it, the certificate <c>&lt;key&gt;-cert.pub</c>
-    /// beside it (PLAN.md 2.3). A certificate for another key is an error.
+    /// Opens a key, with its <c>-cert.pub</c> certificate if there is one (PLAN.md 2.3). A certificate for another key
+    /// is an error.
     /// </summary>
     private static PrivateKeyFile OpenKey(string path, string? passphrase)
     {
@@ -382,14 +371,11 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// A key file, with what SSH.NET throws made into the three cases every
-    /// caller handles: an encrypted PKCS#8 key without a passphrase is
-    /// <see cref="SshPassPhraseNullOrEmptyException"/>, with a wrong one a
-    /// <see cref="CryptographicException"/>, and a file it cannot read
-    /// (DSA, damaged base64, …) an <see cref="SshConnectException"/>; an
-    /// <see cref="ArgumentException"/> from a cut-short key is damaged too
-    /// unless a certificate was passed, where OpenKey names the certificate
-    /// mismatch. Nothing else reaches an async void caller and ends the app.
+    /// Reads a key file and turns SSH.NET's errors into three that every caller handles:
+    /// <see cref="SshPassPhraseNullOrEmptyException"/> for an encrypted PKCS#8 key without a passphrase,
+    /// <see cref="CryptographicException"/> for a wrong one, and <see cref="SshConnectException"/> for a file it cannot
+    /// read (DSA, damaged base64, …). An <see cref="ArgumentException"/> means a cut-short file, unless a certificate
+    /// was passed; then OpenKey reports the mismatch. Nothing else may reach an async void caller and end the app.
     /// </summary>
     internal static PrivateKeyFile ReadKey(string path, string? passphrase, string? certificate = null)
     {
@@ -411,9 +397,8 @@ public sealed partial class Session
              ex.Message.StartsWith("MAC verification failed", StringComparison.Ordinal) ||
              ex.Message.StartsWith("Invalid passphrase", StringComparison.Ordinal)))
         {
-            // AES-GCM and ChaCha20-Poly1305 (MAC error), PuTTY (MAC
-            // verification failed) and ssh.com (Invalid passphrase) keys all
-            // mean a wrong passphrase here, as PKCS#8 above does.
+            // These also mean a wrong passphrase: a MAC error (AES-GCM and ChaCha20-Poly1305 keys), "MAC verification
+            // failed" (PuTTY) and "Invalid passphrase" (ssh.com).
             throw new CryptographicException("wrong passphrase", ex);
         }
         catch (Exception ex) when ((ex is not (SshException or CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)) ||

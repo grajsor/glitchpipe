@@ -15,10 +15,10 @@ namespace Ssh.App;
 // The terminal control: making it, its size, font, colours, focus and history.
 public partial class SessionView
 {
-    /// <summary>The terminal's scheme as its session has it; empty, and a word not known here, is the settings'.</summary>
+    /// <summary>The session's scheme; empty or unknown means the settings'.</summary>
     private string _terminalColours = string.Empty;
 
-    /// <summary>The SSH terminal is showing, connected or after the connection was lost.</summary>
+    /// <summary>True also after the connection was lost.</summary>
     internal bool TerminalShowing => _terminal is not null;
 
     private void FocusTerminalOnUi()
@@ -37,7 +37,7 @@ public partial class SessionView
         InvokeUnlessClosing(FocusTerminalByItself);
     }
 
-    /// <summary>The terminal shows its history: the alternate screen has none, and there the scroll keys are the program's.</summary>
+    /// <summary>False on the alternate screen: it has no history, and the scroll keys are the program's.</summary>
     internal bool CanScrollHistory => _terminal is not null && !_bridge.Modes.AlternateScreen;
 
     /// <summary>Moves the view a page up or down the history (PLAN.md 6).</summary>
@@ -49,7 +49,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>Repairs a garbled screen and empties the scrollback; nothing goes to the server.</summary>
+    /// <summary>Repairs a garbled screen and empties the scrollback, without telling the server.</summary>
     internal void ResetScreen()
     {
         if (_terminal is null)
@@ -58,14 +58,13 @@ public partial class SessionView
         }
 
         _bridge.Reset();
-        SayInPassing("screen reset", OkBrush); // then why the tab ended, or its connection, again
+        SayInPassing("screen reset", OkBrush); // the status that was there comes back after
         FocusTerminal();
     }
 
     /// <summary>
-    /// The session was saved with other terminal colours, in another tab or by
-    /// the drawer: this tab shows them at once, and its form has them for the
-    /// next connect. Others chosen in this tab and not saved stay.
+    /// Terminal colours saved elsewhere (another tab, the drawer) show here at once, and in the form for the next
+    /// connect. Unsaved ones chosen in this tab stay.
     /// </summary>
     private void FollowTerminalColours(string colours)
     {
@@ -129,7 +128,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The settings saved: only what changed is applied again (vetting J-4).</summary>
+    /// <summary>Settings were saved: apply again only what changed.</summary>
     public void SettingsChanged(AppSettings before, AppSettings after)
     {
         if (before.ColorScheme != after.ColorScheme)
@@ -182,7 +181,7 @@ public partial class SessionView
 
         if (IsLocal)
         {
-            // A local tab's font is the settings' own pair (PLAN.md 3.15): an edit in its box shows at once.
+            // A local tab uses the settings' local font (PLAN.md 3.15), so an edit shows at once.
             _font = AppSettings.Current.LocalFont;
             _fontSize = AppSettings.Current.LocalFontSize;
         }
@@ -190,8 +189,7 @@ public partial class SessionView
         ApplyTerminalFont();
         if (_terminal is not null && (before.CursorShape != after.CursorShape || before.CursorBlink != after.CursorBlink))
         {
-            // After the theme (which carries the shape): the VT sequence is
-            // what a running tab follows (PLAN.md 5).
+            // After the theme, which carries the shape: a running tab follows only the VT sequence (PLAN.md 5).
             ShowSettingsCursor();
         }
 
@@ -202,7 +200,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The terminal's colours: its session's, else the settings' (PLAN.md 3.3).</summary>
+    /// <summary>The session's colours, else the settings' (PLAN.md 3.3).</summary>
     internal ColorScheme TerminalScheme => ColorSchemes.Named(_terminalColours) ?? AppSettings.Current.ColorScheme;
 
     private void UseTerminalColours(string colours)
@@ -215,17 +213,14 @@ public partial class SessionView
         _terminalColours = colours;
         if (_terminal is null)
         {
-            TerminalSurface.Background = ThemeBackgroundBrush(TerminalScheme); // until the terminal is made
+            TerminalSurface.Background = ThemeBackgroundBrush(TerminalScheme);
         }
 
         ApplyTerminalFont();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TerminalScheme)));
     }
 
-    /// <summary>
-    /// The tab's terminal font and colours: its session's, else the settings'
-    /// default. Called on connect and when the default changes.
-    /// </summary>
+    /// <summary>The session's font and colours, else the settings'. Called on connect and when the default changes.</summary>
     public void ApplyTerminalFont()
     {
         if (_terminal is null)
@@ -239,17 +234,17 @@ public partial class SessionView
         {
             if (scheme == _appliedScheme)
             {
-                // The font alone: the colours and the cursor that a program has set stay.
+                // Only the font: colours and cursor that a program has set stay.
                 _terminal.SetFont(font.Family, (short)font.Size);
             }
             else
             {
                 _bridge.ChangeTheme(() => _terminal.SetTheme(MakeTheme(scheme), font.Family, (short)font.Size, ThemeBackground(scheme)));
                 TerminalNative.SetKeywords(_terminal, KeywordHighlight.Spec(AppSettings.Current, scheme));
-                FollowFind(); // its marks on the scroll bar have the scheme's yellow
+                FollowFind(); // the scroll bar marks use the scheme's yellow
             }
 
-            _cellPixelsKey = default; // a new font can leave the pixels, rows and columns as they were
+            _cellPixelsKey = default; // a new font can leave the pixels, rows and columns the same
             TerminalSurface.Background = ThemeBackgroundBrush(scheme);
             _appliedFont = font;
             _appliedScheme = scheme;
@@ -272,7 +267,7 @@ public partial class SessionView
         ApplyTerminalFont();
     }
 
-    /// <summary>Starts the native terminal; call it while the tab is selected, so a background startup tab can load it.</summary>
+    /// <summary>Call while the tab is selected, so a background startup tab can load it.</summary>
     internal async Task PrepareTerminalAsync()
     {
         ShowTerminalSurface();
@@ -327,8 +322,8 @@ public partial class SessionView
             }
         }
 
-        // SCREENS.md 2, 3: Cascadia Mono at 13 px (10 pt) unless the session or
-        // the settings say otherwise; colours are the scheme's real ANSI.
+        // SCREENS.md 2, 3: Cascadia Mono 13 px (10 pt) unless the session or settings say otherwise; the scheme's real
+        // ANSI colours.
         _appliedFont = TerminalFont();
         _appliedScheme = TerminalScheme;
         terminal.SetTheme(MakeTheme(_appliedScheme), _appliedFont.Family, (short)_appliedFont.Size, ThemeBackground(_appliedScheme));
@@ -354,9 +349,7 @@ public partial class SessionView
                 ClearHover();
                 if (_scrollHelpQueued)
                 {
-                    // A burst of scroll changes: the queued update reads the
-                    // position that is current when it runs, so only the last
-                    // one of the burst matters.
+                    // The queued update reads the current position, so one per burst of scroll changes is enough.
                     return;
                 }
 
@@ -407,7 +400,7 @@ public partial class SessionView
         return IsClosed;
     }
 
-    /// <summary>The scheme's background, foreground, selection and ANSI colours 0–15, not design tokens (PLAN.md 6).</summary>
+    /// <summary>The scheme's colours, not design tokens (PLAN.md 6).</summary>
     internal static TerminalTheme MakeTheme(ColorScheme scheme)
     {
         (int background, int foreground, int selection, int[] colors) = ColorSchemes.Palette(scheme);
@@ -428,10 +421,7 @@ public partial class SessionView
     /// <summary>The scheme's background as a WPF colour, for <c>SetTheme</c>'s backdrop.</summary>
     internal static Color ThemeBackground(ColorScheme scheme) => ToColor(ColorSchemes.Palette(scheme).Background);
 
-    /// <summary>
-    /// The scheme's background as a brush, for the padding around a terminal:
-    /// with any other colour there the terminal has a frame (PLAN.md 6).
-    /// </summary>
+    /// <summary>For the padding around a terminal: any other colour there looks like a frame (PLAN.md 6).</summary>
     internal static Brush ThemeBackgroundBrush(ColorScheme scheme)
     {
         var brush = new SolidColorBrush(ThemeBackground(scheme));
@@ -443,29 +433,21 @@ public partial class SessionView
     private static Color ToColor(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     /// <summary>
-    /// DECSCUSR for the cursor the settings ask for; reduced motion (Windows
-    /// animation effects off) asks for the steady one whatever the setting
-    /// says. The control blinks whatever the theme says, so the sequence is
-    /// sent too. A program may still change it.
+    /// DECSCUSR for the settings' cursor; steady when Windows animations are off. Sent as well as the theme, since the
+    /// control blinks whatever the theme says. A program may still change it.
     /// </summary>
     internal static string CursorStyleSequence => CursorStyles.CursorSequence(
         AppSettings.Current.CursorShape,
         AppSettings.Current.CursorBlink,
         SystemParameters.ClientAreaAnimation);
 
-    /// <summary>
-    /// The settings cursor as both the sequence to show now and the one a
-    /// server's cursor reset brings back (PLAN.md 5).
-    /// </summary>
+    /// <summary>Shows the settings' cursor and makes it the one a server's cursor reset brings back (PLAN.md 5).</summary>
     private void ShowSettingsCursor()
     {
         _bridge.SettingsCursor = CursorStyleSequence;
         _bridge.Show(CursorStyleSequence);
     }
 
-    /// <summary>
-    /// How long the native terminal's Loaded event may take.
-    /// </summary>
     private static readonly TimeSpan TerminalLoadDeadline = TimeSpan.FromSeconds(15);
 
     /// <summary>0xRRGGBB as a Win32 COLORREF (0x00BBGGRR).</summary>
@@ -506,7 +488,7 @@ public partial class SessionView
             return;
         }
 
-        // A dragged edge says it for every pixel, mostly with the same grid.
+        // A dragged edge reports every pixel, mostly with the same grid.
         (columns, rows) = (Math.Max(columns, 1), Math.Max(rows, 1));
         if (columns == _columns && rows == _rows)
         {
@@ -550,9 +532,8 @@ public partial class SessionView
 
         if (Window.GetWindow(this) is MainWindow own && (own.TabsCovered || AppWindows.AnotherInFront(own)))
         {
-            // Another of the app's windows is in front (Windows' view: WPF's IsActive lags):
-            // any focus here, WPF's too (it still thinks this window holds the keyboard),
-            // activates this window and takes the front (gates 765, 770).
+            // Another app window is in front (Windows' view: WPF's IsActive lags). Any focus here, WPF's too, would
+            // activate this window and take the front.
             return;
         }
 
@@ -595,51 +576,41 @@ public partial class SessionView
     private int ScrolledBack() => _terminal is null ? 0 : TerminalNative.ScrolledBack(_terminal);
 
     /// <summary>
-    /// A program that was running when the connection ended never undoes what it
-    /// switched on in the terminal, so nothing of it is left here for the next
-    /// shell (PLAN.md 6): what the control's own Terminal::HardResetWithoutErase
-    /// undoes, as sequences, so that <see cref="VtModes"/> follows. The text, the
-    /// scrollback and the cursor's place stay: a reconnect's output goes below
-    /// the old.
+    /// A program cut off by a lost connection never undoes what it switched on, so reset it all for the next shell
+    /// (PLAN.md 6): what the control's HardResetWithoutErase undoes, sent as sequences so that <see cref="VtModes"/>
+    /// follows. Text, scrollback and cursor place stay: new output goes below the old.
     /// </summary>
     private void ResetTerminalModes()
     {
         _bridge.Show(
-            // Leaves VT52 mode, where the rest would be text. Its ESC also ends a
-            // sequence that was cut off, which would swallow what follows.
+            // Leave VT52 mode first, where the rest would be text. The ESC also ends a cut-off sequence that would
+            // swallow what follows.
             "\u001b<" +
-            // The normal screen. Always, as the control can be on the other one
-            // without the app's parser knowing (8-bit controls, a macro). It restores
-            // the cursor saved on entering; on the normal screen that is this one.
+            // The normal screen, always: the control can be on the other one without our parser knowing (8-bit
+            // controls, a macro). It restores the cursor saved on entering, so save it first.
             "\u001b7\u001b[?1049l" +
-            // The first page, and the page written to is the one shown.
+            // The first page, and show the page written to.
             "\u001b[1 P\u001b[?64h" +
             // UTF-8, with C1 controls neither read nor sent.
             "\u001b%G\u001b F" +
-            // DECSTR: cursor shown, insert, origin and application modes, margins,
-            // wrapping, character sets and the text's attributes. It leaves the
-            // cursor where it is.
+            // DECSTR: cursor shown; insert, origin and application modes, margins, wrapping, character sets and text
+            // attributes reset. The cursor stays.
             "\u001b[!p" +
-            // Reversed screen (5), X10 mouse (9, the app's own), 132 columns allowed
-            // (40), Backspace's code (67), sixel placement (80), erase colour (117),
-            // mouse (1000 to 1003, 1005, 1006), focus (1004), bracketed paste (2004),
-            // held drawing (2026), Win32 keys (9001); keys repeat (8), the wheel's
-            // arrow keys (1007); Enter without a line feed (20).
+            // Off: reverse screen (5), X10 mouse (9, ours), allow 132 columns (40), Backspace code (67), sixel
+            // placement (80), erase colour (117), mouse (1000-1003, 1005, 1006), focus (1004), bracketed paste (2004),
+            // held drawing (2026), Win32 keys (9001). On: key repeat (8), wheel as arrows (1007). Off: LF mode (20).
             "\u001b[?5;9;40;67;80;117;1000;1002;1003;1004;1005;1006;2004;2026;9001l\u001b[?8;1007h\u001b[20l" +
-            // The kitty keyboard protocol's whole stack (it holds eight), tab stops,
-            // DECSACE, macros, an open link.
+            // The whole kitty keyboard stack (it holds eight), tab stops, DECSACE, macros, an open link.
             "\u001b[<8u\u001b[?5W\u001b[*x\u001bP0;1!z\u001b\\\u001b]8;;\u001b\\" +
             TerminalBridge.OwnColours +
-            // Double-width and double-height lines, from the cursor's down: what
-            // stands above keeps its look.
+            // Single-width lines again, from the cursor down; those above keep their look.
             "\u001b7" + string.Concat(Enumerable.Repeat("\u001b#5\u001b[B", (int)_rows)) + "\u001b8" +
             CursorStyleSequence);
     }
 
     /// <summary>
-    /// The zoom a key press asks for: 1 in, -1 out, 0 back; null for another
-    /// key. Zoom in's key also works with Shift added (a US keyboard's "+"),
-    /// zoom back's 0 also on the numpad.
+    /// 1 zoom in, -1 out, 0 reset; null for another key. Zoom in also works with Shift added (a US "+"), reset's 0 also
+    /// on the numpad.
     /// </summary>
     private static int? ZoomStep(KeyMap keys, KeyEventArgs e)
     {

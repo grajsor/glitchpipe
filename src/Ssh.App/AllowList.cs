@@ -4,9 +4,8 @@ using Renci.SshNet.Messages.Transport;
 namespace Ssh.App;
 
 /// <summary>
-/// The modern-only allow-list from PLAN.md section 2.2. Everything else SSH.NET
-/// ships is removed from <see cref="ConnectionInfo"/> before connecting, so it
-/// is never offered. A session can be allowed the older ones below as well.
+/// The allow-list of PLAN.md 2.2. Everything else SSH.NET ships is removed from <see cref="ConnectionInfo"/>, so it is
+/// never offered. A session may also allow the older ones below.
 /// </summary>
 public static class AllowList
 {
@@ -33,10 +32,8 @@ public static class AllowList
     ];
 
     /// <summary>
-    /// Same three AEAD ciphers everywhere; the order follows the CPU. With AES
-    /// instructions AES-GCM costs both ends less CPU than ChaCha20 (SSH.NET:
-    /// 0.69 s against 1.06 s for 96 MB, documentation/BENCHMARKS.md), so it
-    /// goes first; without them ChaCha20 is the faster one.
+    /// AES-GCM goes first on CPUs with AES instructions, where it costs both ends less CPU
+    /// (documentation/BENCHMARKS.md). Without them ChaCha20 is faster.
     /// </summary>
     public static readonly string[] Cipher =
         System.Runtime.Intrinsics.X86.Aes.IsSupported || System.Runtime.Intrinsics.Arm.Aes.IsSupported
@@ -50,9 +47,10 @@ public static class AllowList
     ];
 
     /// <summary>
-    /// Only for a session that allows older algorithms (PLAN.md 2.2, 3.4), after the ones above, so that a server that knows
-    /// better gets the better one. Unbroken all of them: nothing with SHA-1, MD5 or CBC, and no older host or user key.
-    /// The group exchange stands behind the fixed groups, as its group is the server's choice (2048 bits at least: SSH.NET).
+    /// Only for sessions that allow older algorithms (PLAN.md 2.2, 3.4). They come after the ones above, so a better
+    /// server gets a better one. None is broken: there is no SHA-1, MD5 or CBC, and no older host or user key. The
+    /// server chooses the group of the group exchange (at least 2048 bits, by SSH.NET), so that one stands behind the
+    /// two larger fixed groups.
     /// </summary>
     public static readonly string[] OlderKeyExchange =
     [
@@ -71,15 +69,14 @@ public static class AllowList
     public static readonly string[] Compression = ["none"];
 
     /// <summary>
-    /// Only for a session that asks for compression (PLAN.md 3.4), as
-    /// <c>ssh -C</c>: zlib after authentication, none if the server has no zlib.
+    /// Only for a session that asks for compression (PLAN.md 3.4), as <c>ssh -C</c>: zlib after authentication, or none
+    /// if the server has no zlib.
     /// </summary>
     public static readonly string[] CompressionOptIn = ["zlib@openssh.com", "none"];
 
     /// <summary>
-    /// What a user key may sign with, and certificates for those keys (PLAN.md
-    /// 2.3). For an RSA key SSH.NET would also offer <c>ssh-rsa</c>, and that first,
-    /// and for a certified one <c>ssh-rsa-cert-v01@openssh.com</c> (both SHA-1).
+    /// What a user key may sign with, certificates included (PLAN.md 2.3). For an RSA key SSH.NET would also offer
+    /// SHA-1: <c>ssh-rsa</c> (and that first) and <c>ssh-rsa-cert-v01@openssh.com</c>.
     /// </summary>
     public static readonly string[] UserKey =
     [
@@ -97,7 +94,7 @@ public static class AllowList
         "rsa-sha2-256",
     ];
 
-    /// <summary>The key with only its allow-listed signature algorithms, in SSH.NET's order (certificate first).</summary>
+    /// <summary>The key with only its allowed signature algorithms, in SSH.NET's order (certificate first).</summary>
     public static IPrivateKeySource OnlyAllowed(IPrivateKeySource key)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -119,7 +116,7 @@ public static class AllowList
         Restrict(info.CompressionAlgorithms, compression ? CompressionOptIn : Compression);
     }
 
-    /// <summary>The older algorithms a connection really uses, each once: the two directions can differ.</summary>
+    /// <summary>Each is listed once, though the two directions can differ.</summary>
     public static IReadOnlyList<string> OlderIn(ConnectionInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
@@ -136,14 +133,14 @@ public static class AllowList
     }
 
     /// <summary>
-    /// What a server has nothing of even for a session that allows the older algorithms, with what it offers in its place;
-    /// null when allowing them is all it needs.
+    /// What the server lacks even with the older algorithms allowed, and what it offers instead. Null when allowing
+    /// them is enough.
     /// </summary>
     public static (string Kind, string[] Offers)? MissingWithOlder(KeyExchangeInitMessage offer, bool compression)
     {
         ArgumentNullException.ThrowIfNull(offer);
 
-        // The client's order decides, as in the key exchange itself.
+        // The client's order decides, as in the key exchange.
         static string? Common(string[] ours, string[] theirs) =>
             ours.FirstOrDefault(name => theirs.Contains(name, StringComparer.Ordinal));
 
@@ -168,7 +165,7 @@ public static class AllowList
                 return ("cipher", ciphers);
             }
 
-            // The others bring their own.
+            // AEAD ciphers bring their own MAC.
             if (OlderCipher.Contains(cipher, StringComparer.Ordinal) && Common([.. Mac, .. OlderMac], macs) is null)
             {
                 return ("MAC", macs);

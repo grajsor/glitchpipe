@@ -7,10 +7,9 @@ namespace Ssh.App;
 public static class UpdateSignature
 {
     /// <summary>
-    /// True only when <paramref name="signatureBase64"/> is a DER ECDSA signature
-    /// over the SHA-256 of <paramref name="exePath"/> made by one of
-    /// <paramref name="publicKeys"/>; false for no key, a malformed
-    /// signature or key, a missing file or a mismatch.
+    /// True only if <paramref name="signatureBase64"/> is a DER ECDSA signature over the SHA-256 of
+    /// <paramref name="exePath"/> by one of <paramref name="publicKeys"/>. False for no key, a malformed signature or
+    /// key, a missing file or a mismatch.
     /// </summary>
     public static bool Verify(string exePath, string signatureBase64, params IReadOnlyList<string> publicKeys)
     {
@@ -26,9 +25,9 @@ public static class UpdateSignature
     }
 
     /// <summary>
-    /// True only when <paramref name="signatureBase64"/> is a DER ECDSA signature
-    /// over <paramref name="sha256"/> made by one of <paramref name="publicKeys"/>;
-    /// false (never throws) for an empty or malformed key or signature, or a mismatch.
+    /// True only if <paramref name="signatureBase64"/> is a DER ECDSA signature over <paramref name="sha256"/> by one
+    /// of <paramref name="publicKeys"/>. False, never throwing, for an empty or malformed key or signature, or a
+    /// mismatch.
     /// </summary>
     public static bool VerifyHash(ReadOnlySpan<byte> sha256, string signatureBase64, params IReadOnlyList<string> publicKeys)
     {

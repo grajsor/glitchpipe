@@ -8,23 +8,20 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// One RDP tab's surface: the Remote Desktop control in a WindowsFormsHost,
-/// resized to fit the tab (PLAN.md 3.13). It owns no SSH or tab logic; the
-/// connection's phases are <see cref="RdpLifecycle"/>'s.
+/// One RDP tab's surface: the Remote Desktop control, resized to fit the tab (PLAN.md 3.13). It has no SSH or tab
+/// logic; the connection's phases belong to <see cref="RdpLifecycle"/>.
 /// </summary>
 public sealed partial class RdpView : UserControl, IDisposable
 {
     private static readonly TimeSpan ResizeDebounce = TimeSpan.FromMilliseconds(300);
 
-    // A reconnect at a new size that never comes back would leave the tab on
-    // "resizing to {W}×{H} by reconnecting" forever; after this it ends with a
-    // message. It covers the resize's first attempt; attempts 2 and later are
-    // the control's own auto-reconnect path.
+    // A resize reconnect that never comes back would leave the tab on "resizing to {W}×{H} by reconnecting" forever;
+    // after this it ends with a message. It covers the first attempt; from attempt 2 it is the control's own
+    // auto-reconnect.
     private static readonly TimeSpan ResizeReconnectTimeout = TimeSpan.FromSeconds(30);
 
-    // Windows fires OnConnected about a second before OnLoginComplete, and an
-    // in-place resize fails in between. xrdp never fires OnLoginComplete, so
-    // this long after a connect the logon is taken as done.
+    // Windows fires OnConnected about a second before OnLoginComplete, and an in-place resize fails in between. xrdp
+    // never fires OnLoginComplete, so this long after a connect the logon counts as done.
     private static readonly TimeSpan LogonWait = TimeSpan.FromSeconds(3);
 
     // With the trace on, how often and how many times a false auto-reconnect
@@ -35,8 +32,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     // After the last key, or the drop, what is typed still counts as meant for the desktop.
     private const int TypedOnMs = 1000;
 
-    // SSH_RDP_RESIZE=reconnect is a test hook: it makes every resize take the
-    // reconnect path, as a server with no display-control channel would.
+    // Test hook: SSH_RDP_RESIZE=reconnect makes every resize reconnect, as on a server with no display-control channel.
     private static readonly bool ReconnectForEveryResize =
         string.Equals(Environment.GetEnvironmentVariable("SSH_RDP_RESIZE"), "reconnect", StringComparison.Ordinal);
 
@@ -82,16 +78,15 @@ public sealed partial class RdpView : UserControl, IDisposable
         Host.MessageHook += PassKeyboardOn;
     }
 
-    /// <summary>The session's <c>keys</c> setting.</summary>
     public RdpKeys Keys => _keys;
 
     /// <summary>Whether the control was told to share this PC's drives.</summary>
     public bool SharesDrives { get; private set; }
 
-    /// <summary>True while the desktop is connected (not connecting, reconnecting or ended).</summary>
+    /// <summary>False while connecting, reconnecting or ended.</summary>
     public bool DesktopConnected => !_disposed && _life.Phase == RdpPhase.Connected;
 
-    /// <summary>The gateway refused the login it was given, and Windows asked for another in a window of its own (PLAN.md 3.13).</summary>
+    /// <summary>The gateway refused its login and Windows asked for another in its own window (PLAN.md 3.13).</summary>
     public bool GatewayRefusedLogin { get; private set; }
 
     /// <summary>Status-line text from the control.</summary>
@@ -112,7 +107,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>The logon wait expired without the server confirming it.</summary>
     public event Action? LogonAssumed;
 
-    /// <summary>How the connection ended; at most once per view.</summary>
+    /// <summary>At most once per view.</summary>
     public event Action<RdpEnd>? Ended;
 
     public async Task ConnectAsync(RdpConnection connection)
@@ -121,8 +116,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         UpdateLayout();
         if (ActualWidth < 2 || ActualHeight < 2)
         {
-            // A tab in a group not shown has no size yet: it connects once it
-            // is shown, never at 1×1 (review F040). Dispose ends the wait.
+            // A tab in a group not shown has no size yet: it connects once shown, never at 1×1. Dispose ends the wait.
             _sized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             SizeChanged += OnFirstSize;
             try
@@ -168,10 +162,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Gives the remote desktop the keyboard, as a click into it does. Focusing
-    /// the host only reaches the WinForms wrapper: the control reads keys in its
-    /// own input window (IHWindowClass), which runs on the control's thread. A
-    /// tab that was just switched to is not shown yet, so this runs once it is.
+    /// Gives the remote desktop the keyboard, as a click into it does. Focusing the host only reaches the WinForms
+    /// wrapper: the control reads keys in its own input window (IHWindowClass), on the control's thread. A tab just
+    /// switched to is not shown yet, so this runs once it is.
     /// </summary>
     public void FocusDesktop()
     {
@@ -220,9 +213,9 @@ public sealed partial class RdpView : UserControl, IDisposable
 
     /// <summary>
     /// For each reconnect the control makes a box of its own, unseen here (<see cref="ShowOverlay"/>), that takes the
-    /// keyboard from wherever the user is typing, and Enter or Escape in it ends the connection. Windows asks this hook
-    /// before the focus moves, so what has it notices nothing. When the desktop itself had it, the tab takes it: it is in
-    /// a window that the control has put aside, where the app's own keys do not work (PLAN.md 3.13).
+    /// keyboard from wherever the user is typing; Enter or Escape in it ends the connection. Windows asks this hook
+    /// before the focus moves, so whatever has it notices nothing. If the desktop had it, the tab takes it: the desktop
+    /// is in a window the control has put aside, where the app's keys do not work (PLAN.md 3.13).
     /// </summary>
     private IntPtr KeepKeyboardFromBox(int code, IntPtr wParam, IntPtr lParam)
     {
@@ -252,8 +245,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// The control says that it asks something, not what. The warning about the computer's certificate is a box of its
-    /// own, seen by the hook above; the login window for a gateway is Windows'.
+    /// The control says that it asks something, not what. The certificate warning is a box of its own, seen by the hook
+    /// above; the login window for a gateway is Windows'.
     /// </summary>
     private void OnWarningDisplayed() => _certificateBox = false;
 
@@ -267,8 +260,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// What is typed on for the desktop ends here: a Tab or an arrow would go to Cancel, and the next Space or Enter press
-    /// it. A Tab goes there once nothing else has been typed for a second. With Alt the keys are Windows'.
+    /// Keys typed on for the desktop end here: a Tab or an arrow would go to Cancel, and the next Space or Enter would
+    /// press it. A Tab goes there once nothing else was typed for a second. With Alt the keys are Windows'.
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -336,7 +329,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     private const int WindowActivates = 5;
     private const int FocusMoves = 9;
 
-    // WS_POPUP, WS_BORDER and WS_CAPTION, which is WS_BORDER and one more
+    // The values are WS_POPUP, WS_BORDER and WS_CAPTION; WS_CAPTION includes WS_BORDER.
     private const uint PopupStyle = 0x80000000;
     private const uint BorderStyle = 0x00800000;
     private const uint CaptionStyle = 0x00C00000;
@@ -497,15 +490,13 @@ public sealed partial class RdpView : UserControl, IDisposable
         _control.Dispose();
         if (display != IntPtr.Zero)
         {
-            // Outside ours it outlives the control, and its next message, such
-            // as the notice that the PC was locked, crashed the app (2026-12-04).
+            // Once outside our window it outlives the control, and its next message (such as the notice that the PC was
+            // locked) would crash the app.
             _ = PostMessage(display, CloseMessage, 0, 0);
         }
 
-        // An HwndHost that only leaves the visual tree is parked, not
-        // destroyed: WPF keeps its HWND and the host's GCHandle alive, and
-        // with them the view and the tab (E-3). Dispose it, and let go of
-        // every event a subscriber may have left on it.
+        // An HwndHost that only leaves the visual tree is parked, not destroyed: WPF keeps its HWND and GCHandle alive,
+        // and with them the view and the tab. So dispose it, and drop every event subscriber.
         Host.Dispose();
         FullScreenRequested = null;
         LeaveRequested = null;
@@ -521,11 +512,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// The control draws in a window that belongs to a thread of its own. After
-    /// a reconnect that gave up, closing the control waits for that thread while
-    /// it destroys this window, and neither ever finishes: the app froze
-    /// (2026-12-04). It does not happen once the window is no longer inside ours.
-    /// The caller closes the returned window after the control.
+    /// The control draws in a window that belongs to a thread of its own. After a reconnect that gave up, closing the
+    /// control waits for that thread while it destroys this window, neither finishes, and the app freezes. Not so once
+    /// the window is no longer inside ours. The caller closes the returned window after the control.
     /// </summary>
     private IntPtr DetachDisplayWindow()
     {
@@ -589,9 +578,8 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         if (fit == _currentFit)
         {
-            // The control accepted the size before the logon but has not
-            // applied it (it still reports the old desktop): try again now,
-            // instead of treating the unchanged fit as done.
+            // The control accepted the size before the logon but has not applied it (it still reports the old desktop):
+            // try again, do not treat the unchanged fit as done.
             RdpTrace.Write($"resize control-stale {fit.Width}x{fit.Height}");
         }
 
@@ -603,19 +591,17 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        // Before the logon completes the in-place channel may just not be open
-        // yet: the resize waits for the logon, which checks the fit again,
-        // instead of being called blocked or starting a reconnect.
+        // Before the logon completes the in-place channel may just not be open yet: wait for the logon, which checks
+        // the fit again, rather than call it blocked or reconnect.
         if (!_loggedOn)
         {
             RdpTrace.Write($"resize waits-for-logon {fit.Width}x{fit.Height}");
             return;
         }
 
-        // The control's Reconnect needs the server's own reconnect support: on a
-        // server without it (xrdp here) Reconnect reports "started" and then
-        // drops the session with reason 4360, "Failed to reconnect...", ending a
-        // tab that could still have shown the desktop at its old size.
+        // Reconnect needs the server's own reconnect support: without it (xrdp here) Reconnect reports "started" and
+        // then drops the session with reason 4360, "Failed to reconnect...", ending a tab that could still have shown
+        // the desktop at its old size.
         if (!_control.CanAutoReconnect)
         {
             RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
@@ -623,9 +609,8 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        // The server has no display-control channel: reconnect at the new size.
-        // The control reports a reconnect it cannot start as blocked, not by
-        // throwing: a server that refuses to reconnect is not the end of the tab.
+        // The server has no display-control channel: reconnect at the new size. A reconnect the control cannot start is
+        // reported as blocked, not thrown: it must not end the tab.
         if (!_control.Reconnect(fit))
         {
             RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
@@ -674,8 +659,8 @@ public sealed partial class RdpView : UserControl, IDisposable
             return;
         }
 
-        // If the control already moved on to its own auto-reconnect, that path
-        // owns the outcome; a late success still commits the pending size.
+        // Once the control's own auto-reconnect has taken over, it decides; a late success still commits the pending
+        // size.
         if (_life.Phase == RdpPhase.ResizeReconnecting)
         {
             _pendingFit = null;
@@ -683,10 +668,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         }
     }
 
-    /// <summary>
-    /// A resize reconnect landed: the desktop now has the pending size, and the
-    /// status line says how it got there.
-    /// </summary>
+    /// <summary>A resize reconnect landed: the desktop now has the pending size, and the status line says how it got there.</summary>
     private void CommitPendingResize()
     {
         if (_pendingFit is not { } fit)
@@ -705,9 +687,8 @@ public sealed partial class RdpView : UserControl, IDisposable
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         RdpFit fit = RdpDisplay.For(Math.Max(ActualWidth, 1), Math.Max(ActualHeight, 1), scale);
 
-        // xorgxrdp aligns the session's framebuffer to 4 pixels; sending an
-        // even-but-not-4-aligned size made the status line 2 px wider than the
-        // remote desktop. Every 4-aligned size is even too.
+        // xorgxrdp aligns the framebuffer to 4 pixels: an even size not aligned to 4 made the status line 2 px wider
+        // than the remote desktop. Every 4-aligned size is even.
         RdpFit aligned = fit with { Width = fit.Width & ~3, Height = fit.Height & ~3 };
         if (RdpTrace.Path is not null)
         {
@@ -788,19 +769,15 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Resizes are ignored until the desktop is connected and wait while it
-    /// logs on, so each of those points checks the fit again; an unchanged fit
+    /// Resizes are ignored until connected and wait for the logon, so each of those points rechecks; an unchanged fit
     /// costs nothing.
     /// </summary>
     private void RefitWhenConnected() => ScheduleResize();
 
     /// <summary>
-    /// The control's auto-reconnect flag can still be false at login-complete
-    /// and turn true a little later. With the trace on, the flag is checked
-    /// again every quarter second for up to 15 s and
-    /// <c>can-auto-reconnect true</c> is traced when it turns, so a test waits
-    /// for that line instead of a fixed pause (vetting M-5). Without the trace
-    /// nothing is checked.
+    /// The control's auto-reconnect flag can still be false at login-complete and turn true later. With the trace on,
+    /// it is checked every quarter second for up to 15 s and <c>can-auto-reconnect true</c> is traced when it turns, so
+    /// a test can wait for that line instead of a fixed pause. Without the trace nothing is checked.
     /// </summary>
     private void WatchAutoReconnect()
     {
@@ -873,7 +850,7 @@ public sealed partial class RdpView : UserControl, IDisposable
     {
         if (!_disposed)
         {
-            // A reconnect logs on again; resizes wait for that logon too.
+            // Resizes wait for the reconnect's logon too.
             _loggedOn = false;
             _logonWait?.Stop();
             _life.AutoReconnecting(attempt);
@@ -881,14 +858,14 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
 
-    /// <summary>The control asks for the window's full screen (PLAN.md 3.13).</summary>
+    /// <summary>True asks for the window's full screen, false to leave it (PLAN.md 3.13).</summary>
     public event Action<bool>? FullScreenRequested;
 
     private void OnRequestGoFullScreen() => FullScreenRequested?.Invoke(true);
 
     private void OnRequestLeaveFullScreen() => FullScreenRequested?.Invoke(false);
 
-    /// <summary>Ctrl+Alt with an arrow: the keyboard is to leave on that side (<c>leaveKeys</c>, PLAN.md 3.13).</summary>
+    /// <summary>Ctrl+Alt+arrow: the keyboard should leave on that side (<c>leaveKeys</c>, PLAN.md 3.13).</summary>
     public event Action<DropSide>? LeaveRequested;
 
     // Posted: the control's input thread waits in this call, and the keyboard is taken from its window.
@@ -909,9 +886,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Windows' own words for a connection the control could not make (reason
-    /// 516, a socket connect that failed), as its end after its own retries
-    /// shows them: for an end the app makes sooner (PLAN.md 3.13).
+    /// Windows' text for reason 516 (socket connect failed), for an end the app makes before the control's own retries
+    /// are over (PLAN.md 3.13).
     /// </summary>
     public string CouldNotConnectText() => _control.DescribeDisconnect(516);
 
@@ -964,11 +940,9 @@ public sealed partial class RdpView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// While the control reconnects, its surface (and with it Windows' own
-    /// "Reconnecting" box) is hidden and the tab says so in one line: the
-    /// control's attempt with a cancel, or the size a resize reconnect is
-    /// landing at, without one. Hidden, not collapsed: the control keeps its
-    /// size and keeps reconnecting.
+    /// While the control reconnects, its surface (with Windows' own "Reconnecting" box) is hidden and the tab says so
+    /// in one line: the attempt, with a cancel, or the size a resize reconnect is going to, without one. Hidden, not
+    /// collapsed: the control keeps its size and keeps reconnecting.
     /// </summary>
     private void ShowOverlay(RdpPhase phase)
     {
@@ -977,8 +951,7 @@ public sealed partial class RdpView : UserControl, IDisposable
 
         if (reconnecting)
         {
-            // The control raises one more attempt than its limit just before it
-            // gives up; "attempt 4 of 3" would be shown for that moment.
+            // Just before it gives up the control raises one attempt more than its limit: do not show "attempt 4 of 3".
             int attempt = Math.Min(_life.ReconnectAttempt, RdpControl.MaxReconnectAttempts);
             ReconnectingText.Text = $"reconnecting · attempt {attempt} of {RdpControl.MaxReconnectAttempts}";
         }

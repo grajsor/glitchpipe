@@ -13,17 +13,15 @@ public static class KeywordHighlight
     private const RegexOptions MatchOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
     /// <summary>
-    /// How long one preview regex may run on a sample line: the preview runs
-    /// on every keystroke, and a runaway pattern must not hold the Settings
-    /// window. The control leaves a regex out that needs more than 64 ms for a
-    /// look at the screen (PLAN.md 6), by ICU's own count.
+    /// Time limit for one preview regex on a sample line: the preview runs on every keystroke, and a runaway pattern
+    /// must not hang the Settings window. The control leaves out a regex that needs over 64 ms for a look at the screen
+    /// (PLAN.md 6), by ICU's own count.
     /// </summary>
     private static readonly TimeSpan PreviewTimeout = TimeSpan.FromMilliseconds(50);
 
     /// <summary>
-    /// What a terminal often shows and the preview's own lines do not have: a
-    /// hash, a long number, a sentence. A regex that repeats a repetition tries
-    /// every way to split them.
+    /// Text a terminal shows that the preview lines lack: a hash, a long number, a sentence. A regex with a nested
+    /// repetition tries every way to split them.
     /// </summary>
     private const string LongWords =
         "commit 3f9a1c0d7be24586fa90c1d2e3b4a5968778f0e1 " +
@@ -41,7 +39,6 @@ public static class KeywordHighlight
         return (colours[first + 1], colours[first + 3], colours[first + 2], colours[first + 6]);
     }
 
-    /// <summary>The four lines and their colours: red, yellow, green, cyan.</summary>
     private static IEnumerable<(string Name, string Line, int Colour)> Lines(AppSettings settings)
     {
         (int red, int yellow, int green, int cyan) = Colours(settings.ColorScheme);
@@ -52,10 +49,8 @@ public static class KeywordHighlight
     }
 
     /// <summary>
-    /// Splits one line into tokens on whitespace. A token starting with <c>/</c>
-    /// is a regex that ends at the next <c>/</c> followed by whitespace or the
-    /// end, so a regex may hold spaces; an unclosed <c>/…</c> is a plain word.
-    /// Empty tokens are dropped.
+    /// Splits on whitespace. A token starting with <c>/</c> is a regex that ends at the next <c>/</c> before whitespace
+    /// or the end, so it may hold spaces. An unclosed <c>/…</c> is a plain word.
     /// </summary>
     public static IReadOnlyList<(string Text, bool Regex)> Parse(string line)
     {
@@ -107,10 +102,9 @@ public static class KeywordHighlight
     }
 
     /// <summary>
-    /// The control's list: one entry per token, red then yellow, green and
-    /// cyan, as <c>RRGGBB\tw\ttext</c> or <c>RRGGBB\tr\tpattern</c>; empty when
-    /// highlighting is off or every line is empty. The colours are those of
-    /// <paramref name="scheme"/>, the terminal's own, else of the settings'.
+    /// The control's list, with one <c>RRGGBB\tw\ttext</c> or <c>RRGGBB\tr\tpattern</c> per token, red first, then
+    /// yellow, green and cyan. Empty when highlighting is off or there are no tokens. The colours are those of
+    /// <paramref name="scheme"/>, else of the settings' scheme.
     /// </summary>
     public static string Spec(AppSettings settings, ColorScheme? scheme = null)
     {
@@ -134,11 +128,9 @@ public static class KeywordHighlight
     }
 
     /// <summary>
-    /// The hits in one line of text under the control's rules: whole words,
-    /// case ignored, leftmost then longest, no overlaps; regexes case ignored,
-    /// a plain hit winning over an overlapping regex hit; none when
-    /// highlighting is off. The regexes in <paramref name="leftOut"/> are not
-    /// tried.
+    /// The hits as the control finds them: case is ignored, words match whole, leftmost then longest, without overlaps,
+    /// and a word wins over an overlapping regex. Empty when highlighting is off. The <paramref name="leftOut"/>
+    /// regexes are not tried.
     /// </summary>
     public static IReadOnlyList<(int Start, int Length, int Colour)> Match(string text, AppSettings settings, IReadOnlyCollection<string>? leftOut = null)
     {
@@ -234,8 +226,7 @@ public static class KeywordHighlight
             }
             catch (ArgumentException)
             {
-                // The preview keeps drawing while the field holds a regex .NET
-                // cannot parse; Save refuses it through TryValidate.
+                // The preview keeps drawing while a regex is invalid; Save refuses it (TryValidate).
                 continue;
             }
 
@@ -255,7 +246,7 @@ public static class KeywordHighlight
             }
             catch (RegexMatchTimeoutException)
             {
-                // A runaway pattern colours nothing more in the preview.
+                // A runaway pattern colours nothing more.
             }
         }
 
@@ -263,7 +254,7 @@ public static class KeywordHighlight
         return hits;
     }
 
-    /// <summary>The regexes that need too long, with their lines' colours; none when highlighting is off.</summary>
+    /// <summary>Empty when highlighting is off.</summary>
     public static IReadOnlyList<(string Colour, string Pattern)> TooSlow(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -324,10 +315,9 @@ public static class KeywordHighlight
     }
 
     /// <summary>
-    /// The first regex that .NET reads and the terminal's own regex library
-    /// (Windows' icu.dll) does not, as Settings refuses it; null when there is
-    /// none or highlighting is off. The terminal leaves such a one out without
-    /// a word. Not a rule for the file: a line there keeps its other words.
+    /// Settings refuses a regex that .NET reads but the terminal (Windows' icu.dll) does not: the terminal would
+    /// silently leave it out. Null when none or highlighting is off. Not a file rule: the line's other words still
+    /// work.
     /// </summary>
     public static string? NotForTerminal(AppSettings settings)
     {

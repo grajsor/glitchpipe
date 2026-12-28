@@ -1,6 +1,6 @@
 namespace Ssh.App;
 
-/// <summary>An unknown host key: the UI decides whether to trust it.</summary>
+/// <summary>The question about an unknown host key.</summary>
 public sealed class HostKeyQuestion
 {
     public required string Host { get; init; }
@@ -12,16 +12,15 @@ public sealed class HostKeyQuestion
     public required string Fingerprint { get; init; }
 
     /// <summary>
-    /// Other key types known_hosts already holds for this host (friendly
-    /// names, e.g. <c>RSA</c>). Non-empty means the server presented a type we
-    /// have never seen for a host we know: the UI must say so.
+    /// Other key types that known_hosts has for this host (e.g. <c>RSA</c>). If there are any, the server sent a new
+    /// type for a known host, and the UI must say so.
     /// </summary>
     public IReadOnlyList<string> OtherKnownTypes { get; init; } = [];
 
-    /// <summary>known_hosts is UTF-16 and is not written: the key counts for this connection only, and the UI must say so.</summary>
+    /// <summary>known_hosts is UTF-16 and is not written, so the key counts for this connection only. The UI must say so.</summary>
     public bool NotSaved { get; init; }
 
-    /// <summary>What <see cref="PuttyHostKeys.Has"/> says of the key; null is nothing.</summary>
+    /// <summary>The answer of <see cref="PuttyHostKeys.Has"/>; null when PuTTY has nothing.</summary>
     public bool? KnownToPutty { get; init; }
 
     /// <summary>The line about PuTTY, for the terminal and for the RDP dialog; null is none.</summary>
@@ -35,10 +34,7 @@ public sealed class HostKeyQuestion
     public bool Accept { get; set; }
 }
 
-/// <summary>
-/// A host key that does not match the stored one: enough for the tab to word
-/// its question and to replace the entry (PLAN.md 2.1).
-/// </summary>
+/// <summary>A host key that differs from the stored one, with what is needed to replace it (PLAN.md 2.1).</summary>
 public sealed record ChangedHostKey(
     string Host,
     int Port,

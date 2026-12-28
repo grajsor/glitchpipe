@@ -13,9 +13,8 @@ namespace Ssh.App;
 public sealed class LocalShellException(string message) : Exception(message);
 
 /// <summary>
-/// One local program running under a Windows pseudo console (PLAN.md 3.15):
-/// output bytes in order, <see cref="Write"/>, <see cref="Resize"/>, and an end.
-/// The bundled <c>conpty.dll</c> runs it first; kernel32's own is the fallback.
+/// A local program running under a Windows pseudo console (PLAN.md 3.15). The bundled <c>conpty.dll</c> runs it, with
+/// kernel32's as the fallback.
 /// </summary>
 public sealed class LocalShell : IShellInput, IAsyncDisposable
 {
@@ -30,7 +29,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     private static bool _bundleTried;
     private static ConPty? _bundle;
 
-    /// <summary>Windows' environment as the app started: what the app's own has beyond it was set for the app only.</summary>
+    /// <summary>Variables the app has beyond these were set for the app only.</summary>
     private static readonly Lazy<Dictionary<string, string>?> WindowsAtStart = new(WindowsEnvironment);
 
     private readonly ConPty _conpty;
@@ -38,7 +37,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     private readonly SafeProcessHandle _process;
     private readonly Channel<byte[]> _incoming =
         Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
-    /// <summary>Input waiting for the program; its Full says what was dropped, as an SSH tab's does (review F108).</summary>
+    /// <summary>Input waiting for the program; its Full says what was dropped, as an SSH tab's does.</summary>
     public InputBacklog Backlog { get; } = new(8 * 1024 * 1024);
 
     /// <summary>Held while the console is resized or closed, so a resize never uses a freed console.</summary>
@@ -96,16 +95,13 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     /// <summary>True when the bundled <c>conpty.dll</c> runs this shell; false on kernel32's.</summary>
     public bool Bundled { get; }
 
-    /// <summary>Test seam; the app never sets it. True skips the bundled copy.</summary>
+    /// <summary>For tests only: true skips the bundled copy.</summary>
     internal static bool ForceWindowsConPty { get; set; }
 
-    /// <summary>Reads Windows' environment for the tabs to compare with: at the app's start, off the window's thread.</summary>
+    /// <summary>Call at the app's start, off the window's thread.</summary>
     public static void NoteEnvironment() => _ = WindowsAtStart.Value;
 
-    /// <summary>
-    /// Starts a program in <paramref name="startIn"/>. The arguments are already
-    /// expanded and defaulted by the caller, as Windows Terminal does.
-    /// </summary>
+    /// <summary>The caller has already expanded and defaulted the arguments, as Windows Terminal does.</summary>
     public static LocalShell Open(
         string commandLine,
         string startIn,
@@ -314,10 +310,9 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Ends the pseudo console and releases everything; idempotent. It never
-    /// kills the program: closing the console is what ends it, as Windows
-    /// Terminal does. The bundled copy's close waits for OpenConsole.exe, so it
-    /// never runs on the caller's thread's time.
+    /// Ends the pseudo console and releases everything; idempotent. It never kills the program: closing the console
+    /// ends it, as in Windows Terminal. The bundled copy's close waits for OpenConsole.exe, so it never runs on the
+    /// caller's thread.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
@@ -339,19 +334,17 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             // A program that ignores the close gives up the wait, not the tab.
         }
 
-        // SafeHandle defers the real close until a read or write in progress
-        // returns, so Windows cannot hand the number to something else meanwhile.
+        // SafeHandle delays the close until a pending read or write returns, so Windows cannot reuse the handle number
+        // meanwhile.
         _input.Dispose();
         _output.Dispose();
         _process.Dispose();
     }
 
     /// <summary>
-    /// The settings' program with <c>%VAR%</c> expanded. A program whose path
-    /// gets a blank that way is put in quotes: without them its name would end
-    /// at the blank, and Windows would try what stands before it first. Told from
-    /// the text alone: the window's thread asks, and the path may be on a share
-    /// that does not answer. A variable that holds a whole command line stays.
+    /// The program with <c>%VAR%</c> expanded. If a path gets a blank that way it is quoted, or Windows would first try
+    /// the part before the blank. This is told from the text alone, because the window's thread asks and a share may
+    /// not answer. A variable holding a whole command line is not quoted.
     /// </summary>
     public static string Expand(string program)
     {
@@ -409,7 +402,6 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
             ? code.ToString(CultureInfo.InvariantCulture)
             : "0x" + ((uint)code).ToString("X8", CultureInfo.InvariantCulture);
 
-    /// <summary>PowerShell 7 when it is on the path, else Windows PowerShell when it is, else cmd.</summary>
     public static string DefaultProgram(Func<string, bool> onPath)
     {
         ArgumentNullException.ThrowIfNull(onPath);
@@ -424,11 +416,9 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// A bare program name as a full path from System32, the Windows folder or
-    /// an absolute PATH entry, never the app's or the current folder, which
-    /// Windows' own search tries first (PLAN.md 3.15 "on the path", review F057).
-    /// Null when not found there, or for a name with a folder. Without a
-    /// <paramref name="path"/> the app's own PATH is searched, and
+    /// A bare program name as a full path from System32, the Windows folder or an absolute PATH entry; never the app's
+    /// or the current folder, which Windows' own search tries first (PLAN.md 3.15 "on the path"). Null when not found
+    /// there, or for a name with a folder. Without a <paramref name="path"/> the app's own PATH is searched;
     /// <paramref name="extensions"/> are those tried for a name without one.
     /// </summary>
     internal static string? Resolve(string fileName, string? path = null, IEnumerable<string>? extensions = null)
@@ -597,10 +587,9 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
     }
 
     /// <summary>
-    /// Windows' environment as it is now, so that a program installed since the
-    /// app started is found, then what was set only for the app, then
-    /// <paramref name="environment"/> (PLAN.md 3.15). When Windows does not give
-    /// it, the app's own; null inherits that.
+    /// Windows' environment as it is now, so that newly installed programs are found, then the app-only variables, then
+    /// <paramref name="environment"/> (PLAN.md 3.15). If Windows does not give it, the app's own is used; null means
+    /// inherit that.
     /// </summary>
     internal static SortedDictionary<string, string>? TabEnvironment(IReadOnlyList<KeyValuePair<string, string>> environment)
     {
@@ -672,7 +661,7 @@ public sealed class LocalShell : IShellInput, IAsyncDisposable
         static string Plain(string folder) => folder.Trim('"').TrimEnd('\\');
     }
 
-    /// <summary>The machine's and the user's variables as Windows gives them to a new program now; null when it does not.</summary>
+    /// <summary>The variables a new program would get from Windows now. Null when Windows does not give them.</summary>
     private static Dictionary<string, string>? WindowsEnvironment()
     {
         nint block = 0;

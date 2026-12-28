@@ -5,25 +5,21 @@ using System.Windows.Input;
 
 namespace Ssh.App;
 
-/// <summary>What a pane shows, taken out whole for the other pane, and the folders it has shown (PLAN.md 7.1).</summary>
+/// <summary>What moves to the other pane on a swap, and the folder history (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
-    /// <summary>The remembered place the newest listing opens; null when it opens any other folder.</summary>
+    /// <summary>The history place the newest listing opens, else null.</summary>
     private FolderPlace? _going;
 
-    /// <summary>A listing is on its way.</summary>
     private bool _listing;
 
-    /// <summary>The folders this pane has shown; they stay with the pane when the panes swap.</summary>
+    /// <summary>The history stays with the pane when the panes swap.</summary>
     public FolderHistory History { get; } = new();
 
-    /// <summary>
-    /// The place one step back or forward. From the one being opened, if any, so
-    /// that two fast presses go two places.
-    /// </summary>
+    /// <summary>Counted from the folder being opened, so two quick presses go two places.</summary>
     public FolderPlace? PlaceBeside(bool back) => History.Beside(_going ?? History.Current, back);
 
-    /// <summary>The pane is about to show another folder: this one's place keeps the keyboard's row.</summary>
+    /// <summary>The current place remembers the keyboard's row.</summary>
     private void LeavePlace()
     {
         if (History.Current is { } place)
@@ -33,7 +29,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The pane shows its folder: a place of its history, or a folder opened in any other way.</summary>
+    /// <summary>Records a place from the history, or a folder opened in some other way.</summary>
     private void ReachPlace(FolderPlace? place)
     {
         if (place is not null)
@@ -50,15 +46,15 @@ public partial class FilePane
     public bool HoldsRow =>
         _drag is not null || _markRow is not null || List.IsMouseCaptured || (_dragStart is not null && Mouse.LeftButton == MouseButtonState.Pressed);
 
-    /// <summary>The rows stay as they are, whatever is read: one is held, or its menu is open.</summary>
+    /// <summary>A row is held or its menu open, so rows must not be rebuilt.</summary>
     internal bool KeepsRows => HoldsRow || RowMenu.IsOpen;
 
-    /// <summary>The folder was found changed when the rows had to stay: they are read once more after that.</summary>
+    /// <summary>The folder changed while the rows had to stay; it is reread afterwards.</summary>
     internal bool HasOldRows { get; private set; }
 
     /// <summary>
-    /// Everything that goes along when the panes swap. What belongs to the rows or
-    /// their folder is here, in <see cref="TakeShown"/> and in <see cref="PutShown"/>.
+    /// Everything that moves in a swap. State of the rows or their folder must be here, in <see cref="TakeShown"/> and
+    /// in <see cref="PutShown"/>.
     /// </summary>
     internal sealed record Shown
     {
@@ -104,10 +100,10 @@ public partial class FilePane
 
         public required StrongBox<FilePane>? WatchedBy { get; init; }
 
-        /// <summary>The dragged columns: what was cut is as wide in the other pane.</summary>
+        /// <summary>So a cut column stays as wide in the other pane.</summary>
         public required Dictionary<string, double> Widths { get; init; }
 
-        /// <summary>The watcher's timer runs, this long between two looks; null when nothing changed.</summary>
+        /// <summary>The watcher timer's interval while running; null when nothing changed.</summary>
         public required TimeSpan? ChangedIn { get; init; }
 
         /// <summary>The name to select after the listing that is read again.</summary>
@@ -117,7 +113,7 @@ public partial class FilePane
         public required bool ReadAgain { get; init; }
     }
 
-    /// <summary>What the pane shows now. The pane keeps it until <see cref="PutShown"/> gives it something else.</summary>
+    /// <summary>Kept until <see cref="PutShown"/> replaces it.</summary>
     internal Shown TakeShown() => new()
     {
         Side = Side,
@@ -148,9 +144,8 @@ public partial class FilePane
     };
 
     /// <summary>
-    /// Shows what the other pane showed, without listing it. A listing on its way
-    /// here is dropped, as by any newer folder. The tab hears of it from the caller,
-    /// once both panes are done.
+    /// Shows it without listing. A listing on its way here is dropped. The caller tells the tab when both panes are
+    /// done.
     /// </summary>
     internal void PutShown(Shown shown)
     {
@@ -181,7 +176,7 @@ public partial class FilePane
         UpdateSideHeading();
         FolderSizes = shown.Sizes;
 
-        // The watcher itself moves: starting one on a share that is gone would hold the window.
+        // Moved, not restarted: a vanished share would freeze the window.
         _watcher = shown.Watcher;
         _watchedBy = shown.WatchedBy;
         if (_watchedBy is not null)
@@ -196,7 +191,7 @@ public partial class FilePane
             _changed.Start();
         }
 
-        // A field the other pane has no text for goes away under the keyboard.
+        // The filter field disappears when the new filter is empty, maybe while it has the keyboard.
         bool hadFocus = List.IsKeyboardFocusWithin || (FilterHasKeyboard && shown.Filter.Length == 0);
         _syncing = true;
         _painting = true;
@@ -228,7 +223,7 @@ public partial class FilePane
                 }
             }
 
-            // After the keyboard, which selects the row it reaches and scrolls to it.
+            // After focusing, which selects and scrolls.
             _syncing = true;
             List.SelectRows(shown.SelectedRows);
             FindScroller(List)?.ScrollToVerticalOffset(shown.Offset);

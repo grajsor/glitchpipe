@@ -6,14 +6,14 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-/// <summary>The viewer's find bar (PLAN.md 7.1): the terminal's, in the place of the viewer's keys.</summary>
+/// <summary>The viewer's find bar, like the terminal's (PLAN.md 7.1).</summary>
 public partial class ViewerFindBar : UserControl
 {
-    /// <summary>Typing waits as long as in the terminal's bar; while it runs, what was typed is not searched for yet.</summary>
+    /// <summary>Typing delay, as in the terminal's bar.</summary>
     private readonly DispatcherTimer _typed = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private FileViewer? _viewer;
 
-    /// <summary>What the viewer was last asked for: Escape can stop the search for what was typed before it began.</summary>
+    /// <summary>Can differ from the field, as Escape can stop a pending search.</summary>
     private (string Text, bool Case) _asked = (string.Empty, false);
 
     public ViewerFindBar()
@@ -23,7 +23,7 @@ public partial class ViewerFindBar : UserControl
         Live.ReadWhenShown(this);
     }
 
-    /// <summary>It opened or closed: the file tab shows the bar or the viewer's keys.</summary>
+    /// <summary>The bar opened or closed: the file tab shows it or the viewer's keys.</summary>
     public event Action? OpenChanged;
 
     public bool IsOpen { get; private set; }
@@ -41,7 +41,7 @@ public partial class ViewerFindBar : UserControl
         };
     }
 
-    /// <summary>Opens the bar with the last text; again while it is open, only its field gets the keyboard.</summary>
+    /// <summary>Opens with the last text. If already open, only focuses the field.</summary>
     public void Open()
     {
         bool opened = !IsOpen;
@@ -65,7 +65,7 @@ public partial class ViewerFindBar : UserControl
         }
     }
 
-    /// <summary>Gives the field the keyboard back, its text as it was; false when it cannot take it now.</summary>
+    /// <summary>Gives the field the keyboard back. False when it cannot take it now.</summary>
     public bool FocusField() => Field.Focus();
 
     public void Close()
@@ -83,7 +83,7 @@ public partial class ViewerFindBar : UserControl
         _ = _viewer?.Focus();
     }
 
-    /// <summary>A key pressed anywhere in the viewer; true: it was the bar's.</summary>
+    /// <summary>True when the bar used the key.</summary>
     public bool HandleKey(KeyEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -115,7 +115,7 @@ public partial class ViewerFindBar : UserControl
             return true;
         }
 
-        // Only from the field: Enter on a focused bar button still presses it (D31).
+        // Only from the field: Enter on a focused bar button still presses it.
         if (!FieldHasKeyboard)
         {
             return false;
@@ -140,7 +140,7 @@ public partial class ViewerFindBar : UserControl
 
     private (string Text, bool Case) InField => (Field.Text, CaseToggle.IsChecked == true);
 
-    /// <summary>One press is one search: what was just typed, or else the next find of it.</summary>
+    /// <summary>One press, one search: for newly typed text, else for the next find.</summary>
     private void Step(bool forward)
     {
         if (_asked != InField)
@@ -188,16 +188,15 @@ public partial class ViewerFindBar : UserControl
 }
 
 /// <summary>
-/// The bar's row, the terminal's find bar's too: the field first, the result its only text, the rest at their own
-/// width. In a narrow tab the field shrinks to 80 px, then the result is cut, and
-/// in the narrowest the field gives way again, so × is always there; a StackPanel would push it out.
+/// The bar's row, also the terminal find bar's. In a narrow tab the field shrinks to 80 px, then the result is cut,
+/// then the field shrinks further, so × stays; a StackPanel would push it out.
 /// </summary>
 internal sealed class ViewerFindRow : Panel
 {
     private const double FieldMost = 220;
     private const double FieldLeast = 80;
 
-    /// <summary>What the row needs, its field at 80 px and no result; 0 before it was first shown.</summary>
+    /// <summary>The width the row needs with the field at 80 px and no result; 0 before it is first shown.</summary>
     internal double LeastWidth { get; private set; }
 
     protected override Size MeasureOverride(Size availableSize)

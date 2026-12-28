@@ -3,11 +3,8 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// The paste filter Windows Terminal applies before sending clipboard text to
-/// a session (<c>Utils::FilterStringForPaste</c> with the CR/LF and control
-/// code options): every C0 and C1 control is removed except tab, CR and LF, and
-/// an LF is folded into CR. Removing ESC means pasted text can never contain a
-/// sequence the remote shell might read as a bracketed-paste marker.
+/// Windows Terminal's paste filter (<c>Utils::FilterStringForPaste</c>): removes every C0 and C1 control except tab, CR
+/// and LF, and folds LF into CR. Without ESC, pasted text cannot fake a bracketed-paste marker.
 /// </summary>
 public static class PasteFilter
 {
@@ -55,8 +52,8 @@ public static class PasteFilter
     }
 
     /// <summary>
-    /// Over 1 MiB, or 10,000 lines or more, only asks before it is sent: the
-    /// paste box would hold the window up while it takes such a text in.
+    /// Over 1 MiB, or 10,000 lines or more, the app only asks, without the paste box, which would freeze the window
+    /// while taking in the text.
     /// </summary>
     public static bool NeedsConfirmation(string text)
     {
@@ -70,6 +67,6 @@ public static class PasteFilter
         return (Encoding.UTF8.GetByteCount(text) / (1024.0 * 1024.0), LineCount(text));
     }
 
-    // Filtered text has CR where the clipboard had LF (review F046): count whichever it holds.
+    // Filtered text has CR where the clipboard had LF: count whichever it holds.
     private static int LineCount(string text) => Math.Max(text.AsSpan().Count('\n'), text.AsSpan().Count('\r')) + 1;
 }

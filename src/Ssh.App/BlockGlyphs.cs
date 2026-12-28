@@ -134,10 +134,9 @@ public static class BlockGlyphs
             }
         }
 
-        // The junction as a small grid: a single line is one band at the centre,
-        // a double line is band, gap, band. Arms run from the junction to their
-        // edge. Which cells are filled decides how the lines meet, so a double
-        // corner's outer and inner lines both turn the corner.
+        // The junction is a small grid: a single line is one band at the centre, a double line is band, gap, band. Arms
+        // run from the junction to their edge. Which cells are filled decides how lines meet, so both lines of a double
+        // corner turn it.
         void AddBox(string arms, bool horizontalDouble, bool verticalDouble)
         {
             bool l = arms.Contains('L', StringComparison.Ordinal);

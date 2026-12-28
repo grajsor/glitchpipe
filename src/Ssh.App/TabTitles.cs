@@ -7,7 +7,6 @@ namespace Ssh.App;
 /// <summary>What a tab pill says (PLAN.md 5, the <c>tabTitle</c> setting).</summary>
 public enum TabTitleMode
 {
-    /// <summary><c>user@host</c>, as the app did before the setting.</summary>
     UserAtHost,
 
     /// <summary><c>user@name</c>, the saved session's name.</summary>
@@ -15,8 +14,6 @@ public enum TabTitleMode
 
     /// <summary>The saved session's name alone, as SecureCRT (the default).</summary>
     Name,
-
-    /// <summary>The host alone.</summary>
     Host,
 
     /// <summary>The name, and after it the title the shell sets (<see cref="TabTitles.WithShellTitle"/>).</summary>
@@ -33,11 +30,7 @@ public enum TabFontWidth
 
 public static class TabTitles
 {
-    /// <summary>
-    /// A tab's title in <paramref name="mode"/>. A tab with no saved session
-    /// (<paramref name="name"/> empty: a target typed into the form) has no
-    /// name to show, so the name modes fall back to the host.
-    /// </summary>
+    /// <summary>Without a saved session (empty <paramref name="name"/>), name modes show the host.</summary>
     public static string For(TabTitleMode mode, string user, string host, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -56,11 +49,8 @@ public static class TabTitles
     }
 
     /// <summary>
-    /// The tab's own name, then the shell's cleaned title:
-    /// <c>web-01 · ~/app</c>. A title that begins with this session's own
-    /// <c>user@host</c> (the server by the tab's name, its address or that
-    /// address's first label) goes without it, as the name stands for it; every
-    /// other one is shown whole, <c>root@web-01: /etc</c> after a sudo too.
+    /// Like <c>web-01 · ~/app</c>. A leading <c>user@host</c> of this session (tab name, address or its first label) is
+    /// dropped; others stay, such as <c>root@web-01: /etc</c> after sudo.
     /// </summary>
     public static string WithShellTitle(string name, string user, string host, string title)
     {
@@ -83,9 +73,8 @@ public static class TabTitles
     }
 
     /// <summary>
-    /// A server's title made safe to show in one line: control, direction-changing
-    /// and invisible characters go, every run of blanks is one space, and at most
-    /// two accents stand on a letter, so that none can be drawn over the line above.
+    /// For one line: drops control, direction and invisible characters, merges blanks, and allows two accents per
+    /// letter so none covers the line above.
     /// </summary>
     public static string Clean(string sent)
     {
@@ -123,7 +112,7 @@ public static class TabTitles
         return text.ToString().TrimEnd();
     }
 
-    /// <summary>Letters, marks and a symbol by their category, which are drawn as nothing: fillers, joiners, variation selectors and the empty Braille cell.</summary>
+    /// <summary>Fillers, joiners, variation selectors and empty Braille draw nothing despite their categories.</summary>
     private static bool DrawsNothing(int rune) => rune is
         0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164 or
         (>= 0xFE00 and <= 0xFE0F) or 0xFFA0 or (>= 0xE0100 and <= 0xE01EF);

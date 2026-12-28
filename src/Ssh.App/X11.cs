@@ -9,10 +9,7 @@ using System.Threading.Tasks;
 
 namespace Ssh.App;
 
-/// <summary>
-/// An X server on this machine (PLAN.md 3.11): <c>host:N[.screen]</c>, reached
-/// at TCP port 6000 + N, as Windows X servers (VcXsrv, X410) listen.
-/// </summary>
+/// <summary>A local X server (PLAN.md 3.11), <c>host:N[.screen]</c>, on TCP 6000+N as VcXsrv and X410 listen.</summary>
 public sealed record X11Display(string Host, int Number, int Screen)
 {
     public const string Default = "localhost:0";
@@ -61,10 +58,9 @@ public sealed record X11Display(string Host, int Number, int Screen)
 }
 
 /// <summary>
-/// One forwarded X11 connection. The server's X client must open with the
-/// session's one-time cookie, as OpenSSH requires; only then is the local X
-/// server dialled, with the cookie stripped, so it sees a plain local client.
-/// Any other first packet closes the channel without reaching the X server.
+/// One forwarded X11 connection. As OpenSSH requires, the server's X client must present the session's one-time cookie.
+/// Only then is the local X server dialled, with the cookie stripped. Any other first packet closes the channel without
+/// reaching it.
 /// </summary>
 public sealed class X11GateStream : Stream
 {
@@ -89,7 +85,7 @@ public sealed class X11GateStream : Stream
         _cookie = cookie;
     }
 
-    /// <summary>A new cookie for <c>x11-req</c>: 16 random bytes, never the real X server's.</summary>
+    /// <summary>16 random bytes, never the real X server's cookie.</summary>
     public static byte[] NewCookie() => RandomNumberGenerator.GetBytes(16);
 
     /// <summary>The cookie as the request carries it: lowercase hex.</summary>
@@ -109,7 +105,7 @@ public sealed class X11GateStream : Stream
     public override int Read(byte[] buffer, int offset, int count) =>
         _server.Task.GetAwaiter().GetResult() is { } server ? server.Read(buffer, offset, count) : 0;
 
-    /// <summary>The asynchronous read does not hold a thread pool thread while the X server is quiet.</summary>
+    /// <summary>Holds no thread pool thread while the X server is quiet.</summary>
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         ReadCoreAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
@@ -124,9 +120,8 @@ public sealed class X11GateStream : Stream
     }
 
     /// <summary>
-    /// Bytes from the server's X client: they are queued and a worker checks the setup, dials the X server and
-    /// writes them in order. Waits while the X server is behind, never on the connection's receive
-    /// thread, and the channel's window then makes the server's program wait.
+    /// Queues the bytes for a worker. Blocks while the X server is behind (never on the connection's receive thread),
+    /// so the channel's window makes the server's program wait.
     /// </summary>
     public override void Write(byte[] buffer, int offset, int count)
     {
@@ -270,7 +265,7 @@ public sealed class X11GateStream : Stream
         }
     }
 
-    /// <summary>Nothing to flush: the worker writes the queue, and waiting for it here would hold the caller.</summary>
+    /// <summary>The worker writes the queue, and waiting for it here would hold the caller.</summary>
     public override void Flush()
     {
     }
@@ -291,9 +286,8 @@ public sealed class X11GateStream : Stream
     }
 
     /// <summary>
-    /// The X11 connection setup (byte order, version, auth name and data, padded
-    /// to 4): false while incomplete; then <paramref name="setup"/> is the packet
-    /// with the auth stripped, or null when the cookie is not the session's.
+    /// Parses the X11 setup (byte order, version, auth name and data, padded to 4). False while it is incomplete. Then
+    /// <paramref name="setup"/> has the auth stripped, or is null for a wrong cookie.
     /// </summary>
     public bool TryCheck(byte[] data, out byte[]? setup, out byte[]? rest)
     {

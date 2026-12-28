@@ -10,9 +10,8 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// The synchronise window's page (PLAN.md 7.1): what differs, and which way each
-/// file goes; and the question before something is lost by it. FileView reads the
-/// folders and does the work.
+/// The synchronise window's page (PLAN.md 7.1): what differs and which way each file goes, and the question before
+/// something is lost. FileView reads the folders and does the work.
 /// </summary>
 public partial class SynchronisePage : UserControl
 {
@@ -21,7 +20,7 @@ public partial class SynchronisePage : UserControl
     /// <summary>Room for <c>1023 KB · 30 dec</c>; a longer one widens its column.</summary>
     private const double LeastNoteWidth = 132;
 
-    /// <summary>Runs while <c>skip</c> is typed in: a big tree is not read for every letter.</summary>
+    /// <summary>Runs while <c>skip</c> is typed in, so a big tree is not read for every letter.</summary>
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(600) };
 
     private double _noteWidth = LeastNoteWidth;
@@ -34,10 +33,10 @@ public partial class SynchronisePage : UserControl
 
     private bool _reading;
 
-    /// <summary>The window asks about the list (<see cref="Ask"/>); until it is answered nothing in it can change.</summary>
+    /// <summary>True while the window asks about the list (<see cref="Ask"/>); until that is answered nothing in it can change.</summary>
     private bool _asking;
 
-    /// <summary>The line that was selected, and how far the list was scrolled, when the question came.</summary>
+    /// <summary>The selected line and scroll position when the question came.</summary>
     private (object? Line, double Offset) _before;
 
     /// <summary>When the buttons last took each other's place.</summary>
@@ -71,7 +70,7 @@ public partial class SynchronisePage : UserControl
     /// <summary>The folders are to be read, from the start, with what <see cref="Inside"/> and <see cref="Skip"/> say.</summary>
     internal event Action? ReadRequested;
 
-    /// <summary>A reading that runs is for nothing: the fields say something else now.</summary>
+    /// <summary>The running reading is of no use: the fields say something else now.</summary>
     internal event Action? StopRequested;
 
     /// <summary>The question has come, or it has gone without an answer.</summary>
@@ -81,15 +80,14 @@ public partial class SynchronisePage : UserControl
 
     public event Action? CancelRequested;
 
-    /// <summary>The folders in the two are compared as well.</summary>
+    /// <summary>True when the folders inside the two are compared as well.</summary>
     internal bool Inside => InsideBox.IsChecked == true;
 
-    /// <summary>The names to leave out.</summary>
     internal FileFilter Skip { get; private set; } = FileFilter.None;
 
     internal string SkipText => SkipField.Text;
 
-    /// <summary>Has both sides read for what the fields say; not while <c>skip</c> says nothing that can be used.</summary>
+    /// <summary>Has both sides read for what the fields say, but not while <c>skip</c> holds nothing that can be used.</summary>
     internal void Read()
     {
         _typing.Stop();
@@ -131,9 +129,7 @@ public partial class SynchronisePage : UserControl
         ShowCounts();
     }
 
-    /// <summary>
-    /// The question is left: the whole list again, with every arrow as it was, on the line that was looked at last.
-    /// </summary>
+    /// <summary>Leaves the question: the whole list is shown again, every arrow as it was, on the line that was looked at last.</summary>
     internal void GoBack()
     {
         if (!_asking || _list is not { } list)
@@ -161,8 +157,8 @@ public partial class SynchronisePage : UserControl
     }
 
     /// <summary>
-    /// Asks before something is lost, a file that is deleted or a newer one that is replaced, with only
-    /// those lines in the list. The answer is for this list: nothing in it can be turned meanwhile.
+    /// Asks before a file is deleted or a newer one replaced, with only those lines in the list. The answer is for this
+    /// list, so nothing in it can be turned meanwhile.
     /// </summary>
     private void Ask(SyncList list, SyncCounts counts)
     {
@@ -235,7 +231,10 @@ public partial class SynchronisePage : UserControl
         StartButton.IsEnabled = !_typing.IsEnabled && SkipProblem.Text.Length == 0 && counts.Copies + counts.Deletes > 0;
     }
 
-    /// <summary>Three blanks between the parts, none before one that begins with a comma; the colours are effects over one Text, which a screen reader can read.</summary>
+    /// <summary>
+    /// Parts are three blanks apart, none before a comma. Colours are effects on one Text, so a screen reader can read
+    /// it.
+    /// </summary>
     private void Say(IReadOnlyList<(string Text, string Token, int Coloured)> parts)
     {
         var text = new StringBuilder();
@@ -254,8 +253,8 @@ public partial class SynchronisePage : UserControl
     private static string Number(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// A held Enter or Space does nothing here: the one that opened the window would start the work
-    /// as soon as the folders are read. The arrow keys still move.
+    /// Ignore key repeat: a held Enter or Space that opened the window would start the work once the folders are read.
+    /// Arrows still repeat.
     /// </summary>
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e) => e.Handled = e.IsRepeat && e.Key is Key.Enter or Key.Space;
 
@@ -274,7 +273,7 @@ public partial class SynchronisePage : UserControl
         }
     }
 
-    /// <summary>Takes what <c>skip</c> says now; false, and why beside it, when that is no pattern.</summary>
+    /// <summary>Takes what <c>skip</c> says now. False when that is no pattern, and the reason shows beside it.</summary>
     private bool TakeSkip()
     {
         bool good = FileFilter.TryParse(string.Empty, SkipField.Text, out FileFilter skip, out string? problem);
@@ -283,7 +282,7 @@ public partial class SynchronisePage : UserControl
         return good;
     }
 
-    /// <summary>The patterns without the blanks and the <c>;</c> that say nothing: typing those reads nothing anew.</summary>
+    /// <summary>The patterns without the blanks and <c>;</c> that say nothing, so typing those reads nothing anew.</summary>
     private static string Plain(string skip) =>
         string.Join(';', skip.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
@@ -297,14 +296,14 @@ public partial class SynchronisePage : UserControl
         _typing.Stop();
         if (TakeSkip() && _readWithout == Plain(SkipField.Text))
         {
-            // What was read, or is being read, is for this.
+            // What was read, or is being read, is for this text.
             ShowCounts();
             return;
         }
 
         if (_list is null)
         {
-            // No list comes of what was read so far, also when the field soon says the same again.
+            // What was read so far gives no list, even if the field soon says the same again.
             _reading = false;
             _readWithout = null;
             StopRequested?.Invoke();
@@ -336,7 +335,7 @@ public partial class SynchronisePage : UserControl
     {
         if (e.Key == Key.Enter)
         {
-            // On a file it opens it everywhere else: here it would be Start, the default button.
+            // Elsewhere Enter opens a file; here it would press Start, the default button.
             e.Handled = true;
             return;
         }
@@ -370,8 +369,8 @@ public partial class SynchronisePage : UserControl
     }
 
     /// <summary>
-    /// Room for the longest size and time, and for what a turn of an arrow can put behind one: a column that
-    /// grew at a click would take the arrow away from under the pointer.
+    /// Fits the longest size and time plus what an arrow turn adds: a column growing at a click would move the arrow
+    /// from under the pointer.
     /// </summary>
     private void FitNotes(SyncList list)
     {
@@ -388,7 +387,7 @@ public partial class SynchronisePage : UserControl
 
     private void FitColumns()
     {
-        // 4 for the row's own margins. In a narrow window the names keep their third, and a size and time is cut.
+        // 4 for the row's own margins. In a narrow window a size and time gets at most a third of the room and is cut.
         double room = Math.Max(0, List.ActualWidth - SystemParameters.VerticalScrollBarWidth - 4 - ArrowWidth);
         double note = Math.Clamp(_noteWidth, LeastNoteWidth, Math.Max(LeastNoteWidth, room / 3));
         double names = Math.Max(0, room - (2 * note));
@@ -427,7 +426,7 @@ public partial class SynchronisePage : UserControl
 
     private void Back_Click(object sender, RoutedEventArgs e) => GoBack();
 
-    /// <summary>The second click of a double click on a button is not for the one that has taken its place.</summary>
+    /// <summary>A double click's second click must not hit the button that has taken the first one's place.</summary>
     private void Buttons_PreviewMouseDown(object sender, MouseButtonEventArgs e) =>
         e.Handled = Environment.TickCount64 - _buttonsChangedAt < GetDoubleClickTime();
 

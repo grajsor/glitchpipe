@@ -6,17 +6,15 @@ using System.Threading;
 namespace Ssh.App;
 
 /// <summary>One signature the server asks the forwarded agent for (PLAN.md 3.10).</summary>
-/// <param name="KeyBlob">The public key blob from the request; empty when it cannot be read.</param>
-/// <param name="Gone">Cancelled when the channel ends: nobody waits for the signature any more.</param>
+/// <param name="KeyBlob">The public key from the request; empty when it cannot be read.</param>
+/// <param name="Gone">Cancelled when the channel ends.</param>
 public sealed record SignQuestion(byte[] KeyBlob, CancellationToken Gone = default);
 
 /// <summary>
-/// The server's agent channel, answered only for the key this session logged
-/// in with. Frames are untrusted: a bad length, a truncated or unknown frame,
-/// or a request for another key gets a failure, never a forwarded request.
-/// <see cref="EveryKey"/> is the "every key" channel: it lists and signs with
-/// every key, and refuses the rest as well, so a server can neither add a key to
-/// the agent, nor remove one, nor lock it.
+/// The server's agent channel, answered only for the key this session logged in with. Frames are untrusted: a bad
+/// length ends the channel, and an unknown frame or a request for another key gets a failure, never a forwarded
+/// request. The "every key" channel (<see cref="EveryKey"/>) lists and signs with every key and refuses the rest as
+/// well, so a server can neither add a key to the agent, nor remove one, nor lock it.
 /// </summary>
 public sealed class ScopedAgentStream : Stream
 {
@@ -35,8 +33,7 @@ public sealed class ScopedAgentStream : Stream
     private readonly CancellationTokenSource _gone = new();
     private bool _ended;
 
-    // Set while a worker answers the queued frames; at most one runs, so the
-    // answers keep the order of the requests.
+    // At most one worker runs, so the answers keep the order of the requests.
     private bool _processing;
 
     public ScopedAgentStream(
@@ -63,12 +60,11 @@ public sealed class ScopedAgentStream : Stream
     }
 
     /// <summary>
-    /// The "every key" channel (PLAN.md 3.10). Requests are answered off SSH.NET's
-    /// receive thread, as in the scoped mode, so a question never stalls the
-    /// connection; a list or sign request goes to the agent unchanged, and a
-    /// refused one is answered with a failure in its turn.
+    /// The "every key" channel (PLAN.md 3.10). Requests are answered off SSH.NET's receive thread, so a question never
+    /// stalls the connection. A list or sign request goes to the agent unchanged, and a refused one is answered with a
+    /// failure in its turn.
     /// </summary>
-    /// <param name="oldRsa">An RSA signature with SHA-1 passes: an <c>ssh</c> on an old server knows no other.</param>
+    /// <param name="oldRsa">Allows RSA signatures with SHA-1, as an <c>ssh</c> on an old server knows no other.</param>
     public static ScopedAgentStream EveryKey(
         Func<byte[], Task<byte[]>> exchange,
         Action? signRequested,
@@ -78,7 +74,7 @@ public sealed class ScopedAgentStream : Stream
     public override bool CanRead => true;
     public override bool CanSeek => false;
 
-    /// <summary>False once the channel has ended: SSH.NET then ends it, also under an answer the server does not take.</summary>
+    /// <summary>False once ended: SSH.NET then ends the channel, also while the server is not taking an answer.</summary>
     public override bool CanWrite
     {
         get
@@ -113,8 +109,7 @@ public sealed class ScopedAgentStream : Stream
 
             _incoming.AddRange(buffer);
 
-            // Bounded: a server streaming past a channel's window while a
-            // question waits ends the channel here (vetting D-9).
+            // Bounded: a server streaming past a channel's window while a question waits ends the channel here.
             if (_incoming.Count > (2 * MaxFrame) + 4)
             {
                 _ended = true;
@@ -395,9 +390,8 @@ public sealed class ScopedAgentStream : Stream
             return [AgentFailure];
         }
 
-        // A forwarded RSA key signs only with SHA-2, as the app's own login does
-        // (PLAN.md 2.3): a request without the flags, or an answer of another
-        // kind, is refused here rather than passed on (V3).
+        // A forwarded RSA key signs only with SHA-2, as the app's own login does (PLAN.md 2.3): a request without the
+        // flags, or an answer of another kind, is refused here rather than passed on.
         uint flags = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(position, 4));
         bool rsa = !_oldRsa && IsRsa(blob);
         if (rsa && (flags & (AgentRsaSha2_256 | AgentRsaSha2_512)) == 0)
@@ -405,7 +399,7 @@ public sealed class ScopedAgentStream : Stream
             return [AgentFailure];
         }
 
-        // Asked only about a request the channel would sign (D5).
+        // Asked only about a request the channel would sign.
         if (_ask is not null && !_ask(new SignQuestion(blob, _gone.Token)))
         {
             return [AgentFailure];
@@ -430,7 +424,7 @@ public sealed class ScopedAgentStream : Stream
     private const uint AgentRsaSha2_256 = 2;
     private const uint AgentRsaSha2_512 = 4;
 
-    /// <summary>Whether the key blob's type is one whose signatures must be SHA-2.</summary>
+    /// <summary>Whether signatures of this key type must be SHA-2.</summary>
     private static bool IsRsa(byte[] blob)
     {
         int position = 0;
@@ -438,7 +432,6 @@ public sealed class ScopedAgentStream : Stream
             (type.AsSpan().SequenceEqual("ssh-rsa"u8) || type.AsSpan().SequenceEqual("ssh-rsa-cert-v01@openssh.com"u8));
     }
 
-    /// <summary>Whether the agent's answer is a sign response signing with <paramref name="kind"/>.</summary>
     private static bool SignsWith(byte[] answer, string kind)
     {
         if (answer.Length < 2 || answer[0] != AgentSignResponse)

@@ -3,24 +3,22 @@ using System.IO;
 namespace Ssh.App;
 
 /// <summary>
-/// The single-file exe unpacks itself (about 170 MB) to
-/// <c>%TEMP%\.net\Ssh.App\&lt;hash&gt;</c> on a build's first start, and nothing
-/// in .NET ever deletes it (TOOLING.md "Publish"). Each start marks its own copy
-/// as used and deletes the others that no one has started for a day. A deleted
-/// build still works: it unpacks itself again.
+/// The single-file exe unpacks itself (about 170 MB) to <c>%TEMP%\.net\GlitchPipe\&lt;hash&gt;</c> at a build's first
+/// start, and .NET never deletes it (TOOLING.md "Publish"). Each start marks its own copy as used and deletes those
+/// beside it that nobody has started for a day. A deleted build just unpacks itself again.
 /// </summary>
 public static class UnpackedCopies
 {
     private const string Doomed = ".old";
     private static readonly TimeSpan Keep = TimeSpan.FromDays(1);
 
-    /// <summary>Deletes the old copies beside <paramref name="ownDirectory"/>; returns how many.</summary>
+    /// <summary>Deletes the old copies beside <paramref name="ownDirectory"/> and returns how many.</summary>
     public static int Clean(string ownDirectory, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(ownDirectory);
         var own = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownDirectory)));
 
-        // Only the unpacked layout: a plain build folder's neighbours are not ours.
+        // Only for the unpacked layout: the neighbours of a plain build folder are not ours.
         if (own.Parent is not { } copies ||
             !string.Equals(copies.Parent?.Name, ".net", StringComparison.OrdinalIgnoreCase))
         {
@@ -43,7 +41,7 @@ public static class UnpackedCopies
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The next start tries again.
+            // Retried at next start.
         }
 
         return deleted;
@@ -58,8 +56,7 @@ public static class UnpackedCopies
                 return false;
             }
 
-            // Renamed first, so a build starting right now finds no copy and
-            // unpacks a whole one, never half of this one.
+            // Renamed first, so a build starting now finds no copy and unpacks a whole one, never half of this one.
             if (!copy.Name.EndsWith(Doomed, StringComparison.Ordinal))
             {
                 copy.MoveTo(copy.FullName + Doomed);

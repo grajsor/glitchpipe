@@ -8,8 +8,8 @@ using Renci.SshNet.Sftp;
 namespace Ssh.App;
 
 /// <summary>
-/// One search for files in a folder, on this PC or the server (PLAN.md 7.1).
-/// It runs off the UI thread, which fetches what was found with <see cref="Take"/>.
+/// One file search on this PC or the server (PLAN.md 7.1), off the UI thread, which fetches finds with
+/// <see cref="Take"/>.
 /// </summary>
 internal sealed class FileSearch(
     IFileSide side,
@@ -19,12 +19,12 @@ internal sealed class FileSearch(
     bool inside,
     Func<Exception, bool> gone)
 {
-    /// <summary>It stops after this many.</summary>
+    /// <summary>The search stops after this many finds.</summary>
     public const int Most = 10_000;
 
     /// <summary>
-    /// ERROR_CANT_ACCESS_FILE: what Windows says of a name of 0 bytes that is no ordinary file, as the Store's stand-ins
-    /// for its programs are (python.exe), or a link that WSL made. Nothing in it is missed.
+    /// ERROR_CANT_ACCESS_FILE: a 0-byte name that is no ordinary file, such as the Store's program stand-ins
+    /// (python.exe) or a WSL link. Nothing in it is missed.
     /// </summary>
     private const int NoContent = unchecked((int)0x80070780);
 
@@ -41,10 +41,9 @@ internal sealed class FileSearch(
     private int _looked;
     private int _unread;
 
-    /// <summary>From here on the line says that the server is waited for.</summary>
+    /// <summary>Then the status line says it waits for the server.</summary>
     private static readonly TimeSpan Silent = TimeSpan.FromSeconds(5);
 
-    /// <summary>When the server last answered.</summary>
     private long _answeredAt = Environment.TickCount64;
 
     /// <summary>What was found since the last call, and the counts so far.</summary>
@@ -61,10 +60,7 @@ internal sealed class FileSearch(
 
     private void Answered() => Interlocked.Exchange(ref _answeredAt, Environment.TickCount64);
 
-    /// <summary>
-    /// The folders nearest the top first; a link is not followed. Throws when it was
-    /// stopped or the connection is gone; what cannot be read is counted.
-    /// </summary>
+    /// <summary>Follows no link. Throws when stopped or disconnected; the unreadable is counted.</summary>
     public async Task RunAsync(CancellationToken stop)
     {
         using ServerReads? server = side is RemoteFiles files ? new ServerReads(files, files.OpenCopyChannel(), withText: text.Length > 0, stop) : null;
@@ -72,8 +68,7 @@ internal sealed class FileSearch(
         Put(0, top);
         try
         {
-            // A folder on a server is round trips, one after the other, so several are asked for at once. On
-            // this PC they go one by one: a disk is slower when it is read in many places.
+            // Server folders cost round trips, so ask several at once. A local disk is slower read in many places.
             await Parallel.ForEachAsync(
                 _folders.Reader.ReadAllAsync(stop),
                 new ParallelOptions { MaxDegreeOfParallelism = server is null ? 1 : CopyQueue.Lanes, CancellationToken = stop },
@@ -105,7 +100,7 @@ internal sealed class FileSearch(
         }
     }
 
-    /// <summary>Stops everything beside it too: another folder may have a million names to come, another file gigabytes.</summary>
+    /// <summary>Also stops parallel work, which may have a million names or gigabytes to go.</summary>
     private void EndWhenFull()
     {
         if (IsFull)
@@ -124,9 +119,8 @@ internal sealed class FileSearch(
                 bool isFolder = entry.Kind == FileKind.Folder;
                 bool fits = names.IsEmpty || names.Fits(entry.Name, isFolder);
 
-                // The server's /proc is no place of files: some never end, most of those listed with
-                // 0 bytes, and one with all of the memory there can be. On this PC the list says 0 bytes
-                // for a new file until the program that writes it closes it: only the file itself knows.
+                // /proc holds no real files: some never end, most list 0 bytes, one is as large as all memory.
+                // This PC lists 0 bytes for a new file until its writer closes it.
                 bool read = fits && text.Length > 0 && entry.Kind == FileKind.File &&
                     (server is null || (entry.Size > 0 && !(folder + "/").StartsWith("/proc/", StringComparison.Ordinal)));
                 if (read && !entry.OnlyInCloud)
@@ -177,7 +171,7 @@ internal sealed class FileSearch(
 
         if (folder[^1] is '.' or ' ')
         {
-            // Windows drops the last dot or blank: this would list another folder, maybe the one it is in.
+            // Windows drops a final dot or blank and would list another folder, maybe the parent.
             throw new IOException("Windows cannot open it");
         }
 
@@ -188,7 +182,7 @@ internal sealed class FileSearch(
         }
     }
 
-    /// <summary>Several files side by side: on a server each is a few round trips.</summary>
+    /// <summary>Reads several files at once, because each takes a few round trips on a server.</summary>
     private Task ReadAsync(ServerReads? server, string folder, List<FileEntry> files, CancellationToken stop) => Parallel.ForEachAsync(
         files,
         new ParallelOptions { MaxDegreeOfParallelism = CopyQueue.Lanes, CancellationToken = stop },
@@ -269,7 +263,7 @@ internal sealed class FileSearch(
                 }
                 catch (SshOperationTimeoutException)
                 {
-                    // It ends the search; the file's close, which nobody answers either, would hold that up as long again.
+                    // The close would get no answer either and hold up the end as long again.
                     server.Channel.OperationTimeout = TimeSpan.FromSeconds(1);
                     throw;
                 }
@@ -310,13 +304,16 @@ internal sealed class FileSearch(
 
     private bool IsFailure(Exception ex) => ex is not OperationCanceledException && !gone(ex);
 
-    /// <summary>The search's own channel, and what its folders and files side by side on it have to share.</summary>
+    /// <summary>The search's own channel, and what the folders and files read at once on it share.</summary>
     private sealed class ServerReads : IDisposable
     {
         /// <summary>What SSH.NET asks for in one read.</summary>
         private const int Block = 32 * 1024;
 
-        /// <summary>How much may be on the way, as for a copy: the terminal is on the same connection, and its answers wait behind it.</summary>
+        /// <summary>
+        /// Limits what is on the way, as for a copy: the terminal is on the same connection, and its answers wait
+        /// behind it.
+        /// </summary>
         private readonly CopyPace _pace = new();
 
         private readonly CancellationTokenSource _ended;
@@ -325,8 +322,8 @@ internal sealed class FileSearch(
         {
             Channel = channel;
 
-            // A server answers one after the other: with slow folders the last of six waits for the five before it too,
-            // so a minute without an answer does not say yet that none comes.
+            // A server answers in turn: with slow folders the sixth waits for the other five, so a minute's silence is
+            // not yet a failure.
             channel.OperationTimeout = TimeSpan.FromMinutes(3);
             _ended = CancellationTokenSource.CreateLinkedTokenSource(stop);
             if (withText)
@@ -337,13 +334,10 @@ internal sealed class FileSearch(
 
         public SftpClient Channel { get; }
 
-        /// <summary>The files that are read at once, whatever folders they are in.</summary>
+        /// <summary>Limits the files read at once, across all folders.</summary>
         public SemaphoreSlim Files { get; } = new(CopyQueue.Lanes);
 
-        /// <summary>
-        /// How many blocks of a file to ask for ahead, its share of what may be on the way; few at first, as a find can
-        /// be at its start.
-        /// </summary>
+        /// <summary>Its share of what may be in flight. Few at first, as a find can be at the start.</summary>
         public int ReadsAhead(int readsBefore)
         {
             int share = _pace.Limit / Block / Math.Max(1, CopyQueue.Lanes - Files.CurrentCount);
@@ -360,11 +354,10 @@ internal sealed class FileSearch(
     }
 }
 
-/// <summary>A name that fits, and the folder it is in, on this PC or the server.</summary>
 internal sealed record FoundFile(bool Local, string Folder, FileEntry Entry);
 
 /// <summary>
-/// How far a search has got; <c>Unread</c> is folders, and with a text files too. <c>SecondsSilent</c> is how long the server
-/// has not answered, 0 while that is no news.
+/// <c>Unread</c> counts folders, and files too in a text search. <c>SecondsSilent</c> is how long the server has not
+/// answered, 0 while that is no news.
 /// </summary>
 internal readonly record struct SearchCounts(int Found, int Looked, int Unread, int SecondsSilent = 0);

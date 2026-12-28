@@ -7,26 +7,22 @@ namespace Ssh.App;
 
 public enum KnownHostsState
 {
-    /// <summary>The host and key are present and match.</summary>
     Known,
 
-    /// <summary>No entry for this host key type.</summary>
+    /// <summary>There is no entry for this key type.</summary>
     Unknown,
 
-    /// <summary>An entry for this key type exists with a different key.</summary>
+    /// <summary>There is another key of this type.</summary>
     Changed,
-
-    /// <summary>The matching key is marked <c>@revoked</c>.</summary>
     Revoked,
 }
 
 public sealed record KnownHostsResult(KnownHostsState State, string KeyType, string Fingerprint);
 
 /// <summary>
-/// Reads, matches and appends OpenSSH <c>known_hosts</c> entries: plain and
-/// hashed (<c>|1|salt|hash</c>) host names, comma-separated host lists,
-/// <c>[host]:port</c> forms, and the <c>@revoked</c> / <c>@cert-authority</c>
-/// markers (the latter is ignored: host certificates are not supported).
+/// Reads, matches, appends and removes <c>known_hosts</c> entries: plain and hashed (<c>|1|salt|hash</c>) names, host
+/// lists, <c>[host]:port</c> and <c>@revoked</c>. <c>@cert-authority</c> is ignored, as host certificates are not
+/// supported.
 /// </summary>
 public sealed class KnownHosts
 {
@@ -38,7 +34,7 @@ public sealed class KnownHosts
     private readonly record struct Stamp(string File, bool Exists, long Length, DateTime Write);
     private sealed record Snapshot(Stamp Stamp, string[] Lines);
 
-    /// <summary>Test seam: how many times the file has been read and parsed.</summary>
+    /// <summary>For tests: how often the file has been read.</summary>
     public int ParseCount { get; private set; }
 
     public KnownHosts(string path)
@@ -49,7 +45,7 @@ public sealed class KnownHosts
 
     public string Path { get; }
 
-    /// <summary>Drops the shared instance for a path (a test's cleanup; the cache never evicts).</summary>
+    /// <summary>For tests to clean up, as the cache never evicts.</summary>
     internal static void Forget(string path)
     {
         lock (Shared)
@@ -59,9 +55,8 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// The process's one instance for a known_hosts file (V9): every tab and every
-    /// connect shares the parsed snapshot, and the file is read once until it
-    /// changes. One path, whatever its case or its <c>..</c> segments.
+    /// The one instance for a file, whatever the path's case or <c>..</c> parts. All tabs share the parsed lines, and
+    /// the file is read again only when it changes.
     /// </summary>
     public static KnownHosts For(string path)
     {
@@ -80,11 +75,9 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// The name OpenSSH looks up and writes, bracketed with the port when it is
-    /// not 22. Like ssh(1): host names are lowercased; IP literals are not
-    /// lowercased but canonicalised (<c>FE80:0::1</c> → <c>fe80::1</c>), and an
-    /// IPv6 <c>%scope</c> is kept as typed, since interface names are
-    /// case-sensitive.
+    /// The name OpenSSH looks up and writes: <c>[host]:port</c> when the port is not 22. Host names are lowercased, IP
+    /// addresses are written the canonical way (<c>FE80:0::1</c> → <c>fe80::1</c>), and an IPv6 <c>%scope</c> is kept
+    /// as typed, as interface names are case-sensitive.
     /// </summary>
     public static string LookupName(string host, int port)
     {
@@ -102,12 +95,10 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// Key types (normalized, e.g. <c>ssh-rsa</c> for any RSA signature) that
-    /// non-revoked entries already hold for this host. Used to prefer those
-    /// types in negotiation, and to warn when a server presents another one.
-    /// The window's thread does not <paramref name="wait"/>: not for a file another program has open, nor for a
-    /// tab that reads it just now (an <see cref="IOException"/>). An RSA key of fewer than
-    /// <paramref name="minRsaBits"/> bits does not count.
+    /// The key types that non-revoked entries hold for this host (any RSA is <c>ssh-rsa</c>), to prefer them and to
+    /// warn about others. RSA keys under <paramref name="minRsaBits"/> bits do not count. The UI thread passes
+    /// <paramref name="wait"/> false and gets an <see cref="IOException"/> instead of waiting for another program or
+    /// for a tab that reads the file.
     /// </summary>
     public IReadOnlySet<string> KnownTypes(string host, int port, bool wait = true, int minRsaBits = 0)
     {
@@ -147,7 +138,7 @@ public sealed class KnownHosts
         }
     }
 
-    /// <summary>RSA signature names share one known_hosts key type.</summary>
+    /// <summary>All RSA signature names are one key type in known_hosts.</summary>
     public static string NormalizeKeyType(string keyType)
         => keyType is "rsa-sha2-256" or "rsa-sha2-512" ? "ssh-rsa" : keyType;
 
@@ -224,8 +215,7 @@ public sealed class KnownHosts
 
             if (CryptographicOperations.FixedTimeEquals(entryBlob, keyBlob))
             {
-                // A @revoked entry wins even if a normal entry comes first:
-                // keep scanning, never return Known early.
+                // A @revoked entry wins even after a normal one, so never return Known early.
                 if (revoked)
                 {
                     return new KnownHostsResult(
@@ -259,10 +249,7 @@ public sealed class KnownHosts
         return new KnownHostsResult(KnownHostsState.Unknown, keyType, Fingerprint(keyBlob));
     }
 
-    /// <summary>
-    /// Appends a new plain entry. Port 22 is written as <c>host</c>, every other
-    /// port as <c>[host]:port</c>.
-    /// </summary>
+    /// <summary>The new entry is not hashed.</summary>
     public void Append(string host, int port, string keyType, byte[] keyBlob)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
@@ -279,13 +266,11 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// Removes this host's entries of <paramref name="keyType"/> (every type
-    /// when it is null) and returns how many lines named it. The same per-file
-    /// lock as <see cref="Append"/>, and the file is re-read under it: the
-    /// host's own names go (plain or hashed), a line whose pattern names it gets
-    /// it excluded (<c>*.lan,!db.lan</c>), a line naming several hosts keeps the
-    /// others, and every other line — comments and blank lines included — stays
-    /// byte for byte. <c>@revoked</c> and <c>@cert-authority</c> lines are never touched.
+    /// Removes this host's entries of <paramref name="keyType"/> (all types when null) and returns how many lines named
+    /// it. The file is re-read under the same lock as <see cref="Append"/>. The host's own names go (plain or hashed),
+    /// a pattern that names it gets it excluded (<c>*.lan,!db.lan</c>), other hosts on a line stay, and all other lines
+    /// stay byte for byte, comments and blank lines too. <c>@revoked</c> and <c>@cert-authority</c> lines are never
+    /// touched.
     /// </summary>
     public int Remove(string host, int port, string? keyType = null)
     {
@@ -307,9 +292,8 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// This host's entry for one key type becomes <paramref name="keyBlob"/>:
-    /// the old line goes and the new one comes in one write, so no reader
-    /// sees the host without a key (PLAN.md 2.1, 4.2).
+    /// Replaces the host's key of one type in a single write, so no reader ever sees the host without a key (PLAN.md
+    /// 2.1, 4.2).
     /// </summary>
     public void Replace(string host, int port, string keyType, byte[] keyBlob)
     {
@@ -330,8 +314,8 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// The file was written: the next look reads it again. A write itself does not take the lock, or a
-    /// window that only looks would stand still while another program has the file.
+    /// Makes the next look read the file again. A write does not take the lock itself, or a window that only looks
+    /// would freeze while another program has the file.
     /// </summary>
     private void DropSnapshot()
     {
@@ -345,8 +329,8 @@ public sealed class KnownHosts
         $"{LookupName(host, port)} {NormalizeKeyType(keyType)} {Convert.ToBase64String(keyBlob)}\n";
 
     /// <summary>
-    /// A file that Windows PowerShell's <c>&gt;</c> made is UTF-16: a line added to it could not be read back,
-    /// and ssh(1) reads none of it.
+    /// Windows PowerShell's <c>&gt;</c> writes UTF-16. A line added to such a file could not be read back, and ssh(1)
+    /// reads none of it.
     /// </summary>
     private static void RefuseUtf16(string fullPath)
     {
@@ -356,7 +340,7 @@ public sealed class KnownHosts
         }
     }
 
-    /// <summary>Whether the file is one that is read but not written (UTF-16): a key accepted now cannot be saved.</summary>
+    /// <summary>A UTF-16 file is read but not written, so a key accepted now cannot be saved.</summary>
     public bool CannotBeWritten()
     {
         string fullPath = FilePath();
@@ -374,7 +358,7 @@ public sealed class KnownHosts
         return (stream.ReadByte(), stream.ReadByte()) is (0xFF, 0xFE) or (0xFE, 0xFF);
     }
 
-    /// <summary>The append itself, false for a line that is there; the caller holds the file lock.</summary>
+    /// <summary>False when the line is already there. The caller holds the file lock.</summary>
     private static bool AppendLocked(string fullPath, string host, int port, string keyType, byte[] keyBlob)
     {
         string? directory = System.IO.Path.GetDirectoryName(fullPath);
@@ -414,7 +398,7 @@ public sealed class KnownHosts
         return true;
     }
 
-    /// <summary>The removal itself, with <paramref name="added"/> at the end when something went; the caller holds the file lock.</summary>
+    /// <summary>Removes the lines, and appends <paramref name="added"/> if any went. The caller holds the file lock.</summary>
     private static int RemoveLocked(string fullPath, string host, int port, string? keyType, string added = "")
     {
         if (!File.Exists(fullPath))
@@ -425,26 +409,22 @@ public sealed class KnownHosts
         RefuseUtf16(fullPath);
         string lookup = LookupName(host, port);
         string? wantedType = keyType is null ? null : NormalizeKeyType(keyType);
-        // The file as text with a BOM kept as its character: only the lines this
-        // removes change, every other byte goes back as it came (PLAN.md 2.1).
-        // Latin-1 maps each byte to one character and back: a line that is not
-        // UTF-8 goes back byte for byte too (review F099).
+        // Latin-1 maps every byte to one character and back, a BOM too. So only removed lines change, and all other
+        // bytes are kept, also in lines that are not UTF-8 (PLAN.md 2.1).
         string text = Encoding.Latin1.GetString(File.ReadAllBytes(fullPath));
         var kept = new StringBuilder();
         int removed = 0;
         for (int start = 0; start < text.Length;)
         {
-            // A line ends where the check ends it (File.ReadAllLines): a lone CR does too.
+            // A lone CR ends a line too, as in File.ReadAllLines.
             int newline = text.IndexOfAny(['\n', '\r'], start);
             int end = newline < 0 ? text.Length
                 : text[newline] == '\r' && newline + 1 < text.Length && text[newline + 1] == '\n' ? newline + 2 : newline + 1;
             string line = text[start..end];
             string ending = EndingOf(line);
             string content = line[..^ending.Length];
-            // The first line's BOM is not part of its host list: take it off to
-            // match, and write it back in front of what is kept — in front of
-            // the rewritten line, or alone when the line goes whole.
-            // Read as Latin-1, a UTF-8 BOM is its three bytes as three characters.
+            // The first line's BOM is not part of its host list. Take it off to match, and write it back before what is
+            // kept, also when the line goes. In Latin-1 it is three characters.
             bool bom = start == 0 && content.StartsWith(Utf8BomAsLatin1, StringComparison.Ordinal);
             if (bom)
             {
@@ -486,15 +466,13 @@ public sealed class KnownHosts
         return removed;
     }
 
-    /// <summary>The UTF-8 BOM's bytes, as Latin-1 reads and writes them.</summary>
     private const string Utf8BomAsLatin1 = "\u00EF\u00BB\u00BF";
 
-    /// <summary>The text whose UTF-8 bytes are these Latin-1 characters.</summary>
+    /// <summary>"Raw" text is UTF-8 bytes held as Latin-1 characters.</summary>
     private static string FromRaw(string raw) => Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(raw));
 
     private static string ToRaw(string text) => Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));
 
-    /// <summary>A line's own ending: <c>\r\n</c>, <c>\n</c>, <c>\r</c>, or nothing for a last line.</summary>
     private static string EndingOf(string line) =>
         line.EndsWith("\r\n", StringComparison.Ordinal) ? "\r\n"
         : line.EndsWith('\n') ? "\n"
@@ -502,19 +480,16 @@ public sealed class KnownHosts
         : string.Empty;
 
     /// <summary>
-    /// One line, its bytes as Latin-1, against the host: its own names are taken
-    /// out of the host list, and a line left with no name is dropped
-    /// (<paramref name="rewritten"/> null). A pattern that still names the host
-    /// stays for the others and gets this one excluded, as ssh(1) reads it.
-    /// Comments and <c>@revoked</c>/<c>@cert-authority</c> stay.
+    /// Removes the host from one raw line. A line with no name left is dropped (<paramref name="rewritten"/> is null).
+    /// A pattern that still names the host stays for the others and gets this host excluded, as ssh(1) reads it.
+    /// Comments and <c>@</c> lines stay.
     /// </summary>
     private static bool TryRemoveFromLine(string rawLine, string lookup, string? wantedType, out string? rewritten)
     {
         rewritten = null;
 
-        // Matched as UTF-8 text, as the checks read it: a host name that is
-        // not ASCII would never match its Latin-1 bytes, and Replace would
-        // leave the old key trusted.
+        // Match as UTF-8, as the checks do. A host name that is not ASCII would never match its Latin-1 bytes, and
+        // Replace would leave the old key trusted.
         string text = FromRaw(rawLine);
         string line = text.Trim();
         if (line.Length == 0 || line[0] is '#' or '@')
@@ -533,7 +508,7 @@ public sealed class KnownHosts
             return false;
         }
 
-        // The host list's place in the line's own bytes: only the list is written anew.
+        // Only the host list is written anew, at its place in the raw line.
         int start = ToRaw(text[..text.IndexOf(fields[0], StringComparison.Ordinal)]).Length;
         int end = rawLine.IndexOfAny([' ', '\t'], start);
         string names = rawLine[start..end];
@@ -578,16 +553,15 @@ public sealed class KnownHosts
         return true;
     }
 
-    /// <summary>A name that is this host: written plainly, or hashed by OpenSSH.</summary>
+    /// <summary>Whether the name is this host, written plainly or hashed by OpenSSH.</summary>
     private static bool IsEntryOf(string pattern, string lookup) =>
         string.Equals(pattern, lookup, StringComparison.OrdinalIgnoreCase) ||
         (pattern.StartsWith("|1|", StringComparison.Ordinal) && HashedMatches(pattern, lookup));
 
     private string[] Lines(bool wait = true)
     {
-        // The instance is shared between tabs now, so the snapshot is read and
-        // replaced under the lock whatever call chain got here (V9). Nobody waits
-        // for another program inside it: ten tabs would wait one after another.
+        // Tabs share this instance, so the snapshot is read and replaced under the lock. Nobody waits for another
+        // program while holding it, or ten tabs would wait one after another.
         return WhenFree(
             () =>
             {
@@ -626,8 +600,8 @@ public sealed class KnownHosts
         : new Stamp(file, false, 0, default);
 
     /// <summary>
-    /// The file itself: where <see cref="Path"/> leads when it is a link (PLAN.md 2.1).
-    /// A link's own length and time never change, and a rewrite would take its place.
+    /// The file that <see cref="Path"/> leads to when it is a link (PLAN.md 2.1). A link's own length and time never
+    /// change, and a rewrite would replace the link.
     /// </summary>
     private string FilePath()
     {
@@ -638,20 +612,20 @@ public sealed class KnownHosts
             return full;
         }
 
-        // Asked for in the long form: .NET shortens the other one's answer wrongly for a file on a share.
+        // Resolve the long form of the path, or .NET shortens the answer wrongly for a file on a share.
         string link = full.StartsWith(Long, StringComparison.Ordinal) ? full
             : full.StartsWith(Share, StringComparison.Ordinal) ? Unc + full[Share.Length..] : Long + full;
         string file = File.ResolveLinkTarget(link, returnFinalTarget: true)?.FullName ?? full;
         file = file.StartsWith(Unc, StringComparison.OrdinalIgnoreCase) ? Share + file[Unc.Length..]
             : file.StartsWith(Long, StringComparison.Ordinal) ? file[Long.Length..] : file;
 
-        // Nothing would be known, a changed or a revoked key neither: not the same as no file at all.
+        // A broken link must fail. If it counted as a missing file, even a changed or revoked key would go unnoticed.
         return File.Exists(file) ? file : throw new FileNotFoundException($"it is a link to {file}, which is not there");
     }
 
     /// <summary>
-    /// Another program has the file open (ssh.exe adds a line, a sync tool or a backup
-    /// reads it): that passes in moments, so it is tried again for up to a second.
+    /// Another program (ssh.exe, a sync or backup tool) may have the file open for a moment, so try again for up to a
+    /// second.
     /// </summary>
     private static T WhenFree<T>(Func<T> open, bool wait = true)
     {
@@ -672,8 +646,8 @@ public sealed class KnownHosts
     }
 
     /// <summary>
-    /// OpenSSH host-list semantics: comma-separated patterns with <c>*</c> and
-    /// <c>?</c> wildcards; a matching <c>!pattern</c> vetoes the whole line.
+    /// Matches an OpenSSH host list: comma-separated, with <c>*</c> and <c>?</c> wildcards. A matching <c>!pattern</c>
+    /// vetoes the whole line.
     /// </summary>
     private static bool HostsFieldMatches(string field, string lookup)
     {

@@ -28,7 +28,7 @@ public sealed record SshConfigHost(
     public bool ForwardX11 { get; init; }
     public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
 
-    /// <summary>The settings that have no place in a session, as written; <see cref="Notes"/> names those not every host has.</summary>
+    /// <summary>Settings with no place in a session, as written. <see cref="Notes"/> names those not every host has.</summary>
     public IReadOnlyList<string> NotImported { get; init; } = [];
 }
 
@@ -45,10 +45,7 @@ public static class SshConfig
     private const int MaxIncludeDepth = 16;
     private static readonly string LocalUser = Environment.UserName;
 
-    /// <summary>
-    /// The settings that change a connection and have no place in a session, each
-    /// with the value that changes nothing: another one is named in a note.
-    /// </summary>
+    /// <summary>Settings with no place in a session, each with the value that changes nothing; any other value gets a note.</summary>
     private static readonly Dictionary<string, string> NotImported = new(StringComparer.Ordinal)
     {
         ["addressfamily"] = "any",
@@ -102,7 +99,7 @@ public static class SshConfig
         List<string> lines = ExpandIncludes(configPath, baseDirectory, home, 0, includeNotes, budget);
         SshConfigResult parsed = ParseLines(lines, home);
 
-        // Not when the reading was cut short: there may be hosts in the rest.
+        // Not when reading was cut short, as the rest may hold hosts.
         string[] empty = parsed.Hosts.Count == 0 && !budget.Spent ? ["no hosts in ~/.ssh/config"] : [];
         return parsed with { Notes = [.. includeNotes, .. parsed.Notes, .. empty] };
     }
@@ -130,7 +127,7 @@ public static class SshConfig
                 first.ProxyJumpRaw.Trim().Length == 0;
             for (int at = 1; valid && at < aliases.Length; at++)
             {
-                // The same host, however it is spelled: two names may differ only in case.
+                // Compare the host found, as two names may differ only in case.
                 valid = Named(aliases[at]) is { } hop &&
                     Named(hop.ProxyJumpRaw.Trim()) is { } before && before.Name == Named(aliases[at - 1])!.Name;
             }
@@ -229,8 +226,7 @@ public static class SshConfig
             {
                 if (including.TryPop(out (Block? Current, bool InMatch) outer))
                 {
-                    // The including block goes on, after the included ones:
-                    // ssh takes a value from the first line that sets it.
+                    // The including block resumes after the included ones, as ssh takes the first value set.
                     inMatch = outer.InMatch;
                     current = outer.Current is null ? null : new Block(outer.Current.Patterns, outer.Current.Outer);
                     if (current is not null)
@@ -256,7 +252,7 @@ public static class SshConfig
             string key = keyword.ToLowerInvariant();
             if (key == "host")
             {
-                // In an included file only as far as the block around the Include goes, as in ssh.
+                // In an included file, limited to the block around the Include, as in ssh.
                 (Block? around, inMatch) = including.TryPeek(out (Block? Current, bool InMatch) outer) ? outer : default;
                 if (inMatch)
                 {
@@ -379,24 +375,19 @@ public static class SshConfig
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Whether the Windows user is one of a domain, which Kerberos needs. A local
-    /// account's domain is the PC itself, and a cloud account's no Kerberos realm.
-    /// Windows knows it from the logon; no server is asked.
+    /// Whether the Windows user belongs to a domain, which Kerberos needs. A local account's domain is the PC itself,
+    /// and a cloud account has no Kerberos realm. No server is asked.
     /// </summary>
     private static bool UserIsInDomain() =>
         !Environment.UserDomainName.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) &&
         !Environment.UserDomainName.Equals("AzureAD", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// How ssh would log in, of what the app has, and why when that is not with
-    /// a key (PLAN.md 4.3).
-    /// </summary>
+    /// <summary>How ssh would log in, of what the app has, and why when that is not with a key (PLAN.md 4.3).</summary>
     private static (SavedSessionAuth Auth, string Why) Login(Dictionary<string, string> values, bool noKey, bool kerberos)
     {
-        // ssh tries one method after the other, a session has one. A key goes on
-        // to the password by itself, also when there is none, so it covers both
-        // wherever it stands in the list; Kerberos goes on to nothing, so it is
-        // for a host that takes nothing else.
+        // A session has one method, ssh tries several. A key session goes on to the password by itself, also when there
+        // is no key, so it covers both in any order.
+        // Kerberos has no fallback: only for a host that takes nothing else.
         string[] order = values.GetValueOrDefault("preferredauthentications", "publickey").Split(',', StringSplitOptions.TrimEntries);
         bool publicKey = order.Contains("publickey");
         bool password = order.Contains("password") || order.Contains("keyboard-interactive");
@@ -472,8 +463,7 @@ public static class SshConfig
                         ImportEnvironment(value, environment, notes);
                         break;
                     case "proxyjump":
-                        // Only what one saved session can be: a plain alias.
-                        // user@host:port forms and chains stay a note.
+                        // A session can only be a plain alias; user@host:port forms and chains become a note.
                         if (!IsPlainAlias(value))
                         {
                             AddNote(notes, $"ProxyJump {value} is not imported (one saved session only)");
@@ -882,8 +872,7 @@ public static class SshConfig
 
     private static string? StripComment(string line)
     {
-        // As ssh: `#` starts a comment only where a word would start, so
-        // `IdentityFile ~/.ssh/key#2` keeps its `#2` (review F087).
+        // As ssh: `#` starts a comment only where a word would start, so `IdentityFile ~/.ssh/key#2` keeps its `#2`.
         char quote = '\0';
         for (int i = 0; i < line.Length; i++)
         {
@@ -924,9 +913,8 @@ public static class SshConfig
 
         value = line[split..].TrimStart('=', ' ', '\t').Trim();
 
-        // One word is its unquoted text; several stay as written. The
-        // directives that take several split the text as written themselves:
-        // a space in quotes must still be in them.
+        // One word is its unquoted text and several stay as written, because the directives that take several must
+        // still see a space in quotes.
         if (keyword.ToUpperInvariant() is not ("HOST" or "INCLUDE" or "SETENV") && Words(value) is [string only])
         {
             value = only;
@@ -936,9 +924,8 @@ public static class SshConfig
     }
 
     /// <summary>
-    /// A value's words as ssh splits them (argv_split): blanks separate,
-    /// "…" and '…' group, and a backslash escapes a quote, a backslash, or
-    /// (outside quotes) a blank (review F087).
+    /// A value's words as ssh splits them (argv_split): blanks separate, "…" and '…' group, and a backslash escapes a
+    /// quote, a backslash, or (outside quotes) a blank.
     /// </summary>
     internal static List<string> Words(string value)
     {
@@ -993,7 +980,7 @@ public static class SshConfig
         return words;
     }
 
-    /// <summary>The whole include tree's read budget (vetting E-1/T67-11).</summary>
+    /// <summary>The read budget of the whole include tree.</summary>
     private sealed class IncludeBudget
     {
         private const long MaxBytes = 1024 * 1024;
@@ -1001,7 +988,7 @@ public static class SshConfig
         private long _bytes;
         private int _files;
 
-        /// <summary>True once a read was refused: the tree is stopped, and noted once (F345-5).</summary>
+        /// <summary>True once a read was refused: the tree is stopped, and noted once.</summary>
         public bool Spent { get; private set; }
 
         public bool Charge(long bytes)
@@ -1040,9 +1027,8 @@ public static class SshConfig
 
         if (!stack.Add(full))
         {
-            // The file is already being read: a loop, not another copy of it
-            // (vetting E-1: Include a → b → a is one file per level and an
-            // exponential read without this).
+            // The file is already being read: a loop, not another copy of it (without this, Include a → b → a is one
+            // file per level and an exponential read).
             AddNote(notes, $"include loop: {full}");
             return [];
         }
@@ -1078,8 +1064,7 @@ public static class SshConfig
             bool spent = budget.Spent;
             if (!budget.Charge(new FileInfo(path).Length))
             {
-                // One note for the tree: every later file is refused at once,
-                // and each would name another path (F345-5).
+                // One note for the tree: every later file is refused at once, and each would name another path.
                 if (!spent)
                 {
                     AddNote(notes, $"include: too much read, stopped at {path}");
@@ -1107,9 +1092,8 @@ public static class SshConfig
             {
                 foreach (string include in Words(value).SelectMany(word => IncludedFiles(word, baseDirectory, home, notes)))
                 {
-                    // The included file starts in this file's block and, as in
-                    // ssh, leaves it as it was: its last Host or Match does not
-                    // take the lines after the Include (review F035).
+                    // The included file starts in this file's block and, as in ssh, leaves it as it was: its last Host
+                    // or Match does not take the lines after the Include.
                     result.Add(IncludeStart);
                     result.AddRange(ExpandIncludes(include, baseDirectory, home, depth + 1, notes, budget, stack));
                     result.Add(IncludeEnd);
@@ -1142,7 +1126,7 @@ public static class SshConfig
             path = Path.Combine(baseDirectory, path);
         }
 
-        // A profile Windows keeps on a share is the user's own, as for a key (Session.KindOfKey).
+        // A profile on a share is the user's own, as for keys (Session.KindOfKey).
         PathKind kind = PathKinds.Of(path);
         if (kind == PathKind.Device || (kind == PathKind.Network && !Session.IsInOwnProfile(path, home)))
         {
@@ -1174,7 +1158,7 @@ public static class SshConfig
             }
         }
 
-        // ssh's order: the first value counts, so it decides which file wins.
+        // ssh's order: the first value wins.
         foreach (string file in files.OrderBy(file => file.Replace('\\', '/'), StringComparer.Ordinal))
         {
             yield return file;
@@ -1186,8 +1170,8 @@ public static class SshConfig
         Path.GetFileName(path) is var name && (pattern.StartsWith('.') || !name.StartsWith('.')) && Wildcard(pattern, name);
 
     /// <summary>
-    /// The folders a path with <c>*</c> or <c>?</c> in it names. One found by a
-    /// pattern is not a link, which could lead to another computer.
+    /// The folders a path with <c>*</c> or <c>?</c> names. A pattern never finds a link, which could lead to another
+    /// computer.
     /// </summary>
     private static IEnumerable<string> Folders(string? path)
     {
@@ -1202,7 +1186,7 @@ public static class SshConfig
             .Where(folder => Matches(pattern, folder)));
     }
 
-    /// <param name="outer">The block around the Include that brought this one: what it is not for, this one is not for either.</param>
+    /// <param name="outer">The block around the Include; its limits apply here too.</param>
     private sealed class Block(List<string> patterns, Block? outer = null)
     {
         private readonly Dictionary<string, (bool Plain, Regex? Pattern)> _matchers = new(StringComparer.Ordinal);
@@ -1211,14 +1195,12 @@ public static class SshConfig
 
         public Block? Outer { get; } = outer;
 
-        /// <summary>The keywords as written.</summary>
         public List<(string Keyword, string Value)> Directives { get; } = [];
 
         /// <summary>
-        /// One pattern against one alias: a pattern without <c>*</c> or <c>?</c>
-        /// is a plain compare, the case counting as in ssh, the others are compiled once
-        /// per block (vetting E-2). A big config otherwise builds a regex for
-        /// every pattern of every block for every alias.
+        /// One pattern against one alias. A pattern without <c>*</c> or <c>?</c> is a plain compare (the case counts,
+        /// as in ssh); the others are compiled once per block, or a big config would build a regex for every pattern of
+        /// every block for every alias.
         /// </summary>
         public bool Matches(string pattern, string value)
         {

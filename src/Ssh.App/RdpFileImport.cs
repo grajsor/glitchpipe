@@ -5,8 +5,8 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// Remote Desktop's <c>.rdp</c> files (PLAN.md 4.3): one session a file, with the file's name. Only read: nothing in
-/// one is opened or started, its password is not taken, and its signature is not checked.
+/// Imports Remote Desktop's <c>.rdp</c> files (PLAN.md 4.3): each file becomes one session with the file's name. The
+/// files are only read: nothing in them is opened or started, no password is taken and no signature is checked.
 /// </summary>
 public static class RdpFileImport
 {
@@ -34,8 +34,8 @@ public static class RdpFileImport
     }
 
     /// <summary>
-    /// Remote Desktop writes UTF-16 with a byte-order mark; other programs write what they like. Without a mark a zero
-    /// byte tells UTF-16: the setting names are ASCII, so its place says which half of a character comes first.
+    /// Remote Desktop writes UTF-16 with a byte-order mark; other programs write what they like. Without a mark, a zero
+    /// byte means UTF-16: the setting names are ASCII, so its position gives the byte order.
     /// </summary>
     internal static string TextOf(byte[] bytes)
     {
@@ -48,7 +48,7 @@ public static class RdpFileImport
         return (wide?.GetString(bytes) ?? PuttyImport.Utf8OrAnsi(bytes)).TrimStart('\uFEFF');
     }
 
-    /// <summary>One file's text as a candidate. What it does not say has the app's default.</summary>
+    /// <summary>Settings the file does not have get the app's default.</summary>
     public static ImportCandidate Parse(string name, string text)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -61,7 +61,8 @@ public static class RdpFileImport
         string address = Value("full address") is { Length: > 0 } full ? full : alternate;
         (string host, int port) = Split(address, Number(values, "server port") ?? SavedSession.DefaultRdpPort);
 
-        // 1 is always, 2 when the computer is not reached without it; 0, 3 and 4 do not use the one in the file.
+        // 1 means always use the gateway, 2 means only when the computer is not reached without it; with 0, 3 and 4 the
+        // file's gateway is not used.
         int? usage = Number(values, "gatewayusagemethod");
         string gateway = usage is 1 or 2 ? Value("gatewayhostname") : string.Empty;
         bool through = RdpSettings.TryParseGateway(gateway, out _, out _);
@@ -73,7 +74,8 @@ public static class RdpFileImport
             user = $"{domain}\\{user}";
         }
 
-        // "*" is every drive, as the app's switch; one that names some must not become all of them.
+        // "*" means every drive, like the app's switch. A list that names only some drives must not turn into all of
+        // them.
         string[] drives = Value("drivestoredirect").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         bool allDrives = values.ContainsKey("drivestoredirect") ? drives.Contains("*") : IsOn("redirectdrives");
         var settings = new RdpSettings();
@@ -115,7 +117,7 @@ public static class RdpFileImport
             return new ImportCandidate(session, [], "no host name");
         }
 
-        // A collection's address (tsv://…): the computer in the file is the broker, not one to work on.
+        // A tsv:// value is the address of a collection: the computer in the file is the broker, not one to work on.
         string balance = Value("loadbalanceinfo");
         if (balance.Contains("://", StringComparison.Ordinal))
         {
@@ -161,8 +163,8 @@ public static class RdpFileImport
     }
 
     /// <summary>
-    /// <c>name:type:value</c> lines; any other is skipped. Of a binary value, as the password is, only
-    /// <paramref name="password"/> is kept: that there is one.
+    /// Reads <c>name:type:value</c> lines and skips any other. Binary values are not kept: for the password,
+    /// <paramref name="password"/> only says that there is one.
     /// </summary>
     private static Dictionary<string, string> ReadValues(string text, out bool password)
     {

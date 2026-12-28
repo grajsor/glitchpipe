@@ -11,7 +11,6 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>The About box: the app's name, who made it, the build and facts about the exe.</summary>
 public partial class AboutPage : UserControl
 {
     public AboutPage()
@@ -37,7 +36,7 @@ public partial class AboutPage : UserControl
         _ = ShowFaultsAsync();
     }
 
-    /// <summary>The row for the fault reports, if there are any; the folder may be slow, so the window does not wait for it.</summary>
+    /// <summary>Shows any fault reports. The folder may be slow, so the window does not wait.</summary>
     private async Task ShowFaultsAsync()
     {
         string[] reports = await Task.Run(CrashReport.Faults);
@@ -54,8 +53,8 @@ public partial class AboutPage : UserControl
     }
 
     /// <summary>
-    /// Every variable that the app reads for its tests, those that say whom it trusts first. Not <c>SSH_AUTH_SOCK</c>, which
-    /// is the user's own, nor <c>SSH_UPDATE_FAILED</c>, which the app sets itself.
+    /// Every variable the app reads for tests, those deciding whom it trusts first. Not <c>SSH_AUTH_SOCK</c> (the
+    /// user's own) or <c>SSH_UPDATE_FAILED</c> (set by the app).
     /// </summary>
     private static readonly string[] Switches =
     [
@@ -78,10 +77,10 @@ public partial class AboutPage : UserControl
 
     public event Action? LicencesRequested;
 
-    /// <summary>The keyboard back on the link, after the licences.</summary>
+    /// <summary>Puts the keyboard back on the link after the licences.</summary>
     public void FocusLicences() => _ = _licences.Focus();
 
-    /// <summary>The note after the version: plain state, the update link, or a warning.</summary>
+    /// <summary>The note after the version: plain, a link or a warning.</summary>
     public void SetVersionNote(string text, VersionNoteKind kind, string? detail)
     {
         AboutVersionNote.Inlines.Clear();

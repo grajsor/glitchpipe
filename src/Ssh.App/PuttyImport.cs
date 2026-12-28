@@ -8,21 +8,20 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// PuTTY's saved sessions, from <c>HKCU\Software\SimonTatham\PuTTY\Sessions</c>
-/// (PLAN.md 4.3). Only read; the one password PuTTY keeps there, a proxy's,
-/// is not taken. <see cref="Parse"/> maps one session and is all the logic.
+/// PuTTY's saved sessions (PLAN.md 4.3), from <c>HKCU\Software\SimonTatham\PuTTY\Sessions</c>. Read only; the one
+/// password PuTTY keeps there, a proxy's, is not imported.
 /// </summary>
 public static class PuttyImport
 {
     public const string SessionsKey = @"Software\SimonTatham\PuTTY\Sessions";
 
-    /// <summary>The key under HKCU to read; <c>SSH_PUTTY_SESSIONS</c> replaces it for tests.</summary>
+    /// <summary>The HKCU key to read; tests replace it with <c>SSH_PUTTY_SESSIONS</c>.</summary>
     public static string ConfiguredKey =>
         System.Environment.GetEnvironmentVariable("SSH_PUTTY_SESSIONS") is { Length: > 0 } key ? key : SessionsKey;
 
     /// <summary>
-    /// The values that hold a password or a key, or text that can have one, here and in the programs that keep their
-    /// sessions the same way (KiTTY, WinSCP).
+    /// Values that hold a password or a key, or text that can contain one, in PuTTY and in programs that keep sessions
+    /// the same way (KiTTY, WinSCP).
     /// </summary>
     private static readonly HashSet<string> s_secrets = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -36,18 +35,18 @@ public static class PuttyImport
         return new ImportResult(candidates, candidates.Count == 0 ? ["no PuTTY sessions found"] : []);
     }
 
-    /// <summary>A session as its program keeps it. <c>Error</c> is why it could not be read, null when it could.</summary>
+    /// <summary><c>Error</c> says why the session could not be read, else null.</summary>
     internal sealed record Stored(string Name, IReadOnlyDictionary<string, object?> Values, string? Error = null)
     {
         internal ImportCandidate ToCandidate(Func<string, IReadOnlyDictionary<string, object?>, ImportCandidate> parse) =>
             Error is null ? parse(Name, Values) : new ImportCandidate(new SavedSession { Name = Name }, [], $"could not read: {Error}");
     }
 
-    /// <summary>What is kept of a value: of a password only that there is one.</summary>
+    /// <summary>A secret value is never kept, only that there is one.</summary>
     internal static object? Kept(string name, object? value) =>
         !s_secrets.Contains(name) ? value : value is null or "" ? null : "set";
 
-    /// <summary>The sessions under a key of HKCU, by name, without <c>Default Settings</c>. Only read.</summary>
+    /// <summary>The sessions under an HKCU key, sorted by name, without <c>Default Settings</c>. Read only.</summary>
     internal static List<Stored> ReadRegistry(string key)
     {
         var read = new List<Stored>();
@@ -81,7 +80,7 @@ public static class PuttyImport
             }
             catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
             {
-                // One session's: the others still come.
+                // One unreadable session must not stop the others.
                 read.Add(new Stored(name, values, ex.Message));
                 continue;
             }
@@ -93,9 +92,8 @@ public static class PuttyImport
     }
 
     /// <summary>
-    /// PuTTY writes session names with <c>%XX</c> escapes (a space is <c>%20</c>)
-    /// of the name's bytes in Windows' ANSI code page: UTF-8 when they are
-    /// that, else the code page, never <c>%FC</c> left as text (review F090).
+    /// Decodes PuTTY's <c>%XX</c> escapes (a space is <c>%20</c>). The bytes are UTF-8 if valid, else Windows' ANSI
+    /// code page; <c>%FC</c> is never left as text.
     /// </summary>
     public static string DecodeName(string keyName)
     {
@@ -122,7 +120,6 @@ public static class PuttyImport
         return Utf8OrAnsi([.. bytes]);
     }
 
-    /// <summary>The text of <paramref name="raw"/>: UTF-8 when it is that, else Windows' ANSI code page.</summary>
     internal static string Utf8OrAnsi(byte[] raw)
     {
         try
@@ -137,10 +134,10 @@ public static class PuttyImport
         }
     }
 
-    /// <summary>One PuTTY session: its registry values (strings and DWORDs) as a candidate.</summary>
+    /// <summary><paramref name="values"/> are the registry's strings and DWORDs.</summary>
     public static ImportCandidate Parse(string name, IReadOnlyDictionary<string, object?> values) => Parse(name, values, []);
 
-    /// <summary>The same, with the settings of its own that KiTTY has in the note on what is left out.</summary>
+    /// <summary><paramref name="own"/> are KiTTY's extra settings, to be named in the note of what was not imported.</summary>
     internal static ImportCandidate Parse(string name, IReadOnlyDictionary<string, object?> values, (string Name, bool IsSet)[] own)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -153,7 +150,7 @@ public static class PuttyImport
         int at = host.LastIndexOf('@');
         if (at >= 0)
         {
-            // As PuTTY's prepare_session: the host box's user goes before the user box.
+            // As PuTTY's prepare_session: a user in the host box wins over the user box.
             user = host[..at].Trim();
             host = host[(at + 1)..];
         }
@@ -166,14 +163,14 @@ public static class PuttyImport
             Host = host,
             Port = port,
             User = user,
-            // An empty user: PuTTY asks "login as:", and so does the app, unless it is
-            // the Windows user: empty and not asked, since a typed user may have no space.
+            // PuTTY asks "login as:" for an empty user, as the app does. If PuTTY uses the Windows user instead, the
+            // app leaves the user empty and does not ask: a typed user name may not contain a space.
             AskUser = user.Length == 0 && Number(values, "UserNameFromEnvironment", 0) == 0,
-            // No key file: PuTTY users type a password (or use Pageant: switch to agent).
+            // Without a key file, PuTTY users type a password. Pageant users have to switch to agent.
             Auth = keyFile.Length > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password,
             KeyPath = keyFile,
             Terminal = Terminal(Text(values, "TerminalType", "xterm"), notes),
-            // PuTTY keeps whole minutes in PingInterval, the rest in PingIntervalSecs (review F088).
+            // PingInterval holds whole minutes, PingIntervalSecs the rest.
             KeepAlive = (Number(values, "PingInterval", 0) * 60) + Number(values, "PingIntervalSecs", 0) is > 0 and var seconds ? Math.Min(seconds, AppSettings.MaxKeepAlive) : null,
             Compression = Number(values, "Compression", 0) != 0 ? true : null,
             ForwardAgent = Number(values, "AgentFwd", 0) != 0,
@@ -211,7 +208,7 @@ public static class PuttyImport
                 ("authentication plugin", Has("AuthPlugin")),
                 ("certificate file", Has("DetachedCertificate")),
                 ("Kerberos delegation", Number(values, "GssapiFwd", 0) != 0),
-                // 1 was "SSH-1 preferred"; PuTTY reads it as SSH-1 only today.
+                // 1 was "SSH-1 preferred", which PuTTY now treats as SSH-1 only.
                 ("SSH-1 only", Number(values, "SshProt", 3) is 0 or 1),
                 ("host keys set by hand", Has("SSHManualHostKeys")),
                 ("other name for the host key", Has("LogHost")),
@@ -219,7 +216,7 @@ public static class PuttyImport
         return new ImportCandidate(session, notes);
     }
 
-    /// <summary>One note for the settings a session has that change who logs in, where or how, and that the app does not take.</summary>
+    /// <summary>Adds one note that lists the settings which change who logs in, where or how, and are not imported.</summary>
     internal static void NoteNotImported(List<string> notes, params (string Name, bool IsSet)[] settings)
     {
         string[] left = [.. settings.Where(setting => setting.IsSet).Select(setting => setting.Name)];
@@ -230,9 +227,8 @@ public static class PuttyImport
     }
 
     /// <summary>
-    /// The host as PuTTY's <c>prepare_session</c> leaves it: what follows a
-    /// single colon outside brackets is dropped and never a port, more than one
-    /// colon is an IPv6 address, and spaces go. The app writes IPv6 without brackets.
+    /// The host as PuTTY's <c>prepare_session</c> leaves it: no spaces, and text after a single colon outside brackets
+    /// is dropped, not used as a port (more colons mean IPv6). The app writes IPv6 without brackets.
     /// </summary>
     private static string HostOnly(string value, int port, List<string> notes)
     {
@@ -286,9 +282,9 @@ public static class PuttyImport
     }
 
     /// <summary>
-    /// <c>L8080=localhost:80,R2222=host:22,D1080</c>, each optionally after
-    /// <c>4</c> or <c>6</c>, the source optionally <c>bind:port</c>. PuTTY's
-    /// "accept connections from other hosts" is for the ones without a bind.
+    /// PuTTY's forwards, as in <c>L8080=localhost:80,R2222=host:22,D1080</c>. Each may start with <c>4</c> or <c>6</c>,
+    /// and the source may be <c>bind:port</c>. "Accept connections from other hosts" applies to those without a bind
+    /// address.
     /// </summary>
     private static string Forwards(string value, bool localAcceptAll, bool remoteAcceptAll, List<string> notes)
     {
@@ -317,19 +313,19 @@ public static class PuttyImport
             {
                 if (kind != 'R')
                 {
-                    // PuTTY listens here on a numeric address only; any other text is as none.
+                    // PuTTY listens here on a numeric address only; other text counts as no address.
                     source = source[(bind + 1)..];
                 }
                 else if (source[..bind].Equals("localhost", StringComparison.OrdinalIgnoreCase))
                 {
-                    // The server's own; SSH.NET would look the name up on this PC.
+                    // It means the server's own localhost, but SSH.NET would look the name up on this PC.
                     source = $"127.0.0.1{source[bind..]}";
                 }
             }
 
             if ((kind == 'R' ? remoteAcceptAll : localAcceptAll) && !source.Contains(':', StringComparison.Ordinal))
             {
-                // The 6 of a remote forward is PuTTY's own way to the target, not where the server listens.
+                // On a remote forward, the 6 is about how PuTTY reaches the target, not where the server listens.
                 source = $"{(entry[0] == '6' && kind != 'R' ? "[::]" : "*")}:{source}";
             }
 
@@ -413,7 +409,7 @@ public static class PuttyImport
         return string.Empty;
     }
 
-    /// <summary>PuTTY's list values: entries split on <c>,</c>, with <c>\</c> escaping the next character.</summary>
+    /// <summary>Splits on <c>,</c>; <c>\</c> escapes the next character.</summary>
     private static List<string> SplitList(string value)
     {
         var entries = new List<string>();

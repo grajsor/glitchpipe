@@ -13,18 +13,17 @@ using Renci.SshNet.Common;
 
 namespace Ssh.App;
 
-/// <summary>One side of the file tab (PLAN.md 7.1): a path, a heading row and the folder's rows.</summary>
+/// <summary>One side of the file tab (PLAN.md 7.1).</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
     Justification = "A stopped list's token has no timer to free; StopWatching ends the last one.")]
 public partial class FilePane : UserControl
 {
-    // Replaced whole on every read of the folder: one reset for the list, not
-    // a change notice per row (a 50,000-entry folder, PLAN.md 7.1).
+    // Replaced whole on each read: one reset for the list, not a notice per row (50,000 entries, PLAN.md 7.1).
     private FileRowList _every = new([]);
 
-    /// <summary>The rows the list shows: <see cref="_every"/> itself, or what fits the filter.</summary>
+    /// <summary>The rows shown: <see cref="_every"/> itself, or what fits the filter.</summary>
     private FileRowList _rows;
     private FileSort _sort = FileSort.Name;
     private bool _descending;
@@ -32,18 +31,18 @@ public partial class FilePane : UserControl
     private bool _builtDescending;
     private int _generation;
 
-    /// <summary>Ends the list on its way: a newer folder and the tab's close do not wait for it.</summary>
+    /// <summary>A newer folder and closing the tab cancel the listing instead of waiting for it.</summary>
     private CancellationTokenSource? _listStop;
     private string? _selectAfter;
     private FileRow? _cursor;
 
-    /// <summary>The cursor's index in <see cref="_rows"/>, kept so marking does not scan it (vetting G-10).</summary>
+    /// <summary>Kept so that marking need not search <see cref="_rows"/>.</summary>
     private int _cursorIndex = -1;
     private bool _syncing;
     private bool _focusing;
     private bool _marking;
 
-    /// <summary>The last change of the selection came with Ctrl or Shift: even one row is then a mark (PLAN.md 7.1).</summary>
+    /// <summary>The last selection change came with Ctrl or Shift, so even one selected row is a mark (PLAN.md 7.1).</summary>
     private bool _picked;
     private bool _opening;
     private bool _reloadAfter;
@@ -53,44 +52,46 @@ public partial class FilePane : UserControl
     private FileRow[] _dragSelected = [];
     private string _dragFolder = string.Empty;
 
-    /// <summary>The row the left button went down on, and its folder: a second press opens it only when it is on the same one.</summary>
+    /// <summary>The last left-button press: a second press opens a row only if it is the same row of the same folder.</summary>
     private (string Folder, string Name)? _pressed;
 
-    // This PC's folder is watched; a change reads it again at most every 500 ms (PLAN.md 7.1).
+    // This PC's folder is watched; a change rereads it, at most every 500 ms (PLAN.md 7.1).
     private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private FolderWatcher? _watcher;
 
-    /// <summary>When the newest listing began.</summary>
     private DateTime _listedFrom;
 
-    /// <summary>The folder shown, when Windows has said that it cannot watch it.</summary>
+    /// <summary>Set to the shown folder when Windows says it cannot watch it.</summary>
     private string? _unwatched;
 
     /// <summary>The pane the watcher reports to: it changes when the panes swap.</summary>
     private StrongBox<FilePane>? _watchedBy;
     private bool _changedWhileHidden;
 
-    // The tab has closed: no re-list and no watcher may start again (G-1).
+    // The tab has closed: no listing and no watcher may start again.
     private bool _stopped;
 
     public FileView? Owner { get; set; }
 
-    /// <summary>Rows dragged from another pane of this tab: source, target, entries, folder, move.</summary>
+    /// <summary>
+    /// Gives the source and target pane, their sides, the source folder, the entries, the target folder, and true to
+    /// move.
+    /// </summary>
     public event Action<FilePane, FilePane, IFileSide, IFileSide, string, IReadOnlyList<FileEntry>, string, bool>? RowsDropped;
 
-    /// <summary>A drop was taken, whatever comes of it: what the line said before it is over.</summary>
+    /// <summary>Whatever comes of the drop, what the status line said before is outdated.</summary>
     public event Action? DropTaken;
 
-    /// <summary>Paths dropped from Explorer: the target pane and the paths.</summary>
+    /// <summary>From Explorer: the target pane, side and folder, and the paths.</summary>
     public event Action<FilePane, IFileSide, string, IReadOnlyList<string>>? PathsDropped;
 
-    /// <summary>Files dropped that are nowhere on a disk: the program gives them only until this returns.</summary>
+    /// <summary>Files that are on no disk: the program provides them only until this returns.</summary>
     public event Action<FilePane, IFileSide, string, System.Runtime.InteropServices.ComTypes.IDataObject>? VirtualDropped;
 
-    /// <summary>The side menu asked for the other side: true means the server.</summary>
+    /// <summary>True asks for the server.</summary>
     public event Action<FilePane, bool>? SideRequested;
 
-    /// <summary>The side menu asked for one of this PC's drives, by its top: <c>D:\</c>.</summary>
+    /// <summary>The argument is the drive's root, such as <c>D:\</c>.</summary>
     public event Action<FilePane, string>? DriveRequested;
 
     public FilePane()
@@ -102,7 +103,7 @@ public partial class FilePane : UserControl
         InitFilter();
         InitColumns();
 
-        // Rows made anew under a drag: its next look says where a drop goes, and before that it goes nowhere.
+        // When rows are rebuilt during a drag, a drop goes nowhere until the drag has looked again.
         RowsBuilt += _ => ForgetDrop();
         _changed.Tick += async (_, _) => await OnChangedAsync().ConfigureAwait(true);
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
@@ -114,7 +115,6 @@ public partial class FilePane : UserControl
 
     public string? LastFailure { get; private set; }
 
-    /// <summary>This PC's names ignore case; the server's do not.</summary>
     private StringComparison NameComparison =>
         Side is LocalFiles ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -137,31 +137,30 @@ public partial class FilePane : UserControl
 
     public event Action<string>? Failed;
 
-    /// <summary>The pane moved to another folder.</summary>
     public event Action? FolderChanged;
 
-    /// <summary>The rows were made anew: another folder, or this one read again and found changed.</summary>
+    /// <summary>The rows were rebuilt: another folder, or a reread found changes.</summary>
     public event Action<FilePane>? RowsBuilt;
 
     /// <summary>
-    /// Enter or a double-click on a file, or on a link that opened as no folder: with the reason why
-    /// not then, else null. The tab shows it as F3 does (PLAN.md 7.1).
+    /// Enter or double-click on a file, or on a link that did not open as a folder (the text says why, else null). The
+    /// tab shows it as F3 does (PLAN.md 7.1).
     /// </summary>
     public event Action<FilePane, FileEntry, string?>? FileOpened;
 
-    /// <summary>The star beside the drop-down was clicked (PLAN.md 7.1).</summary>
+    /// <summary>The star button (PLAN.md 7.1).</summary>
     public event Action<FilePane>? StarClicked;
 
-    /// <summary>The folder's rows, <c>..</c> and those the filter hides among them.</summary>
+    /// <summary>All the folder's rows, including <c>..</c> and those the filter hides.</summary>
     internal IReadOnlyList<FileRow> EveryRow => _every;
 
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
     public event Action<KeyCommand>? KeyRequested;
 
-    /// <summary>The row menu's View or Edit, for the one row the menu is for: the keys take the row the keyboard is on.</summary>
+    /// <summary>It carries the one row the menu is for, because the keys act on the keyboard's row.</summary>
     public event Action<KeyCommand, FileEntry>? RowRequested;
 
-    /// <summary>The one row the open row menu is for; null when it is for several or none.</summary>
+    /// <summary>Null when the open row menu is for several rows or none.</summary>
     private FileEntry? _menuRow;
 
     /// <summary>Explorer is reading a drag from the server's pane; the tab counts it as copying.</summary>
@@ -189,9 +188,8 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>
-    /// A new connection to the same server: the folder, rows and prompt stay
-    /// until <see cref="GoAsync"/> replaces them, so nothing acts in a folder
-    /// the pane does not show (review F004).
+    /// For a reconnect. The folder, rows and prompt stay until <see cref="GoAsync"/> replaces them, so nothing acts in
+    /// a folder the pane does not show.
     /// </summary>
     public void Reattach(IFileSide side)
     {
@@ -223,9 +221,9 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>
-    /// Lists the folder on the new side first; only a working listing changes this pane.
-    /// Null when a newer switch or folder took over meanwhile: that one decides what is shown.
-    /// Back and forward give their <paramref name="place"/>, for its row; a new place may name its <paramref name="row"/>.
+    /// Changes this pane only if the new listing works. Null when a newer switch or folder took over and decides what
+    /// is shown. Back and forward pass <paramref name="place"/> for its row; a new place may name its
+    /// <paramref name="row"/>.
     /// </summary>
     public async Task<bool?> ShowSideAsync(IFileSide side, string folder, FolderPlace? place = null, string? row = null)
     {
@@ -316,7 +314,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <param name="row">Selected when the folder is there; of a folder that does not open, or is overtaken, nothing is left.</param>
+    /// <param name="row">Selected if the folder opens and is not overtaken.</param>
     public async Task<string?> GoAsync(string folder, bool quiet = false, string? row = null)
     {
         if (_stopped)
@@ -326,7 +324,7 @@ public partial class FilePane : UserControl
 
         if (OnItsWay(Side, folder) is { } sameOne)
         {
-            // Of a quiet one, whoever asked first makes something: once is enough.
+            // A quiet call leaves the failure to the first caller: once is enough.
             return await sameOne.ConfigureAwait(true) is false && !quiet ? LastFailure : null;
         }
 
@@ -364,7 +362,7 @@ public partial class FilePane : UserControl
             bool typing = same ? PathField.IsKeyboardFocusWithin : IsTypingPath;
             Folder = folder;
 
-            // A path being typed is not erased by a reload (review F096), nor by a slow folder that comes now.
+            // A reload or a slow folder must not erase a path being typed.
             if (!typing)
             {
                 PathField.Text = folder;
@@ -372,9 +370,8 @@ public partial class FilePane : UserControl
 
             if (same && _selectAfter is null && _builtSort == _sort && _builtDescending == _descending && SameEntries(entries))
             {
-                // Read again and found as it was (a watcher's spurious change, a
-                // tab shown again): the rows, selection and keyboard stay put.
-                // A watcher an error ended is made again (review F097).
+                // Unchanged (a false alarm, a tab shown again): rows, selection and keyboard stay. A watcher an error
+                // ended is made again.
                 HasOldRows = false;
                 Watch();
                 return null;
@@ -382,7 +379,7 @@ public partial class FilePane : UserControl
 
             if (same && _selectAfter is null && KeepsRows)
             {
-                // Not under the user's hand: the press or the menu is for a row that is there. The timer reads it again.
+                // Not under the user's hand: the press or menu is for a row that is there. The timer rereads.
                 HasOldRows = true;
                 StartChanged();
                 return null;
@@ -407,7 +404,7 @@ public partial class FilePane : UserControl
             {
                 if (_opening)
                 {
-                    // The name was for the folder that did not open: here it would take the marks at the next re-read.
+                    // The name was for the folder that did not open; here it would take the marks at the next reread.
                     _selectAfter = null;
                 }
 
@@ -436,13 +433,13 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The list before this one is over; not Cancel, or what waits for it would go on right here.</summary>
+    /// <summary>Uses CancelAsync, not Cancel, or waiting code would resume right here.</summary>
     private CancellationToken NewListing()
     {
         EndListing();
         _listStop = new CancellationTokenSource();
 
-        // A second early, as a file system's clock is coarser.
+        // One second early: a file system's clock is coarser.
         _listedFrom = DateTime.UtcNow.AddSeconds(-1);
         return _listStop.Token;
     }
@@ -461,7 +458,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The newest re-read, for whoever must have its rows: one it overtakes ends at once, with the rows there were.</summary>
+    /// <summary>For callers that need the rows of the newest reread. An overtaken reread ends at once, with the old rows.</summary>
     internal Task NewestReload { get; private set; } = Task.CompletedTask;
 
     public Task ReloadAsync() => NewestReload = ReadAgainAsync();
@@ -470,7 +467,7 @@ public partial class FilePane : UserControl
     {
         if (_opening)
         {
-            // Another folder is on its way, and it is read fresh. If it fails, this one is read again.
+            // The new folder is read fresh. If it fails, this one is reread.
             _reloadAfter = true;
             return;
         }
@@ -491,14 +488,11 @@ public partial class FilePane : UserControl
     /// <summary>Another folder is on its way.</summary>
     public bool IsOpening => _opening;
 
-    /// <summary>The pane shows this folder and is not on its way to another.</summary>
+    /// <summary>True when the pane shows this folder and is not loading another.</summary>
     public bool Shows(bool local, string folder) =>
         !_opening && (Side is LocalFiles) == local && string.Equals(Folder, folder, StringComparison.Ordinal);
 
-    /// <summary>
-    /// Reads this PC's folder again if it changed while the tab was hidden; the
-    /// tab calls it when it is shown (PLAN.md 7.1).
-    /// </summary>
+    /// <summary>The tab calls this when it is shown: it rereads if the folder changed while the tab was hidden (PLAN.md 7.1).</summary>
     public async Task ReloadIfChangedAsync()
     {
         if (_changedWhileHidden)
@@ -508,7 +502,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>Stops watching this PC's folder: the tab is closing.</summary>
+    /// <summary>For the closing tab: ends the watching, listing, marking and counting.</summary>
     public void StopWatching()
     {
         _stopped = true;
@@ -521,15 +515,14 @@ public partial class FilePane : UserControl
     }
 
     /// <summary>
-    /// Watches this PC's folder, so a file another program writes, renames or
-    /// deletes shows without Ctrl+R (PLAN.md 7.1). The drives list and a folder
-    /// Windows cannot watch are read again only by Ctrl+R.
+    /// Makes other programs' changes show without Ctrl+R (PLAN.md 7.1). The drive list and folders that Windows cannot
+    /// watch still need Ctrl+R.
     /// </summary>
     private void Watch()
     {
         if (Side is not LocalFiles || !string.Equals(_unwatched, Folder, StringComparison.OrdinalIgnoreCase))
         {
-            // Another place, which may be watched: when this one is shown again it is tried again.
+            // Another place: when the unwatchable one is shown again, it is tried again.
             _unwatched = null;
         }
 
@@ -553,7 +546,7 @@ public partial class FilePane : UserControl
         _ = Task.Run(() => StartWatching(folder, listedFrom, watchedBy));
     }
 
-    /// <summary>Not on the window's thread: on a share that has gone it takes long.</summary>
+    /// <summary>Runs off the UI thread, because it is slow on a vanished share.</summary>
     private void StartWatching(string folder, DateTime listedFrom, StrongBox<FilePane> watchedBy)
     {
         int told = 0;
@@ -586,7 +579,7 @@ public partial class FilePane : UserControl
         {
             if (Directory.GetLastWriteTimeUtc(folder) >= listedFrom)
             {
-                // A name came or went since the listing began, and nobody watched yet.
+                // A name came or went since the listing began, before anyone watched.
                 Changed();
             }
         }
@@ -595,8 +588,8 @@ public partial class FilePane : UserControl
             // It is watched from here on all the same.
         }
 
-        // On another thread: the first change of a burst starts the 500 ms timer, and the others are
-        // not told one by one, as a thousand files would hold up the keys.
+        // This runs on another thread. Only the first change of a burst is posted, to start the 500 ms timer:
+        // a thousand posts would delay key presses.
         void Changed()
         {
             if (Interlocked.Exchange(ref told, 1) == 0)
@@ -610,10 +603,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>
-    /// Too many changes at once, or the folder went away: it is read all again,
-    /// with a new watcher, since this one has stopped (review F097).
-    /// </summary>
+    /// <summary>Too many changes, or the folder went away. The watcher has stopped, so reread and make a new one.</summary>
     private static void EndWatching(FolderWatcher ended, StrongBox<FilePane> watchedBy)
     {
         FilePane pane = watchedBy.Value!;
@@ -624,7 +614,7 @@ public partial class FilePane : UserControl
             ended.Dispose();
             if (ended.Refused)
             {
-                // Nothing has changed there, and the next watcher would end the same way.
+                // Nothing changed, and a new watcher would end the same way.
                 pane._unwatched = ended.Path;
                 return;
             }
@@ -642,8 +632,7 @@ public partial class FilePane : UserControl
 
         if (!_changed.IsEnabled)
         {
-            // While this tab copies into the folder, a growing part file is not
-            // worth a re-list every half second (vetting G-6).
+            // A part file that this tab is copying keeps growing and is not worth a listing every 500 ms.
             TimeSpan interval = Owner is FileView view && view.CopyingInto(Folder)
                 ? TimeSpan.FromSeconds(2)
                 : TimeSpan.FromMilliseconds(500);
@@ -663,7 +652,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // Hidden only: a tab shown in another group follows its folder (review F094).
+        // Only a hidden tab waits; one shown in another group keeps following its folder.
         if (Owner is { IsActive: false, IsShown: false })
         {
             _changed.Stop();
@@ -671,8 +660,8 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // Not under the user's hands: a folder on its way, a pressed row or a drag, the row
-        // menu, the path being typed, a name being typed. The timer tries again.
+        // Do not reread under the user's hands (a folder loading, a pressed row, a drag, the row menu, a typed path or
+        // name). The timer retries.
         if (_opening || Reloading || KeepsRows || PathField.IsKeyboardFocusWithin || Owner is { IsNaming: true })
         {
             return;
@@ -681,14 +670,14 @@ public partial class FilePane : UserControl
         _changed.Stop();
         if (Side is RemoteFiles { IsConnected: false })
         {
-            // The connection went meanwhile, and the line says so: once it is back every pane is read again.
+            // The status line says so already; every pane is reread once the connection is back.
             return;
         }
 
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    /// <summary>Another day has begun: the rows stay, and say it.</summary>
+    /// <summary>A new day: the rows stay and reword their times.</summary>
     internal void SayChangedTimes(DateTime now)
     {
         foreach (FileRow row in _every)
@@ -697,14 +686,13 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>Selects this name after the next reload (a rename or a new folder).</summary>
     public void SelectAfterReload(string name)
     {
         _selectAfter = name;
         HiddenAfter = null;
     }
 
-    /// <summary>The name that was to be selected after the last read, when it is there and the filter hides it.</summary>
+    /// <summary>The name that the last read should have selected but the filter hides; else null.</summary>
     internal string? HiddenAfter { get; private set; }
 
     public async Task GoUpAsync()
@@ -722,7 +710,7 @@ public partial class FilePane : UserControl
         }
         else
         {
-            // Here a \ is a letter like any other.
+            // On a server \ is a letter like any other.
             string folder = Folder.TrimEnd('/');
             row = folder[(folder.LastIndexOf('/') + 1)..];
         }
@@ -730,7 +718,7 @@ public partial class FilePane : UserControl
         await GoAsync(parent, row: row).ConfigureAwait(true);
     }
 
-    /// <summary>True when a fresh listing of this folder holds exactly the rows there are.</summary>
+    /// <summary>True when the listing holds exactly the current rows.</summary>
     private bool SameEntries(IReadOnlyList<FileEntry> entries)
     {
         var shown = new Dictionary<string, FileEntry>(_every.Count, StringComparer.Ordinal);
@@ -755,7 +743,7 @@ public partial class FilePane : UserControl
         _builtDescending = _descending;
         ShowSort();
 
-        // The strip goes with its folder, and the keyboard from its field to the list.
+        // The filter strip goes with its folder, and the keyboard moves to the list.
         bool hadFocus = List.IsKeyboardFocusWithin || (!sameFolder && FilterHasKeyboard);
         bool navigated = _selectAfter is not null;
         FileRowList before = _every;
@@ -787,10 +775,8 @@ public partial class FilePane : UserControl
                 rows.Add(new FileRow(new FileEntry("..", FileKind.Folder, 0, DateTime.MinValue, false), up: true, local: Side is LocalFiles, now));
             }
 
-            // A row whose name and entry did not change is kept: a folder being
-            // written into re-lists its whole self, and every row used to be
-            // made again (vetting G-6). Only in the same folder, so the cursor
-            // never stays on a same-named row of another one (vetting R45-4).
+            // Unchanged rows are reused, as a folder being written into re-lists over and over. Only in the same
+            // folder, so the cursor never stays on a namesake.
             var was = new Dictionary<string, FileRow>(sameFolder ? before.Count : 0, StringComparer.Ordinal);
             if (sameFolder)
             {
@@ -820,14 +806,14 @@ public partial class FilePane : UserControl
             {
                 if (marked.Contains(row.Entry.Name))
                 {
-                    // A name can come back as a folder, which fits another pattern than a file.
+                    // A name can return as a folder, which the filter judges otherwise.
                     back |= Fits(row) ? selected.Add(row.Entry.Name) : !_resting.Add(row);
                 }
             }
 
             if (back)
             {
-                // It is a mark again, and a row that was only reached beside it is none.
+                // A resting mark is back: select the marks again, not a row only reached.
                 selected = marked;
                 _marking = true;
             }
@@ -859,7 +845,7 @@ public partial class FilePane : UserControl
                 : [];
             if (marks.Length > 0)
             {
-                // The new name has the keyboard and the marks stay: they may be what goes into the folder just made.
+                // Marks stay: they may be what goes into the new folder.
                 List.SelectRows(marks);
             }
             else if (after is not null)
@@ -871,8 +857,7 @@ public partial class FilePane : UserControl
                 List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
                 if (List.SelectedItems.Count == 0)
                 {
-                    // All of it is gone (deleted, moved): the keyboard's row is
-                    // selected, as if an arrow had reached it (PLAN.md 7.1).
+                    // All selected rows are gone: select the cursor's row, as an arrow would (PLAN.md 7.1).
                     _marking = false;
                     _picked = false;
                     if (_cursor is { IsUp: false } here)
@@ -914,22 +899,21 @@ public partial class FilePane : UserControl
         SelectionChanged?.Invoke(this);
     }
 
-    /// <summary>The row of this name, exactly; on this PC, where a name is typed in any case, else one that differs in that.</summary>
+    /// <summary>
+    /// The exact name comes first. On this PC, where names are typed in any case, a name that differs in case also
+    /// counts.
+    /// </summary>
     private FileRow? Named(FileRowList rows, string name) =>
         rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, name, StringComparison.Ordinal)) ??
         rows.FirstOrDefault(row => !row.IsUp && string.Equals(row.Entry.Name, name, NameComparison));
 
-    /// <summary>The row of this name among the new ones, else the one in its place.</summary>
+    /// <summary>The row with the old name, else the row that takes its place.</summary>
     private FileRow? SameRow(FileRow? was, FileRowList before, FileRowList rows) => was is null
         ? null
         : (was.IsUp ? rows.FirstOrDefault(row => row.IsUp) : Named(rows, was.Entry.Name))
             ?? RowInPlaceOf(before, before.IndexOf(was), rows);
 
-    /// <summary>
-    /// The row that takes the place of one that is gone: the next one of every
-    /// row there was that is among the new ones, else the nearest one above it.
-    /// Null: only <c>..</c> is left, or there was no such row.
-    /// </summary>
+    /// <summary>The next old row still there, else the nearest above. Null when only <c>..</c> is left or there was no such row.</summary>
     private static FileRow? RowInPlaceOf(FileRowList before, int index, FileRowList rows)
     {
         if (index < 0)
@@ -965,13 +949,13 @@ public partial class FilePane : UserControl
         return null;
     }
 
-    /// <summary>True while it reads its own folder again: the selection change is the reload's, not the user's.</summary>
+    /// <summary>While true, the selection changes come from the reload, not the user.</summary>
     public bool Reloading => _reloads > 0;
 
-    /// <summary>One can overtake another, whose end is not the newer one's.</summary>
+    /// <summary>A count, not a flag, because reloads can overlap.</summary>
     private int _reloads;
 
-    /// <summary>Moves the keyboard to the cursor's row without changing the selection.</summary>
+    /// <summary>The selection stays as it is.</summary>
     private void FocusCursor()
     {
         if (_cursor is null)
@@ -986,8 +970,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // Focusing a row selects it and clears the marks; put back the rows
-        // that were selected, without walking the list (vetting G-10).
+        // Focusing selects the row and clears marks; restore them without walking the list.
         List<object> selected = [.. List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp)];
         _focusing = true;
         try
@@ -1016,7 +999,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The selected rows' names, compared exactly: a folder of this PC too can hold two that differ in case.</summary>
+    /// <summary>Compared exactly: even on this PC a folder can hold two names that differ only in case.</summary>
     private HashSet<string> SelectedNames() =>
         new(List.SelectedItems.OfType<FileRow>().Where(row => !row.IsUp).Select(row => row.Entry.Name), StringComparer.Ordinal);
 
@@ -1044,7 +1027,7 @@ public partial class FilePane : UserControl
         double room = RoomForColumns;
         if (_heldEdge is null)
         {
-            // Not under a drag: a column that comes or goes would take the edge from the pointer.
+            // A column added or removed during a drag would take the edge from the pointer.
             double name = room - Wanted(SizeColumn) - Wanted(ChangedColumn);
             bool permissions = Side is RemoteFiles && name - Wanted(PermissionsColumn) >= LeastName;
             bool owners = permissions &&
@@ -1057,7 +1040,7 @@ public partial class FilePane : UserControl
         double missing = LeastName - room + Beside().Sum(Wanted);
         foreach (GridViewColumn column in Beside())
         {
-            // The pane has become too narrow for what was dragged: that much is given back until there is room again.
+            // Too narrow for the dragged widths: give back the missing part, down to the usual widths.
             double back = Math.Clamp(missing, 0, Math.Max(0, Wanted(column) - _usualWidths[HeadingOf(column)]));
             column.Width = Wanted(column) - back;
             missing -= back;
@@ -1066,7 +1049,7 @@ public partial class FilePane : UserControl
         NameColumn.Width = Math.Max(80, room - Beside().Sum(column => column.Width));
     }
 
-    /// <summary>A column, just before `changed`; it stays put when it is already as asked.</summary>
+    /// <summary>The column is inserted just before Changed.</summary>
     private void ShowColumn(GridViewColumn column, bool shown)
     {
         if (List.View is not GridView view)
@@ -1091,9 +1074,8 @@ public partial class FilePane : UserControl
         if (List.IsKeyboardFocused &&
             e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
-            // The list has the keyboard and none of its rows (after a tab switch,
-            // Tab or a closed viewer): WPF would go on from the list's edge, up to
-            // the path field. The keyboard's row takes it, and the key starts there.
+            // The list has the keyboard but none of its rows does: WPF would move from the list's edge up to the path
+            // field.
             FocusCursor();
             if (_rows.Count == 0)
             {
@@ -1103,7 +1085,7 @@ public partial class FilePane : UserControl
             }
         }
 
-        // A page is ours with no marks too: WPF's is a row longer, and none of the rows seen stays in sight.
+        // Our own paging even without marks: WPF's page is a row longer and keeps no row in sight.
         if ((_marking || e.Key is Key.PageUp or Key.PageDown) && Keyboard.Modifiers == ModifierKeys.None &&
             e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
@@ -1112,7 +1094,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // Mark a row is the Keyboard page's key (Insert by default, PLAN.md 5).
+        // The key that marks a row (Insert by default, PLAN.md 5).
         if (AppSettings.Current.KeyMap.Matches(KeyCommand.FileMark, e))
         {
             e.Handled = true;
@@ -1128,7 +1110,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // These four only here, where nothing types: in the path field they are text.
+        // These are handled only here, because in the path field the same keys are text.
         KeyMap keys = AppSettings.Current.KeyMap;
         if (keys.Matches(KeyCommand.FileFolderSize, e))
         {
@@ -1162,7 +1144,7 @@ public partial class FilePane : UserControl
                 e.Handled = true;
                 if (FileView.IsHeld(e))
                 {
-                    // Held on from a field or a folder just opened: one press opens one thing.
+                    // Held over from a field or a folder just opened: one press opens one thing.
                     return;
                 }
 
@@ -1189,13 +1171,13 @@ public partial class FilePane : UserControl
 
     private void List_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        // From here on the row that stood in for a hidden one is the keyboard's own; none did when nothing fits.
+        // The row that stood in for a hidden one is now the keyboard's own.
         if (_rows.Count > 0)
         {
             _hiddenCursor = null;
         }
 
-        // A path typed and not entered goes at the latest now: a question or a menu may have been in between.
+        // A path typed but not entered is dropped here at the latest: a question or menu may have been in between.
         ShowPath();
         if (_syncing || _focusing)
         {
@@ -1210,7 +1192,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The mouse's back and forward buttons, anywhere over the pane: its folder back and forward (PLAN.md 7.1).</summary>
+    /// <summary>The mouse's back and forward buttons work anywhere over the pane (PLAN.md 7.1).</summary>
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -1223,11 +1205,11 @@ public partial class FilePane : UserControl
         e.Handled = true;
         if (HoldsRow)
         {
-            // The row under another button belongs to the folder shown.
+            // The row that is held belongs to the folder shown.
             return;
         }
 
-        // On this pane, and the keyboard on its row, as from its menu.
+        // The same as when the pane's menu runs a command.
         FocusRowInSight();
         Activated?.Invoke(this);
         KeyRequested?.Invoke(e.ChangedButton == MouseButton.XButton1 ? KeyCommand.FileBack : KeyCommand.FileForward);
@@ -1288,8 +1270,7 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            // A plain press collapses the selection to the pressed row; the drag
-            // takes the rows that were selected when it was pressed.
+            // The press collapsed the selection; the drag takes what was selected before.
             List.SelectRows(_dragSelected);
         }
         finally
@@ -1376,10 +1357,7 @@ public partial class FilePane : UserControl
         CloseEmptyFilter();
     }
 
-    /// <summary>
-    /// A data object lives on a pool thread, as Explorer reads it there; the
-    /// window's thread gets a proxy for it.
-    /// </summary>
+    /// <summary>Creates the object on a pool thread, where Explorer reads it; the UI thread gets a proxy.</summary>
     private static IntPtr MarshalData(Func<object> create)
     {
         Guid iid = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
@@ -1414,7 +1392,7 @@ public partial class FilePane : UserControl
         _dragSelected = [];
     }
 
-    /// <summary>The rows being dragged from this process, or null when the drag is not ours.</summary>
+    /// <summary>Null when the drag did not start in this process.</summary>
     private static FileDrag? _drag;
 
     private DragDropEffects EffectFor(DragEventArgs e)
@@ -1437,15 +1415,13 @@ public partial class FilePane : UserControl
         LightDrop(null);
     }
 
-    /// <summary>
-    /// DragEnter too: from one cell of a row to the next WPF raises a leave and an enter, and the row would go dark in between.
-    /// </summary>
+    /// <summary>Also handles DragEnter: between the cells of a row WPF leaves and enters, and the row would go dark.</summary>
     private void List_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
         if (!_dropData.TryGetTarget(out IDataObject? data) || !ReferenceEquals(data, e.Data))
         {
-            // A new drag: it asks anew where a link leads.
+            // A new drag: ask again where a link leads.
             ForgetDrop();
             _dropData.SetTarget(e.Data);
         }
@@ -1503,7 +1479,7 @@ public partial class FilePane : UserControl
 
     private sealed record FileDrag(FilePane Source, IFileSide Side, string Folder, IReadOnlyList<FileEntry> Entries);
 
-    /// <summary>A right press on a heading or the scroll bar is not a press on the empty list.</summary>
+    /// <summary>True on a heading or the scroll bar, where a right press is not a press on the empty list.</summary>
     private static bool InHeaderOrScrollBar(object source)
     {
         DependencyObject? element = source as DependencyObject;
@@ -1525,7 +1501,7 @@ public partial class FilePane : UserControl
         return false;
     }
 
-    /// <summary>The menu key, with nothing marked or selected: the menu is for the keyboard's row.</summary>
+    /// <summary>The menu key with nothing marked or selected: the menu is for the cursor's row.</summary>
     private void List_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (e.CursorLeft < 0 && Selected.Count == 0)
@@ -1534,7 +1510,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>What the menu is for, when that is not just the row the keyboard is on.</summary>
+    /// <summary>Says nothing when the menu is just for the cursor's row.</summary>
     private void SayWhatFor(IReadOnlyList<FileEntry> selected)
     {
         string? words = selected.Count switch
@@ -1547,7 +1523,7 @@ public partial class FilePane : UserControl
         RowMenuFor.Visibility = RowMenuForLine.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(RowMenuFor, RowMenuForText.Text);
 
-        // The arrows do not stop on that line: a screen reader says it as the menu's name.
+        // Arrows skip that line, so a screen reader reads it as the menu's name.
         AutomationProperties.SetName(RowMenu, RowMenuForText.Text);
     }
 
@@ -1568,7 +1544,7 @@ public partial class FilePane : UserControl
         {
             if (entry is MenuItem item)
             {
-                // Each item names its key, as the Keyboard page has it.
+                // Each item shows its key from the Keyboard page.
                 if (item.Tag is string tag && Enum.TryParse(tag, out KeyCommand command))
                 {
                     item.InputGestureText = keys.Text(command);
@@ -1606,7 +1582,7 @@ public partial class FilePane : UserControl
             }
             else if (Selected.FirstOrDefault(entry => entry.Name == _menuRow?.Name) is { } row)
             {
-                // By name: read again while the menu was open, the row can have another size, or be gone.
+                // By name: a reread may have changed or removed the row.
                 RowRequested?.Invoke(command, row);
             }
         }
@@ -1624,7 +1600,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // The list scrolls by whole rows, so what it shows is counted in rows.
+        // The viewport height is in rows, as the list scrolls by whole rows.
         int page = Math.Max(1, (int)(FindScroller(List)?.ViewportHeight ?? 0) - 1);
         int index = _cursor is null ? 0 : IndexOfCursor();
         int target = key switch
@@ -1645,7 +1621,7 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // With no marks the row it reaches is the selection, as with an arrow, and so is `..`, which FocusCursor leaves out.
+        // With no marks the reached row is selected, even `..`, which FocusCursor drops.
         _picked = false;
         SelectOnly(_cursor);
         FocusCursor();
@@ -1670,7 +1646,6 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The cursor's place, kept from the last move so marking does not scan every row (vetting G-10).</summary>
     private int IndexOfCursor() =>
         _cursorIndex >= 0 && _cursorIndex < _rows.Count && ReferenceEquals(_rows[_cursorIndex], _cursor)
             ? _cursorIndex
@@ -1684,14 +1659,14 @@ public partial class FilePane : UserControl
 
     private void OpenSideMenu()
     {
-        // Before the menu, as for the favourites: the command line's window would take its keys.
+        // Without this, the command line's window would take the menu's keys.
         KeepKeyboard();
         SideMenu.PlacementTarget = SideLabel;
         SideMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SideMenu.IsOpen = true;
     }
 
-    /// <summary>The menu by its key: on the place the pane shows, from where the arrows go on (PLAN.md 7.1).</summary>
+    /// <summary>Puts the focus on the place the pane shows (PLAN.md 7.1).</summary>
     internal void OpenSideMenuByKey()
     {
         OpenSideMenu();
@@ -1700,7 +1675,7 @@ public partial class FilePane : UserControl
         _ = (Array.Find(places, place => place.IsChecked) ?? places[0]).Focus();
     }
 
-    /// <summary>The tooltip names the key as the Keyboard page has it when it opens.</summary>
+    /// <summary>The key is read each time the tooltip opens.</summary>
     private void SideLabel_ToolTipOpening(object sender, ToolTipEventArgs e)
     {
         string key = AppSettings.Current.KeyMap.Text(
@@ -1724,7 +1699,7 @@ public partial class FilePane : UserControl
             SideMenu.Items.RemoveAt(0);
         }
 
-        // The menu opens at once with what is known; each drive's words come when it answers (PLAN.md 7.1).
+        // Opens at once; each drive's words come when it answers (PLAN.md 7.1).
         string? shown = Side is LocalFiles ? Path.GetPathRoot(Folder) : null;
         int index = 0;
         foreach (string root in LocalDrives.Roots())
@@ -1743,7 +1718,7 @@ public partial class FilePane : UserControl
                 Tag = "lined up",
             };
 
-            // The room stands where a key does, but it is none.
+            // The free space is shown where a key would be.
             AutomationProperties.SetAcceleratorKey(item, string.Empty);
             item.Click += (_, _) =>
             {
@@ -1757,7 +1732,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>Home and End, which WPF's menus do not know: the first drive, and the server as the last.</summary>
+    /// <summary>Home and End (not in WPF menus) go to the first drive and the server.</summary>
     private void SideMenu_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.Home or Key.End)
@@ -1777,7 +1752,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>A drive's words, and what a screen reader says: <c>D: data, 1.1 TB free</c>.</summary>
+    /// <summary>A screen reader says, for example, <c>D: data, 1.1 TB free</c>.</summary>
     private static void ShowDrive(MenuItem item, TextBlock name, string letter, DriveNote note)
     {
         name.Text = note.Name;
@@ -1796,10 +1771,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>
-    /// The keys act on this pane now. A closing menu first gives the keyboard back to
-    /// where it was, maybe the other pane's row, and that made the other pane the one in use.
-    /// </summary>
+    /// <summary>Makes this pane the one in use: a closing menu may first have given the keyboard back to the other pane.</summary>
     private void TakeKeyboard()
     {
         FocusList();
@@ -1810,7 +1782,7 @@ public partial class FilePane : UserControl
     {
         SideMenu.IsOpen = false;
 
-        // Also while a drive that is slow to open is on its way: the server takes over.
+        // Also while a slow drive is still opening: the server takes over.
         if (Side is not RemoteFiles || _opening)
         {
             SideRequested?.Invoke(this, true);
@@ -1823,7 +1795,6 @@ public partial class FilePane : UserControl
 
     private void PathField_PreviewMouseDown(object sender, MouseButtonEventArgs e) => Activated?.Invoke(this);
 
-    /// <summary>A path that was typed and not entered goes: over the rows stands the folder they are of.</summary>
     private void PathField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (!ComesBack(PathField, e))
@@ -1832,12 +1803,12 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The heading names the folder of the rows, whatever was typed there.</summary>
+    /// <summary>Puts the folder of the rows back in the field, whatever was typed there.</summary>
     internal void ShowPath() => PathField.Text = Folder;
 
     /// <summary>
-    /// The keyboard went from <paramref name="field"/> only to a menu, as its own for a paste, to another program, or to a
-    /// question or a dialog of the app's: it comes back, and what is typed stays. Anywhere else in the app the field is left.
+    /// True when the keyboard left <paramref name="field"/> only for a menu (its own, for paste), another program, or a
+    /// question or dialog of the app: it comes back, so typed text stays.
     /// </summary>
     internal static bool ComesBack(FrameworkElement field, KeyboardFocusChangedEventArgs e) => e.NewFocus switch
     {
@@ -1897,14 +1868,14 @@ public partial class FilePane : UserControl
             return;
         }
 
-        // The arrows and a click select the row they reach: Insert marks that row.
+        // The arrows and a click select the row they reach, and Insert marks that row.
         bool reached = !_marking && !_cursor.IsUp && List.SelectedItems.Count == 1;
         _syncing = true;
         try
         {
             if (_cursor.IsUp)
             {
-                // Never marked: it only moves down.
+                // `..` is never marked; the cursor only moves down.
                 List.SelectedItems.Remove(_cursor);
             }
             else if (!List.SelectedItems.Contains(_cursor))
@@ -1958,7 +1929,7 @@ public partial class FilePane : UserControl
         // WPF raises this for two quick right clicks too, and when the rows moved between the two presses.
         if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is { } row && _pressed == (Folder, row.Entry.Name))
         {
-            // This press opens the row: moved on, it drags none and selects none.
+            // This press opens the row, so moving the mouse must not drag or select.
             _dragStart = null;
             List.ReleaseMouseCapture();
             await OpenAsync(row).ConfigureAwait(true);
@@ -1980,13 +1951,13 @@ public partial class FilePane : UserControl
         bool lost = Side is RemoteFiles { IsConnected: false };
         if (_builtSide is null || (!lost && (IsReading || HasOldRows || KeepsRows || _selectAfter is not null)))
         {
-            // The list that comes is sorted so.
+            // The coming listing will be sorted this way.
             await ReloadAsync().ConfigureAwait(true);
             return;
         }
 
-        // The rows are here: the server, slow or gone, is not asked for them again.
-        // A name still to be selected is for the next list, not for these rows.
+        // Re-sort the rows here; a slow or lost server is not asked. A name still to be selected waits for the next
+        // listing.
         string? name = _selectAfter;
         _selectAfter = null;
         _reloads++;
@@ -2022,14 +1993,14 @@ public partial class FilePane : UserControl
         await GoTypedAsync(_entered).ConfigureAwait(true);
     }
 
-    /// <summary>The path that was entered last: while it stands in the field nobody types.</summary>
+    /// <summary>The last entered path: while the field holds it, nobody is typing.</summary>
     private string? _entered;
 
     private bool IsTypingPath => PathField.IsKeyboardFocusWithin && PathField.Text != Folder && PathField.Text != _entered;
 
     /// <summary>
-    /// Shows what was typed or pasted; nothing is ever done to it. It is opened as a folder at once,
-    /// which it mostly is, and looked at only when that fails: a file is selected in its folder.
+    /// Nothing is ever done to what was typed. It is tried as a folder first; only if that fails is it looked at, and a
+    /// file is selected in its folder.
     /// </summary>
     private async Task GoTypedAsync(string typed)
     {
@@ -2050,13 +2021,13 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>Whatever is asked of the pane after this path, and Escape, takes <paramref name="asked"/> away: then nothing more comes of it.</summary>
+    /// <summary>A later request, or Escape, takes <paramref name="asked"/> away; then nothing more happens.</summary>
     private async Task GoAskedAsync(Opening asked, IFileSide side, bool local, string from, string typed)
     {
         string path = typed.Trim();
         if (path.Length > 2 && path[0] is '"' or '\'' && path[^1] == path[0])
         {
-            // As Explorer copies a path, and as a shell shows one with a blank.
+            // Explorer copies a path in quotes, and a shell quotes one with a blank.
             path = path[1..^1];
         }
 
@@ -2067,7 +2038,7 @@ public partial class FilePane : UserControl
 
         if (path != typed && await LocateAsync(side, typed, from).ConfigureAwait(true) is not null)
         {
-            // The blanks or quotes are the name's own: Copy Path writes it exactly.
+            // The blanks or quotes belong to the name: Copy Path writes it exactly.
             path = typed;
         }
 
@@ -2113,11 +2084,11 @@ public partial class FilePane : UserControl
         {
             if (_asked is not null || _coming is not null || (generation != _generation && !Shows(local, from)))
             {
-                // Overtaken; a folder that was only read again is no other one.
+                // Overtaken. A mere reread does not count.
                 return;
             }
 
-            // The list that failed has ended it: it goes on.
+            // Only our own failed listing took it away, so carry on.
             SetAsked(asked);
         }
 
@@ -2129,13 +2100,13 @@ public partial class FilePane : UserControl
 
         if (found is not { Name: { } name } file)
         {
-            // First: the other pane's `opening …` would take the line back.
+            // First, or the other pane's `opening …` would take the line back.
             SetAsked(null);
             Failed?.Invoke($"{folder}: {reason}");
             return;
         }
 
-        // c:\ for C:\ is no other folder: the rows stay, and the filter too when it shows the file.
+        // `c:\` and `C:\` are the same folder: the rows stay, and so does a filter that shows the file.
         string holder = string.Equals(file.Folder, Folder, NameComparison) ? Folder : file.Folder;
         if (!Shows(local, holder) || Named(_every, name) is null)
         {
@@ -2151,7 +2122,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>What is there under exactly this path; null too when nobody can tell: opening it says why.</summary>
+    /// <summary>Null when nothing has exactly this path, or nobody can tell; opening it then says why.</summary>
     private static async Task<(string Folder, string? Name)?> LocateAsync(IFileSide side, string path, string from)
     {
         try
@@ -2165,7 +2136,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    /// <summary>The keyboard goes to this name and it alone is selected, as by a click; a filter that hides it closes.</summary>
+    /// <summary>Selects the name alone, as a click does. A filter that hides it closes.</summary>
     private void GoToRow(string name)
     {
         if (Named(_every, name) is not { } row)
@@ -2192,7 +2163,7 @@ public partial class FilePane : UserControl
         return line.Length == 0 ? "could not be opened" : line;
     }
 
-    /// <summary>One row: <c>..</c> or a file, with the words the columns show.</summary>
+    /// <summary>A row, <c>..</c> or an entry, with the column texts.</summary>
     public sealed class FileRow : INotifyPropertyChanged
     {
         private long? _counted;
@@ -2230,8 +2201,8 @@ public partial class FilePane : UserControl
         public string SizeText { get; private set; }
 
         /// <summary>
-        /// What was counted in this folder, null when nothing was. Only this, <see cref="Sign"/>, <see cref="ChangedText"/> and
-        /// <see cref="TakesDrop"/> change in a row.
+        /// The counted size; null when nothing was counted. Only this, <see cref="Sign"/>, <see cref="ChangedText"/>
+        /// and <see cref="TakesDrop"/> change in a row.
         /// </summary>
         public long? Counted
         {
@@ -2247,7 +2218,7 @@ public partial class FilePane : UserControl
             }
         }
 
-        /// <summary>What comparing the panes said of this row; null when nothing is compared (PLAN.md 7.1).</summary>
+        /// <summary>The result of comparing the panes; null when nothing is compared (PLAN.md 7.1).</summary>
         public PaneSign? Sign
         {
             get => _sign;
@@ -2294,14 +2265,14 @@ public partial class FilePane : UserControl
             _ => string.Empty,
         };
 
-        /// <summary>The name is in <c>Dim</c>: a hidden one, or while the panes are compared only what is the same.</summary>
+        /// <summary>Shown in <c>Dim</c>: a hidden name, or, while comparing, one that is the same on both sides.</summary>
         public bool Faint => _sign is { } sign ? sign == PaneSign.Same : Hidden;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
         public string ChangedText { get; private set; } = string.Empty;
 
-        /// <summary>The changed time in the words of this day: "09:05" today is "3 dec" on another (vetting R45-5).</summary>
+        /// <summary>Words the time for today's date: what shows "09:05" today shows "3 dec" later.</summary>
         internal void SayChanged(DateTime now)
         {
             string text = IsUp || Entry.Changed == DateTime.MinValue ? string.Empty : FileText.Changed(Entry.Changed.ToLocalTime(), now);
@@ -2312,12 +2283,12 @@ public partial class FilePane : UserControl
             }
         }
 
-        /// <summary>The whole changed time, for the column's tooltip; made when it is asked for (vetting G-6).</summary>
+        /// <summary>The full time, for the tooltip; built only when asked for.</summary>
         public string? ChangedFull => IsUp || Entry.Changed == DateTime.MinValue
             ? null
             : Entry.Changed.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
-        /// <summary>A folder, or <c>..</c>: it is shown in <c>Acc</c>.</summary>
+        /// <summary>True also for <c>..</c>. Folders are shown in <c>Acc</c>.</summary>
         public bool IsFolder { get; }
 
         public string Permissions { get; }

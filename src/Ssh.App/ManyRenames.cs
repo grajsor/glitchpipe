@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Ssh.App;
 
-/// <summary>One name to change: which file of the window it is, its name, and the one it gets.</summary>
+/// <summary><c>File</c> is which file of the window it is.</summary>
 internal sealed class Renaming(int file, string from, string to)
 {
     public int File { get; } = file;
@@ -11,38 +11,36 @@ internal sealed class Renaming(int file, string from, string to)
 
     public string To { get; } = to;
 
-    /// <summary>The name the file has now, whatever happened.</summary>
+    /// <summary>The file's name now.</summary>
     public string Now { get; set; } = from;
 
-    /// <summary>The name it was asked to get when the connection was lost: it may have it, only the answer never came. Else null.</summary>
+    /// <summary>The file may have this name: the connection was lost before the answer. Else null.</summary>
     public string? MayBe { get; set; }
 
-    /// <summary>Why it does not have its new name; empty when it has, and when it was not reached.</summary>
+    /// <summary>Why it was not renamed. Empty when it was, and when it was not reached.</summary>
     public string Problem { get; set; } = string.Empty;
 
-    /// <summary>Neither renamed nor refused: the renaming was stopped before it. Not one that had its name already.</summary>
+    /// <summary>The renaming stopped before this one. False for one that already had its new name.</summary>
     public bool NotReached => Now == From && Now != To && Problem.Length == 0;
 }
 
 /// <summary>
-/// Changes many names in one folder (PLAN.md 7.1), one after the other. A name that
-/// another file still has is freed first; names that go round in a circle do so by way
-/// of a name of its own, all of them or none. The side itself refuses a name that is
-/// there, so nothing is replaced whatever comes into the folder meanwhile.
+/// Renames many files in one folder (PLAN.md 7.1). A name still taken is freed first; names in a circle go by way of a
+/// temporary name, all or none. The side refuses an existing name, so nothing is ever replaced.
 /// </summary>
 internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception, bool> isGone, CancellationToken stop)
 {
     private int _done;
 
-    /// <summary>How many names it is through with; read while it runs.</summary>
+    /// <summary>Names dealt with so far; read while it runs.</summary>
     public int Done => Volatile.Read(ref _done);
 
-    /// <summary>The connection was lost: nothing after that was tried.</summary>
+    /// <summary>Lost connection: nothing more was tried.</summary>
     public bool Lost { get; private set; }
 
     public async Task RunAsync(IReadOnlyList<Renaming> all)
     {
-        // Who has a name now, compared as the side compares names.
+        // Who holds each name now.
         var holders = new Dictionary<string, Renaming>(
             all.Count,
             side is LocalFiles ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -54,7 +52,7 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
         var left = new HashSet<Renaming>(all);
         foreach (Renaming first in all)
         {
-            // Those that have to go first: each holds the name the one before it gets.
+            // Each holds the name that the one before it gets.
             var line = new List<Renaming>();
             var inLine = new HashSet<Renaming>();
             Renaming? next = first;
@@ -64,7 +62,7 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
                 next = holders.GetValueOrDefault(next.To);
             }
 
-            // Its own old name, in other letters, is not in the way.
+            // A name that only changes case is not in its own way.
             bool circle = line.Count > 1 && next == first;
             if (circle && !stop.IsCancellationRequested)
             {
@@ -87,9 +85,8 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
     }
 
     /// <summary>
-    /// The first one steps aside, the others move up from the last, and it takes the name
-    /// that is free then. When one of them fails, those that moved go back, or the first
-    /// one could not have its old name again.
+    /// The first steps aside, the others move up from the last, and it takes the name then free. If one fails, the
+    /// moved ones go back, or the first could not have its old name again.
     /// </summary>
     private async Task GoRoundAsync(List<Renaming> circle)
     {
@@ -104,7 +101,7 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
 
         while (failed is null && --at > 0)
         {
-            // Stopped: it goes back or on, whichever is less.
+            // Stopped: go back or finish, whichever is shorter.
             int moved = circle.Count - 1 - at;
             if (stop.IsCancellationRequested && moved * 2 < circle.Count)
             {
@@ -134,7 +131,7 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
         _ = Interlocked.Exchange(ref _done, before + circle.Count);
     }
 
-    /// <summary>Also without a connection: what it lost may have been one answer.</summary>
+    /// <summary>Tried even without a connection, as only one answer may have been lost.</summary>
     private async Task GoBackAsync(List<Renaming> circle, int from, Renaming? failed)
     {
         Renaming first = circle[0];
@@ -149,7 +146,7 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
 
         if (first.Now != first.From && !await RenameAsync(first, first.From).ConfigureAwait(false))
         {
-            // Without a connection it is not known whether the last answer was a yes.
+            // Without a connection it is unknown whether the last rename happened.
             first.Problem = Lost
                 ? $"connection lost, it is called {first.Now} or {(failed == first ? first.To : first.From)} now"
                 : $"is called {first.Now} now: {(why.Length > 0 ? why : first.Problem)}";
@@ -183,10 +180,10 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
         }
         catch (Exception ex)
         {
-            // Whatever it is, it is this name's, and the others go on.
+            // Only this name fails; the others go on.
             if (isGone(ex))
             {
-                // The first name without an answer counts: had the server given it, whatever was asked after that was for a name no longer there.
+                // Keep the first unanswered name: if the server gave it, later requests used a name already gone.
                 Lost = true;
                 one.MayBe ??= name;
             }
@@ -196,7 +193,7 @@ internal sealed class ManyRenames(IFileSide side, string folder, Func<Exception,
         }
     }
 
-    /// <summary>A name nothing has, with the old one in it for whoever finds it should this PC go off meanwhile.</summary>
+    /// <summary>A free temporary name that keeps the old one, for whoever finds it if this PC goes off.</summary>
     private static string Aside(string name)
     {
         string mark = $"renaming-{Random.Shared.Next():x8}";

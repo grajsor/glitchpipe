@@ -7,37 +7,28 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// <c>SSH_KEY_TRACE</c>'s <c>stall</c> line: every operation queued at
-/// <see cref="DispatcherPriority.Input"/> or lower that waited 200 ms or more
-/// before it could first run, with the <c>Ssh.App</c> frame that posted it, so
-/// a slow nightly can say how much of its test time goes to stalled UI work and
-/// where (nightly 249). Installed only when the key trace is on; a trace that
-/// cannot be written never breaks the app.
+/// <c>SSH_KEY_TRACE</c>'s <c>stall</c> lines: operations at <see cref="DispatcherPriority.Input"/> or lower that waited
+/// 200 ms or more to first run, with the posting <c>Ssh.App</c> method. Only with the key trace; a failed write never
+/// breaks the app.
 /// </summary>
 public static class DispatcherStallTrace
 {
-    /// <summary>A wait shorter than this is on time and gets no line.</summary>
+    /// <summary>A shorter wait gets no line.</summary>
     private const long StallMilliseconds = 200;
 
-    /// <summary>
-    /// One queued operation: when it could first run, at which priority, and by
-    /// which method.
-    /// </summary>
+    /// <summary><c>PostedAt</c> is when the operation could first run.</summary>
     private readonly record struct Pending(long PostedAt, DispatcherPriority Priority, string From);
 
     /// <summary>
-    /// Times each operation this dispatcher queues at <c>Input</c> or lower and
-    /// appends a <c>stall</c> line to <paramref name="path"/> for each that
-    /// waited long enough. Call once, with the UI dispatcher, before the main
-    /// window exists.
+    /// Starts the trace, written to <paramref name="path"/>. Call once, with the UI dispatcher, before the main window
+    /// exists.
     /// </summary>
     public static void Install(Dispatcher dispatcher, string path)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(path);
 
-        // Posted from whichever thread posts, started and aborted on the
-        // dispatcher's own thread: the table is the only shared state.
+        // Any thread may post; start and abort run on the dispatcher's own thread. The table is the only shared state.
         var pending = new ConcurrentDictionary<DispatcherOperation, Pending>();
 
         dispatcher.Hooks.OperationPosted += (_, args) =>
@@ -51,12 +42,9 @@ public static class DispatcherStallTrace
             pending[operation] = new Pending(Environment.TickCount64, operation.Priority, Poster());
         };
 
-        // A timer posts its operation at Inactive and raises it when it comes
-        // due, so that raise re-times its wait from the due moment, not from
-        // the post; a later raise of an operation already counted keeps its
-        // time, so a timer stopped and restarted during a burst cannot hide a
-        // real wait. One raised above Input leaves the table, as one posted
-        // there never entered it.
+        // A timer posts at Inactive and raises when due, so the wait counts from the raise. Later raises keep that
+        // time, so a restarted timer cannot hide a real wait. Raised above Input it leaves the table; posted there it
+        // never enters.
         dispatcher.Hooks.OperationPriorityChanged += (_, args) =>
         {
             DispatcherOperation operation = args.Operation;
@@ -93,7 +81,6 @@ public static class DispatcherStallTrace
             Append(path, entry.Priority, waited, entry.From);
         };
 
-        // An aborted operation gets no line, and leaves nothing behind.
         dispatcher.Hooks.OperationAborted += (_, args) =>
         {
             _ = pending.TryRemove(args.Operation, out Pending _);
@@ -101,9 +88,8 @@ public static class DispatcherStallTrace
     }
 
     /// <summary>
-    /// The posting frame, as <c>Type.Method</c>, or <c>(framework)</c> when no
-    /// <c>Ssh.App</c> frame is on the stack. Nested and compiler-generated
-    /// types are named by their outer type, so a lambda says
+    /// The method that posted, as <c>Type.Method</c>, or <c>(framework)</c> when no <c>Ssh.App</c> frame is on the
+    /// stack. Nested and compiler-generated types get their outer type's name, so a lambda says
     /// <c>MainWindow.ShowCurrentQuestion</c>.
     /// </summary>
     private static string Poster()
@@ -123,7 +109,6 @@ public static class DispatcherStallTrace
         return "(framework)";
     }
 
-    /// <summary>The outermost declaring type: a nested or compiler-generated type's outer type.</summary>
     private static Type? OuterType(Type? type)
     {
         while (type?.DeclaringType is { } outer)
@@ -139,7 +124,7 @@ public static class DispatcherStallTrace
         (string.Equals(space, "Ssh.App", StringComparison.Ordinal) ||
             space.StartsWith("Ssh.App.", StringComparison.Ordinal));
 
-    /// <summary>One line in the key trace's format; a trace that cannot be written is dropped.</summary>
+    /// <summary>A line in the key trace's format.</summary>
     private static void Append(string path, DispatcherPriority priority, long waited, string from)
     {
         string line = string.Create(

@@ -11,7 +11,7 @@ namespace Ssh.App;
 // Selecting, copying and pasting in the terminal, and the paste box.
 public partial class SessionView
 {
-    /// <summary>The entry picked before, whose text is no longer in the box, can be picked again: the same one twice is no change.</summary>
+    /// <summary>Picking the same entry twice raises no event, so forget the first pick once its text has changed.</summary>
     private static void ForgetPick(ComboBox box)
     {
         string text = box.Text;
@@ -22,7 +22,6 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The terminal has a selection the Copy item can take.</summary>
     internal bool TerminalHasSelection => _terminal is not null && TerminalNative.IsSelectionActive(_terminal);
 
     internal void CopySelectionFromMenu() => CopySelection("tab-menu");
@@ -92,7 +91,7 @@ public partial class SessionView
 
     /// <summary>
     /// A key pressed in the terminal while marking. False for a modifier and the window's keys, which do what they
-    /// always do; any other goes no further, also one that found the marking just ended by the program.
+    /// always do; any other goes no further, even if the program just ended the marking.
     /// </summary>
     private bool MarkingKey(MSG msg)
     {
@@ -125,15 +124,13 @@ public partial class SessionView
             return true;
         }
 
-        // Alt with a key is no text here (the control drops it), but may be Windows' (Alt+F4).
+        // The control drops Alt+key, but it may be Windows' (Alt+F4).
         return taken || (msg.message == WmKeyDown && !AppSettings.Current.KeyMap.IsEverywhere(key, Keyboard.Modifiers));
     }
 
     /// <summary>
-    /// A single Shift+click needs two presses: the control's first click starts
-    /// a selection, the second expands it to the word. The posted messages are
-    /// let through the filter untouched and then the selection is read without
-    /// clearing it.
+    /// The control needs two clicks: the first starts a selection, the second takes the word. The posted messages pass
+    /// the filter; the selection is then read, not cleared.
     /// </summary>
     private void DoubleClickAt(IntPtr point)
     {
@@ -169,10 +166,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// A right press with the marked text still on screen copies it once more
-    /// and clears it: the marker's disappearance confirms the text is on the
-    /// clipboard (PLAN.md 6), so it stays when the copy failed. True when the
-    /// press was spent on that and must not paste.
+    /// A right press on marked text copies it again and clears it, so the vanished mark confirms the copy (PLAN.md 6).
+    /// A failed copy keeps the mark. True means the press is used up and must not paste.
     /// </summary>
     private bool ConfirmSelectionCopy()
     {
@@ -211,11 +206,10 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// Pastes the clipboard as typed input, inside bracketed-paste markers when
-    /// the program asked for them (the native control's own paste does not).
-    /// Text with a line break, unless it is so long that it is only asked
-    /// about, opens the paste box first, at
-    /// <paramref name="point"/> (terminal client pixels) or the top left.
+    /// Pastes the clipboard as typed input, inside bracketed-paste markers when the program asked for them (the
+    /// control's own paste does not do that). Text with a line break opens the paste box first, if the settings say so,
+    /// at <paramref name="point"/> (terminal client pixels) or the top left. A very long text is only asked about, and
+    /// a login question takes its text as one line.
     /// </summary>
     private void Paste(IntPtr point = default)
     {
@@ -244,8 +238,7 @@ public partial class SessionView
 
         if (asking)
         {
-            // A login question takes the clipboard as one line, filtered like
-            // the server's paste: LF becomes CR, controls are dropped, and a
+            // A login question takes the clipboard as one line: LF becomes CR, control characters are dropped, and a
             // trailing newline submits the answer.
             string filteredLogin = PasteFilter.Filter(text);
             TracePaste("login", filteredLogin.Length);
@@ -271,8 +264,7 @@ public partial class SessionView
                 $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
-                // Answered later: the tab may have lost its shell or the program
-                // its paste mode meanwhile (review F105).
+                // Answered later: by then the tab may have lost its shell, or the program its paste mode.
                 window.Ask(
                     question,
                     "Paste",
@@ -309,10 +301,8 @@ public partial class SessionView
     private const string NotPasted = "not connected · nothing was pasted";
 
     /// <summary>
-    /// Match Windows Terminal's paste filter: drop C0/C1 controls (which
-    /// includes every escape character), fold LF to CR, then bracket the
-    /// whole payload when the program asked for bracketed paste. With ESC
-    /// gone, pasted text cannot forge an end-of-paste marker.
+    /// Like Windows Terminal: drop C0/C1 controls (all escapes), LF to CR, then bracket if the program asked. Without
+    /// ESC, pasted text cannot forge the end-of-paste marker.
     /// </summary>
     private void SendPaste(string text)
     {
@@ -359,10 +349,9 @@ public partial class SessionView
         PasteBox.IsOpen = true;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            // A popup is a window of its own: without the Win32 focus the
-            // keyboard stays with the native terminal behind it. Taking that
-            // focus deactivates the main window first, which is not a reason
-            // to close the box; the popup's own deactivation is.
+            // A popup is a window of its own: without the Win32 focus the keyboard stays with the native terminal
+            // behind it. Taking that focus first deactivates the main window, which must not close the box; the popup's
+            // own deactivation does.
             if (PresentationSource.FromVisual(PasteBox.Child) is HwndSource source && source.Handle != IntPtr.Zero)
             {
                 _pasteBoxSource?.RemoveHook(PasteBoxWindowMessage);
@@ -413,9 +402,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The popup is the app's foreground window while the box is open: when it
-    /// goes inactive (another app, another window), the box closes as any
-    /// losing window does.
+    /// The popup is the app's foreground window while the box is open: when it goes inactive (another app or window),
+    /// the box closes.
     /// </summary>
     private IntPtr PasteBoxWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {

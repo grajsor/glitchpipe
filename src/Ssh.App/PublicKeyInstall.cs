@@ -6,9 +6,8 @@ using System.Text.RegularExpressions;
 namespace Ssh.App;
 
 /// <summary>
-/// Install Public Key… (PLAN.md 2.3): the <c>.pub</c> line a key file has, kept
-/// to what is safe to send, and the command that adds it to the server's
-/// <c>~/.ssh/authorized_keys</c> as <c>ssh-copy-id</c> does.
+/// Install Public Key… (PLAN.md 2.3): adds a key's <c>.pub</c> line to the server's <c>authorized_keys</c> like
+/// <c>ssh-copy-id</c>, sending only safe characters.
 /// </summary>
 public static partial class PublicKeyInstall
 {
@@ -18,10 +17,7 @@ public static partial class PublicKeyInstall
     /// <summary>What the command prints when the key was there already.</summary>
     public const string Already = "fkshh-key-already";
 
-    /// <summary>
-    /// The public line beside <paramref name="keyPath"/> (its <c>.pub</c>), or
-    /// null with <paramref name="refusal"/>.
-    /// </summary>
+    /// <summary>The public line beside <paramref name="keyPath"/> (its <c>.pub</c>), or null with <paramref name="refusal"/>.</summary>
     public static string? Read(string keyPath, out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(keyPath);
@@ -70,12 +66,11 @@ public static partial class PublicKeyInstall
     }
 
     /// <summary>
-    /// The command, for the login shell to start a POSIX <c>sh</c>: under
-    /// <c>umask 077</c> it makes <c>~/.ssh</c> and the file when missing, adds a
-    /// line break when the file does not end with one, and adds the line unless
-    /// its key is there already, printing <see cref="Added"/> or
-    /// <see cref="Already"/>. <paramref name="line"/> comes from
-    /// <see cref="Clean"/>, so it holds no quote and no character a shell reads.
+    /// The command that adds <paramref name="line"/> to <c>authorized_keys</c> unless its key is there already,
+    /// printing <see cref="Added"/> or <see cref="Already"/>. It creates <c>~/.ssh</c> and the file when missing, under
+    /// <c>umask 077</c>, and first adds a line break if the file does not end with one. The login shell starts a POSIX
+    /// <c>sh</c> for it. <paramref name="line"/> comes from <see cref="Clean"/>, so it holds no quote and no character
+    /// a shell reads.
     /// </summary>
     public static string Command(string line)
     {

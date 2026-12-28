@@ -5,15 +5,15 @@ using Microsoft.Win32;
 namespace Ssh.App;
 
 /// <summary>
-/// WinSCP's sites (PLAN.md 4.3), from its registry key or its <c>WinSCP.ini</c>. Only read: its passwords, which
-/// are hardly more than scrambled, are neither taken nor decoded, and of its commands only the one for the SFTP server. SFTP and SCP sites become
-/// sessions; a tunnel becomes the jump host.
+/// WinSCP's sites (PLAN.md 4.3), from its registry key or <c>WinSCP.ini</c>. Read only: no password (hardly more than
+/// scrambled) is taken or decoded, and only the SFTP server command is taken. SFTP and SCP sites become sessions,
+/// tunnels jump hosts.
 /// </summary>
 public static class WinScpImport
 {
     public const string SessionsKey = @"Software\Martin Prikryl\WinSCP 2\Sessions";
 
-    /// <summary>The ini file has all sites, and WinSCP's other settings and histories: as large as an export file may be.</summary>
+    /// <summary>The ini file has all sites, plus other settings and histories. The limit is that of an export file.</summary>
     private const long MaxFileBytes = 4 * 1024 * 1024;
 
     public static ImportResult Load(string? iniFile = null)
@@ -44,7 +44,10 @@ public static class WinScpImport
             []);
     }
 
-    /// <summary>The ini file WinSCP itself would use before the registry: the one set in it, or that of the profile; null when there is none.</summary>
+    /// <summary>
+    /// The ini file WinSCP would use before the registry: the one the registry names, else the profile's. Null when
+    /// there is none.
+    /// </summary>
     private static string? ConfiguredFile()
     {
         using RegistryKey? own = Registry.CurrentUser.OpenSubKey(@"Software\Martin Prikryl\WinSCP 2 Override", writable: false);
@@ -95,7 +98,7 @@ public static class WinScpImport
         return [.. sites.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => new PuttyImport.Stored(pair.Key, pair.Value))];
     }
 
-    /// <summary>WinSCP codes names and texts as PuTTY codes names, with a byte-order mark before one that is not ASCII.</summary>
+    /// <summary>WinSCP encodes names and texts as PuTTY encodes names, with a byte-order mark before non-ASCII ones.</summary>
     private static string Decode(string text) => PuttyImport.DecodeName(text).TrimStart('\uFEFF');
 
     private static ImportResult FromSites(List<PuttyImport.Stored> sites, string nothing, List<string> notes)
@@ -105,7 +108,7 @@ public static class WinScpImport
         bool workspaces = false;
         foreach (PuttyImport.Stored stored in sites)
         {
-            // A name from the registry still has the byte-order mark.
+            // Registry names still carry the byte-order mark.
             PuttyImport.Stored site = stored with { Name = stored.Name.TrimStart('\uFEFF') };
             if (PuttyImport.Number(site.Values, "IsWorkspace", 0) != 0)
             {
@@ -133,8 +136,8 @@ public static class WinScpImport
     }
 
     /// <summary>
-    /// One site by its whole name (<c>work/db</c>: site db in folder work). <paramref name="tunnel"/> is the computer
-    /// it goes through, as a session without a name; null when it goes there directly.
+    /// One site by its whole name (<c>work/db</c> is db in folder work). <paramref name="tunnel"/> is what it goes
+    /// through, as a nameless session; null when direct.
     /// </summary>
     internal static ImportCandidate Parse(string path, IReadOnlyDictionary<string, object?> values, out SavedSession? tunnel)
     {
@@ -151,7 +154,7 @@ public static class WinScpImport
             Folder = slash > 0 ? SecureCrtImport.FolderOf(path[..slash], notes) : string.Empty,
         };
 
-        // WinSCP writes only what is not its default: SFTP.
+        // WinSCP writes only values that differ from its default, which here is SFTP.
         int protocol = PuttyImport.Number(values, "FSProtocol", 1);
         if (protocol is not (0 or 1 or 2))
         {
@@ -164,7 +167,7 @@ public static class WinScpImport
             return new ImportCandidate(session, notes, "no host name");
         }
 
-        // Its defaults for a proxy, which it does not write either.
+        // WinSCP does not write its proxy defaults either, so they are filled in here.
         var proxy = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["ProxyMethod"] = PuttyImport.Number(values, "ProxyMethod", 0),
@@ -180,7 +183,7 @@ public static class WinScpImport
             Proxy = PuttyImport.Proxy(proxy, notes),
         };
 
-        // In an SCP site it is only left over: WinSCP runs no SFTP server there.
+        // WinSCP runs no SFTP server in an SCP site, so a value there is only a leftover.
         string server = Value("SftpServer").Equals("Default", StringComparison.OrdinalIgnoreCase) ? string.Empty : Value("SftpServer");
         bool servesFiles = protocol != 0 && FilesCommand.IsValid(server);
         if (servesFiles)
@@ -219,7 +222,7 @@ public static class WinScpImport
         return new ImportCandidate(session, notes);
     }
 
-    /// <summary>Where a site or its tunnel logs in, and as whom. A <c>user@</c> before the host goes before the user box, as in WinSCP.</summary>
+    /// <summary>The login of a site or its tunnel. As in WinSCP, a <c>user@</c> before the host wins over the user box.</summary>
     private static SavedSession Login(string host, int port, string user, string keyFile)
     {
         int at = host.LastIndexOf('@');
@@ -240,7 +243,7 @@ public static class WinScpImport
         };
     }
 
-    /// <summary>Whole minutes in one value and the rest in the other; 30 seconds when neither says anything.</summary>
+    /// <summary>PingInterval holds whole minutes, PingIntervalSecs the rest. 30 seconds when neither says anything.</summary>
     private static int KeepAlive(IReadOnlyDictionary<string, object?> values)
     {
         long seconds = (PuttyImport.Number(values, "PingInterval", 0) * 60L) + PuttyImport.Number(values, "PingIntervalSecs", 30);
@@ -248,8 +251,8 @@ public static class WinScpImport
     }
 
     /// <summary>
-    /// WinSCP writes a tunnel's computer into the site, the app has a session for it: the site that logs in there the
-    /// same way, else one of its own, once for all that go through it.
+    /// WinSCP writes a tunnel into the site itself; the app needs a session for it. An existing site with the same
+    /// login is used, else a new one, shared by all.
     /// </summary>
     private static void AddJumpHosts(List<ImportCandidate> candidates, List<SavedSession?> tunnels)
     {
@@ -265,7 +268,8 @@ public static class WinScpImport
                 continue;
             }
 
-            // Of two sites with one name, in two folders, a jump host would mean the first, also a refused one.
+            // A jump host name means the first site with it, even a refused one, so later sites with that name (in
+            // other folders) are renamed.
             if (!first)
             {
                 string name = SavedSession.UniqueName(own, names.Contains);
@@ -277,7 +281,7 @@ public static class WinScpImport
                 };
             }
 
-            // One with a way of its own goes another way.
+            // A site with its own tunnel takes another route, so it cannot serve as the jump host.
             if (tunnels[i] is null)
             {
                 hosts.Add(candidates[i].Session);

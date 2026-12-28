@@ -13,7 +13,6 @@ public enum SavedSessionAuth
     Agent,
 }
 
-/// <summary>What a saved session connects with: SSH (the default) or RDP.</summary>
 public enum SessionProtocol
 {
     Ssh,
@@ -34,7 +33,7 @@ public enum RdpKeys
     FullScreen,
 }
 
-/// <summary>An RDP session's settings (PLAN.md 3.13); the defaults follow mstsc, except keys.</summary>
+/// <summary>RDP settings (PLAN.md 3.13); defaults as in mstsc, except keys.</summary>
 public sealed record RdpSettings
 {
     public bool Clipboard { get; init; } = true;
@@ -49,18 +48,18 @@ public sealed record RdpSettings
 
     public RdpKeys Keys { get; init; } = RdpKeys.Remote;
 
-    /// <summary>Ctrl+Alt with an arrow leaves the remote desktop instead of reaching it.</summary>
+    /// <summary>Ctrl+Alt+arrow leaves the remote desktop instead of reaching it.</summary>
     public bool LeaveKeys { get; init; }
 
-    /// <summary>The RD Gateway it always goes through, <c>host[:port]</c>; empty connects without one.</summary>
+    /// <summary>The RD Gateway, <c>host[:port]</c>, always used when set; empty uses none.</summary>
     public string Gateway { get; init; } = string.Empty;
 
-    /// <summary>The user at <see cref="Gateway"/>; empty means the computer's own login.</summary>
+    /// <summary>Empty means the computer's own login.</summary>
     public string GatewayUser { get; init; } = string.Empty;
 
     private const int DefaultGatewayPort = 443;
 
-    /// <summary><see cref="Gateway"/> with its port, as names of saved passwords have it; one that is no address stays as it is.</summary>
+    /// <summary><see cref="Gateway"/> with its port, as saved passwords are named. Unchanged if it is not an address.</summary>
     [JsonIgnore]
     public string GatewayAddress => !TryParseGateway(Gateway, out string host, out int port) ? Gateway
         : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host)}:{port}");
@@ -78,7 +77,7 @@ public sealed record RdpSettings
         {
             (_, host, int typed) = Session.ParseTarget("user@" + text);
 
-            // ParseTarget's own port for a host without one is ssh's.
+            // ParseTarget gives ssh's port for a host without one, so its port counts only when one was typed.
             if (text.Contains("]:", StringComparison.Ordinal) || text.Count(c => c == ':') == 1)
             {
                 port = typed;
@@ -92,7 +91,7 @@ public sealed record RdpSettings
         }
     }
 
-    /// <summary>The fields of <c>rdp</c> this build does not know, written back as they were (PLAN.md 4.1).</summary>
+    /// <summary>Unknown fields of <c>rdp</c>, written back unchanged (PLAN.md 4.1).</summary>
     public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 }
 
@@ -108,9 +107,8 @@ public static class TerminalTypes
 }
 
 /// <summary>
-/// A named connection profile. It holds only what the user typed: name, folder,
-/// host/user/port, auth choice, the key <em>path</em> and terminal type. Passwords,
-/// passphrases and key bytes have no field here and are never persisted.
+/// A named connection profile: what the user typed. Of a key only its <em>path</em>; no passwords, passphrases or key
+/// bytes are ever saved.
 /// </summary>
 public sealed record SavedSession
 {
@@ -122,13 +120,10 @@ public sealed record SavedSession
 
     public int Port { get; init; } = 22;
 
-    /// <summary>Empty means <see cref="AskUser"/> decides, as PuTTY's "when username is not specified".</summary>
+    /// <summary>Empty means <see cref="AskUser"/> decides, as in PuTTY.</summary>
     public string User { get; init; } = string.Empty;
 
-    /// <summary>
-    /// With an empty <see cref="User"/>: true asks for it when connecting
-    /// (PuTTY's <c>login as:</c>), false uses the Windows user name.
-    /// </summary>
+    /// <summary>With an empty <see cref="User"/>: true asks when connecting, false uses the Windows user name.</summary>
     public bool AskUser { get; init; }
 
     public SavedSessionAuth Auth { get; init; } = SavedSessionAuth.Key;
@@ -138,13 +133,12 @@ public sealed record SavedSession
 
     public string Terminal { get; init; } = TerminalTypes.Default;
 
-    /// <summary>Opened in its own tab and connected when the app starts (PLAN.md 3.6).</summary>
+    /// <summary>Opens in a tab and connects when the app starts (PLAN.md 3.6).</summary>
     public bool Startup { get; init; }
 
     /// <summary>
-    /// This session's place in the startup tabs, 1, 2, 3 …; 0 means none. The
-    /// startup tabs open in this order; sessions with no place follow in the
-    /// folder-and-name order (PLAN.md 3.6).
+    /// Place among the startup tabs from 1, 0 none; they open in this order, then those without a place by folder and
+    /// name (PLAN.md 3.6).
     /// </summary>
     public int StartupOrder { get; init; }
 
@@ -157,27 +151,27 @@ public sealed record SavedSession
     /// <summary>Opens in its own window (PLAN.md 7.2).</summary>
     public bool OwnWindow { get; init; }
 
-    /// <summary>The fields this build does not know (a newer build's), written back as they were (PLAN.md 4.1).</summary>
+    /// <summary>A newer build's fields that this one does not know, written back unchanged (PLAN.md 4.1).</summary>
     public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 
     /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
     public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
 
-    /// <summary>The RDP settings; only used when <see cref="Protocol"/> is <see cref="SessionProtocol.Rdp"/>.</summary>
+    /// <summary>Used only when <see cref="Protocol"/> is <see cref="SessionProtocol.Rdp"/>.</summary>
     public RdpSettings Rdp { get; init; } = new();
 
     /// <summary>mstsc's default port; the record's <see cref="Port"/> default stays SSH's 22.</summary>
     public const int DefaultRdpPort = 3389;
 
-    /// <summary>Terminal font family; empty means the settings' default.</summary>
+    /// <summary>Empty means the settings' default.</summary>
     public string Font { get; init; } = string.Empty;
 
-    /// <summary>Terminal font size in points; 0 means the settings' default.</summary>
+    /// <summary>In points; 0 means the settings' default.</summary>
     public int FontSize { get; init; }
 
     /// <summary>
-    /// The terminal's colour scheme (<see cref="ColorSchemes.Word"/>); empty means the
-    /// settings', and so does a word this build does not know, which stays in the file.
+    /// The terminal's colour scheme (<see cref="ColorSchemes.Word"/>). Empty, or a word this build does not know, means
+    /// the settings'; an unknown word stays in the file.
     /// </summary>
     public string TerminalColours { get; init; } = string.Empty;
 
@@ -187,7 +181,7 @@ public sealed record SavedSession
     /// <summary>zlib on or off; null means the settings'.</summary>
     public bool? Compression { get; init; }
 
-    /// <summary>Offer the server the older algorithms too (PLAN.md 2.2, 3.4); as a jump host, for this one's own connection.</summary>
+    /// <summary>Also offer the older algorithms (PLAN.md 2.2, 3.4). On a jump host this holds for the connection to that host.</summary>
     public bool OlderAlgorithms { get; init; }
 
     /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>
@@ -199,16 +193,16 @@ public sealed record SavedSession
     /// <summary>The command that serves this session's files, as typed (PLAN.md 3.4); empty is the server's own SFTP.</summary>
     public string FilesCommand { get; init; } = string.Empty;
 
-    /// <summary><see cref="PortForward"/> lines: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
+    /// <summary>One <see cref="PortForward"/> per line: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
     public string Forwards { get; init; } = string.Empty;
 
     /// <summary>A <see cref="ProxySetting"/> as typed (<c>socks5://host:1080</c>); empty connects directly.</summary>
     public string Proxy { get; init; } = string.Empty;
 
-    /// <summary>Lend the server the local SSH agent (PLAN.md 3.10).</summary>
+    /// <summary>Forward the local SSH agent to the server (PLAN.md 3.10).</summary>
     public bool ForwardAgent { get; init; }
 
-    /// <summary>Offer every agent key; otherwise only the session's authenticated key.</summary>
+    /// <summary>False offers only the key the session logged in with.</summary>
     public bool ForwardAllAgentKeys { get; init; }
 
     /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
@@ -217,7 +211,7 @@ public sealed record SavedSession
     /// <summary>This session's own saved commands, one <c>name = text</c> a line (PLAN.md 4.1).</summary>
     public string Commands { get; init; } = string.Empty;
 
-    /// <summary>Log this session's output (PLAN.md 5); SSH only, off by default.</summary>
+    /// <summary>Log the output (PLAN.md 5); SSH only.</summary>
     public bool Log { get; init; }
 
     /// <summary>One of red, amber, green, blue, violet; empty is none (PLAN.md 4.1).</summary>
@@ -233,29 +227,29 @@ public sealed record SavedSession
     /// <summary>The name of the saved session to go through (PLAN.md 3.9); empty connects directly.</summary>
     public string Jump { get; init; } = string.Empty;
 
-    /// <summary>The host's wake MAC, canonical lower-case; empty means no wake (PLAN.md 3.14).</summary>
+    /// <summary>The MAC to wake, canonical lower-case; empty means no wake (PLAN.md 3.14).</summary>
     public string WakeMac { get; init; } = string.Empty;
 
     /// <summary>Seconds to wait for the port after waking; null means <see cref="Wake.DefaultWaitSeconds"/>.</summary>
     public int? WakeWait { get; init; }
 
-    /// <summary>The parsed <see cref="Proxy"/>; null when there is none (or it is invalid).</summary>
+    /// <summary>Null when there is no proxy, or it is invalid.</summary>
     [JsonIgnore]
     public ProxySetting? ParsedProxy => ProxySetting.TryParse(Proxy, out ProxySetting? proxy, out _) ? proxy : null;
 
-    /// <summary>Nothing between this PC and the host: only then is the host itself looked for, pinged or woken.</summary>
+    /// <summary>No jump host, proxy or gateway. Only then is the host itself looked for, pinged or woken.</summary>
     [JsonIgnore]
     public bool IsDirect => Jump.Length == 0 && Proxy.Length == 0 && Rdp.Gateway.Length == 0;
 
     /// <summary>
-    /// The Credential Manager target of the RD Gateway's own password, <c>gateway:user@host:port</c>; empty without a
-    /// gateway, or when that gets the computer's login.
+    /// The Credential Manager target of the RD Gateway's own password, <c>gateway:user@host:port</c>. Empty without a
+    /// gateway, or when the gateway gets the computer's login.
     /// </summary>
     [JsonIgnore]
     public string GatewayCredentialTarget =>
         Rdp.Gateway.Length > 0 && Rdp.GatewayUser.Length > 0 ? $"gateway:{Rdp.GatewayUser}@{Rdp.GatewayAddress}" : string.Empty;
 
-    /// <summary>The options this session connects with, defaults filled in from <paramref name="settings"/>.</summary>
+    /// <summary>The session's options, defaults filled in from <paramref name="settings"/>.</summary>
     public ConnectOptions OptionsWith(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -275,9 +269,8 @@ public sealed record SavedSession
     }
 
     /// <summary>
-    /// This session as a jump host: its target and the auth it uses without
-    /// asking. A password session's saved password is read when the server asks;
-    /// a user to ask for cannot be asked on the way.
+    /// This session as a jump host: its target and auth, without asking. A saved password is read when the server asks.
+    /// A user cannot be asked for.
     /// </summary>
     public bool TryAsJump(out JumpHost? jump, out string error)
     {
@@ -288,14 +281,13 @@ public sealed record SavedSession
             return false;
         }
 
-        // This session alone, as one hop: its own jump hosts need the saved
-        // sessions, which the other overload takes.
+        // This session alone, as one hop. The other overload also takes the saved sessions, for its own jump hosts.
         jump = new JumpHost(Name, Target, AuthAsJump()) { OlderAlgorithms = OlderAlgorithms };
         error = string.Empty;
         return true;
     }
 
-    /// <summary>The chain above this session, as the jump host the target dials.</summary>
+    /// <summary>This session's jump hosts as a chain; <paramref name="jump"/> is the one this session connects through.</summary>
     public bool TryAsJump(IReadOnlyList<SavedSession> all, out JumpHost? jump, out string error)
     {
         ArgumentNullException.ThrowIfNull(all);
@@ -373,8 +365,8 @@ public sealed record SavedSession
     public const int MaxEnvironment = 32;
 
     /// <summary>
-    /// <c>NAME=value</c> per line, blank lines ignored. Names as POSIX shells take
-    /// them; values without control characters, so nothing can smuggle a line.
+    /// <c>NAME=value</c> per line, blank lines ignored. Names follow POSIX shell rules; values may not have control
+    /// characters, so nothing can smuggle in a line.
     /// </summary>
     public static bool TryParseEnvironment(string text, out IReadOnlyList<KeyValuePair<string, string>> pairs, out string error)
     {
@@ -424,14 +416,12 @@ public sealed record SavedSession
 
     public const int MaxLoginCommandLength = 200;
 
-    /// <summary>The one refusal an <c>AFTER LOGIN</c> field gets (PLAN.md 3.4).</summary>
+    /// <summary>The one error message of the <c>AFTER LOGIN</c> field (PLAN.md 3.4).</summary>
     private const string LoginCommandsRule = "after login: at most 10 lines of 200 characters, no control characters";
 
     /// <summary>
-    /// The <c>AFTER LOGIN</c> lines: blank lines ignored, at most
-    /// <see cref="MaxLoginCommandLines"/>, each at most
-    /// <see cref="MaxLoginCommandLength"/> characters and without control
-    /// characters, so one line can never carry a second one.
+    /// The <c>AFTER LOGIN</c> lines, blank ones ignored. Control characters are refused, so one line can never carry a
+    /// second one.
     /// </summary>
     public static bool TryParseLoginCommands(string text, out IReadOnlyList<string> lines, out string error)
     {
@@ -466,9 +456,8 @@ public sealed record SavedSession
     }
 
     /// <summary>
-    /// <c>name (2)</c>, <c>name (3)</c>…: the first that <paramref name="isTaken"/>
-    /// refuses. A <c> (n)</c> suffix already on the name is replaced, not
-    /// stacked, and the result fits the 60-character name limit.
+    /// <c>name (2)</c>, <c>name (3)</c>… until <paramref name="isTaken"/> is false. A <c> (n)</c> already there is
+    /// replaced; the result fits the 60-character limit.
     /// </summary>
     public static string UniqueName(string name, Func<string, bool> isTaken)
     {
@@ -485,7 +474,7 @@ public sealed record SavedSession
         }
     }
 
-    /// <summary>What <see cref="UniqueName"/> numbers: the name without a <c> (n)</c>, with room for one.</summary>
+    /// <summary>The name without its <c> (n)</c>, cut to leave room for a new one.</summary>
     internal static string BaseName(string name)
     {
         string baseName = name.Trim();
@@ -506,13 +495,12 @@ public sealed record SavedSession
     [JsonIgnore]
     public string Target => TargetOf(EffectiveUser, Host, Port);
 
-    /// <summary>The Credential Manager target of an RDP password: <c>rdp:user@host[:port]</c>.</summary>
     [JsonIgnore]
     public string RdpCredentialTarget => RdpCredentialTargetOf(User, Host, Port);
 
     /// <summary>
-    /// The Credential Manager target of an RDP password, with the user as typed
-    /// and its domain kept: <c>rdp:CORP\bmr@dc.lan:3389</c>.
+    /// The Credential Manager target of an RDP password, with the user as typed and its domain kept:
+    /// <c>rdp:CORP\bmr@dc.lan:3389</c>.
     /// </summary>
     public static string RdpCredentialTargetOf(string user, string host, int port) =>
         "rdp:" + TargetOf(user.Trim(), host, port);
@@ -520,7 +508,7 @@ public sealed record SavedSession
     [JsonIgnore]
     public string AuthDisplay => AuthName(Auth);
 
-    /// <summary>The table's user column: an empty user shows what it means.</summary>
+    /// <summary>For the table: an empty user shows what it means.</summary>
     [JsonIgnore]
     public string UserDisplay => User.Length > 0 ? User : AskUser ? "ask" : $"{System.Environment.UserName} (windows)";
 
@@ -532,7 +520,7 @@ public sealed record SavedSession
         _ => "key",
     };
 
-    /// <summary>A typed user, else the Windows user name, else (asking) empty.</summary>
+    /// <summary>The typed user. Without one, empty if it is to be asked for, else the Windows user name.</summary>
     public static string EffectiveUserOf(string user, bool askUser) =>
         user.Trim() is { Length: > 0 } typed ? typed : askUser ? string.Empty : System.Environment.UserName;
 
@@ -551,7 +539,7 @@ public sealed record SavedSession
         return port == 22 ? $"{user}@{renderedHost}" : $"{user}@{renderedHost}:{port}";
     }
 
-    /// <summary>Case-insensitive, all words must match name, folder, host or user.</summary>
+    /// <summary>Every word of the filter must be in the name, folder, host or user, ignoring case.</summary>
     public static bool MatchesFilter(SavedSession session, string filter)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -574,8 +562,8 @@ public sealed record SavedSession
         TryValidate(session, [], out error);
 
     /// <summary>
-    /// The same checks, plus that a jump host names an <c>ssh</c> session (an
-    /// RDP session cannot be jumped through either way).
+    /// The same checks, plus that a jump host is an <c>ssh</c> session (an RDP session cannot be jumped through either
+    /// way).
     /// </summary>
     public static bool TryValidate(SavedSession session, IReadOnlyList<SavedSession> all, out string error)
     {
@@ -589,7 +577,7 @@ public sealed record SavedSession
             return false;
         }
 
-        // A JSON number reaches an enum unchecked, so a value that names nothing is refused here.
+        // JSON can put any number in an enum, so a value that names nothing is refused here.
         if (!Enum.IsDefined(session.Auth))
         {
             error = "auth must be key, password, kerberos or agent";
@@ -645,7 +633,7 @@ public sealed record SavedSession
             return false;
         }
 
-        // A Windows account may have a full name, with spaces, and up to 256 characters with its domain (PLAN.md 4.1).
+        // A Windows account may be a full name with spaces, up to 256 characters with its domain (PLAN.md 4.1).
         string user = session.User.Trim();
         bool rdpUser = session.Protocol == SessionProtocol.Rdp;
         if (user.Length > (rdpUser ? 256 : 64) || user.Any(c => char.IsWhiteSpace(c) && !(rdpUser && c == ' ')) || user.Contains(':') ||
@@ -885,8 +873,8 @@ public sealed record SavedSession
     }
 
     /// <summary>
-    /// This session with the unknown fields of <paramref name="other"/>, or with
-    /// none: the form does not show them, and an import does not take them.
+    /// This session with <paramref name="other"/>'s unknown fields, or with none if it is null. The form does not show
+    /// them, and an import does not take them.
     /// </summary>
     public SavedSession WithUnknownOf(SavedSession? other) => this with
     {
@@ -925,7 +913,7 @@ public sealed record SavedSessionLoadResult(
     bool FileExists,
     int Version = 0)
 {
-    /// <summary>Every folder in the file, empty ones included, in the file's order.</summary>
+    /// <summary>All folders, empty ones too, in file order.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
 
     /// <summary>A folder's colour by its spelling (PLAN.md 4.1); empty when none has one.</summary>
@@ -935,7 +923,7 @@ public sealed record SavedSessionLoadResult(
     public Dictionary<string, JsonElement>? Unknown { get; init; }
 }
 
-/// <summary>Reads a missing, bad or negative startup order as no place, keeping the rest of the file.</summary>
+/// <summary>A missing, bad or negative startup order means no place; the rest of the file is still read.</summary>
 internal sealed class StartupOrderConverter : JsonConverter<int?>
 {
     public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -967,10 +955,8 @@ internal sealed class StartupOrderConverter : JsonConverter<int?>
 }
 
 /// <summary>
-/// Reads and writes <c>sessions.json</c> in the settings folder (PLAN.md 4.7). The file is metadata
-/// only; <see cref="Ssh.App.SavedSession"/> has no secret fields. It keeps a
-/// <c>folders</c> list of its own, so empty folders persist. Version 4, the first
-/// release's, is read and upgraded on the first save, keeping one
+/// <c>sessions.json</c> in the settings folder (PLAN.md 4.7): metadata only, no secrets. Its own <c>folders</c> list
+/// keeps empty folders. Version 4, the first release's, is upgraded on the first save, keeping one
 /// <c>sessions.v4.json</c> backup.
 /// </summary>
 public sealed class SavedSessionStore
@@ -978,13 +964,13 @@ public sealed class SavedSessionStore
     public const int CurrentVersion = 5;
     public const int MaxSessions = 2000;
 
-    /// <summary>Why a save is refused while the file it could not read is still there.</summary>
+    /// <summary>Refuses a save while the unreadable file is still there.</summary>
     public const string LoadFailedRefusal = "sessions.json could not be read · fix it or use the backup";
 
-    /// <summary>Why a save is refused when another program or window has saved since this one read the file.</summary>
+    /// <summary>Refuses a save when the file was saved elsewhere since it was read.</summary>
     public const string ChangedOutside = "sessions.json changed outside this window · try again";
 
-    /// <summary>Larger than 2,000 sessions can need; a corrupt or synced file is refused before it is read.</summary>
+    /// <summary>More than 2,000 sessions can need. A larger file (corrupt, or synced) is refused before it is read.</summary>
     public const long MaxFileBytes = 8 * 1024 * 1024;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
@@ -996,9 +982,8 @@ public sealed class SavedSessionStore
     };
 
     /// <summary>
-    /// The startup tabs in the order they open: those with a place first, by it;
-    /// then those with none in today's folder-and-name order (PLAN.md 3.6). A tie
-    /// on the same place keeps that fallback order.
+    /// The startup tabs in opening order: those with a place first, by place, then the rest by folder and name (PLAN.md
+    /// 3.6). Ties on a place are also ordered by folder and name.
     /// </summary>
     public static IReadOnlyList<SavedSession> InStartupOrder(IReadOnlyList<SavedSession> all)
     {
@@ -1016,11 +1001,9 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The sessions with the named ones at 1 … n in the given order and every
-    /// other session not at startup with no place; a name with no session is
-    /// skipped. The session named <paramref name="active"/> (case ignored) is
-    /// marked active if it is in <paramref name="names"/>, else nobody is. The
-    /// list's own order is kept (PLAN.md 3.6).
+    /// Gives the named sessions places 1 … n in that order; the others are not at startup and have no place. A name
+    /// with no session is skipped. <paramref name="active"/> (case ignored) is marked active only if it is in
+    /// <paramref name="names"/>. The list keeps its order (PLAN.md 3.6).
     /// </summary>
     public static IReadOnlyList<SavedSession> WithStartupOrder(
         IReadOnlyList<SavedSession> all,
@@ -1064,11 +1047,9 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The sessions and the place a form save gives its session (PLAN.md 3.6):
-    /// the checkbox off leaves the list as it is with no place; a session
-    /// already at startup keeps its place as it is (0 included); otherwise every
-    /// startup session without a place is numbered first, in the order it opens,
-    /// so a newly ticked session joins the end.
+    /// The list and place a form save gives the session (PLAN.md 3.6). Box off: no place, not active. Already at
+    /// startup: keeps its place, even 0. Else all unplaced startup sessions are numbered first, so the new one comes
+    /// last.
     /// </summary>
     public static (IReadOnlyList<SavedSession> Sessions, int Order) StartupForForm(
         IReadOnlyList<SavedSession> all,
@@ -1127,14 +1108,14 @@ public sealed class SavedSessionStore
 
     public SavedSessionStore(string? filePath = null)
     {
-        // Without a path it follows the settings when they move: the drawer and each tab keep their store.
+        // Without a path the store follows the settings when they move, since the drawer and each tab keep their store.
         _file = filePath is null ? AppFile.Sessions : AppFile.Sessions.At(Path.GetFullPath(filePath));
     }
 
     /// <summary>The one store every reader of the default file shares (PLAN.md 4.1).</summary>
     public static SavedSessionStore Shared => SharedFor();
 
-    /// <summary>Drops the shared store for a path (a test's cleanup; the cache never evicts).</summary>
+    /// <summary>For test cleanup: the cache never evicts.</summary>
     internal static void Forget(string filePath)
     {
         lock (SharedLock)
@@ -1144,8 +1125,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The one store every reader of <paramref name="filePath"/> shares; the path
-    /// is looked up each time, so a test's own <c>SSH_SESSIONS</c> file is honoured.
+    /// The one store every reader of <paramref name="filePath"/> shares. The default path is looked up on each call, so
+    /// a test's own <c>SSH_SESSIONS</c> file is honoured.
     /// </summary>
     public static SavedSessionStore SharedFor(string? filePath = null)
     {
@@ -1163,8 +1144,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The shared read: the cached result while the file's stamp is unchanged,
-    /// parsed once and safe from any thread (PLAN.md 4.1).
+    /// The cached result while the file's stamp is unchanged, so the file is parsed once. Safe from any thread (PLAN.md
+    /// 4.1).
     /// </summary>
     public SavedSessionLoadResult Read()
     {
@@ -1206,13 +1187,13 @@ public sealed class SavedSessionStore
     /// <summary>Where a file that did not load is kept when the backup replaces it.</summary>
     public string BadFilePath => _file.BadPath;
 
-    /// <summary>Why a file a newer version has written does not load. Nothing is wrong with it, so its backup is not offered.</summary>
+    /// <summary>A newer version's file does not load. Nothing is wrong with it, so no backup is offered.</summary>
     private string NewerVersion => $"{FileName} was written by a newer GlitchPipe · update this one";
 
-    /// <summary>Why a file from before the first release does not load: versions 1 to 3, which no release has written.</summary>
+    /// <summary>Versions 1 to 3, which no release has written, do not load.</summary>
     private string OlderVersion => $"{FileName} is from a version before the first release · it is left as it is";
 
-    /// <summary>What to say of a file whose version is not one this build reads, though nothing is wrong with it.</summary>
+    /// <summary>The message for a sound file of a version this build does not read, else null.</summary>
     private string? OtherVersion(int version) => version > CurrentVersion ? NewerVersion : version is >= 1 and < 4 ? OlderVersion : null;
 
     /// <summary>The file is another version's: it is never written over, renamed or replaced by the backup.</summary>
@@ -1222,8 +1203,8 @@ public sealed class SavedSessionStore
     public bool HasUsableBackup() => !IsOtherVersions && File.Exists(BackupFilePath) && new SavedSessionStore(BackupFilePath).Load().Error is null;
 
     /// <summary>
-    /// The file is not there, and the sessions that were in it are in the backup: something took it away. Taken for an
-    /// empty list, its next two saves would replace the backup too (PLAN.md 4.1), also one of a version that is not read.
+    /// The file is gone but the backup has its sessions (also a version not read). Treated as empty, two saves would
+    /// replace the backup too (PLAN.md 4.1).
     /// </summary>
     private bool IsGone()
     {
@@ -1234,20 +1215,20 @@ public sealed class SavedSessionStore
 
         try
         {
-            // Open to nobody's writes while it is read below.
+            // Nobody can write the backup while it is read below.
             using var backup = new FileStream(BackupFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             var kept = new SavedSessionStore(BackupFilePath);
             return kept.Load() is { Error: null, Sessions.Count: > 0 } || kept.IsOtherVersions;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return true; // whoever took the file has the backup too: what is in it nobody knows yet
+            return true; // the backup is held too, so nobody knows yet what is in it
         }
     }
 
     /// <summary>
-    /// Makes the backup the file (PLAN.md 4.1), keeping an unreadable one as .bad. Not when the file can be read by now:
-    /// another window or copy of the app may have used the backup and saved since. Returns what to say.
+    /// Makes the backup the file (PLAN.md 4.1), keeping an unreadable one as .bad. Not if the file reads by now:
+    /// another window may have restored it and saved since. Returns what to say.
     /// </summary>
     public string UseBackup()
     {
@@ -1300,7 +1281,7 @@ public sealed class SavedSessionStore
         File.Move(FilePath, BadFilePath, overwrite: true); // it may be moved, though not read
     }
 
-    /// <summary>Puts sessions, folders and (when given) their colours back, with the same changed-file check as a save.</summary>
+    /// <summary>Puts back sessions, folders and, if given, folder colours, with the same changed-file check as a save.</summary>
     public void Restore(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, IReadOnlyDictionary<string, string>? colours = null) =>
         Commit(sessions, folders, colours);
 
@@ -1322,9 +1303,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The cached result while the file's stamp is unchanged; a load otherwise.
-    /// A result with an error is never cached: a file held by a sync client or
-    /// a scanner for a moment reads again at the next call (vetting R126-1).
+    /// Cached while the file's stamp is unchanged. Errors are never cached: a file a sync client or scanner holds
+    /// briefly is read again next call.
     /// </summary>
     public SavedSessionLoadResult LoadIfChanged()
     {
@@ -1347,11 +1327,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// The shared store's parse of the file as it is now (<paramref name="stamp"/>),
-    /// read once for every store of that file: the drawer, each tab and the sheets
-    /// keep their own store, so each save still refuses a file that changed since
-    /// that store read it, but they do not parse it each (PLAN.md 4.1). Null for
-    /// the shared store itself, or when the file moved on while it was read.
+    /// The shared store's parse at <paramref name="stamp"/>, so stores need not each parse; each still refuses a save
+    /// over a change it has not read (PLAN.md 4.1). Null for the shared store, or if the file changed during the read.
     /// </summary>
     private SavedSessionLoadResult? SharedParse(FileStamp stamp)
     {
@@ -1382,10 +1359,7 @@ public sealed class SavedSessionStore
         _cachedStamp = stamp;
     }
 
-    /// <summary>
-    /// Reads the file now, whatever its stamp, and keeps the result as the cache
-    /// (the drawer, every tab and the sheets share this store: PLAN.md 4.1).
-    /// </summary>
+    /// <summary>Reads the file now, whatever its stamp, and caches the result (PLAN.md 4.1).</summary>
     public SavedSessionLoadResult Load()
     {
         lock (_readLock)
@@ -1395,9 +1369,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// A load kept as the cache under <paramref name="stamp"/>, the stamp the read
-    /// was taken under: a save that landed while it read then shows as a change
-    /// next time instead of being hidden (V19). A result with an error is never kept.
+    /// Loads and caches the result under <paramref name="stamp"/>, which was taken before the read. A result with an
+    /// error is never cached.
     /// </summary>
     private SavedSessionLoadResult LoadAndCache(FileStamp stamp)
     {
@@ -1408,7 +1381,7 @@ public sealed class SavedSessionStore
         return result;
     }
 
-    /// <summary>The version a file states, whatever else it holds; 0 when it is no JSON or states none.</summary>
+    /// <summary>0 when the file is no JSON or states no version.</summary>
     private static int VersionOf(string text)
     {
         try
@@ -1427,9 +1400,8 @@ public sealed class SavedSessionStore
 
     private SavedSessionLoadResult LoadFile()
     {
-        // The stamp is taken before the read and is what this load records: a
-        // save by another window between the two is then a change this window
-        // sees, instead of an old file under a new stamp (V19).
+        // The stamp is taken before the read, and this load records it: a save by another window in between then shows
+        // as a change here, instead of an old file under a new stamp.
         (FileStamp before, string? text, string? unread) = ReadText();
         if (text is null)
         {
@@ -1445,7 +1417,7 @@ public sealed class SavedSessionStore
         }
         catch (JsonException ex)
         {
-            string? other = OtherVersion(VersionOf(text)); // what it holds need not have the form known here
+            string? other = OtherVersion(VersionOf(text)); // another version's file may have another shape
             string message = other ?? $"{FileName} is not valid saved-session JSON";
             if (other is null && ex.LineNumber is { } line)
             {
@@ -1472,8 +1444,8 @@ public sealed class SavedSessionStore
             return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
         }
 
-        // Each session with its place in the file, counted from 1: version 4
-        // is sorted below, but a message still names the file's place.
+        // Each session with its place in the file, from 1. Version 4 is sorted below, but a message still names the
+        // place in the file.
         var read = new List<(SavedSession Session, int Place)>(file.Sessions.Count);
         for (int index = 0; index < file.Sessions.Count; index++)
         {
@@ -1490,7 +1462,7 @@ public sealed class SavedSessionStore
 
         if (file.Version < 5)
         {
-            // Version 4 showed its rows sorted; keep that order as its v5 order.
+            // Version 4 showed rows sorted; version 5 keeps that order.
             read = [.. read.OrderBy(item => item.Session.Name, StringComparer.OrdinalIgnoreCase)];
             declared = [.. declared.OrderBy(folder => folder, StringComparer.OrdinalIgnoreCase)];
         }
@@ -1519,14 +1491,12 @@ public sealed class SavedSessionStore
         return new SavedSessionLoadResult(prepared, null, FileExists: true, file.Version) { Folders = known, FolderColours = folderColours, Unknown = file.Unknown };
     }
 
-    /// <summary>The files whose last read failed: who waited for one in vain does not wait again before it was read once.</summary>
+    /// <summary>Files whose last read failed. After one wait in vain, nobody waits for such a file again until it has been read.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> s_unread = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The file's text with the stamp from before the read; neither text nor error: there is none, or a link to one that
-    /// is not there yet. Another program (a
-    /// backup, a sync client) may hold it for a moment, or put a new one in its place by taking the old one away first:
-    /// that is waited for, up to a second.
+    /// The text and the stamp from before the read; neither text nor error means no file (or a dangling link). Waits up
+    /// to a second while another program (backup, sync) holds or replaces the file.
     /// </summary>
     private (FileStamp Stamp, string? Text, string? Error) ReadText()
     {
@@ -1564,7 +1534,7 @@ public sealed class SavedSessionStore
                     return (before, null, null);
                 }
 
-                // Not gone, but there before or after the read: it is being replaced, and the next look finds it.
+                // It was there before or after the read, so it is being replaced; the next look finds it.
                 error = gone ? $"{FileName} is gone · its backup is still there" : $"could not read {FileName}: another program is replacing it";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1596,9 +1566,8 @@ public sealed class SavedSessionStore
     public void Save(IReadOnlyList<SavedSession> sessions) => Save(sessions, null);
 
     /// <summary>
-    /// Saves the sessions and, in the same one write, gives each folder in
-    /// <paramref name="addColours"/> that has none here its colour (an import):
-    /// the backup is the file from before, not a step in between (review F070).
+    /// Also gives folders without a colour the one in <paramref name="addColours"/> (import), in one write, so the
+    /// backup is the file from before.
     /// </summary>
     public void Save(IReadOnlyList<SavedSession> sessions, IReadOnlyDictionary<string, string>? addColours)
     {
@@ -1615,9 +1584,8 @@ public sealed class SavedSessionStore
 
         if (_loadError is not null && (File.Exists(FilePath) || IsGone()))
         {
-            // The file did not load: writing here would replace every session
-            // it still holds with the ones in hand (vetting H-8). Restore and
-            // Use Backup write on purpose and do not come through Save.
+            // The file did not load: writing would replace every session it still holds. Restore and Use Backup write
+            // on purpose, not through Save.
             throw new InvalidOperationException(IsOtherVersions ? _loadError : LoadFailedRefusal);
         }
 
@@ -1684,8 +1652,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// Adds an empty folder, which persists with no session in it. A folder that
-    /// already exists (ignoring case) returns its spelling without writing.
+    /// Adds an empty folder, which persists with no session in it, and returns its name. If it exists already (ignoring
+    /// case), returns its spelling and writes nothing.
     /// </summary>
     public string CreateFolder(string name)
     {
@@ -1736,9 +1704,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// Moves a session to <paramref name="folder"/> in one write: empty is the
-    /// top level, else an existing folder (its spelling is kept). A session
-    /// already there is returned unchanged and nothing is written.
+    /// Moves a session to <paramref name="folder"/> in one write: empty is the top level, else an existing folder,
+    /// whose spelling is kept. If the session is there already, nothing is written and the list comes back unchanged.
     /// </summary>
     public IReadOnlyList<SavedSession> MoveToFolder(IReadOnlyList<SavedSession> sessions, string name, string folder)
     {
@@ -1773,9 +1740,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// Rewrites every session in <paramref name="oldFolder"/> to one folder name,
-    /// or renames an empty folder, in a single write. Merging into an existing
-    /// folder keeps that folder's first spelling.
+    /// Renames a folder, empty or not, and moves its sessions, in a single write. Merging into an existing folder keeps
+    /// that folder's first spelling.
     /// </summary>
     public IReadOnlyList<SavedSession> RenameFolder(
         IReadOnlyList<SavedSession> sessions,
@@ -1819,7 +1785,7 @@ public sealed class SavedSessionStore
                 ? session with { Folder = target }
                 : session)
             .ToList();
-        // The new name takes the old one's place in the list; a folder merged into keeps its own.
+        // The new name takes the old one's place; a folder merged into keeps its own.
         List<string> folders = FindFolder(target) is { } there && !string.Equals(there, old, StringComparison.OrdinalIgnoreCase)
             ? [.. _folders.Where(known => !string.Equals(known, old, StringComparison.OrdinalIgnoreCase))]
             : [.. _folders.Select(known => string.Equals(known, old, StringComparison.OrdinalIgnoreCase) ? target : known)];
@@ -1869,7 +1835,7 @@ public sealed class SavedSessionStore
             }
         }
 
-        // What a load would refuse is never written, and never takes the backup's place.
+        // What a load would refuse is never written or made the backup.
         string text;
         try
         {
@@ -1877,7 +1843,7 @@ public sealed class SavedSessionStore
         }
         catch (JsonException ex)
         {
-            // Half a character in a value this build only keeps: .NET reads it past and does not write it.
+            // An unpaired surrogate in a value this build only keeps: .NET reads it but cannot write it.
             throw new InvalidOperationException($"{Path.GetFileName(FilePath)} holds a value that cannot be written again", ex);
         }
 
@@ -1891,15 +1857,15 @@ public sealed class SavedSessionStore
             EnsureUnchanged();
             if (IsOtherVersions)
             {
-                throw new InvalidOperationException(_loadError); // an undo comes here without Save's look at it
+                throw new InvalidOperationException(_loadError); // an undo comes here without Save's check
             }
 
             if (_file.Stamp().Exists && // a link to a file that is not there yet has nothing to keep
                 _loadError is null &&
                 (_loaded is not null || new SavedSessionStore(FilePath).Load().Error is null))
             {
-                // Written as the file itself is: a program that holds the backup for a moment is waited for, and no
-                // mark of the file (read-only, hidden) comes along, with which no later save could replace it.
+                // The backup is written like the file: waits out a program holding it, and does not copy read-only or
+                // hidden marks, or no later save could replace it.
                 MakeWritable(BackupFilePath);
                 string was = _file.Read().Text ?? throw new InvalidOperationException(ChangedOutside);
                 EnsureUnchanged(); // the read may have waited for a program that was writing it
@@ -1915,8 +1881,7 @@ public sealed class SavedSessionStore
             _loadedVersion = CurrentVersion;
             _loaded = _file.Stamp();
 
-            // What was just written is the cache: the reload after a save reads
-            // nothing (every caller passes the prepared lists a load would give).
+            // Cache what was written, so the next reload reads nothing. Callers pass lists as a load would give them.
             _cachedResult = new SavedSessionLoadResult(sessions, null, FileExists: true, CurrentVersion) { Folders = folders, FolderColours = keptColours, Unknown = _unknown };
             _cachedStamp = _loaded;
             Publish(_cachedResult, _loaded.Value);
@@ -1932,8 +1897,8 @@ public sealed class SavedSessionStore
     }
 
     /// <summary>
-    /// Hands a save's result to the shared store, so every other store of the
-    /// file adopts it instead of parsing what this one just wrote (PLAN.md 4.1).
+    /// Hands a save's result to the shared store, so other stores of the file adopt it instead of parsing what this one
+    /// just wrote (PLAN.md 4.1).
     /// </summary>
     private void Publish(SavedSessionLoadResult written, FileStamp stamp)
     {
@@ -2024,8 +1989,7 @@ public sealed class SavedSessionStore
             string? folder = folders.FirstOrDefault(known => string.Equals(known, name.Trim(), StringComparison.OrdinalIgnoreCase));
             if (folder is null || string.IsNullOrEmpty(colour) || !SessionColours.IsValid(colour))
             {
-                // A null value is "could not be read", never a NullReference
-                // out of every reader of the file (vetting H-6).
+                // A null colour is "could not be read", never a NullReferenceException in every reader of the file.
                 error = $"folder colour: {name} must be a folder with one of red, amber, green, blue, violet";
                 return false;
             }
@@ -2120,7 +2084,6 @@ public sealed class SavedSessionStore
         return rest;
     }
 
-    /// <summary>Moves a folder to <paramref name="index"/> in the folder list.</summary>
     public static IReadOnlyList<string> MoveFolder(IReadOnlyList<string> folders, string folder, int index)
     {
         ArgumentNullException.ThrowIfNull(folders);
@@ -2137,7 +2100,7 @@ public sealed class SavedSessionStore
         return list;
     }
 
-    /// <summary>Names as people sort them: web-2 before web-10, and Ä beside A.</summary>
+    /// <summary>Natural order: web-2 before web-10, Ä beside A.</summary>
     private static readonly StringComparer ByName =
         StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
 
@@ -2279,9 +2242,9 @@ public sealed class SavedSessionStore
         TryPrepare(sessions, knownFolders, strictFolders, null, out prepared, out folders, out error);
 
     /// <summary>
-    /// The same checks; <paramref name="filePlaces"/> gives each session's place
-    /// in the file. A load and a save both name the session that breaks a rule: a
-    /// save may do so by a change of another one, its jump host (PLAN.md 3.13, 4.1).
+    /// The same checks; <paramref name="filePlaces"/> gives each session's place in the file. A load and a save both
+    /// name the session that breaks a rule: in a save, the change may be to another one, its jump host (PLAN.md 3.13,
+    /// 4.1).
     /// </summary>
     private static bool TryPrepare(
         IReadOnlyList<SavedSession> sessions,
@@ -2349,7 +2312,7 @@ public sealed class SavedSessionStore
             result.Add(normalized);
         }
 
-        // One active tab after startup: the first marked session in startup order keeps the mark.
+        // Only the first marked session in startup order stays active.
         SavedSession? keep = ActiveStartup(InStartupOrder(result));
         for (int i = 0; i < result.Count; i++)
         {

@@ -12,10 +12,8 @@ namespace Ssh.App;
 public partial class MainWindow
 {
     /// <summary>
-    /// <c>SSH_KEY_TRACE=&lt;file&gt;</c> logs every key-down the app's UI thread
-    /// sees, so a chord test that does nothing can say whether its key reached
-    /// the app at all (2026-11-28). The driver's marker message is logged too,
-    /// so a chord can end after the app has drained everything it posted.
+    /// <c>SSH_KEY_TRACE=&lt;file&gt;</c> logs the UI thread's key-downs, so a failing chord test can tell whether its
+    /// key arrived. The driver's marker message is logged too: a chord ends once the app has drained what was posted.
     /// </summary>
     private static bool s_keyTraceInstalled;
 
@@ -41,8 +39,7 @@ public partial class MainWindow
                 return;
             }
 
-            // Keys typed at a hidden login question or into a password box are
-            // secret: the trace leaves them out.
+            // Hidden login answers and passwords are secret, so their keys are not traced.
             if (LoginPrompt.HiddenOpen > 0 || Keyboard.FocusedElement is PasswordBox)
             {
                 return;
@@ -52,13 +49,12 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>The driver's no-op message; its trace line proves the posted keys ahead of it were drained.</summary>
+    /// <summary>The driver's no-op message: its trace line proves the keys posted before it were drained.</summary>
     private const uint ChordMarkerMessage = 0x8001;
 
     private static void AppendKeyTrace(string path, string line) => KeyTraceFile.Append(path, line);
 
-    /// <summary>The drawer button's tooltip names its key, as Settings has it (PLAN.md 4.2).</summary>
-    /// <summary>The header buttons' tooltips name their keys, as the Keyboard page has them; a command with no key names none.</summary>
+    /// <summary>The tooltips name each command's key, or none (PLAN.md 4.2).</summary>
     private void ShowKeys()
     {
         KeyMap keys = AppSettings.Current.KeyMap;
@@ -71,12 +67,11 @@ public partial class MainWindow
 
     private static string NewTabTip() => WithKey("new tab", AppSettings.Current.KeyMap.Text(KeyCommand.NewTab));
 
-    /// <summary><c>what · key</c>, or just <c>what</c> when the key is none.</summary>
     internal static string WithKey(string what, string key) => key.Length > 0 ? $"{what} · {key}" : what;
 
     /// <summary>
-    /// A remote desktop's tab without its desktop has nothing that takes the keyboard, which would stay in the terminal
-    /// that is now hidden: its shell would run what is typed.
+    /// A remote desktop's tab without its desktop takes no keyboard. It would stay in the hidden terminal, whose shell
+    /// would run what is typed.
     /// </summary>
     private void TakeKeyboardFromHidden(IAppTab view)
     {
@@ -90,9 +85,8 @@ public partial class MainWindow
     internal void KeyboardMovedTo(IAppTab tab) => KeyboardMovedTo(tab, "press");
 
     /// <summary>
-    /// Makes <paramref name="tab"/>'s group the keyboard group when it is that
-    /// group's front tab, as SelectTab's flags do, but without moving focus,
-    /// changing a front tab, closing the drawer or a card, or refreshing focus.
+    /// Makes the tab's group the keyboard group, if the tab is its front tab. Unlike SelectTab, it does not move focus,
+    /// change a front tab, close the drawer or a card, or refresh focus.
     /// </summary>
     private void KeyboardMovedTo(IAppTab tab, string from)
     {
@@ -171,8 +165,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The same keys in a remote desktop whose session has <c>leaveKeys</c>. They always leave it (PLAN.md 3.13): without
-    /// a neighbour to the tab beside it, or else to its own pill, where the app's keys work and Enter goes back in.
+    /// Arrows in a remote desktop with <c>leaveKeys</c> always leave it (PLAN.md 3.13): to the neighbouring group, else
+    /// left or right to the next tab, else to its own pill, where the app's keys work and Enter goes back in.
     /// </summary>
     private void LeaveRemoteDesktop(SessionView tab, DropSide side)
     {
@@ -194,7 +188,7 @@ public partial class MainWindow
             LeaveFullScreen();
             KeyboardToPill(tab);
 
-            // Nothing on the pill shows it, so the line says it: until the keyboard is back, by Enter, a click or full screen.
+            // The pill shows nothing, so the status line says it until the keyboard is back.
             const string word = "the keyboard left the remote desktop · Enter goes back";
             tab.SayInPassing(word);
             if (PillOf(tab) is { } pill)
@@ -215,13 +209,13 @@ public partial class MainWindow
 
         if (_active is { } shown && tab.RdpControlHasKeyboard(new WindowInteropHelper(this).Handle))
         {
-            KeyboardToPill(shown); // a tab still connecting has nothing that takes it: it would stay in the desktop now hidden
+            KeyboardToPill(shown); // a connecting tab has nothing to take it, so it would stay in the hidden desktop
         }
     }
 
     private void KeyboardToPill(IAppTab tab) => _ = PillOf(tab)?.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
 
-    /// <summary>Handles Ctrl+Alt(+Shift) with an arrow; true when the key was the app's.</summary>
+    /// <summary>True when the key was the app's.</summary>
     private bool HandleGroupKey(KeyEventArgs e)
     {
         // With Alt held WPF reports Key.System and keeps the real key in SystemKey.
@@ -260,8 +254,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// A tab may take the keyboard by itself: no dialog or question has it, no drawer, card, menu or sheet (to WPF
-    /// each is a window of its own), nor another of the app's windows.
+    /// False while a dialog, question, drawer, card, menu or sheet (each a window of its own to WPF) or another of the
+    /// app's windows has the keyboard.
     /// </summary>
     internal bool TabMayTakeKeyboard =>
         !TabsCovered && !QuestionCardOpen &&
@@ -271,27 +265,27 @@ public partial class MainWindow
             ReferenceEquals(source, PresentationSource.FromVisual(this))) &&
         (AppWindows.InFront() is not { } front || ReferenceEquals(front, this));
 
-    /// <summary>A dialog has the window, or a sheet lies over the tabs: no terminal takes the keyboard, asked to or not.</summary>
+    /// <summary>While this is true, no terminal takes the keyboard, even when asked.</summary>
     internal bool TabsCovered => !IsEnabled || OpenSheet is not null;
 
-    /// <summary>The import or export sheet that covers the tabs.</summary>
+    /// <summary>Null when no import or export sheet is open.</summary>
     private Overlay? OpenSheet => _importSheet is { IsOpen: true } ? _importSheet : _exportSheet is { IsOpen: true } ? _exportSheet : null;
 
     /// <summary>
-    /// The tab in front gets the keyboard when nothing in this window uses it. The menu's button does
-    /// not: it only keeps the focus from the menu, or from a press that is still held.
+    /// Acts when nothing in this window uses the keyboard. The menu's button does not count, as it only keeps the focus
+    /// the menu left, unless a press is still held.
     /// </summary>
     private void GiveTabKeyboard()
     {
-        // A native window's host counts as nobody: the window in it may not have the keyboard that the host was given. Nor
-        // does a remote desktop's surface, which holds it only until the desktop is back.
+        // A native window's host or a remote desktop's surface counts as nobody: the window inside may not have the
+        // keyboard.
         if (Keyboard.FocusedElement is null or MainWindow or HwndHost or RdpView || (!TabMenuButton.IsPressed && ReferenceEquals(Keyboard.FocusedElement, TabMenuButton)))
         {
             KeyboardBackToTab();
         }
     }
 
-    /// <summary>After a press on the header that selected no tab: its button has the keyboard, and nobody types there.</summary>
+    /// <summary>After a header press that selected no tab, its button has the keyboard, where nobody types.</summary>
     private void KeyboardBackToTab()
     {
         if (TabMayTakeKeyboard)
@@ -299,8 +293,6 @@ public partial class MainWindow
             _active?.RefreshFocus();
         }
     }
-
-    // ------------------------------------------------------------- keyboard
 
     /// <summary>The question card's keys come by here first, and Shift+Tab is the card's own.</summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -315,15 +307,14 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The app's own keys (PLAN.md 6, 7); false when the key belongs to whatever
-    /// has the focus. The drawer's popup calls this too, so the shortcuts keep
-    /// working while it holds the keyboard.
+    /// The app's keys (PLAN.md 6, 7); false when the key is for whatever has the focus. The drawer's popup calls this
+    /// too.
     /// </summary>
     private bool HandleAppKey(KeyEventArgs e) => HandleAppKey(e, inForm: false);
 
     /// <summary>
-    /// The app's keys in a sheet, a card or the question card: all but the
-    /// drawer's, since Shift+Tab (its default) moves back a field there.
+    /// For a sheet, a card or the question card. Left out are the drawer's key, as Shift+Tab (its default) goes back a
+    /// field there, and the commands of the menus.
     /// </summary>
     private bool HandleFormKey(KeyEventArgs e) => HandleAppKey(e, inForm: true);
 
@@ -361,12 +352,10 @@ public partial class MainWindow
             return true;
         }
 
-        // Every key below is the Keyboard page's (PLAN.md 5); copy, paste, zoom
-        // and scrolling are the terminal's to act on (SessionView).
+        // The keys below are the Keyboard page's (PLAN.md 5); the terminal handles copy, paste, zoom and scrolling.
         KeyMap keys = AppSettings.Current.KeyMap;
 
-        // Go to tab 1–9 (Alt by default), as SecureCRT; the keys are the app's
-        // even without such a tab, so they never reach the remote as Esc+digit.
+        // Kept even without such a tab, so they never reach the server as Esc+digit (as SecureCRT).
         if (keys.GoToTabIndex(e) is int index)
         {
             if (_active is not null && TryGroupOf(_active) is { } group && index < group.Tabs.Count)
@@ -378,8 +367,7 @@ public partial class MainWindow
             return true;
         }
 
-        // The drawer's key (Shift+Tab by default); a held key toggles it once.
-        // Not in a form, where Shift+Tab moves back a field, nor on a button of the file tab's rows, where it goes back too.
+        // A held key toggles once. In a form or the file tab's row buttons, Shift+Tab moves back.
         if (!inForm && keys.Matches(KeyCommand.Sessions, e) &&
             !(e.Key == Key.Tab && _active is FileView { RowButtonHasKeyboard: true }))
         {
@@ -440,7 +428,7 @@ public partial class MainWindow
             return true;
         }
 
-        // A held key repeats; it still makes one copy. A file tab has no Duplicate.
+        // A held key makes one copy. A file tab has no Duplicate.
         if (keys.Matches(KeyCommand.DuplicateTab, e))
         {
             if (!e.IsRepeat && _active is SessionView view)
@@ -467,18 +455,15 @@ public partial class MainWindow
             return true;
         }
 
-        // Ctrl+Alt(+Shift) with an arrow: the group's keyboard and the tab's
-        // group (PLAN.md 7); the keys are modifiers alone, as Go to tab's are.
+        // Ctrl+Alt(+Shift) with an arrow (PLAN.md 7): modifiers alone, like Go to tab's.
         if (HandleGroupKey(e))
         {
             e.Handled = true;
             return true;
         }
 
-        // The tab menu's commands, no key by default (PLAN.md 5); not in a
-        // form. Each acts once per press on the active tab, when its menu item
-        // would; a matched key is the app's either way, so it never reaches
-        // the shell.
+        // The tab menu's commands, no key by default (PLAN.md 5); not in a form. Once per press; a matched key never
+        // reaches the shell, even when the command cannot run.
         if (!inForm && MenuCommandOf(keys, e) is { } command)
         {
             if (!e.IsRepeat)

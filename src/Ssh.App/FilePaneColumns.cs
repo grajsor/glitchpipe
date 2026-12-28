@@ -6,22 +6,21 @@ using System.Windows.Media;
 
 namespace Ssh.App;
 
-/// <summary>The columns' widths, and the whole text of a cell that is cut (PLAN.md 7.1).</summary>
+/// <summary>Column widths, and tooltips for cut cells (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
-    /// <summary>The name keeps this much, as long as the pane has it.</summary>
+    /// <summary>The name column keeps at least this width when the pane is wide enough.</summary>
     private const double LeastName = 180;
 
-    /// <summary>A column is never dragged narrower: its edge can still be found.</summary>
+    /// <summary>No column can be dragged narrower, so its edge can still be found.</summary>
     private const double LeastColumn = 30;
 
-    /// <summary>The columns beside the name as FilePane.xaml has them, by their headings.</summary>
+    /// <summary>The widths from FilePane.xaml, by heading, without the name column.</summary>
     private readonly Dictionary<string, double> _usualWidths = [];
 
-    /// <summary>The widths of those that were dragged.</summary>
     private Dictionary<string, double> _draggedWidths = [];
 
-    /// <summary>The column whose edge is held, and its width when it was pressed.</summary>
+    /// <summary>The held column and its width at the press.</summary>
     private (GridViewColumn Column, double Width)? _heldEdge;
 
     private GridViewColumnCollection Columns => ((GridView)List.View).Columns;
@@ -36,13 +35,13 @@ public partial class FilePane
         ShowSort();
         List.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(Edge_Pressed));
 
-        // Also what the heading has handled: it sets a width of its own first, and this one is the last word.
+        // Also for handled events: the heading sets a width first, and ours must win.
         List.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(Edge_DragStarted), handledEventsToo: true);
         List.AddHandler(Thumb.DragDeltaEvent, new DragDeltaEventHandler(Edge_DragDelta), handledEventsToo: true);
         List.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(Edge_DragCompleted), handledEventsToo: true);
     }
 
-    /// <summary>The columns shown now but the name's, which takes what they leave.</summary>
+    /// <summary>All shown columns but the name column, which takes what they leave.</summary>
     private IEnumerable<GridViewColumn> Beside() => Columns.Where(column => column != NameColumn);
 
     private static string HeadingOf(GridViewColumn column) => (string)column.Header;
@@ -57,7 +56,7 @@ public partial class FilePane
         _ => FileSort.Name,
     };
 
-    /// <summary>The arrow at the heading the rows shown are sorted by: a click on another one moves it when its rows are there.</summary>
+    /// <summary>A click on another heading moves the arrow only when the sorted rows are there.</summary>
     private void ShowSort()
     {
         foreach (GridViewColumn column in new[] { NameColumn, SizeColumn, PermissionsColumn, OwnerColumn, GroupColumn, ChangedColumn })
@@ -68,11 +67,14 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The width a column has when there is room: as it was dragged, else its usual one.</summary>
+    /// <summary>The width that was dragged, else the usual one.</summary>
     private double Wanted(GridViewColumn column) =>
         _draggedWidths.TryGetValue(HeadingOf(column), out double dragged) ? dragged : _usualWidths[HeadingOf(column)];
 
-    /// <summary>A double-click on an edge: as wide as the rows in sight need it. The heading would leave the others where they are.</summary>
+    /// <summary>
+    /// A double-click on an edge fits the column to the rows in sight. The heading's own handling would leave the other
+    /// columns in place.
+    /// </summary>
     private void Edge_Pressed(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2 && e.OriginalSource is FrameworkElement { TemplatedParent: Thumb edge } && ColumnOf(edge) is { } column)
@@ -97,8 +99,8 @@ public partial class FilePane
     }
 
     /// <summary>
-    /// The column gets wider by as much as the pointer went right, at its left end, where the name gives way: the edge that
-    /// is held stays, and nothing is pushed out of the pane. The heading itself would count from the edge each time.
+    /// Widens at the left end, where the name gives way, so the held edge stays and nothing is pushed out. The heading
+    /// would count from the edge each time.
     /// </summary>
     private void Edge_DragDelta(object sender, DragDeltaEventArgs e)
     {
@@ -118,14 +120,17 @@ public partial class FilePane
         _heldEdge = null;
         if (e.Canceled)
         {
-            // Another program took the mouse: as it was, as the heading has it too.
+            // Another program took the mouse: restore the old width, as the heading does.
             _draggedWidths[HeadingOf(held.Column)] = held.Width;
         }
 
         UpdateNameWidth();
     }
 
-    /// <summary>As wide as asked, as long as the name keeps its least; a column that takes more already may keep what it <paramref name="had"/>.</summary>
+    /// <summary>
+    /// The name column keeps its least width. A column already wider than that allows may keep what it
+    /// <paramref name="had"/>.
+    /// </summary>
     private void Resize(GridViewColumn column, double width, double had)
     {
         double most = RoomForColumns - LeastName - Beside().Where(other => other != column).Sum(other => other.Width);
@@ -136,12 +141,12 @@ public partial class FilePane
     /// <summary>4: the headings' edges; 11: the scroll bar.</summary>
     private double RoomForColumns => List.ActualWidth - 4 - 11;
 
-    /// <summary>A cell's tooltip is its whole text: not for one that can be read as it is.</summary>
+    /// <summary>No tooltip for text that can be read as it is.</summary>
     private void Cell_ToolTipOpening(object sender, ToolTipEventArgs e) => e.Handled = sender is TextBlock cell && !IsCut(cell);
 
     internal static bool IsCut(TextBlock cell)
     {
-        // A text block of its own, measured as WPF lays the cell out: a FormattedText comes out a few pixels short.
+        // Measured as WPF lays out the cell: FormattedText comes out a few pixels short.
         var whole = new TextBlock
         {
             Text = cell.Text,

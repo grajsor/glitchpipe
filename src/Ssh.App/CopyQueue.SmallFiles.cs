@@ -1,28 +1,27 @@
 namespace Ssh.App;
 
-// Small files side by side: which files go in a lane, how many at once, and how the lanes end.
+// Small files side by side: which go in a lane, how many at once, and how the lanes end.
 public sealed partial class CopyQueue
 {
     /// <summary>
-    /// A file this size or smaller that is moved within the server goes beside others too: that is a rename. Not a
-    /// bigger one, as some servers copy the file for it, one after the other, and the last of six waits for them all.
+    /// Server-side moves up to this size also go in parallel, as they are renames. Not bigger ones: some servers copy
+    /// the file, one at a time, and the sixth would wait for all.
     /// </summary>
     private const long SmallRename = 64 * SmallFile;
 
-    /// <summary>What a small file from the server has on the way at a time, at least.</summary>
+    /// <summary>The least a small download has on the way at a time.</summary>
     private static long AsksFor(CopyItem item) => item.Direction == CopyDirection.ToHere ? Math.Min(item.Entry.Size, ReadBlock) : 0;
 
     /// <summary>
-    /// Whether a small file may go beside the others. It waits behind what they asked for: on a slow line that is longer
-    /// than an answer is waited for, and all would fail, so there they go one or two at a time.
+    /// A small file waits behind what the others asked for. On a slow line that exceeds the answer timeout and all
+    /// would fail, so only one or two go there.
     /// </summary>
     private bool HasRoomFor(long asks) => Interlocked.Read(ref _asked) + asks <= Math.Max(2 * ReadBlock, 15 * _pace.PerSecond);
 
     /// <summary>
-    /// Waits for small files under way. An answer is waited for a minute, but a send that the server does not take waits
-    /// for ever, and holds up all others on the channel: that is closed when nothing has moved for as long. Once one of
-    /// them had no answer a short while is enough, as the others were asked at about the same time; a server that answers
-    /// side by side goes on with them, however long they take.
+    /// A send the server does not take blocks for ever and stalls the channel, so it is closed after the answer timeout
+    /// with nothing moving. After one file got no answer a short wait is enough, as all were asked together; a server
+    /// answering in parallel goes on however long it takes.
     /// </summary>
     private async Task WaitForLanesAsync(Task lanes, Func<bool>? enough = null)
     {
@@ -48,8 +47,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Waits for the small files in flight; a failed one's channel is dropped
-    /// now that none uses it, and so are those the server stopped answering on.
+    /// Waits for the small files in flight. A failed file's channel is dropped once none uses it, and so are channels
+    /// the server stopped answering on.
     /// </summary>
     private async Task<bool> EndLanesAsync(LaneSet lanes, Batch batch)
     {
@@ -77,8 +76,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Waits for the small files in flight. Then the files that met one already there are
-    /// copied one at a time, in their order, each asking as a lone file would, or named as left when the batch gives up.
+    /// Waits for the lanes, then copies the files that met an existing one, one at a time in order and asking as usual,
+    /// or names them as left if the batch gives up.
     /// </summary>
     private async Task<bool> SettleAsync(LaneSet lanes, Batch batch, CancellationToken askToken)
     {
@@ -127,17 +126,20 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>How a small file's lane ended: alive or the connection gone, or stepped aside to be asked about in order.</summary>
+    /// <summary>
+    /// How a small file's lane ended: the connection is up or gone, or the file stepped aside to be asked about in
+    /// order.
+    /// </summary>
     private sealed record LaneEnd(int At, CopyItem Item, bool Alive, bool Aside);
 
-    /// <summary>The small files of one <see cref="CopyAllAsync"/>: in flight, and stepped aside.</summary>
+    /// <summary>The small files of one <see cref="CopyAllAsync"/> that are in flight or stepped aside.</summary>
     private sealed class LaneSet
     {
         private readonly List<(int At, CopyItem Item)> _aside = [];
 
         public List<Task<LaneEnd>> Running { get; } = [];
 
-        /// <summary>Notes a lane's end; false when the connection is gone.</summary>
+        /// <summary>Records a lane's end; false when the connection is gone.</summary>
         public bool Took(LaneEnd end)
         {
             if (end.Aside)
@@ -156,7 +158,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>A small file in a lane met a file that is there: it is asked about in order instead.</summary>
+    /// <summary>Thrown by a small file in a lane that found an existing file, so it is asked about in order.</summary>
     private sealed class AskInOrderException() : Exception("asked in order");
 
     private bool IsSmall(CopyItem item) =>

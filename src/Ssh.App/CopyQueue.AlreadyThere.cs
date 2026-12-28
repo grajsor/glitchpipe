@@ -5,17 +5,17 @@ using Renci.SshNet.Sftp;
 
 namespace Ssh.App;
 
-// What is already there where a copy goes: the overwrite question and its answers, and whether the two
-// places, one here and one on the server, are one file or one folder.
+// What is already where a copy goes: the overwrite question and its answers, and whether a place here and one on the
+// server are one file or folder.
 public sealed partial class CopyQueue
 {
-    /// <summary>Why <c>Overwrite Older</c> leaves a half file alone: its time says nothing.</summary>
+    /// <summary><c>Overwrite Older</c> skips a half file, because its time says nothing.</summary>
     private const string HalfFile = "a copy over it was cut: check it and copy it again";
 
-    /// <summary>Whether it is here already and, by its time in the list, is not copied.</summary>
+    /// <summary>The file is here already, and by its time in the list it is not copied.</summary>
     private static bool StaysHere(CopyItem item, Batch batch)
     {
-        // The server chose the name: one that is no plain file name here leads elsewhere.
+        // The server chose the name: an invalid one here could lead elsewhere.
         string name = item.ToName ?? item.Entry.Name;
         if ((!batch.SkipAll && !batch.OverwriteOlder) || FileNames.WindowsProblem(name) is not null)
         {
@@ -29,13 +29,13 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false; // gone at this moment: what comes of it is that file's own
+            return false; // it is gone just now, and its own copy will say why
         }
     }
 
     /// <summary>
-    /// Size and time of a file here that a copy may go over, for the question and <c>Overwrite Older</c>: of a link those
-    /// of the file it leads to, or its own when that cannot be told.
+    /// The size and time for the question and <c>Overwrite Older</c>: a link target's, or the link's own if the target
+    /// cannot be read.
     /// </summary>
     private static (long Size, DateTime Changed) SeenHere(string path)
     {
@@ -55,9 +55,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Puts one question at a time, and an "All" answer settles the ones after
-    /// it (PLAN.md 7.1). A small file in a lane never asks: it steps aside and
-    /// is asked about in order (CopyAllAsync).
+    /// Asks one question at a time, and an "All" answer settles the rest (PLAN.md 7.1). A small file in a lane never
+    /// asks: it is asked about later, in order (CopyAllAsync).
     /// </summary>
     /// <param name="another">It is not the file the batch's rule was chosen for (<see cref="Batch.Replaces"/>).</param>
     private async Task<ExistingAnswer> AskAsync(ExistingFile existing, bool another, Batch batch, CancellationToken askToken)
@@ -101,7 +100,7 @@ public sealed partial class CopyQueue
 
             ExistingAnswer answer = await ask(existing, askToken).WaitAsync(askToken).ConfigureAwait(false);
 
-            // Before the next question may start: it reads these first.
+            // Set this before the next question starts, because it reads these first.
             if (answer == ExistingAnswer.OverwriteAll)
             {
                 batch.AnswerOverwriteAll();
@@ -127,16 +126,19 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <param name="Skip">Why it is skipped, by the name of the file there.</param>
-    /// <param name="Name">That name, for what fails after this.</param>
+    /// <param name="Skip">Why the file is skipped, under the name of the file there.</param>
+    /// <param name="Name">The name of the file there, for later failures.</param>
     private readonly record struct ExistingDecision(bool Overwrite, bool Stop, CopyProblem? Skip, string Name);
 
-    /// <summary>Today's existing-file rules: the Overwrite answers, Overwrite Older, and one question at a time.</summary>
-    /// <param name="name">The name of the file there: the question is about that one, which can have another name than the one being copied.</param>
-    /// <param name="pathThere">Its path when it is on the server; null for one here.</param>
-    /// <param name="listed">The file being copied as the list had it, which may be old.</param>
-    /// <param name="now">Its size and time as they are now, asked for only when they decide something; null when they cannot be told.</param>
-    /// <param name="sourcePath">Its path when it is on the server: either of the two can be half of a copy that was cut.</param>
+    /// <summary>Applies the Overwrite answers and Overwrite Older, and asks one question at a time.</summary>
+    /// <param name="name">The name of the file there, which the question is about. It can differ from the name being
+    /// copied.</param>
+    /// <param name="pathThere">The path of the file there, if it is on the server; null for a file here.</param>
+    /// <param name="listed">The source file as the list had it, which may be old.</param>
+    /// <param name="now">The source's size and time now, asked only when they matter; null if they cannot be
+    /// told.</param>
+    /// <param name="sourcePath">The source's path, if it is on the server. Either of the two files can be half of a cut
+    /// copy.</param>
     private async Task<ExistingDecision> DecideExistingAsync(
         string name,
         string toFolder,
@@ -151,7 +153,7 @@ public sealed partial class CopyQueue
         Batch batch,
         CancellationToken askToken)
     {
-        // Try Again: to overwrite was chosen for the file that was there then. A synchronise's item looks for itself.
+        // Try Again: overwrite was chosen for the file that was there then. A Synchronise item checks for itself.
         ItemState? state = CurrentItem.Value;
         bool another = state is { There: null, Item: { Seen: null, Last: { Looked: true } last } } && last.There != (sizeThere, changedThere);
         state?.There = (sizeThere, changedThere);
@@ -226,7 +228,7 @@ public sealed partial class CopyQueue
 
             if (await IsHalfAsync(sourcePath).ConfigureAwait(false))
             {
-                return new(false, false, new CopyProblem(listed.Name, HalfFile), name); // that one is the half one
+                return new(false, false, new CopyProblem(listed.Name, HalfFile), name); // the source is the half one
             }
 
             return IsNewer(changed, changedThere) ? Replace() : Skip("not newer");
@@ -246,14 +248,14 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex) when (ex is SftpException or IOException or UnauthorizedAccessException)
             {
-                // What the list had, then: the copy itself says why the file cannot be read.
+                // Use the list's values: the copy itself says why the file cannot be read.
             }
 
             return (listed.Size, listed.Changed);
         }
     }
 
-    /// <summary>What a half file is remembered by: its folder with every link resolved, and its name; the path as written when that fails.</summary>
+    /// <summary>The key a half file is remembered by: folder links resolved, or the path as written if that fails.</summary>
     private async Task<string> RealPathAsync(string path, Batch batch)
     {
         try
@@ -267,7 +269,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>The file is whole now, or gone; the server is asked nothing while no file is half.</summary>
+    /// <summary>The server is asked nothing while no file is half.</summary>
     private async Task MarkWholeAsync(string path, Batch batch)
     {
         if (_continued.HasHalf)
@@ -277,9 +279,9 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Whether two folders, one here and one on the server, are one: a folder of the server can also be open on this
-    /// PC, as a network drive (PLAN.md 7.1). A file is made here and looked for there, never the other way: Windows
-    /// answers "not there" for a network drive from its cache. Null when no file can be made here.
+    /// Whether a folder here and one on the server are the same, as when it is open here as a network drive (PLAN.md
+    /// 7.1). The file is made here and looked for there, because Windows answers "not there" for a network drive from
+    /// its cache. Null if no file can be made here.
     /// </summary>
     internal static async Task<bool?> IsOneFolderAsync(string localFolder, Func<string, Task<bool>> isOnServer)
     {
@@ -306,11 +308,8 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>
-    /// Whether a file here and one on the server are one file. In one folder two names can still be one file (a Windows
-    /// server's short names).
-    /// </summary>
-    /// <param name="serverPath">The file itself, not a link to it; null when the link cannot be followed.</param>
+    /// <summary>Even in one folder, two names can be one file (a Windows server's short names).</summary>
+    /// <param name="serverPath">The file itself, not a link; null if the link cannot be followed.</param>
     private async Task<LocalSameFile> CheckAcrossSidesAsync(string localPath, string? serverPath, Batch batch)
     {
         if (serverPath is null)
@@ -331,7 +330,7 @@ public sealed partial class CopyQueue
             }
             else if (oneName && same == LocalSameFile.Same)
             {
-                // For the next files, and for the folder itself after its move.
+                // For later files, and the folder itself after its move.
                 batch.OneFolder[folders] = new(() => Task.FromResult<bool?>(true));
             }
 
@@ -347,8 +346,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// The same by another way, for a drive that may keep a new file back until later (rclone and SSHFS with a cache): the
-    /// file here gets another name for a moment, which such a drive passes on at once. When the server's is gone then, it is this one.
+    /// For a drive that may hold back a new file (rclone, SSHFS with a cache): it passes a rename on at once, so rename
+    /// the file here for a moment. If the server's file is then gone, the two are one.
     /// </summary>
     private async Task<LocalSameFile> AskByRenameAsync(string localPath, string serverPath)
     {
@@ -364,7 +363,7 @@ public sealed partial class CopyQueue
 
         try
         {
-            // Not as long as a request may take: the file here has its own name back soon.
+            // This waits less long than a request may, so the file here soon gets its name back.
             Task<SftpFileAttributes?> asked = Task.Run(() => RemoteAttributesAsync(serverPath));
             _ = asked.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             return await asked.WaitAsync(StopWait).ConfigureAwait(false) is null ? LocalSameFile.Same : LocalSameFile.Different;
@@ -387,7 +386,7 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // A virus scanner, say, looks at the new name first.
+                // A virus scanner, say, checks the new name first.
                 if (waited.Elapsed >= SafeFile.HeldFileWait)
                 {
                     throw new IOException($"the file here is now named {Path.GetFileName(aside)}", ex);
@@ -399,9 +398,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// False for a folder that would go into itself, without an end: the server's folder can be open here as a network
-    /// drive. Asked once, before anything is made, and only of the folders on the way that it could be: those with its
-    /// name, and here also the top of a network drive, which has no name of its own.
+    /// False for a folder that would go into itself without end (the server folder open here as a network drive). Asked
+    /// once, before anything is made, only of folders with its name on the way, and here also of a network drive's top.
     /// </summary>
     private async Task<bool> GuardAcrossSidesAsync(CopyItem item, Batch batch)
     {
@@ -436,7 +434,7 @@ public sealed partial class CopyQueue
             }
             catch (Exception ex) when (IsNoOneFolder(ex, folderHere))
             {
-                // Only here: before something is removed after a move a refusal must not count as an answer.
+                // Only here: before removing after a move, a refusal must not count as an answer.
                 LeaveIfSilent(ex);
                 return false;
             }
@@ -444,16 +442,15 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Whether the way from a folder here down to the target is in the server's folder too. If not, the two are not one,
-    /// and no file has to be made here to tell. The other way round Windows would
-    /// have to be asked, which answers "not there" for a network drive from its cache.
+    /// If the path down to the target is not also in the server folder, the two are not one, and no file has to be
+    /// made. Not asked the other way, because Windows answers "not there" for a network drive from its cache.
     /// </summary>
     private async Task<bool> HasWayAsync(string folderThere, string folderHere, string target)
     {
         string way = string.Empty;
         for (string at = target; at != folderHere; at = Path.GetDirectoryName(at)!)
         {
-            // A typed target can still have to be made: that is on neither side.
+            // A typed target may not exist yet, so it is on neither side.
             if (way.Length > 0 || Directory.Exists(at))
             {
                 way = $"/{LocalCopy.NameOnDisk(at)}{way}";
@@ -473,13 +470,13 @@ public sealed partial class CopyQueue
         }
         catch (SftpException)
         {
-            return true; // on a network drive: the small file tells, and it asks nothing of a private folder on the way
+            return true; // maybe a network drive: the small file will tell, without asking about a private folder
         }
     }
 
     /// <summary>
-    /// The server refused the look whether a folder is in itself: then the copy goes on, but not to or from a network
-    /// drive, which can be that server's, and not when it did not answer (unless it was stopped, which ends it anyway).
+    /// The server refused this check. The copy goes on, but not to or from a network drive (maybe that server's), and
+    /// not after no answer, unless the copy was stopped.
     /// </summary>
     private bool IsNoOneFolder(Exception refusal, string folderHere) =>
         IsSilence(refusal) ? _stopped : refusal is SftpException && !IsOnNetwork(Path.GetPathRoot(folderHere) ?? folderHere);
@@ -488,8 +485,8 @@ public sealed partial class CopyQueue
         root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(root).DriveType == DriveType.Network;
 
     /// <summary>
-    /// Whether a folder that is empty after its move may go: only when it and the one its files went to are known to be
-    /// two. One folder was moved onto itself, and would be gone. It says why when the folder stays.
+    /// A moved, empty folder goes only if it and the destination are known to be two, or the files would be lost.
+    /// Records why it stays.
     /// </summary>
     private async Task<bool> MayRemoveMovedFolderAsync(string folderHere, string folderThere, FileEntry entry, Batch batch) =>
         MayRemoveMovedFolder(await AskOneFolderAsync(folderHere, folderThere, batch).ConfigureAwait(false), entry, batch);
@@ -509,7 +506,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary><see cref="IsOneFolderAsync"/>, asked once a batch for two folders, however many files wait for the answer.</summary>
+    /// <summary><see cref="IsOneFolderAsync"/>, asked once per batch for each pair of folders, however many files wait.</summary>
     private async Task<bool?> AskOneFolderAsync(string folderHere, string folderThere, Batch batch)
     {
         try

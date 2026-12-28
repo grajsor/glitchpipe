@@ -30,7 +30,6 @@ public static class AppVersion
         };
     }
 
-    /// <summary>The entry assembly's informational version, as the header shows it.</summary>
     public static string Current() => Label(
         Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
@@ -50,12 +49,12 @@ public static class AppVersion
             : null;
     }
 
-    /// <summary>The publish's UTC time as local time, or "unknown" when the build did not set it.</summary>
+    /// <summary>Local time, or "unknown".</summary>
     public static string BuildTime() => BuiltUtc() is { } utc
         ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
         : "unknown";
 
-    /// <summary>A dev build's age as the title bar shows it, to the minute (PLAN.md Updates).</summary>
+    /// <summary>A dev build's age for the title bar (PLAN.md Updates).</summary>
     public static string Age(TimeSpan age)
     {
         if (age < TimeSpan.FromMinutes(1))
@@ -69,7 +68,7 @@ public static class AppVersion
         return $"built {text} ago";
     }
 
-    /// <summary>How long until <see cref="Age"/>'s text changes (the next whole minute), plus a second so the tick lands past it.</summary>
+    /// <summary>Time until <see cref="Age"/>'s text changes, plus a second to land past it.</summary>
     public static TimeSpan UntilAgeChanges(TimeSpan age) =>
         (age < TimeSpan.Zero ? -age : TimeSpan.FromTicks(TimeSpan.TicksPerMinute - (age.Ticks % TimeSpan.TicksPerMinute)))
         + TimeSpan.FromSeconds(1);

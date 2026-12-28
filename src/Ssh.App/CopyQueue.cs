@@ -8,11 +8,10 @@ using Renci.SshNet.Sftp;
 namespace Ssh.App;
 
 /// <summary>
-/// One queue per file tab, on a copy channel of its own: one file at a time,
-/// except small files, which go several at once
-/// (PLAN.md 7.1). A new file is written as <c>&lt;name&gt;.shh-part</c> and
-/// renamed when whole; what exists is skipped and reported. F5 and typed copies
-/// join the same queue; <see cref="Add"/>'s task is done when its own items are.
+/// One queue per file tab, on a copy channel of its own: one file at a time, but several small ones together (PLAN.md
+/// 7.1). A new file is written as <c>&lt;name&gt;.shh-part</c> and renamed when whole. A name that exists is skipped
+/// and reported, unless the user is asked or chose to overwrite. F5 and typed copies join the same queue;
+/// <see cref="Add"/>'s task is done when its own items are.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Naming",
@@ -39,94 +38,95 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return done;
     }
 
-    /// <summary>Work on this PC alone needs no connection: its copies and moves, and a delete here.</summary>
+    /// <summary>Copies, moves and deletes on this PC alone need no connection.</summary>
     private static bool ItemUsesServer(CopyItem item) =>
         item.Direction != CopyDirection.OnThisPc &&
         !(item.Work == FileWork.Delete && item.Direction == CopyDirection.ToServer);
 
     private static bool UsesServer(Batch batch) => batch.Items.Any(ItemUsesServer);
-    /// <summary>The window a delete's Recycle Bin question belongs to.</summary>
+    /// <summary>The window that the Recycle Bin question belongs to.</summary>
     public IntPtr Owner { get; set; }
 
-    /// <summary>Asks before a file that is there is replaced; null skips it as before.</summary>
+    /// <summary>Asks before an existing file is replaced; null skips the file.</summary>
     public Func<ExistingFile, CancellationToken, Task<ExistingAnswer>>? AskExisting { get; set; }
 
     /// <summary>
-    /// True when <paramref name="changed"/> is more than 2 s newer than <paramref name="changedThere"/> (both compared in UTC).
-    /// Than a time the server does not tell nothing is newer.
+    /// True when <paramref name="changed"/> is more than 2 s newer than <paramref name="changedThere"/> (both compared
+    /// in UTC). Nothing is newer than a time the server does not tell.
     /// </summary>
     public static bool IsNewer(DateTime changed, DateTime changedThere) =>
         changedThere != DateTime.MinValue &&
         changed.ToUniversalTime() - changedThere.ToUniversalTime() > TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// Each request the queue makes on its copy channel: lstat, fstat, open, delete, an
-    /// upload (one, however many packets, with its open and close), set attributes, rename, create folder.
-    /// A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c> counts a
-    /// new file's; <c>LiveTests.Files.A_small_download_takes_its_start_from_the_listing</c>
-    /// counts a small download's).
+    /// Requests on the copy channel: lstat, fstat, open, delete, upload (one, with open and close), set attributes,
+    /// rename, create folder. A test seam (<c>LiveTests.Files.A_typed_copy_replaces</c>,
+    /// <c>LiveTests.Files.A_small_download_takes_its_start_from_the_listing</c>).
     /// </summary>
     public int ServerRequests => Volatile.Read(ref _serverRequests);
 
     /// <summary>
-    /// The most files that were copying at the same time in this queue's life: a
-    /// test seam (<c>LiveTests.Files.A_folder_copies_both_ways</c>), PLAN.md 7.1.
+    /// The most files copying at the same time in this queue's life, a test seam
+    /// (<c>LiveTests.Files.A_folder_copies_both_ways</c>, PLAN.md 7.1).
     /// </summary>
     public int MostAtOnce => Volatile.Read(ref _mostAtOnce);
 
-    /// <summary>A file this size or smaller copies beside others: its time is round trips, not bytes.</summary>
+    /// <summary>A file of this size or smaller copies beside others, because its time is round trips, not bytes.</summary>
     public const long SmallFile = 1024 * 1024;
 
     /// <summary>How many small files copy at once (PLAN.md 7.1).</summary>
     public const int Lanes = 6;
 
-    /// <summary>The size of one read from the server: 64 KiB, half the requests of SSH.NET's 32.</summary>
+    /// <summary>One read from the server: 64 KiB takes half the requests of SSH.NET's 32 KiB.</summary>
     public const int ReadBlock = 64 * 1024;
 
     /// <summary>At most one report per this much of a file's own time (PLAN.md 7.1).</summary>
     private static readonly TimeSpan ReportInterval = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>Why a synchronise leaves something alone: it is not what its list showed.</summary>
+    /// <summary>A synchronise leaves it alone, because it is not as its list showed.</summary>
     internal const string ChangedMeanwhile = "changed meanwhile";
 
     private const string SourceChanged = "changed during the copy";
 
-    /// <summary>The server file that a download's part here is of, by the part's path: another one never goes on with it. Known until the app ends.</summary>
+    /// <summary>
+    /// The server file that each download part here belongs to, by the part's path, so no other file resumes it. Kept
+    /// until the app ends.
+    /// </summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> s_partOf = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Why nothing was written: the file that was opened, or the name, is not what was seen there.</summary>
+    /// <summary>Nothing was written, because the opened file or name is not what was seen there.</summary>
     internal const string ChangedOnServer = "it changed on the server";
 
-    /// <summary>A save's file on the server is not the one the save was for any more: it is asked about, not overwritten.</summary>
+    /// <summary>The server file is not the one the save was for any more, so the user is asked instead of overwriting.</summary>
     internal const string ChangedWhileSaving = "it changed on the server while the save was on its way";
 
-    /// <summary>Why a save is not written: its name, or its folder, is not what was opened (PLAN.md 7.1).</summary>
+    /// <summary>A save is not written because its name or folder is not what was opened (PLAN.md 7.1).</summary>
     internal const string FolderElsewhere = "its folder leads somewhere else now";
 
     /// <inheritdoc cref="FolderElsewhere"/>
     internal static string NoFileNow(bool link) => link ? "it is a link now" : "it is not a file any more";
 
-    /// <summary>The file here that is to be replaced, or the new one, is held by another program.</summary>
+    /// <summary>Another program holds the local file that is to be replaced, or the new one.</summary>
     private const string OpenElsewhere = "it is open in another program";
 
-    /// <summary>Why a file is not taken whose stated size is not what it holds (<see cref="IsMadeUp"/>).</summary>
+    /// <summary>The file is not taken because its stated size is not what it holds (<see cref="IsMadeUp"/>).</summary>
     internal const string NoTrueSize = "the server gives no true size for it";
 
     /// <summary>
-    /// Under <c>/proc</c> and <c>/sys</c> the server's kernel makes a file as it is read: the size it states is 0, a whole
-    /// page or, for a device's settings, 256 bytes, whatever comes, and its time can be new at each look. By the place, since a size of 0 alone can also be a list
-    /// that is behind. Any other size is a true one, of an ordinary file on a server that shows a folder of its own as
-    /// <c>/</c>; but for <c>/proc/kcore</c>, which is as big as all memory could be.
+    /// The server's kernel makes files under <c>/proc</c> and <c>/sys</c> as they are read: they state 0, a page or 256
+    /// bytes (device settings), and their time can change at each look. Judged by path, as size 0 alone can also be an
+    /// outdated list. Other sizes are true (an ordinary file on a server that shows a folder of its own as <c>/</c>),
+    /// except <c>/proc/kcore</c>'s, which is all possible memory.
     /// </summary>
     internal static bool IsMadeUp(string remotePath, long size) =>
         remotePath == "/proc/kcore" ||
         (size is 0 or 256 or 4096 or 16384 or 65536 && (remotePath.StartsWith("/proc/", StringComparison.Ordinal) || remotePath.StartsWith("/sys/", StringComparison.Ordinal)));
 
-    // True on the tasks of a small file copying beside others: what it sends is
-    // counted with theirs (_beside), a file that goes alone by itself (_confirmed).
+    // True on a small file's lane task: what it sends is counted with the others' (_beside), and a lone file counts its
+    // own (_confirmed).
     private static readonly AsyncLocal<bool> InLane = new();
 
-    /// <summary>The item being copied, for what its failure means and says.</summary>
+    /// <summary>The item being copied, used to word and handle its failures.</summary>
     private static readonly AsyncLocal<ItemState?> CurrentItem = new();
 
     private readonly Lock _channelGate = new();
@@ -135,14 +135,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private int _mostAtOnce;
     private int _atOnce;
 
-    /// <summary>What the small files under way ask for (<see cref="AsksFor"/>).</summary>
+    /// <summary>What the small files in flight ask for (<see cref="AsksFor"/>).</summary>
     private long _asked;
     private volatile bool _laneFailed;
 
-    /// <summary>
-    /// The batch's local deletes already sent to the Recycle Bin with an
-    /// earlier item's chunk, and what each one's own turn does (vetting F-5, R3-1 to R3-4).
-    /// </summary>
+    /// <summary>Local deletes already recycled with an earlier item's chunk, and what each one does on its turn.</summary>
     private Dictionary<string, Recycled>? _recycled;
 
     /// <summary>Where the next chunk's search through the batch starts.</summary>
@@ -153,32 +150,34 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private readonly SemaphoreSlim _confirmedSignal = new(0);
     private readonly CopyPace _pace = new();
 
-    /// <summary>What the small files going up side by side have on the way.</summary>
+    /// <summary>What the small files going up side by side have in flight.</summary>
     private readonly SharedPace _beside = new();
     private TaskCompletionSource _idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _running;
     private volatile bool _stopped;
 
-    /// <summary>When it was stopped (<see cref="StoppingFor"/>).</summary>
     private long _stoppedAt;
     private SftpClient? _copy;
 
-    /// <summary>The channels the server stopped answering on; files that went beside the first to find out may still wait there.</summary>
+    /// <summary>Channels the server stopped answering on; small files beside the first to notice may still wait there.</summary>
     private readonly List<SftpClient> _silent = [];
 
-    /// <summary>Why the server gave no channel. What goes on beside that one is told the same, and does not ask again.</summary>
+    /// <summary>Why the server gave no channel; files beside that one are told the same and do not ask again.</summary>
     private ExceptionDispatchInfo? _noChannel;
 
-    /// <summary>The server did not answer, or gave no channel: no file begins until those under way have ended (<see cref="EndSilence"/>).</summary>
+    /// <summary>
+    /// The server did not answer or gave no channel, so no file starts until those running have ended
+    /// (<see cref="EndSilence"/>).
+    /// </summary>
     private volatile bool _unanswered;
 
-    /// <summary>This channel's server refused to set the attributes of an open file and took them by name.</summary>
+    /// <summary>This channel's server refused attributes set on an open file but took them by name.</summary>
     private volatile bool _setsByName;
 
-    /// <summary>This channel's server knows a new file only once it is closed (a cloud storage behind it).</summary>
+    /// <summary>This channel's server knows a new file only once it is closed (cloud storage behind it).</summary>
     private volatile bool _knowsWhenClosed;
 
-    /// <summary>The tab is closed: nothing keeps the PC awake any more, however long the end takes.</summary>
+    /// <summary>The tab is closed, so the PC is no longer kept awake, however long the cleanup takes.</summary>
     private readonly CancellationTokenSource _closed = new();
 
     private Batch? _batch;
@@ -191,12 +190,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private long _byteAt;
 
     /// <summary>
-    /// Whether no byte moved while an answer was waited for in vain, as it was when the silent channel was closed: after
-    /// that nothing can move on it.
+    /// Whether no byte moved during the unanswered wait when the silent channel was closed; after that nothing can move
+    /// on it.
     /// </summary>
     private bool? _nothingMoved;
 
-    /// <summary>How many files are being sent.</summary>
     private int _sending;
 
     /// <summary>The parts of files that had no answer (<see cref="RemovePartsLeftAsync"/>).</summary>
@@ -218,7 +216,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>Done when nothing runs or waits any more: what was stopped has removed its parts by then.</summary>
+    /// <summary>Done when nothing runs or waits any more; stopped work has removed its parts by then.</summary>
     internal Task Idle
     {
         get
@@ -230,7 +228,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>A copy, move or delete runs or waits: what is added now, an edit too, comes after it.</summary>
+    /// <summary>Something runs or waits, so anything added now, an edit too, comes after it.</summary>
     internal bool HoldsUpAnEdit
     {
         get
@@ -242,7 +240,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>For how long what was stopped has not ended yet; null when nothing is stopping.</summary>
+    /// <summary>How long stopped work has not ended yet; null when nothing is stopping.</summary>
     internal TimeSpan? StoppingFor
     {
         get
@@ -254,16 +252,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>At most five a second, on the caller's thread when there is one.</summary>
+    /// <summary>At most five a second, on the caller's thread if there is one.</summary>
     public event Action<CopyProgress>? Progressed;
 
-    /// <summary>
-    /// Once, when the queue is empty: every batch since it was last empty but an
-    /// edit's, which only <see cref="Add"/>'s caller hears of.
-    /// </summary>
+    /// <summary>Raised once when the queue empties, for all batches but edits', which only <see cref="Add"/>'s caller hears of.</summary>
     public event Action<CopyReport>? Finished;
 
-    /// <summary>Joins the queue; the task is done when these items are.</summary>
+    /// <summary>Adds to the queue; the task ends when these items do.</summary>
     public Task<CopyReport> Add(IReadOnlyList<CopyItem> items, CopyOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -272,8 +267,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return batch.Done.Task;
     }
 
-    /// <summary>What did not come, once more: all of it in one run, which ends with one report.</summary>
-    /// <param name="wentOn">Nobody asked for it: it was cut by a lost connection, and the files are back.</param>
+    /// <summary>Tries again what did not come, all in one run with one report.</summary>
+    /// <param name="wentOn">Nobody asked: a lost connection cut it, and the files are back.</param>
     internal void AddAgain(IReadOnlyList<CopyAgain> again, bool wentOn = false) =>
         Enqueue([.. again.Select(copy => new Batch(copy.Items, copy.Options) { WentOn = wentOn })]);
 
@@ -300,7 +295,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         _ = Task.Run(RunAsync);
     }
 
-    /// <summary>Every waiting batch ends with <c>Stopped</c>; the queue is emptied.</summary>
+    /// <summary>Empties the queue; every waiting batch ends as <c>Stopped</c>.</summary>
     public void Stop()
     {
         List<Batch> waiting;
@@ -329,7 +324,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>Under <see cref="_gate"/>. A second Stop does not begin to count anew.</summary>
+    /// <summary>Call under <see cref="_gate"/>. A second Stop does not restart the count.</summary>
     private void MarkStopped()
     {
         if (!_stopped)
@@ -341,9 +336,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>
-    /// A server that takes nothing more holds the copy's send for ever, and one that hangs its answers for a minute. A
-    /// stopped copy that is not over in time, or that nothing moves in any more, loses its channel, which ends both; the
-    /// clean-up opens another, and has as long.
+    /// A server that takes no more data blocks the send for ever, and a hung one delays answers a minute. A stopped
+    /// copy that overruns or stalls loses its channel, which ends both; the cleanup opens another and gets as long.
     /// </summary>
     private async Task EndHeldAsync(Batch stopped)
     {
@@ -369,22 +363,31 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>Far longer than what is on the way takes (<see cref="CopyPace"/>); on a line slower still, the next copy goes on with the part.</summary>
+    /// <summary>
+    /// Far longer than the data in flight takes (<see cref="CopyPace"/>); on a slower line still, the next copy resumes
+    /// the part.
+    /// </summary>
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(10);
 
-    /// <summary>A stopped copy in which nothing has moved for so long is held by the server: what was on the way has come, or does not come.</summary>
+    /// <summary>
+    /// A stopped copy with nothing moving for this long is held by the server: what was in flight has arrived or never
+    /// will.
+    /// </summary>
     private static readonly TimeSpan StopQuiet = TimeSpan.FromSeconds(5);
 
-    /// <summary>Until when what was asked on a channel closed before its answers had their minute may still be done (<see cref="HoldPlaces"/>).</summary>
+    /// <summary>
+    /// Until when requests on a channel closed before its answers had their minute may still run
+    /// (<see cref="HoldPlaces"/>).
+    /// </summary>
     private long _heldUntil;
 
-    /// <summary>The server copies a block itself: it is silent until that is done, and well.</summary>
+    /// <summary>The server is copying a block itself: it is silent until that is done, and that is fine.</summary>
     private volatile bool _copiesThere;
 
     /// <summary>
-    /// A server that only paused does later what was asked on a channel that is closed by then: a late rename would put the
-    /// next copy's half file in place, a late delete take a new file away. So for the rest of the minute that an answer has,
-    /// this queue writes nothing there, and no other tab writes where this one did.
+    /// A paused server may run requests after their channel closed: a late rename would place the next copy's half
+    /// file, a late delete remove a new one. So until the answer minute ends, this queue writes nothing there and no
+    /// other tab writes where it did.
     /// </summary>
     private void HoldPlaces(Batch? batch)
     {
@@ -424,7 +427,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>Stops, waits for the clean-up (at most 5 s), and closes the channel.</summary>
+    /// <summary>Stops, waits up to 5 s for cleanup, and closes the channel.</summary>
     public async Task CloseAsync()
     {
         _closed.Cancel();
@@ -437,7 +440,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             catch (TimeoutException)
             {
-                // The copy did not end in 5 s; closing the channel below ends it.
+                // The copy did not end in 5 s, and closing the channel below ends it.
                 HoldPlaces(_batch);
             }
         }
@@ -448,13 +451,13 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (TimeoutException)
         {
-            // A server that takes nothing holds the close too: it ends with the connection.
+            // A server that takes no more data also blocks the close; it ends with the connection.
         }
     }
 
     /// <summary>
-    /// The tab's connection was made again: server batches end stopped; this PC's batches go on.
-    /// Only the panes' channel was opened again on a connection that is there: every batch goes on.
+    /// After the tab's connection was made again, server batches stop and local batches go on. If only the panes'
+    /// channel was reopened, every batch goes on.
     /// </summary>
     public async Task ReattachAsync(RemoteFiles files)
     {
@@ -518,11 +521,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             catch (TimeoutException)
             {
-                // The channel is dropped below, which ends the old server copy.
+                // Dropping the channel below ends it.
             }
         }
 
-        // The close waits for the server: not on the window's thread, which may have called.
+        // The close waits for the server, so not on the window's thread, which may have called.
         await Task.Run(DropChannel).ConfigureAwait(false);
         lock (_gate)
         {
@@ -557,7 +560,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     {
                         if (_stopped)
                         {
-                            // These were added after Stop: they run.
+                            // These were added after Stop, so they run.
                             _stopped = false;
                         }
 
@@ -588,9 +591,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 {
                     if (running.Server is { } files && files != measured && measured?.SharesConnection(files) != true)
                     {
-                        // One round trip before the first byte: the copy starts at the
-                        // connection's pace, not at the most, nor at the last run's or, after a
-                        // reconnect, the old connection's.
+                        // One round trip before the first byte, so the copy starts at this connection's pace, not the
+                        // maximum, the last run's or the old connection's.
                         _pace.Forget();
                         await PingAsync().ConfigureAwait(false);
                         if (measured is null)
@@ -680,7 +682,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (again)
             {
-                // A batch was added while the clean-up ran: it runs now, on the fresh channel.
+                // A batch was added while the cleanup ran, so it runs now on the new channel.
                 _ = Task.Run(RunAsync);
             }
             else
@@ -688,7 +690,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 _idle.TrySetResult();
                 if (_caller is { } caller)
                 {
-                    // After every progress post, so the summary is the last word.
+                    // After every progress post, so the summary comes last.
                     caller.Post(_ => Finished?.Invoke(report), null);
                 }
                 else
@@ -700,8 +702,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>
-    /// Keeps the PC from going to sleep by itself while the copy gets on, and not for one that waits: for an answer to a
-    /// question, for the connection, for a server that says nothing.
+    /// Keeps the PC from sleeping while a copy gets on, but not while it waits for an answer to a question, for the
+    /// connection or for a silent server.
     /// </summary>
     private async Task KeepAwakeAsync(CancellationToken ended)
     {
@@ -735,7 +737,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         try
         {
-            // The deletes after a synchronise's copies are no part of what is copied.
+            // Synchronise's deletes do not count.
             List<CopyItem> counted = batch.DeletesWait ? [.. batch.Items.Where(item => item.Work != FileWork.Delete)] : batch.Items;
             bool allFiles = counted.All(item => item.Entry.Kind == FileKind.File);
             if (allFiles)
@@ -744,8 +746,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             else if (batch.Items.Any(item => item.Work != FileWork.Delete))
             {
-                // The copy starts at once; the tree is counted alongside it
-                // (PLAN.md 7.1), so the line can show a total once it is known.
+                // The tree is counted beside the copy (PLAN.md 7.1), so the line can show a total once it is known.
                 batch.Listing = Task.Run(() => ListBatchAsync(batch, batch.ListingStop.Token));
             }
 
@@ -767,7 +768,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             if (!batch.Done.Task.IsCompleted)
             {
-                // Something nobody expected ended it: whoever waits for it must not wait for ever.
+                // Something unexpected ended it, and whoever waits for it must not wait for ever.
                 batch.Stopped = true;
                 Complete(batch);
             }
@@ -785,13 +786,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>
-    /// Copies the items in order. A small file (<see cref="SmallFile"/>) goes on
-    /// beside up to <see cref="Lanes"/> others on the copy channel, where a
-    /// folder of small files spends its time on round trips; anything else
-    /// waits for them first, so a folder, a link or a big file keeps its place
-    /// (PLAN.md 7.1). Marked server files that are deleted go side by side too
-    /// (<see cref="DeleteServerFilesAsync"/>). False when the connection is gone, or the batch is given up:
-    /// then the first one left is named.
+    /// Copies the items in order. Up to <see cref="Lanes"/> small files (<see cref="SmallFile"/>) go side by side, as
+    /// they spend their time on round trips. Anything else waits for them first, so a folder, a link or a big file
+    /// keeps its place (PLAN.md 7.1). Marked server files are deleted side by side too
+    /// (<see cref="DeleteServerFilesAsync"/>). False when the connection is gone or the batch is given up; the first
+    /// item left is then named.
     /// </summary>
     private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
     {
@@ -835,7 +834,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             {
                 while (alive && !_stopped && !_unanswered && lanes.Running.Count > 0 && (lanes.Running.Count >= Lanes || !HasRoomFor(asks)))
                 {
-                    // Room can come with the next bytes, before one of them ends.
+                    // The next bytes can free room before a file ends.
                     bool full = lanes.Running.Count >= Lanes;
                     Task<Task<LaneEnd>> first = Task.WhenAny(lanes.Running);
                     await WaitForLanesAsync(first, full ? null : () => _stopped || _unanswered || HasRoomFor(asks)).ConfigureAwait(false);
@@ -852,7 +851,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (alive && _unanswered)
             {
-                // Sent after one that is not answered, it would wait out its minute behind it.
+                // Sent after an unanswered one, it would wait out its minute behind it.
                 alive = await EndLanesAsync(lanes, batch).ConfigureAwait(false);
             }
 
@@ -863,7 +862,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (batch.GivesUp)
             {
-                // First those that still waited for their question.
+                // First the files still waiting for their question.
                 _ = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
                 batch.LeaveFrom(PathOf(item), WhyLeft(batch));
                 AddLeft(item, batch);
@@ -892,7 +891,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return alive && settled && !batch.LeftSome;
     }
 
-    /// <summary>Why nobody tries the rest of a batch.</summary>
+    /// <summary>Why the rest of a batch is skipped.</summary>
     private string WhyLeft(Batch batch) => !batch.Gone ? "the server does not answer" : _server.HasConnection ? Session.FilesClosed : ConnectionLost;
 
     /// <summary>Where an item comes from, in full.</summary>
@@ -901,16 +900,15 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         : Path.Combine(item.FromFolder, item.Entry.Name);
 
     /// <summary>
-    /// The biggest file on the server whose rename took less than a second; 0 after one that took longer. Some servers copy
-    /// a file for it: one more than four times as big goes alone, or each would wait behind the others for longer than an
-    /// answer may take.
+    /// The biggest server file renamed in under a second; 0 after a slower one. Some servers copy to rename, so one
+    /// over four times as big goes alone, or others would time out behind it.
     /// </summary>
     private long _quickRename;
 
     /// <summary>
-    /// A folder's entries as items, in order; a link, a pipe or a device inside a copied folder is skipped. In a synchronise's
-    /// folder (<paramref name="seen"/>) what its list left out is not a problem again, and nothing may be
-    /// there yet where the others go.
+    /// A folder's entries as items, in order. A link, pipe or device inside a copied folder is skipped. For Synchronise
+    /// (<paramref name="seen"/>), what its list left out is not reported again, and nothing may be there yet where the
+    /// others go.
     /// </summary>
     private static IEnumerable<CopyItem> ChildItems(IReadOnlyList<FileEntry> children, Batch batch, SeenThere? seen, Func<FileEntry, CopyItem> item)
     {
@@ -925,7 +923,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (seen is not null && child.Kind != FileKind.Folder && IsPartName(child.Name))
             {
-                // Said, but no reason to keep the deletes back. It was counted, so it is done with.
+                // It is reported but does not hold back the deletes. It was counted, so it is done.
                 batch.NextFile();
                 batch.AddDone(child.Size);
                 batch.AddLeftOut();
@@ -955,8 +953,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     }
 
     /// <summary>
-    /// What of the current folder's entries is to be copied: all of them, or, for Try Again, what did not come of a folder
-    /// that was gone into. One that is gone since is as it was listed then, so that its own copy says so.
+    /// Which of the folder's entries are to be copied: all of them, or for Try Again only what did not come. An entry
+    /// gone since then is returned as it was listed, so its own copy reports it.
     /// </summary>
     private static IEnumerable<(FileEntry Entry, LastTime? Last)> ToCopy(IReadOnlyList<FileEntry> children)
     {
@@ -974,7 +972,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return inside.Select(item => (now.GetValueOrDefault(item.Entry.Name, item.Entry), item.Last));
     }
 
-    /// <summary>Why a file whose name ends as a part's is neither copied nor synchronised.</summary>
+    /// <summary>Why a file whose name ends like a part's is neither copied nor synchronised.</summary>
     internal const string PartOfCopy = "a part of a copy that is not whole";
 
     internal static bool IsPartName(string name) => name.EndsWith(".shh-part", StringComparison.OrdinalIgnoreCase);
@@ -1000,8 +998,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         Justification = "Every exception is one file's failure; the rest of its folder goes on (PLAN.md 7.1).")]
     private async Task<bool> CopyEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
     {
-        // Every file of the batch, at any depth, counts once, whatever its outcome;
-        // the progress line's "file N" and "so far" come from here (PLAN.md 7.1).
+        // Every file in the batch, at any depth, counts once, whatever its outcome; "file N" and "so far" on the
+        // progress line come from here (PLAN.md 7.1).
         bool file = item.Work != FileWork.Delete && item.Entry.Kind != FileKind.Folder;
         if (file)
         {
@@ -1049,7 +1047,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (item.Entry.Kind != FileKind.Folder && IsPartName(item.ToName ?? item.Entry.Name))
             {
-                // The copy of its neighbour writes and removes that name itself, and a cut one goes on behind what is in it.
+                // The neighbour's copy writes and removes that name itself, and a cut one would resume onto what is in
+                // it.
                 batch.Skipped.Add(new CopyProblem(item.Entry.Name, IsPartName(item.Entry.Name) ? PartOfCopy : "a name that ends in .shh-part is the copy's own"));
                 return true;
             }
@@ -1075,7 +1074,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return true;
             }
 
-            // A folder that the last time made, or went into, is there by now: what is still to come looks for itself.
+            // A folder made or entered last time exists by now; what is still to come checks itself.
             if (item.Seen is not null && item.Last is null or { Made: false, Inside: null })
             {
                 string toName = item.ToName ?? item.Entry.Name;
@@ -1110,8 +1109,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (AskInOrderException)
         {
-            // Nothing was written: the file is copied again, in order, after the
-            // small files in flight, and counted then (CopyAllAsync).
+            // Nothing was written: the file is copied again in order, after the small files in flight, and counted then
+            // (CopyAllAsync).
             stepsAside = true;
             if (file)
             {
@@ -1122,7 +1121,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         catch (OperationCanceledException) when (askToken.IsCancellationRequested && !state.Moved)
         {
-            // Stopped before a byte of it moved, and not failed.
+            // Stopped before any byte moved, so it has not failed.
             return true;
         }
         catch (Exception ex)
@@ -1146,7 +1145,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             if (state is { Channel: not null, Silence: null } && batch.Silences == silences)
             {
-                // Whatever became of it, or of what is in it: the server answered. After Stop nothing else may tell that.
+                // Whatever became of it, the server answered. After Stop nothing else may show that.
                 Moved();
                 batch.Answered();
             }
@@ -1158,7 +1157,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
     }
 
-    /// <summary>What an item's failure means for the copy channel and for the items after it. False when the connection is gone.</summary>
+    /// <summary>What a failure means for the copy channel and the items after it; false when the connection is gone.</summary>
     private bool GoesOnAfter(Exception ex, bool silent, CopyItem item, bool moved, Batch batch)
     {
         if (silent)
@@ -1169,7 +1168,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         {
             if (InLane.Value)
             {
-                // The other lanes are using the channel: it is dropped when they are done.
+                // The other lanes use the channel, so it is dropped when they are done.
                 _laneFailed = true;
             }
             else
@@ -1187,18 +1186,18 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         return false;
     }
 
-    /// <summary>For a file whose size and time were listed just before: asking the server again would cost a request a file.</summary>
+    /// <summary>For a file whose size and time were just listed, because asking again would cost a request per file.</summary>
     private static Task<(long Size, DateTime Changed)?> NotAsked { get; } = Task.FromResult<(long Size, DateTime Changed)?>(null);
 
     /// <summary>The server files that some tab of the app is writing now, each with its account before it.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PlaceClaim> s_sending = new(StringComparer.Ordinal);
 
-    /// <summary>The last second that SFTP can tell, in 2106.</summary>
+    /// <summary>SFTP's last second, in 2106.</summary>
     private static readonly DateTime s_lastTime = DateTime.UnixEpoch.AddSeconds(uint.MaxValue);
 
-    /// <summary>What the library says when the server sent no text of its own.</summary>
+    /// <summary>The library's message when the server sent no text.</summary>
     private static readonly string s_failureWithoutText = new SftpException(StatusCode.Failure).Message;
 
-    /// <summary>A server tells whole seconds, and writes what it still has a little after the line has gone.</summary>
+    /// <summary>A server tells whole seconds, and writes what it still has a little after the line has dropped.</summary>
     private static readonly TimeSpan ClockSlack = TimeSpan.FromSeconds(5);
 }

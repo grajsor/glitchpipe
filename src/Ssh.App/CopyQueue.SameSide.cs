@@ -12,7 +12,7 @@ namespace Ssh.App;
 public sealed partial class CopyQueue
 {
     private const long ServerCopyBlock = 16L * 1024 * 1024;
-    // SSH.NET spells modes as the decimal digits of the octal mode (0644 -> 644).
+    // SSH.NET writes a mode as its octal digits read as decimal (0644 -> 644).
     private const int PrivateFileMode = 600;
     private const int PermissionMask = 1000;
     private const int SetGidBit = 2000;
@@ -33,10 +33,9 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// A new name whose part file has the item's own name: every route deletes
-    /// what has that name before it copies, so the original would go. Asked
-    /// whatever the two folders are, since one folder can have two names that do
-    /// not resolve to the same path (a bind mount, a share of this PC).
+    /// A new name whose part has the item's own name: every route deletes that name first, so the original would be
+    /// lost. Checked for any folders, because one folder can have two paths that resolve differently (a bind mount, a
+    /// share of this PC).
     /// </summary>
     private static bool IsOwnPartName(CopyItem item, Batch batch)
     {
@@ -276,7 +275,7 @@ public sealed partial class CopyQueue
 
         try
         {
-            // The copy took its time: once more, right before it is put in place.
+            // The copy took a while, so check again before it is put in place.
             await EnsureAsSeenAsync(item.Seen, remote: false, destination, askToken).ConfigureAwait(false);
             if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
             {
@@ -285,7 +284,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            // On the disk before the original is removed (PLAN.md 7.1).
+            // It must be on the disk before the original is removed (PLAN.md 7.1).
             if (!await PutInPlaceAsync(part, destination, overwriteThis, there, mayStay: false, flush: moveByCopy && !keepOriginal, item.Seen, old, batch, askToken).ConfigureAwait(false))
             {
                 DeleteLocalPart(part);
@@ -482,13 +481,13 @@ public sealed partial class CopyQueue
         }
         catch (IOException ex) when ((ex.HResult & 0xFFFF) == ErrorSharingViolation)
         {
-            // The original is open in a program. For the file there Windows says "access denied".
+            // The original is open in a program. (For the target file Windows says "access denied".)
             FailsOfSource();
             throw;
         }
         catch (IOException) when (!LocalCopy.MayGo(sourcePath))
         {
-            // "Access denied" is said of the original too.
+            // Windows says "access denied" about the original too.
             FailsOfSource();
             throw;
         }
@@ -516,8 +515,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Takes away the original of a folder moved on this PC, when nothing is left in it. One moved into a folder that
-    /// was there goes only when the two are known to be two: a share of this PC is another way to the same folder.
+    /// Removes an empty folder moved on this PC. After a move into an existing folder it goes only if the two are known
+    /// to differ, as a share of this PC can lead to the same folder.
     /// </summary>
     private static async Task<bool> RemoveMovedFolderAsync(string original, string? wasThere, FileEntry entry, Batch batch) =>
         Directory.Exists(original) && !Directory.EnumerateFileSystemEntries(original).Any() &&
@@ -603,7 +602,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>Windows replaces no file that is read-only: said before the first byte comes, not after the last.</summary>
+    /// <summary>Windows cannot replace a read-only file, so fail before the first byte.</summary>
     private static void RefuseReadOnly(string destination, string there)
     {
         if (SafeFile.IsReadOnly(destination))
@@ -613,20 +612,19 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>A part was not put in place, and is not to be removed: it is whole, and the next copy only gives it its name, or it is another copy's.</summary>
+    /// <summary>The part must not be removed: it is whole and the next copy only renames it, or it is another copy's.</summary>
     private sealed class PartStaysException(string message) : IOException(message);
 
     /// <summary>
-    /// Gives a finished part the file's name here. Another program can have the part open at that moment, or the old file (a
-    /// virus scanner, a sync tool, an editor): that often passes soon, so it is tried again for up to a second. After one
-    /// file that waited in vain the rest of the batch does not wait, or a folder full of them would take a second each.
-    /// Any other refusal is final, and so is a file that came where none was.
+    /// Gives a finished part the file's name. A virus scanner, sync tool or editor may briefly hold the part or old
+    /// file, so it retries for up to a second. After one file waits in vain the batch stops waiting, or a full folder
+    /// would take a second per file. Other refusals are final, as is a file that appeared where none was.
     /// </summary>
-    /// <param name="there">The old file's name, for what fails.</param>
-    /// <param name="mayStay">Whether the part is of use to the next copy: it is left there when it waited in vain (PLAN.md 7.1).</param>
-    /// <param name="flush">The bytes are written to the disk first.</param>
-    /// <param name="old">Size and time of the old file when it was decided to replace it; null when there was none.</param>
-    /// <returns>False when it was stopped while it waited: the part is still there.</returns>
+    /// <param name="there">The old file's name, for failures.</param>
+    /// <param name="mayStay">Leave the part for the next copy if the wait fails (PLAN.md 7.1).</param>
+    /// <param name="flush">Write the bytes to disk first.</param>
+    /// <param name="old">The old file's size and time when replacing was decided; null if there was none.</param>
+    /// <returns>False if stopped while waiting; the part is still there.</returns>
     private async Task<bool> PutInPlaceAsync(string part, string destination, bool overwrite, string there, bool mayStay, bool flush, SeenThere? seen, (long Size, DateTime Changed)? old, Batch batch, CancellationToken askToken)
     {
         FailsAs(overwrite ? there : null);
@@ -652,7 +650,7 @@ public sealed partial class CopyQueue
             }
             catch (UnauthorizedAccessException) when (overwrite && ((held = LocalCopy.IsOpenElsewhere(destination)) || !atOnce))
             {
-                // Who had it open can have closed it between the two: then once more, without a wait.
+                // It may have been closed just now, so try once more without waiting.
             }
 
             atOnce = !held;
@@ -668,7 +666,7 @@ public sealed partial class CopyQueue
                 await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
                 if (LocalSource(part) != whole)
                 {
-                    // Another tab copies to this name too, and has begun its own part meanwhile.
+                    // Another tab copies to this name too and has started its own part meanwhile.
                     throw new PartStaysException(ChangedMeanwhile);
                 }
 
@@ -678,7 +676,7 @@ public sealed partial class CopyQueue
                 }
             }
 
-            // Who had it open can have saved it: it was decided about the file before.
+            // The program that had it open may have saved it since we decided.
             await EnsureAsSeenAsync(seen, remote: false, destination, askToken).ConfigureAwait(false);
             if (old is { } decided && HasChanged(destination, decided))
             {
@@ -688,10 +686,10 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// <see cref="LocalCopy.TryMove"/>, tried again as <see cref="PutInPlaceAsync"/> does while another program has the old
-    /// file open; null when it was stopped while it waited.
+    /// <see cref="LocalCopy.TryMove"/>, retried like <see cref="PutInPlaceAsync"/> while the old file is open
+    /// elsewhere; null if stopped while waiting.
     /// </summary>
-    /// <param name="old">Size and time of the old file when it was decided to replace it; null when there was none.</param>
+    /// <param name="old">The old file's size and time when replacing was decided; null if there was none.</param>
     private async Task<bool?> MoveInPlaceAsync(string source, string target, bool overwrite, (long Size, DateTime Changed)? old, Batch batch)
     {
         var waited = Stopwatch.StartNew();
@@ -717,7 +715,7 @@ public sealed partial class CopyQueue
                 return null;
             }
 
-            // Who had it open can have saved it: it was decided about the file before.
+            // The program that had it open may have saved it since we decided.
             if (old is { } decided && HasChanged(target, decided))
             {
                 throw new IOException(ChangedMeanwhile);
@@ -725,7 +723,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>One that is gone has not: nothing is lost when the new one takes its place.</summary>
+    /// <summary>A vanished file counts as unchanged, as nothing is lost by replacing it.</summary>
     private static bool HasChanged(string file, (long Size, DateTime Changed) seen)
     {
         try
@@ -767,7 +765,7 @@ public sealed partial class CopyQueue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Best effort cleanup of this item's part.
+            // Best-effort cleanup of this item's part.
         }
     }
 
@@ -783,13 +781,13 @@ public sealed partial class CopyQueue
         return resolved;
     }
 
-    /// <summary>A server on Windows (<c>/C:/…</c>) ignores case in paths and may answer with the case that was typed.</summary>
+    /// <summary>A Windows server (<c>/C:/…</c>) ignores case and may answer with the typed case.</summary>
     internal static StringComparison ServerPathCase(string path) =>
         path.Length > 2 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':'
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
 
-    /// <summary>Whether two names that differ only in case are one name in this folder: here, and on a Windows server.</summary>
+    /// <summary>True here and on a Windows server, where names that differ only in case are one name.</summary>
     internal static bool IgnoresCase(bool local, string folder) => local || ServerPathCase(folder) == StringComparison.OrdinalIgnoreCase;
 
     private async Task<bool> GuardOnServerAsync(CopyItem item, Batch batch)
@@ -945,7 +943,7 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            // A refusal is not of the file there: a rename asks for the right to the two folders.
+            // The refusal is not about the file there: a rename needs rights to both folders.
             try
             {
                 Channel().RenameFile(sourcePath, destination, isPosix: true);
@@ -1045,7 +1043,10 @@ public sealed partial class CopyQueue
         return await CopyAllAsync(childItems, batch, askToken).ConfigureAwait(false);
     }
 
-    /// <summary>One posix rename after a plain rename was refused for permission; false means the first refusal stands.</summary>
+    /// <summary>
+    /// One posix rename after a plain rename was refused for permission. If it cannot be done, the first refusal is
+    /// thrown.
+    /// </summary>
     private async Task<bool> RenameAfterPermissionDeniedAsync(string sourcePath, string destination, SftpPermissionDeniedException first)
     {
         if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
@@ -1070,7 +1071,7 @@ public sealed partial class CopyQueue
     {
         if (InLane.Value && item.Entry.Size > SmallFile)
         {
-            // The server would not rename it, and nothing has changed: it is copied alone, after the small ones.
+            // The server refused the rename and nothing changed, so it is copied alone, after the small files.
             throw new AskInOrderException();
         }
 
@@ -1159,12 +1160,12 @@ public sealed partial class CopyQueue
 
     private async Task CreateServerFolderAsync(string destination, SftpFileAttributes source)
     {
-        // Before its files arrive, and also when a copy stops halfway: no more
-        // open than the source folder, but always open to its owner.
+        // Set before the files arrive, so it holds if the copy stops halfway: no more open than the source folder, but
+        // always open to the owner.
         short mode = (short)((ModeOf(source) % 100) + 700);
         await Channel().CreateDirectoryAsync(destination, mode, CancellationToken.None).ConfigureAwait(false);
 
-        // A server may take no notice of the mode, never of more than that.
+        // A server may ignore the mode: the folder must never be more open than that.
         SftpFileAttributes made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
         if ((Bits(ModeOf(made) % PermissionMask) & ~Bits(mode)) != 0)
         {
@@ -1172,7 +1173,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>A mode's bits, from its octal digits read as a decimal number.</summary>
+    /// <summary>The bits of a mode from its octal digits read as a decimal number.</summary>
     private static int Bits(int mode) => Convert.ToInt32(mode.ToString(CultureInfo.InvariantCulture), 8);
 
     private async Task FinishServerFolderAsync(string destination, SftpFileAttributes source, Batch batch)
@@ -1186,7 +1187,8 @@ public sealed partial class CopyQueue
         }
         catch (SftpException ex) when (IsRefusal(ex))
         {
-            // The time was refused, or the permissions: these it must have (FinishPartAsync).
+            // The server refused the time or the permissions, and the folder must have these permissions
+            // (FinishPartAsync).
             made = await Channel().GetAttributesAsync(destination, CancellationToken.None).ConfigureAwait(false);
             if (ModeOf(made) % PermissionMask != mode)
             {
@@ -1200,8 +1202,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// A new folder's mode, where it differs from what it has; the setgid bit the server gave it stays. SFTP cannot set
-    /// a folder through an open handle, so it is done by name, right after the name was seen to be a folder.
+    /// Sets a new folder's mode if it differs, keeping the server's setgid bit. SFTP cannot set a folder by open
+    /// handle, so it is set by name, right after checking it is a folder.
     /// </summary>
     private void SetFolder(string path, SftpFileAttributes made, int mode)
     {
@@ -1226,7 +1228,7 @@ public sealed partial class CopyQueue
         SftpFileAttributes source = await Channel().GetAttributesAsync(sourcePath, CancellationToken.None).ConfigureAwait(false);
         if (source.Size == 0 && IsMadeUp(sourcePath, 0))
         {
-            // The server would copy its 0 bytes: an empty file, and no word of it.
+            // The server would copy 0 bytes and make an empty file without saying so.
             batch.Failed.Add(new CopyProblem(entry.Name, NoTrueSize));
             return;
         }
@@ -1395,7 +1397,7 @@ public sealed partial class CopyQueue
             }
             catch (SshException ex) when (ex is not SftpPermissionDeniedException && !IsSilence(ex))
             {
-                // As for an upload: one lstat says whether the name was taken meanwhile.
+                // As for an upload, one lstat shows whether the name was taken meanwhile.
                 if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is null)
                 {
                     throw;
@@ -1432,7 +1434,7 @@ public sealed partial class CopyQueue
         bool keepOriginalUnknown,
         Batch batch)
     {
-        // What has the part's name goes first, as for an upload (ReplaceExistingAsync).
+        // Whatever has the part's name is deleted first, as for an upload (ReplaceExistingAsync).
         string part = destination + ".shh-part";
         bool byPart = !keepOriginalUnknown && !found.IsSymbolicLink;
         if (byPart)
@@ -1441,7 +1443,7 @@ public sealed partial class CopyQueue
             await DeleteRemoteFileAsync(part).ConfigureAwait(false);
         }
 
-        // Writable at all, before the file there is changed.
+        // Check that the file can be written before changing it.
         using (await Channel().OpenUploadAsync(destination, FileMode.Open, CancellationToken.None).ConfigureAwait(false))
         {
         }
@@ -1455,7 +1457,7 @@ public sealed partial class CopyQueue
             }
             catch (SftpPermissionDeniedException)
             {
-                // In place, below.
+                // Written in place, below.
             }
         }
 
@@ -1510,7 +1512,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>A server file was copied whole from another: it is half only when that one was.</summary>
+    /// <summary>A file copied whole from another is half only if the source was.</summary>
     private async Task MarkLikeAsync(string sourcePath, string destination, Batch batch)
     {
         if (_continued.HasHalf)
@@ -1522,8 +1524,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// Writes into the file that is there. A failure or a stop after the first byte leaves it half new, half old, and
-    /// so does a source that changed meanwhile: the report says so, and the file is remembered as half.
+    /// A failure, stop or changed source after the first byte leaves the file half new, half old. It is reported and
+    /// remembered as half.
     /// </summary>
     private async Task<bool> CopyServerIntoExistingAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, string? written, SftpFileAttributes there, Batch batch)
     {
@@ -1570,8 +1572,8 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
-    /// A copy on the server was refused: at the source, or at the first block, of which some may be there. The open file
-    /// itself tells.
+    /// A server copy was refused at the source or at the first block, of which some may be written. The open file tells
+    /// which.
     /// </summary>
     private async Task<bool> IsUntouchedAsync(Exception why, ServerTarget target, SftpFileAttributes there)
     {
@@ -1590,7 +1592,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <param name="begun">Set for a file written in place, before the first byte that may reach it.</param>
+    /// <param name="begun">For a file written in place: set before the first byte that may reach it.</param>
     private async Task FillServerFileAsync(
         string sourcePath,
         ServerTarget target,
@@ -1609,8 +1611,7 @@ public sealed partial class CopyQueue
         {
             bool moved = false;
 
-            // The first block can fail with some of it written: only a refusal to open the source leaves the file
-            // there as it was.
+            // The first block can fail partly written; only a refusal to open the source leaves the target as it was.
             begun?.Value = true;
             _copiesThere = true;
             try
@@ -1629,7 +1630,7 @@ public sealed partial class CopyQueue
             catch (SshException ex) when (ex is SftpException { StatusCode: StatusCode.Eof } ||
                 (ex.GetType() == typeof(SshException) && ex.Message == ShortWriteMessage))
             {
-                // A source that got shorter ends a block with "end of file", or leaves it short, and so does one the kernel makes.
+                // A source that got shorter, or one the kernel makes, gives "end of file" or a short block.
                 SftpFileAttributes? now = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
                 if (now is null || now.Size != source.Size || now.LastWriteTimeUtc != source.LastWriteTimeUtc || IsMadeUp(sourcePath, length))
                 {
@@ -1638,7 +1639,7 @@ public sealed partial class CopyQueue
 
                 if (ex is not SftpException)
                 {
-                    // It said yes and wrote less: OpenSSH does that when the disk is full.
+                    // The server said yes but wrote less, which OpenSSH does when the disk is full.
                     throw CouldNotWrite(ex);
                 }
 
@@ -1646,7 +1647,7 @@ public sealed partial class CopyQueue
             }
             catch (SftpException ex) when (!moved && ex.StatusCode == StatusCode.Failure)
             {
-                // The copy opens the source itself: only when that alone refuses too was nothing copied.
+                // The copy opens the source itself, so nothing was copied only if opening it alone fails too.
                 try
                 {
                     await using (await OpenSourceAsync(sourcePath).ConfigureAwait(false))
@@ -1673,7 +1674,7 @@ public sealed partial class CopyQueue
             }
             catch (SftpException ex) when (!moved && ex is SftpPermissionDeniedException or SftpPathNotFoundException)
             {
-                // The file there is open to write by now: it is the source that may not be read, or is gone.
+                // The target is already open for writing, so it is the source that cannot be read or is gone.
                 FailsOfSource();
                 throw;
             }
@@ -1719,7 +1720,7 @@ public sealed partial class CopyQueue
         }
     }
 
-    /// <summary>The part's attributes once it is filled; throws when the source is not what was copied, or the part not as long.</summary>
+    /// <summary>The part's attributes once it is filled; throws if the source changed or the part has the wrong length.</summary>
     private async Task<SftpFileAttributes> FilledAsync(string sourcePath, SftpFileAttributes source, ServerTarget target)
     {
         SftpFileAttributes? after = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
@@ -1734,7 +1735,7 @@ public sealed partial class CopyQueue
 
     private async Task<bool> MoveServerSourceAfterCopyAsync(string sourcePath, FileEntry entry, SftpFileAttributes start, string destination, Batch batch)
     {
-        // The original last: nothing but the delete follows it.
+        // The original is checked last, so only the delete follows.
         SftpFileAttributes? copied = await RemoteAttributesAsync(destination).ConfigureAwait(false);
         SftpFileAttributes? after = await RemoteAttributesAsync(sourcePath).ConfigureAwait(false);
         if (after is null || copied is null ||
@@ -1769,8 +1770,8 @@ public sealed partial class CopyQueue
     {
         if (!string.Equals(item.ToName ?? entry.Name, entry.Name, StringComparison.OrdinalIgnoreCase))
         {
-            // Two names can still be one file on a Windows server (a short name, a
-            // trailing dot), and no part name can tell: the original is kept.
+            // A Windows server can see two names as one file (short name, trailing dot), which no part name shows, so
+            // keep the original.
             return SameFolderProbe.Unknown;
         }
 
@@ -1811,7 +1812,7 @@ public sealed partial class CopyQueue
         return SameFolderProbe.Different;
     }
 
-    /// <summary>Removes a part this copy made, now or, when the server does not answer, at the batch's end.</summary>
+    /// <summary>Removes a part this copy made, now or at the end of the batch if the server does not answer.</summary>
     private async Task TryDeleteServerFileAsync(string part)
     {
         if (CurrentItem.Value?.Silence is null)

@@ -12,26 +12,21 @@ using Microsoft.Win32;
 
 namespace Ssh.App;
 
-/// <summary>
-/// Import as a sheet over the content area (PLAN.md 4.3, SCREENS.md 7.7): the
-/// source picker, the preview and the passphrase, moved from the Sessions page.
-/// A sheet is not light-dismissed: only Cancel, Escape, or the
-/// import itself closes it, so a stray click never loses the preview.
-/// </summary>
+/// <summary>The import sheet (PLAN.md 4.3, SCREENS.md 7.7). Not light-dismissed, so a stray click never loses the preview.</summary>
 public partial class ImportSheet : UserControl
 {
     private ImportRow[] _importRows = [];
 
-    /// <summary>What <see cref="_importRows"/> were planned from: a click plans them again when the saved sessions changed.</summary>
+    /// <summary>Kept so a click can plan <see cref="_importRows"/> again if the saved sessions changed.</summary>
     private IReadOnlyList<ImportCandidate> _candidates = [];
 
-    /// <summary>The sheet itself sets ticks, one or 2,000: it is brought up to date once, after them.</summary>
+    /// <summary>True while the sheet itself sets ticks, one or 2,000: it updates once, after all of them.</summary>
     private bool _ticking;
 
-    /// <summary>How many of an opened file's passwords are for sessions that are already saved and have none here.</summary>
+    /// <summary>How many of the file's passwords are for saved sessions that have none here.</summary>
     private int _passwordsLeft;
 
-    /// <summary>What stands where the rows would be when there are none.</summary>
+    /// <summary>Shown when there are no rows.</summary>
     private string _nothing = string.Empty;
     private readonly SavedSessionStore _store = new();
     private IReadOnlyList<SavedSession> _sessions = [];
@@ -56,26 +51,26 @@ public partial class ImportSheet : UserControl
         _choosingSource = false;
     }
 
-    /// <summary>Cancel, Escape, or a finished import: close the sheet.</summary>
+    /// <summary>The sheet is to close: Cancel, Escape or a finished import.</summary>
     public event Action? Done;
 
-    /// <summary>What the sheet did, for the drawer's message line; null when it was cancelled.</summary>
+    /// <summary>For the drawer's message line; null when cancelled.</summary>
     public SheetResult? Result { get; private set; }
 
     /// <summary>The source picked now, or the one <see cref="Result"/> is about.</summary>
     internal ImportSource Source => _importSource;
 
-    /// <summary>The drawer opened the sheet: a fresh preview against the file as it is now.</summary>
     private int _generation;
     private bool _scanning;
 
-    /// <summary>The passphrase's key derivation runs off the window's thread (vetting H-2).</summary>
+    /// <summary>True while a decrypt runs, off the UI thread.</summary>
     private bool _decrypting;
 
-    /// <summary>Which decrypt is current: only it clears <see cref="_decrypting"/> (vetting R45-3).</summary>
+    /// <summary>The current decrypt: only it clears <see cref="_decrypting"/>.</summary>
     private int _decryptRun;
     private string _scanMessage = string.Empty;
 
+    /// <summary>The drawer opened the sheet: a fresh preview against the file as it is now.</summary>
     public void Start(ImportSource source = ImportSource.SshConfig)
     {
         Result = null;
@@ -200,7 +195,7 @@ public partial class ImportSheet : UserControl
 
     private Window? OwnerWindow() => Window.GetWindow(this) ?? Application.Current?.MainWindow;
 
-    /// <summary>Reads the chosen source again and plans its rows against the saved sessions.</summary>
+    /// <summary>Reads the source again and plans its rows.</summary>
     private void RefreshImport()
     {
         _ = RefreshImportAsync(++_generation);
@@ -208,8 +203,8 @@ public partial class ImportSheet : UserControl
 
     private async Task RefreshImportAsync(int generation)
     {
-        // A decrypt still running belongs to the rows this scan replaces: its
-        // result is dropped, and the sheet is not left on "decrypting…" (vetting R45-3).
+        // A decrypt still running belongs to the rows this scan replaces: its result is dropped, and the sheet is not
+        // left on "decrypting…".
         _decryptRun++;
         _decrypting = false;
         _importSecrets = null;
@@ -236,7 +231,7 @@ public partial class ImportSheet : UserControl
         {
             0 => string.Empty,
             1 => _importPaths[0],
-            // Chosen from search results, they can lie in several folders.
+            // Files chosen from search results can lie in several folders.
             int count => _importPaths.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1
                 ? $"{count} files in {Path.GetDirectoryName(_importPaths[0])}"
                 : $"{count} files",
@@ -277,7 +272,7 @@ public partial class ImportSheet : UserControl
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
         {
-            // A scan that throws leaves "reading …" and says why (vetting H-7).
+            // A scan that throws must not leave "reading …" up; the sheet says why it stopped.
             if (generation == _generation)
             {
                 _scanning = false;
@@ -316,10 +311,7 @@ public partial class ImportSheet : UserControl
 
     private const string NoSessions = "no sessions in the file";
 
-    /// <summary>
-    /// The rows next to the <paramref name="saved"/> sessions. Whether a password is saved here is asked now, once,
-    /// not at every tick.
-    /// </summary>
+    /// <summary>Whether a password is saved here is asked once, now, not at every tick.</summary>
     private static Preview PlanNextTo(
         IReadOnlyList<SavedSession> saved,
         IReadOnlyList<ImportCandidate> candidates,
@@ -332,7 +324,10 @@ public partial class ImportSheet : UserControl
         return new Preview(plan, left);
     }
 
-    /// <summary>Shows the rows, new ones ticked, or, for the same <paramref name="candidates"/> planned again, as they were ticked.</summary>
+    /// <summary>
+    /// Shows the rows with the new ones ticked. With <paramref name="again"/> (the same candidates planned again),
+    /// earlier ticks are kept.
+    /// </summary>
     private void ShowRows(IReadOnlyList<SavedSession> saved, IReadOnlyList<ImportCandidate> candidates, Preview preview, bool again = false)
     {
         ImportRow[] before = _importRows;
@@ -342,7 +337,8 @@ public partial class ImportSheet : UserControl
         ImportRow[] rows = [.. preview.Plan.Select(planned => new ImportRow(planned))];
         for (int i = 0; i < rows.Length; i++)
         {
-            // One row for each candidate, in their order. A row that has become new or already saved is another choice.
+            // One row per candidate, in the same order. A row that changed between new and already saved is a different
+            // choice, so its old tick is dropped.
             PlannedImport planned = rows[i].Planned;
             bool kept = again && before[i].Planned.CanSelect == planned.CanSelect && before[i].Planned.AlreadySaved == planned.AlreadySaved;
             rows[i].Selected = kept ? before[i].Selected : planned.CanSelect && !planned.AlreadySaved;
@@ -355,7 +351,7 @@ public partial class ImportSheet : UserControl
             };
         }
 
-        // Set once: one change of the list, not one for each row (vetting H-10).
+        // Set once: one change of the list, not one per row.
         _importRows = rows;
         ImportList.ItemsSource = rows;
         TicksChanged();
@@ -373,7 +369,7 @@ public partial class ImportSheet : UserControl
         TicksChanged();
     }
 
-    /// <summary>The rows' lines, the header's box and the action follow the ticks (PLAN.md 4.3).</summary>
+    /// <summary>Updates the rows' lines, the header's box and the action (PLAN.md 4.3).</summary>
     private void TicksChanged()
     {
         IReadOnlyList<IReadOnlyList<string>> notes = SessionImport.NotesNow(
@@ -395,10 +391,10 @@ public partial class ImportSheet : UserControl
         UpdateImportState();
     }
 
-    /// <summary>The rows the header's box is about: one that replaces a saved session's settings is ticked by hand.</summary>
+    /// <summary>The rows the header's box ticks. A row that replaces a saved session's settings is ticked by hand.</summary>
     private ImportRow[] NewRows() => [.. _importRows.Where(row => row.CanSelect && !row.Planned.AlreadySaved)];
 
-    /// <summary>Whatever the box became by the click, the rows say what it does: from in between it ticks them all.</summary>
+    /// <summary>The rows, not what the box became by the click, decide what it does: from in between it ticks them all.</summary>
     private void ImportAll_Changed(object sender, RoutedEventArgs e)
     {
         if (!_ticking)
@@ -420,14 +416,14 @@ public partial class ImportSheet : UserControl
         }
     }
 
-    /// <summary>The columns share the table's width, so none is out of sight; the key has the rest.</summary>
+    /// <summary>The columns share the table's width, so none is out of sight; the key gets the rest.</summary>
     private void ImportList_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         const double box = 32;
         const double port = 56;
         const double auth = 80;
 
-        // 4: the headings' edges; 11: the scroll bar.
+        // 4 is the headings' edges, 11 the scroll bar.
         double room = Math.Max(0, ImportList.ActualWidth - 4 - 11 - box - port - auth);
         (NameColumn.Width, FolderColumn.Width, HostColumn.Width, UserColumn.Width) =
             (Math.Floor(room * 0.2), Math.Floor(room * 0.14), Math.Floor(room * 0.28), Math.Floor(room * 0.16));
@@ -435,12 +431,12 @@ public partial class ImportSheet : UserControl
         KeyColumn.Width = room - NameColumn.Width - FolderColumn.Width - HostColumn.Width - UserColumn.Width;
     }
 
-    /// <summary>A cell's tooltip is its whole text: not for one that can be read as it is.</summary>
+    /// <summary>The tooltip is the cell's whole text, so only a cut cell has one.</summary>
     private void Cell_ToolTipOpening(object sender, ToolTipEventArgs e) => e.Handled = sender is TextBlock cell && !FilePane.IsCut(cell);
 
     /// <summary>
-    /// The notes get what a table of four rows and the other rows, the parts on two lines, leave of the sheet's
-    /// inside, and scroll beyond it. In the smallest window that is six lines.
+    /// The notes scroll beyond what a table of four rows and the other rows leave; in the smallest window that is six
+    /// lines.
     /// </summary>
     private void Rows_SizeChanged(object sender, SizeChangedEventArgs e) =>
         ImportGlobalScroll.MaxHeight = ImportProfileScroll.MaxHeight = Math.Max(84, e.NewSize.Height - 358);
@@ -448,12 +444,8 @@ public partial class ImportSheet : UserControl
     private void ImportPasswordsCheck_Changed(object sender, RoutedEventArgs e) => UpdateImportState();
 
     /// <summary>
-    /// Decrypts the file's passwords for a click, on the thread pool: the key
-    /// derivation is hundreds of milliseconds at the file's iteration count
-    /// (vetting H-2). False means "do not import"; the sheet has said why, or
-    /// the generation moved on and the result is dropped. The sheet's inputs
-    /// are disabled while it runs, and it is left enabled on every path
-    /// (vetting R45-3).
+    /// Decrypts the passwords on the thread pool (deriving takes hundreds of ms). False: do not import, the sheet said
+    /// why or the generation moved on. Inputs are disabled meanwhile, enabled again on every path.
     /// </summary>
     private async Task<(bool Decrypted, IReadOnlyDictionary<string, string>? Passwords)> DecryptPasswordsAsync(int generation)
     {
@@ -498,8 +490,7 @@ public partial class ImportSheet : UserControl
             }
         }
 
-        // After the state update, or it would be overwritten by the sheet's
-        // own message line.
+        // After the state update, or the sheet's own message line would overwrite it.
         if (wrong)
         {
             Say("wrong passphrase (or the file is damaged) · nothing was imported", "Bad");
@@ -520,8 +511,8 @@ public partial class ImportSheet : UserControl
     }
 
     /// <summary>
-    /// Saves the passwords an import takes from the file (<see cref="SessionImport.PasswordsFor"/>).
-    /// A password already saved here is kept, never overwritten.
+    /// Saves the file's passwords (<see cref="SessionImport.PasswordsFor"/>). One already saved here is kept, never
+    /// overwritten.
     /// </summary>
     private static (int Written, List<string> Kept, List<string> Failed) WritePasswords(IReadOnlyDictionary<string, string> passwords)
     {
@@ -540,8 +531,8 @@ public partial class ImportSheet : UserControl
                 continue;
             }
 
-            // One refusal does not skip the rest: a later import would call
-            // them already saved and never bring them (review F071).
+            // One refusal must not skip the rest: a later import would call their sessions already saved and never
+            // bring them.
             try
             {
                 SavedPasswords.Write(target, password);
@@ -679,7 +670,7 @@ public partial class ImportSheet : UserControl
             _updatingParts = false;
             ShowRows(existing, work.Opened.Candidates, work.Preview);
 
-            // The passphrase's row is gone, and the keyboard with it.
+            // The keyboard was on the passphrase's row, which is gone.
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
                 if (generation == _generation && LostKeyboard())
@@ -695,7 +686,7 @@ public partial class ImportSheet : UserControl
         }
         catch (InvalidDataException ex)
         {
-            // The passphrase was right; the file breaks a rule, and says which (review F068).
+            // The passphrase was right; the file breaks a rule, and the message says which.
             wrong = generation == _generation;
             refusal = ex.Message;
         }
@@ -813,7 +804,7 @@ public partial class ImportSheet : UserControl
             parts.Add($"replaces {Named(plan.Replaced)}");
         }
 
-        // What a session's own row says, for the tabs that have none.
+        // For tabs that have no row of their own.
         if (preview.Targets.Count > 0)
         {
             parts.Add($"with tabs to {Named(preview.Targets)}");
@@ -848,7 +839,7 @@ public partial class ImportSheet : UserControl
             : string.Join(", ", names.Select(SessionImport.Shown));
     }
 
-    /// <summary>All names the note is about, one a line: the note cuts them.</summary>
+    /// <summary>All the names, one a line; the note cuts them.</summary>
     private List<string> ProfileNames()
     {
         List<string> lines = [];
@@ -953,8 +944,7 @@ public partial class ImportSheet : UserControl
         ImportSessionsButton.IsEnabled = actionEnabled;
         ImportCancelButton.IsEnabled = !_decrypting;
 
-        // What the import reads stays as it was clicked while the passphrase
-        // is checked (vetting R45-3).
+        // While the passphrase is checked, what the import reads stays as it was at the click.
         ImportSourceCombo.IsEnabled = !_decrypting;
         ImportBrowseButton.IsEnabled = !_decrypting;
         ImportList.IsEnabled = !_decrypting && sessionsTicked && !sealedWaiting;
@@ -977,7 +967,7 @@ public partial class ImportSheet : UserControl
                             : "folder must be 0–40 characters and contain no control characters";
     }
 
-    /// <summary>What a click met: <c>Bad</c> for what stopped it, <c>Warn</c> for what the user has to do first.</summary>
+    /// <summary><c>Bad</c> for what stopped the click, <c>Warn</c> for what the user must do first.</summary>
     private void Say(string text, string tone)
     {
         ImportMessage.Text = text;
@@ -988,18 +978,15 @@ public partial class ImportSheet : UserControl
     private static string ReplacedNote(int replaced) => replaced > 0 ? $" · {replaced} replaced" : string.Empty;
 
     /// <summary>
-    /// Whether a click with no session ticked brings passwords for sessions that are already saved. In a version 2
-    /// file nobody knows whose it has before the passphrase.
+    /// Whether a click with no session ticked brings passwords for sessions that are already saved. A version 2 file
+    /// does not tell whose it has before the passphrase.
     /// </summary>
     private bool BringsPasswords(bool sessionsTicked) =>
         sessionsTicked && (_profilePreview is not null
             ? ImportPasswordsPart.IsChecked == true && _passwordsLeft > 0
             : _importSecrets is not null && ImportPasswordsCheck.IsChecked == true && _importRows.Any(row => row.Planned.AlreadySaved));
 
-    /// <summary>
-    /// False when the preview is not true any more, because the saved sessions changed while the sheet was open: it
-    /// is made again, and the user looks at it before anything is written.
-    /// </summary>
+    /// <summary>False when the saved sessions changed while open: the preview is made again, for the user to see before writing.</summary>
     private async Task<bool> PreviewHoldsAsync()
     {
         SavedSessionLoadResult now = _store.LoadIfChanged();
@@ -1014,7 +1001,8 @@ public partial class ImportSheet : UserControl
             return true;
         }
 
-        // Off the window's thread, as the first time: a key on a drive that is gone takes Windows a while to miss.
+        // Off the UI thread, as the first time: Windows takes a while to find that a key on a missing drive is not
+        // there.
         int generation = _generation;
         IReadOnlyList<ImportCandidate> candidates = _candidates;
         IReadOnlyDictionary<string, string>? passwords = _exchange?.Passwords;
@@ -1022,7 +1010,7 @@ public partial class ImportSheet : UserControl
         _scanMessage = "reading the saved sessions…";
         if (ImportSessionsButton.IsKeyboardFocused)
         {
-            // It goes off: Escape still cancels from the table, and a held Enter does nothing there.
+            // The button is about to be disabled. From the table, Escape still cancels and a held Enter does nothing.
             _ = ImportList.Focus();
         }
 
@@ -1049,7 +1037,7 @@ public partial class ImportSheet : UserControl
         ShowRows(now.Sessions, candidates, preview, again: true);
         Say("the saved sessions changed · look at the preview again", "Warn");
 
-        // The button was off meanwhile, and gave the keyboard to the table.
+        // The disabled button passed the keyboard to the table.
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (generation == _generation && (LostKeyboard() || ImportList.IsKeyboardFocused))
@@ -1060,7 +1048,7 @@ public partial class ImportSheet : UserControl
         return false;
     }
 
-    /// <summary>Whether the sheet had the keyboard and lost it: not when the user is in another window by now.</summary>
+    /// <summary>True when the sheet had the keyboard and lost it, but not when the user is in another window by now.</summary>
     private bool LostKeyboard() => !IsKeyboardFocusWithin && Window.GetWindow(this) is { IsActive: true };
 
     private async void ImportSessions_Click(object sender, RoutedEventArgs e)
@@ -1081,8 +1069,7 @@ public partial class ImportSheet : UserControl
             return;
         }
 
-        // The passphrase is checked first: a wrong one writes nothing. Its
-        // key derivation runs off the window's thread (vetting H-2).
+        // The passphrase is checked first, so a wrong one writes nothing. Its key derivation runs off the UI thread.
         (bool decrypted, IReadOnlyDictionary<string, string>? passwords) =
             await DecryptPasswordsAsync(_generation).ConfigureAwait(true);
         if (!decrypted || (sessionsTicked && !await PreviewHoldsAsync().ConfigureAwait(true)))
@@ -1097,7 +1084,7 @@ public partial class ImportSheet : UserControl
                 : null;
         }
 
-        // Sessions that bring a folder keep it; the field is for the rest.
+        // The folder field is only for sessions that bring no folder.
         IReadOnlyList<PlannedImport> planned = [.. _importRows.Select(row => row.Planned)];
         IReadOnlyList<PlannedImport> ticked = sessionsTicked ? [.. _importRows.Where(row => row.Selected).Select(row => row.Planned)] : [];
         ImportOutcome outcome = SessionImport.Apply(planned, ticked, _sessions, ImportFolderField.Text.Trim());
@@ -1119,7 +1106,7 @@ public partial class ImportSheet : UserControl
         List<string> failures = [];
         if (additions.Count + outcome.Replaced.Count > 0)
         {
-            // The new folders' colours from a profile go in the same one write.
+            // A profile's new folder colours go in the same write.
             Dictionary<string, string>? colours = openedProfile && additions.Count > 0 && opened!.FolderColours.Count > 0
                 ? additions
                     .Select(session => session.Folder)
@@ -1138,7 +1125,7 @@ public partial class ImportSheet : UserControl
                 return;
             }
 
-            // Said, with the address: the jump host came back by its name, and may be another computer.
+            // The user is told the address: the jump host came back by its name, and may be another computer.
             (List<string> moved, List<string> notMoved) = SavedPasswords.FollowReturnedJumpHosts(sessions);
             if (moved.Count > 0)
             {
@@ -1248,8 +1235,8 @@ public partial class ImportSheet : UserControl
         {
             try
             {
-                // A layout follows its sessions' renames, as a jump host does:
-                // `db` imported as `db (2)` is opened as `db (2)` (review F072).
+                // A layout follows its sessions' renames, as a jump host does: `db` imported as `db (2)` is opened as
+                // `db (2)`.
                 IReadOnlyDictionary<string, string> renames = outcome.Names;
                 SavedLayout[] layouts = [.. opened!.Layouts.Select(layout => layout with
                 {
@@ -1302,7 +1289,7 @@ public partial class ImportSheet : UserControl
         Done?.Invoke();
     }
 
-    /// <summary>At most ten names, then how many more: the result has no scroll bar, and its button is under the text.</summary>
+    /// <summary>At most ten names, then a count: the result cannot scroll, and its button is below the text.</summary>
     private static string Names(List<string> names) =>
         string.Join(", ", names.Take(10)) + (names.Count > 10 ? $" and {names.Count - 10} more" : string.Empty);
 
@@ -1316,14 +1303,14 @@ public partial class ImportSheet : UserControl
         LayoutImportPlan Layouts,
         IReadOnlyList<LastTab> Typed)
     {
-        /// <summary>The addresses typed into tabs of the layouts that come in: no row of the table has them.</summary>
+        /// <summary>Addresses typed into tabs of the imported layouts; no table row has them.</summary>
         public IReadOnlyList<string> Targets { get; } = [.. Typed.Select(tab => tab.Target).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>The planned rows, and <see cref="_passwordsLeft"/>.</summary>
     private sealed record Preview(IReadOnlyList<PlannedImport> Plan, int PasswordsLeft);
 
-    /// <summary>The session as it would be saved (its folder still empty when it came without one).</summary>
+    /// <summary>The session as it would be saved; its folder is empty when it came with none.</summary>
     private sealed class ImportRow(PlannedImport planned) : SheetRow(planned.Session)
     {
         public PlannedImport Planned { get; } = planned;

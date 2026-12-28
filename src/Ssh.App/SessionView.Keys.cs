@@ -6,21 +6,19 @@ using System.Windows.Controls;
 
 namespace Ssh.App;
 
-// Key files: choosing one, making one, installing one on a server, and asking before one on a network share is opened.
 public partial class SessionView
 {
     /// <summary>
-    /// The keys on a share this tab may open, as they are opened: Open holds for
-    /// the tab, so a reconnect with nobody there does not wait for an answer.
+    /// The keys on a share that this tab may open. The permission holds for the tab, so a reconnect with nobody there
+    /// does not wait.
     /// </summary>
     private readonly HashSet<string> _openedShareKeys = new(StringComparer.Ordinal);
     private NewKeyPage? _newKeyPage;
     private ModalDialog? _installDialog;
 
     /// <summary>
-    /// PLAN.md 2.3 for every key a connect opens, its jump hosts' too (review
-    /// F011): a device path is refused, a network share is opened only when the
-    /// user says so. False (with the message shown) when the connect must stop.
+    /// A device path is refused, and a network share needs the user's yes, also for jump host keys (PLAN.md 2.3). False
+    /// when the connect must stop.
     /// </summary>
     private async Task<bool> KeyPathsAllowedAsync(AuthRequest? target, JumpHost? jump)
     {
@@ -47,8 +45,8 @@ public partial class SessionView
                 return false;
             }
 
-            // The question is part of the attempt: Connect is out of reach while
-            // it waits, and a cancelled answer leaves the tab connectable (V7).
+            // The question is part of the attempt. Connect is disabled while it waits, and after a cancel the tab can
+            // still connect.
             BeginConnect();
             if (kind == PathKind.Network && !_openedShareKeys.Contains(path))
             {
@@ -65,7 +63,7 @@ public partial class SessionView
         return true;
     }
 
-    /// <summary>A network key is opened only when the user says so; Cancel is the default.</summary>
+    /// <summary>Asks before a key on a network share is opened. Cancel is the default.</summary>
     private Task<bool> AskNetworkKeyAsync(string path)
     {
         if (Window.GetWindow(this) is not MainWindow window)
@@ -89,22 +87,18 @@ public partial class SessionView
                 near: this,
                 source: QuestionSource.App))
         {
-            // The same question is already waiting for this tab: it answers for
-            // both, so this attempt ends now instead of waiting for ever (V7).
+            // The same question is already waiting for this tab and answers for both. This attempt ends now, or it
+            // would wait for ever.
             Done(false);
         }
 
         return answer.Task;
     }
 
-    /// <summary>The key list's first entry: the keys OpenSSH tries without -i.</summary>
+    /// <summary>The first entry: the keys OpenSSH tries without -i.</summary>
     public const string DefaultKey = "default";
 
-    /// <summary>
-    /// Keys are picked, never typed: <c>default</c>, the <c>~/.ssh/id_*</c>
-    /// files, or a file chosen with Browse… (PLAN.md 3.1). A saved path not
-    /// in the list yet is added so it shows.
-    /// </summary>
+    /// <summary>A saved path that is not in the list is added, so it shows (PLAN.md 3.1).</summary>
     public static void ChooseKey(ComboBox combo, ObservableCollection<string> choices, string path)
     {
         ArgumentNullException.ThrowIfNull(combo);
@@ -112,7 +106,7 @@ public partial class SessionView
         string value = string.IsNullOrWhiteSpace(path) ? DefaultKey : path.Trim();
         if (!choices.Contains(value))
         {
-            // Above New Key…, which stays last (PLAN.md 2.3).
+            // New Key… stays last in the list (PLAN.md 2.3).
             int newKey = choices.IndexOf(KeyChoices.NewKey);
             choices.Insert(newKey >= 0 ? newKey : choices.Count, value);
         }
@@ -120,13 +114,13 @@ public partial class SessionView
         combo.SelectedItem = value;
     }
 
-    /// <summary>The picked key path; empty for <c>default</c>.</summary>
+    /// <summary>The chosen path, or empty for <c>default</c>.</summary>
     public static string ChosenKey(ComboBox combo) =>
         combo?.SelectedItem is string value && value != DefaultKey ? value : string.Empty;
 
     /// <summary>
-    /// The key list's New Key… (PLAN.md 2.3): the new key box as a page of
-    /// the connection dialog; a made key is picked in the list, nothing saved.
+    /// Shows New Key… as a page of the connection dialog (PLAN.md 2.3). The new key is picked in the list, and nothing
+    /// is saved.
     /// </summary>
     private void OpenNewKey()
     {
@@ -162,13 +156,10 @@ public partial class SessionView
         dialog.ShowPage(page, $"new key · {FormTitle.Text}");
     }
 
-    /// <summary>Install Public Key… (PLAN.md 2.3) is offered: a connected SSH tab whose account has a shell, which runs its command.</summary>
+    /// <summary>Install Public Key… needs a connected SSH tab with a shell to run its command (PLAN.md 2.3).</summary>
     internal bool CanInstallPublicKey => IsConnected && !IsRdp && !IsLocal && _session is { HasShell: true };
 
-    /// <summary>
-    /// Install Public Key… from the tab menu (PLAN.md 2.3): the install box
-    /// over the window, the key list with New Key… as a page of it.
-    /// </summary>
+    /// <summary>Opens the install box over the window, from the tab menu (PLAN.md 2.3).</summary>
     internal void InstallPublicKeyFromMenu()
     {
         if (!CanInstallPublicKey || _session is not { } session || Window.GetWindow(this) is not { } owner || _installDialog is not null)
@@ -224,7 +215,7 @@ public partial class SessionView
         dialog.ShowOver();
     }
 
-    /// <summary>Use key for <paramref name="name"/>: the saved session logs in with the key file from now on.</summary>
+    /// <summary>From now on the saved session <paramref name="name"/> logs in with this key file.</summary>
     private string? UseKeyFor(string name, string path)
     {
         List<SavedSession> sessions = [.. _savedStore.Read().Sessions];
@@ -246,7 +237,7 @@ public partial class SessionView
             return $"saved sessions could not be written · {ex.Message}";
         }
 
-        // As the form's Save: a password no saved session uses any more is forgotten.
+        // As with the form's Save, a password that no saved session uses any more is forgotten.
         if (original.Auth == SavedSessionAuth.Password)
         {
             try
@@ -255,7 +246,7 @@ public partial class SessionView
             }
             catch (Win32Exception)
             {
-                // Credential Manager refused; the key is in use either way.
+                // Credential Manager refused. The key is in use either way.
             }
         }
 
@@ -263,7 +254,7 @@ public partial class SessionView
         AuthCombo.SelectedIndex = (int)SavedSessionAuth.Key;
         ChooseKey(KeyPathField, _keys, changed.KeyPath);
         _formFilled = _formFilled with { Auth = SavedSessionAuth.Key, KeyPath = ChosenKey(KeyPathField) };
-        _formLogin = _formLogin with { Auth = _formFilled.Auth, KeyPath = _formFilled.KeyPath }; // the file has it too
+        _formLogin = _formLogin with { Auth = _formFilled.Auth, KeyPath = _formFilled.KeyPath }; // the saved file has it too
         LoadSavedSessions();
         return null;
     }
@@ -286,9 +277,8 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The key list (PLAN.md 3.1): default, ~/.ssh/id_*, the saved sessions' keys
-    /// and the files picked since the app started, each once. A refresh adds and
-    /// removes single entries and keeps the chosen one.
+    /// Lists default, ~/.ssh/id_*, the saved sessions' keys and the files picked since the app started, each once
+    /// (PLAN.md 3.1). A refresh changes single entries and keeps the chosen one.
     /// </summary>
     private void RefreshKeys() => KeyChoices.Refresh(_keys, KeyPathField.SelectedItem as string, _savedSessions);
 }

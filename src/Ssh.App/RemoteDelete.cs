@@ -6,10 +6,9 @@ using Renci.SshNet.Sftp;
 namespace Ssh.App;
 
 /// <summary>
-/// Deletes a name on the server. A link is removed, never followed, at any depth. A folder of a
-/// synchronise (<c>seen</c>) goes only as its list showed it: each one inside is looked at once
-/// more, right before what is in it goes. What fails in a folder is told with the folders before it.
-/// A folder can take long: <c>answered</c> hears of every answer inside it.
+/// Deletes on the server. A link is removed, never followed, at any depth. A synchronised folder (<c>seen</c>) goes
+/// only as the list showed it: each folder is checked again right before its content goes. A failure is named with its
+/// folders. A folder can take long, so <c>answered</c> hears every answer inside it.
 /// </summary>
 internal static class RemoteDelete
 {
@@ -32,9 +31,7 @@ internal static class RemoteDelete
                 return;
             }
 
-            // The listing that chose this name can be old: read it again before
-            // walking into it, so a folder that is a link by now is removed as
-            // the link it is.
+            // The listing can be old: a folder that is a link by now is removed as a link.
             SftpFileAttributes attributes = await channel.GetAttributesAsync(path, stop).ConfigureAwait(false);
             if (seen is not null && !attributes.IsDirectory)
             {
@@ -71,10 +68,8 @@ internal static class RemoteDelete
 
             answered?.Invoke();
 
-            // In the listing's order, as before: a run of plain files goes up to
-            // CopyQueue.Lanes at a time (each is one round trip, vetting F-5), a
-            // folder waits for the run before it and is walked depth first, and
-            // failures are reported in the listing's order (vetting R3-9).
+            // In listing order, also for failures. Runs of files go <see cref="CopyQueue.Lanes"/> at a time; a folder
+            // waits, then is walked depth first.
             int at = 0;
             while (at < children.Count)
             {
@@ -129,9 +124,9 @@ internal static class RemoteDelete
     }
 
     /// <summary>
-    /// Deletes plain files with up to <see cref="CopyQueue.Lanes"/> workers over one index: each is one round trip, and
-    /// the server's OK says that it is gone. After <paramref name="stop"/>, or a failure that <paramref name="ends"/> it, no
-    /// other is asked for; those under way are given up only with <paramref name="abandon"/>.
+    /// Up to <see cref="CopyQueue.Lanes"/> workers; the server's OK means gone. After <paramref name="stop"/>, or a
+    /// failure that <paramref name="ends"/> it, no more are asked for; running ones are dropped only by
+    /// <paramref name="abandon"/>.
     /// </summary>
     public static async Task<FilesRun> DeleteFilesAsync(
         SftpClient channel,
@@ -191,10 +186,9 @@ internal static class RemoteDelete
         return new FilesRun(Math.Min(next + 1, paths.Length), failures, end);
     }
 
-    /// <summary>What became of files that were deleted side by side.</summary>
-    /// <param name="Asked">So many, from the first on, were asked for; the others were not touched.</param>
-    /// <param name="Failures">Why each of them did not go, or had no answer; null for one that is gone.</param>
-    /// <param name="End">What ended it before the last one; null when all were answered.</param>
+    /// <param name="Asked">This many, from the first, were asked for; the rest are untouched.</param>
+    /// <param name="Failures">Why each did not go or got no answer; null when gone.</param>
+    /// <param name="End">What ended it early; null when all were answered.</param>
     internal readonly record struct FilesRun(int Asked, Exception?[] Failures, Exception? End);
 
     private readonly record struct Child(string Path, string Name, bool Folder);

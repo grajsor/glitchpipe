@@ -7,19 +7,19 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The file tab's row for a copy, a move or a delete (PLAN.md 7.1, SCREENS.md
-/// 7.13): how far it is, then how it ended. Collapsed while there is nothing to say.
+/// The file tab's row for a copy, move or delete (PLAN.md 7.1, SCREENS.md 7.13): progress, then the result. Collapsed
+/// when there is nothing to say.
 /// </summary>
 public partial class ProgressNotice : UserControl
 {
-    /// <summary>The list under the row names this many; the tooltip stays at 20.</summary>
+    /// <summary>The list names at most this many; the tooltip 20.</summary>
     private const int MostListed = 1000;
 
     private const double ShareHeight = 3;
 
     private readonly RectangleGeometry _shareClip = new();
 
-    /// <summary>The report the row shows, fitted again when the width changes; null while it shows anything else.</summary>
+    /// <summary>The report shown, refitted on a width change; null when the row shows something else.</summary>
     private CopyProgress? _progress;
 
     private IReadOnlyList<CopyProblem> _problems = [];
@@ -43,14 +43,14 @@ public partial class ProgressNotice : UserControl
     /// <summary>True while the row shows work that its × stops.</summary>
     public bool CanStop { get; private set; }
 
-    /// <summary>How high the open list may grow: a third of the cards' height, which only the tab knows.</summary>
+    /// <summary>A third of the cards' height, which only the tab knows.</summary>
     public double ListMaxHeight
     {
         get => ListArea.MaxHeight;
         set => ListArea.MaxHeight = value;
     }
 
-    /// <summary>A copy's or a move's report; it comes several times a second, so only what changed is set.</summary>
+    /// <summary>Reports come several times a second, so only what changed is set.</summary>
     public void ShowProgress(CopyProgress progress)
     {
         ArgumentNullException.ThrowIfNull(progress);
@@ -69,7 +69,7 @@ public partial class ProgressNotice : UserControl
     /// <summary>Work with no share to show: <c>copying 3…</c>, <c>deleting x</c>, <c>reading folder…</c>.</summary>
     public void ShowText(string text, bool canStop)
     {
-        // The work's own reports come here too (a delete's): the same kind of row is not made again.
+        // A delete's reports come here too, so the same kind of row is not made again.
         if (Visibility != Visibility.Visible || _progress is not null || !CanStop || !canStop)
         {
             Begin(running: canStop, canClose: canStop);
@@ -81,7 +81,7 @@ public partial class ProgressNotice : UserControl
     }
 
     /// <summary>How the work ended; it stays until its × or the next work.</summary>
-    /// <param name="goesOn">When it goes on by itself, which is no failure yet; null when it does not.</param>
+    /// <param name="goesOn">When it goes on by itself, which is not yet a failure; null when it does not.</param>
     public void ShowResult(CopyReport report, string? goesOn = null)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -111,12 +111,12 @@ public partial class ProgressNotice : UserControl
         Mark.Visibility = Visibility.Visible;
     }
 
-    /// <summary>A drag's skipped names. No mark: Explorer made the copy, and this says only what was left out of it.</summary>
+    /// <summary>No mark: Explorer made the copy, and this only says which names a drag left out.</summary>
     public void ShowSkipped(string text, IReadOnlyList<CopyProblem> problems) => ShowDone(text, problems, failed: false);
 
     /// <summary>
-    /// Says how the work ended to a screen reader, also in the words of the last time. Not whenever the row
-    /// shows it: after an edit's transfer it shows the same result again.
+    /// Announces the result, even in unchanged words. Not on every show: after an edit's transfer the same result shows
+    /// again.
     /// </summary>
     public void Announce()
     {
@@ -124,7 +124,7 @@ public partial class ProgressNotice : UserControl
         Live.Announce(MainText);
     }
 
-    /// <summary>Nothing to say: the row goes, and nothing of it is left to be read.</summary>
+    /// <summary>Hides the row and leaves nothing in it to be read.</summary>
     public void Clear()
     {
         Visibility = Visibility.Collapsed;
@@ -151,7 +151,7 @@ public partial class ProgressNotice : UserControl
         Visibility = Visibility.Visible;
     }
 
-    /// <summary>An empty row of another kind: every text, mark, name and colour of the one before goes.</summary>
+    /// <summary>Empties the row for another kind of content: all texts, marks, names and colours of the last one go.</summary>
     private void Begin(bool running, bool canClose)
     {
         _progress = null;
@@ -190,7 +190,7 @@ public partial class ProgressNotice : UserControl
     {
         if (Frame.ActualWidth <= 0)
         {
-            // Not laid out yet: its first size fits it (Frame_SizeChanged).
+            // Not laid out yet: Frame_SizeChanged fits it at its first size.
             return true;
         }
 
@@ -227,14 +227,14 @@ public partial class ProgressNotice : UserControl
         block.ToolTipOpening += OnTipOpening;
     }
 
-    /// <summary>A block's layout rounds to a device pixel: half of one is no cut.</summary>
+    /// <summary>Layout rounds to device pixels, so half a pixel too wide is no cut.</summary>
     private static void OnTipOpening(object sender, ToolTipEventArgs e) =>
         e.Handled = sender is TextBlock block &&
             ExactWidthOf(block, block.Text) <= block.ActualWidth + (0.5 / VisualTreeHelper.GetDpi(block).DpiScaleX);
 
     private void ShowDetail(string text, bool percent)
     {
-        // The percentage is the part to read, and only that it went on is before it; the rest is in the row's Dim.
+        // Only the percentage is bright; only the "went on" words can come before it. The rest stays in the row's Dim.
         int start = percent && text.StartsWith(FileText.WentOnWords, StringComparison.Ordinal) ? FileText.WentOnWords.Length + " · ".Length : 0;
         int end = percent ? text.IndexOf(" · ", start, StringComparison.Ordinal) : 0;
         Say(Detail, text, "Fg", start, (end < 0 ? text.Length : end) - start);
@@ -263,7 +263,7 @@ public partial class ProgressNotice : UserControl
 
     private void OpenList(bool open)
     {
-        // The names are written only for a list that is looked at: there can be thousands.
+        // The names are written only when the list is open: there can be thousands.
         List.Text = open ? FileText.ProblemList(_problems, MostListed) : string.Empty;
         ListArea.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         ListArea.ScrollToTop();
@@ -287,8 +287,8 @@ public partial class ProgressNotice : UserControl
     }
 
     /// <summary>
-    /// The text, with a part of it in another colour. An effect over one Text and
-    /// not two Runs: a TextBlock made of Runs has an empty Text for whoever reads it.
+    /// Sets the text with a part of it in another colour. It uses an effect over one Text, not two Runs, because a
+    /// TextBlock made of Runs has an empty Text for whoever reads it.
     /// </summary>
     private void Say(TextBlock block, string text, string token = "Dim", int start = 0, int count = 0)
     {

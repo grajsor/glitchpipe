@@ -4,7 +4,7 @@ using System.Threading;
 
 namespace Ssh.App;
 
-/// <summary>Windows' Recycle Bin. Null when it is there, else why not.</summary>
+/// <summary>Windows' Recycle Bin. Its methods return null on success, else why not.</summary>
 public static class RecycleBin
 {
     private const uint Delete = 3;
@@ -14,8 +14,8 @@ public static class RecycleBin
     private const ushort Silent = 0x0004;
     private const ushort WarnBeforePermanent = 0x4000;
 
-    // The shell answers with Windows' own numbers, but for a few of its own from 0x71 on that mean something else there
-    // (SHFileOperation's documentation).
+    // The shell uses Windows' error numbers, but some of its own from 0x71 up mean something else (SHFileOperation's
+    // docs).
     private const int AccessDenied = 5;
     private const int SharingViolation = 32;
     private const int LockViolation = 33;
@@ -24,18 +24,14 @@ public static class RecycleBin
     /// <summary>The reason when the shell asked (the Recycle Bin cannot take it) and was told no.</summary>
     public const string Declined = "not deleted";
 
-    /// <summary>One path. What is gone already counts as sent, and what is still there never does.</summary>
+    /// <summary>A path already gone counts as sent; one still there never does.</summary>
     public static async Task<string?> SendAsync(string path, IntPtr owner)
     {
         string? reason = await SendManyAsync([path], owner).ConfigureAwait(false);
         return Went(path, reason) ? null : reason ?? Declined;
     }
 
-    /// <summary>
-    /// One shell operation for every path: a chunk of local deletes is one
-    /// Recycle Bin call, not one thread and one call each (vetting F-5).
-    /// Its answer is for all of them: <see cref="Went"/> tells of each.
-    /// </summary>
+    /// <summary>One Recycle Bin call for all paths, not a thread and call each. Ask <see cref="Went"/> about each.</summary>
     public static Task<string?> SendManyAsync(IReadOnlyList<string> paths, IntPtr owner)
     {
         ArgumentNullException.ThrowIfNull(paths);
@@ -61,8 +57,7 @@ public static class RecycleBin
     {
         using IDisposable watchersLetGo = FolderWatcher.LetGo(paths);
 
-        // SHFileOperation wants a double-null-terminated list; each path is
-        // separated by a null and StringToHGlobalUni adds the final one.
+        // A double-null-terminated list; StringToHGlobalUni adds the last null.
         IntPtr list = Marshal.StringToHGlobalUni(string.Join('\0', paths) + "\0");
         try
         {
@@ -82,10 +77,7 @@ public static class RecycleBin
         }
     }
 
-    /// <summary>
-    /// The shell's answer in words. It also calls an operation aborted that it broke off itself, without a question: so a
-    /// reason that Windows gave goes first.
-    /// </summary>
+    /// <summary>The shell also says "aborted" when it gave up by itself, so Windows' reason comes first.</summary>
     internal static string? Reason(int result, bool aborted) => result switch
     {
         SharingViolation or LockViolation => "it is open in another program",
@@ -96,8 +88,8 @@ public static class RecycleBin
     };
 
     /// <summary>
-    /// Whether a name went in a call that ended with <paramref name="reason"/>: never while it is there, and after a
-    /// failure only when Windows says that there is no such name. Of a drive or share that is gone itself nobody can tell.
+    /// Never true while it is there; after a failure only when Windows says there is no such name. Nobody can tell for
+    /// a drive or share that is gone.
     /// </summary>
     internal static bool Went(string path, string? reason)
     {

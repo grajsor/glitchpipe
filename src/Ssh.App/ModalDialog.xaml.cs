@@ -12,15 +12,10 @@ using System.Windows.Threading;
 namespace Ssh.App;
 
 /// <summary>
-/// A modal window over the main window (UI redo design 10): the connection form,
-/// or any other form-like page such as Settings. Its content is a live element
-/// re-parented in while the dialog is open, so every field and handler keeps
-/// working; the main window is disabled while it shows (not ShowDialog, which
-/// would nest a message loop under the connect flow's async code), unless the
-/// caller passes <c>blocksOwner: false</c> (About), when it is only a window
-/// over the main one. The caller
-/// names the window's automation ids: <c>Id</c>, <c>IdTitle</c> and
-/// <c>IdClose</c>.
+/// A modal window for the connection form or a page such as Settings. The content is re-parented in live, so fields and
+/// handlers keep working. It disables the main window instead of using ShowDialog, which would nest a message loop
+/// under the async connect. With <c>blocksOwner: false</c> (About) it disables nothing. Automation ids: <c>Id</c>,
+/// <c>IdTitle</c>, <c>IdClose</c>.
 /// </summary>
 public partial class ModalDialog : Window
 {
@@ -30,15 +25,12 @@ public partial class ModalDialog : Window
     private FrameworkElement? _page;
     private bool _closingForm;
 
-    // How many of our dialogs hold this owner: the main window takes input
-    // again only when the last one closes, not when the first does (vetting
-    // J-2: Settings under a connection form).
+    // The owner is enabled again only when its last dialog closes (Settings under a connection form).
     private static readonly ConditionalWeakTable<Window, StrongBox<int>> OpenModals = new();
 
     private bool _counted;
 
-    // False for a box that only shows something (About): the main window keeps
-    // taking input, and its lists keep their look (a disabled ListView is white).
+    // False for a show-only box (About): a disabled main window's lists turn white.
     private readonly bool _blocksOwner;
 
     private void TakeOwner()
@@ -114,19 +106,18 @@ public partial class ModalDialog : Window
         Overlay.LettersOnlyWithAlt(this);
     }
 
-    /// <summary>The ×, Escape or a body Cancel: the owner decides what the cancellation means.</summary>
+    /// <summary>The ×, Escape or Cancel; the owner decides what it means.</summary>
     public event Action? Cancelled;
 
-    /// <summary>A page asks to go back to the form (Escape); the form does not close.</summary>
+    /// <summary>A page asks to go back to the form (Escape), which stays open.</summary>
     public event Action? PageBackRequested;
 
-    /// <summary>What of the main window the dialog is centred over, kept inside the window; null is all of it.</summary>
+    /// <summary>Centre over this part of the main window (null: all), staying inside the window.</summary>
     internal FrameworkElement? Over { get; init; }
 
-    /// <summary>A key that has done its work, such as opening the dialog, may still be held: until another press its repeats do nothing.</summary>
+    /// <summary>Ignore repeats of a still-held key, such as the one that opened the dialog, until another press.</summary>
     internal bool SkipsHeldKey { get; set; }
 
-    /// <summary>The form's title changed while the dialog is open.</summary>
     public void SetTitle(string title)
     {
         _contentTitle = title;
@@ -136,10 +127,10 @@ public partial class ModalDialog : Window
         }
     }
 
-    /// <summary>The page shown instead of the form, or null.</summary>
+    /// <summary>Null while the form shows.</summary>
     public FrameworkElement? Page => _page;
 
-    /// <summary>Shows a page of the form instead of the form (the forwards editor).</summary>
+    /// <summary>Shows a page (the forwards editor) instead of the form.</summary>
     public void ShowPage(FrameworkElement page, string title)
     {
         ArgumentNullException.ThrowIfNull(page);
@@ -150,10 +141,7 @@ public partial class ModalDialog : Window
         Center();
     }
 
-    /// <summary>
-    /// Another width for the dialog while it is open. With WindowChrome, WPF
-    /// drops a width set while the height follows the content.
-    /// </summary>
+    /// <summary>With WindowChrome, WPF drops a width set while the height follows the content.</summary>
     public void SetWidth(double width)
     {
         SizeToContent = SizeToContent.Manual;
@@ -178,10 +166,8 @@ public partial class ModalDialog : Window
     }
 
     /// <summary>
-    /// Moves the dialog to <paramref name="owner"/> (one Settings dialog for
-    /// every window, PLAN.md 7.2): releases the old owner if it was counted,
-    /// moves the owner subscriptions, sets Owner and, when the dialog is shown,
-    /// takes the new owner, centres and activates.
+    /// One Settings dialog serves every window (PLAN.md 7.2). A shown dialog releases the old owner and takes the new
+    /// one.
     /// </summary>
     public void MoveTo(Window owner)
     {
@@ -211,7 +197,7 @@ public partial class ModalDialog : Window
         }
     }
 
-    /// <summary>Shows the modal form: the main window takes no input until it closes.</summary>
+    /// <summary>The main window takes no input until it closes.</summary>
     public void ShowOver()
     {
         _hidden = false;
@@ -232,11 +218,7 @@ public partial class ModalDialog : Window
 
     private bool _hidden;
 
-    /// <summary>
-    /// Hides the form without closing it: the owner takes input again, and the
-    /// owner handlers stay subscribed so <see cref="ShowOver"/> shows the same
-    /// window and page again. Settings keeps its expensive window this way.
-    /// </summary>
+    /// <summary>Hides without closing, so <see cref="ShowOver"/> reuses the window. Settings keeps its costly window this way.</summary>
     public void HideForm()
     {
         if (_hidden || _closingForm)
@@ -244,9 +226,8 @@ public partial class ModalDialog : Window
             return;
         }
 
-        // The page stays attached: detaching it made every open lay it out
-        // again. A suspension for a prompt ends with the hide, or the next
-        // prompt would find the dialog "already suspended" and stay behind it.
+        // The content stays attached, or every open would lay it out again. A prompt's suspension ends too, or the next
+        // prompt would stay behind the dialog.
         _hidden = true;
         _suspended = false;
         if (_page is not null)
@@ -292,7 +273,7 @@ public partial class ModalDialog : Window
         ComeForward();
     }
 
-    /// <summary>To the front with the keyboard, unless another of the app's windows is typed in: then just above its own one (PLAN.md 7.2).</summary>
+    /// <summary>Takes the keyboard, unless another app window is typed in: then only above its owner (PLAN.md 7.2).</summary>
     internal void ComeForward()
     {
         if (AppWindows.AnotherInFront(this))
@@ -304,7 +285,7 @@ public partial class ModalDialog : Window
         _ = Activate();
     }
 
-    /// <summary>Asks for a cancellation without closing; the owner closes it through <see cref="CloseForm"/>.</summary>
+    /// <summary>Only asks: the owner closes it, through <see cref="CloseForm"/>.</summary>
     public void RequestCancel()
     {
         if (!_closingForm)
@@ -313,7 +294,7 @@ public partial class ModalDialog : Window
         }
     }
 
-    /// <summary>Takes the form out and closes, enabling the owner again. No <see cref="Cancelled"/>.</summary>
+    /// <summary>Closes without <see cref="Cancelled"/> and enables the owner.</summary>
     public void CloseForm()
     {
         if (_closingForm)
@@ -329,14 +310,13 @@ public partial class ModalDialog : Window
         bool hadKeyboard = IsActive;
         ReleaseOwner();
 
-        // Closes a tooltip still open on the form, which is in no window just now. The connection form goes back into
-        // the main window, and at the next mouse move WPF would ask this window, closed by then, where the pointer
-        // is: that ended the app (dotnet/wpf issue 11462).
+        // Closes an open tooltip on the now windowless form. Else WPF asks this closed window for the pointer at the
+        // next move, which ended the app (dotnet/wpf issue 11462).
         Mouse.Synchronize();
         Close();
         if (hadKeyboard && _owner.IsEnabled)
         {
-            // Closed while it is in front, Windows would choose the next window: another of the app's, say.
+            // Else Windows picks the next window, perhaps another of the app's.
             _owner.Activate();
         }
     }
@@ -345,9 +325,7 @@ public partial class ModalDialog : Window
     {
         if (!_closingForm)
         {
-            // Alt+F4 and the window manager close it like the ×: the owner decides,
-            // then calls CloseForm. After this: WPF lets no window close or hide
-            // while it is closing, and the exception ended the app.
+            // Alt+F4 acts as ×. Cancel later: WPF cannot close or hide a closing window, and that ended the app.
             e.Cancel = true;
             _ = Dispatcher.BeginInvoke(RequestCancel);
             return;
@@ -373,11 +351,10 @@ public partial class ModalDialog : Window
 
         if (e.Key == Key.Escape)
         {
-            // A drop-down that is open takes the Escape: it closes, and the
-            // dialog and its unsaved edits stay (vetting J-1).
+            // An open drop-down takes the Escape, so the dialog and its unsaved edits stay.
             if (CloseOpenDropDown(this))
             {
-                // Held on, the same Escape would close the dialog as well.
+                // Else holding Escape would close the dialog too.
                 SkipsHeldKey = true;
                 e.Handled = true;
                 return;
@@ -386,7 +363,6 @@ public partial class ModalDialog : Window
             e.Handled = true;
             if (_page is not null)
             {
-                // Escape on a page goes back to the form; it never closes the dialog.
                 PageBackRequested?.Invoke();
                 return;
             }
@@ -428,8 +404,7 @@ public partial class ModalDialog : Window
 
     private void OnOwnerChanged(object? sender, EventArgs e)
     {
-        // A hidden, cached dialog is not on screen: it re-centres when it is
-        // shown again, not on every move of the owner (vetting J-6).
+        // A hidden dialog re-centres when shown.
         if (_hidden)
         {
             return;
@@ -444,8 +419,7 @@ public partial class ModalDialog : Window
         double ownerHeight = OwnerRect().Height;
         MaxHeight = Math.Max(0, ownerHeight - 48);
 
-        // The form's own scroller must get a finite height under SizeToContent,
-        // so a tall form scrolls inside the window rather than growing it.
+        // The form needs a finite height, so a tall one scrolls instead of growing the window.
         const double caption = 36;
         const double verticalPadding = 12 + 16 + 2; // ContentHost margins and the 1 px border
         ContentHost.MaxHeight = Math.Max(0, ownerHeight - 48 - caption - verticalPadding);
@@ -458,7 +432,7 @@ public partial class ModalDialog : Window
         }
     }
 
-    /// <summary>Centres the form over the owner, which it follows on resize and move.</summary>
+    /// <summary>Also follows the owner's resize and move.</summary>
     private void Center()
     {
         if (!IsLoaded)
@@ -481,11 +455,11 @@ public partial class ModalDialog : Window
         Top = owner.Top + Math.Max(0, (owner.Height - height) / 2);
     }
 
-    /// <summary>Where this length starts, centred on the middle but within these ends; the first end wins.</summary>
+    /// <summary>Start of a length centred on the middle within these ends; <paramref name="from"/> wins.</summary>
     internal static double Inside(double middle, double length, double from, double to) =>
         Math.Max(from, Math.Min(middle - (length / 2), to - length));
 
-    /// <summary>The owner's real window rectangle in DIPs; Left/Top are wrong when it is maximized.</summary>
+    /// <summary>In DIPs; Left/Top are wrong when maximized.</summary>
     private Rect OwnerRect()
     {
         IntPtr hwnd = new WindowInteropHelper(_owner).Handle;

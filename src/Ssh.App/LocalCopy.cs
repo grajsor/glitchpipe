@@ -33,8 +33,8 @@ internal static class LocalCopy
     private const uint AccessWrite = 0x40000000;
 
     /// <summary>
-    /// CopyFileExW to a name that does not exist, which gets <paramref name="rules"/> before its first byte.
-    /// <paramref name="progress"/> returns false to stop. Copied is false when stopped.
+    /// Copies to a new name only, and gives it the <paramref name="rules"/> before its first byte.
+    /// <paramref name="progress"/> returns false to stop; Copied is then false.
     /// </summary>
     public static Task<(bool Copied, bool RulesKept)> CopyAsync(string source, string destination, OldRules? rules, Func<long, bool> progress)
     {
@@ -55,8 +55,7 @@ internal static class LocalCopy
         bool kept = rules is null;
         CopyProgressRoutine routine = (_, totalBytesTransferred, _, _, _, _, _, written, _) =>
         {
-            // The first call comes when the new file is made and still empty, and
-            // Windows lets nobody else open it until it is whole.
+            // At the first call the new file is empty, and nobody else can open it until it is whole.
             if (!started)
             {
                 started = true;
@@ -103,10 +102,11 @@ internal static class LocalCopy
     }
 
     /// <summary>
-    /// The access rules of the file at <paramref name="path"/> that a copy is to replace (PLAN.md 7.1); null when there is
-    /// no file, and when the drive has no such rules. For a link, those of the file it leads to: they say who could read it here.
+    /// Null when there is no file or the drive has no rules. A link gives its target's rules, which say who could read
+    /// it (PLAN.md 7.1).
     /// </summary>
-    /// <param name="write">The part file is also opened by its name to write: CopyFileExW does for a file's other streams, a move for its flush.</param>
+    /// <param name="write">The part file is also opened by name to write: by CopyFileExW for other streams, by a move
+    /// for its flush.</param>
     /// <param name="kept">False when this user may not read them.</param>
     public static OldRules? RulesOf(string path, bool write, out bool kept)
     {
@@ -130,7 +130,7 @@ internal static class LocalCopy
             byte[]? rules = ReadRules((byte[] buffer, int size, out int needed) => GetFileSecurityW(name, DaclInformation, buffer, size, out needed), out int error);
             kept = error != ErrorAccessDenied;
 
-            // A drive without rules answers with no list, which here would mean everybody: a link may lead to one.
+            // No list would mean that everybody has access; a link can lead to such a drive.
             return rules is null || (link && new RawSecurityDescriptor(rules, 0).DiscretionaryAcl is null)
                 ? null
                 : new OldRules(name, rules, write);
@@ -147,9 +147,8 @@ internal static class LocalCopy
     }
 
     /// <summary>
-    /// Gives the file at <paramref name="path"/>, which this app holds open as <paramref name="open"/> for itself alone, the
-    /// rules of the file it is to replace, as they are; where they are the same already, as for most files, nothing is set.
-    /// False when it cannot have them: Windows or the server refuses, or this user could not put a file with them in place.
+    /// <paramref name="open"/> holds the file for this app alone. Usually the rules already match and nothing is set.
+    /// False when Windows or the server refuses, or this user could not put such a file in place.
     /// </summary>
     public static bool KeepRules(string path, SafeHandle open, OldRules old)
     {
@@ -176,7 +175,7 @@ internal static class LocalCopy
             SetFileSecurityW(name, DaclInformation, old.Descriptor);
     }
 
-    /// <summary>Whether the file has other access rules than a new one in its folder gets, or nobody can tell: an empty one is made beside it to see.</summary>
+    /// <summary>Also true when nobody can tell. An empty file is made beside it to compare.</summary>
     public static bool HasOwnRules(string path)
     {
         try
@@ -196,7 +195,7 @@ internal static class LocalCopy
             ReadRules((byte[] buffer, int size, out int needed) => GetFileSecurityW(Extended(file), DaclInformation, buffer, size, out needed), out error);
     }
 
-    /// <summary>The access list, and whether it takes its folder's rules; Windows' other marks say nothing about who may do what.</summary>
+    /// <summary>Compares the access lists and inheritance; Windows' other marks say nothing about who may do what.</summary>
     private static bool SameRules(byte[] left, byte[] right)
     {
         var one = new RawSecurityDescriptor(left, 0);
@@ -240,9 +239,7 @@ internal static class LocalCopy
         }
     }
 
-    /// <summary>
-    /// MoveFileExW without COPY_ALLOWED. False when the two are on different drives (error 17).
-    /// </summary>
+    /// <summary>MoveFileExW without COPY_ALLOWED. False when the two are on different drives (error 17).</summary>
     public static bool TryMove(string source, string destination, bool replace)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -262,7 +259,7 @@ internal static class LocalCopy
         throw new IOException(new Win32Exception(error).Message, HResultOfWin32 | error);
     }
 
-    /// <summary>Whether the file may be moved away or deleted as far as it itself and its folder go.</summary>
+    /// <summary>Checks only the permissions of the file and its folder.</summary>
     public static bool MayGo(string path)
     {
         using SafeFileHandle handle = CreateFileW(
@@ -277,8 +274,8 @@ internal static class LocalCopy
     }
 
     /// <summary>
-    /// Whether a program has the file open, in whatever way, or runs it: when such a file is to be replaced Windows says only
-    /// "access denied". For after that answer, not before: for the moment of the look nobody else can open the file.
+    /// Windows only says "access denied" when replacing such a file. Call after that answer, as this check briefly
+    /// locks others out.
     /// </summary>
     public static bool IsOpenElsewhere(string path)
     {
@@ -309,9 +306,7 @@ internal static class LocalCopy
             : 0;
     }
 
-    /// <summary>
-    /// The path with links, junctions and subst drives resolved (GetFinalPathNameByHandle).
-    /// </summary>
+    /// <summary>The path with links, junctions and subst drives resolved (GetFinalPathNameByHandle).</summary>
     public static string FinalPath(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
@@ -347,9 +342,8 @@ internal static class LocalCopy
     }
 
     /// <summary>
-    /// Whether a file made in the folder is at once where the drive keeps its files: so on Windows' own disks and shares.
-    /// Others (rclone, SSHFS, WebDAV) may keep it back, and name themselves as their kind of drive;
-    /// Windows' own WebDAV drives say "FAT", so an old FAT16 disk is not believed either.
+    /// True for Windows' own disks and shares. Others (rclone, SSHFS, WebDAV) may hold a file back and report their own
+    /// type. Windows' WebDAV says "FAT", so FAT16 is not trusted either.
     /// </summary>
     public static bool ShowsAtOnce(string folder)
     {
@@ -361,8 +355,8 @@ internal static class LocalCopy
     }
 
     /// <summary>
-    /// A file's name as its folder has it: Windows also finds it in another case, or by its short name. Of a link, the
-    /// name that was asked for: the other way leads to the file behind it.
+    /// The name as the folder spells it, not in another case or as a short name. For a link it is the name asked for,
+    /// not the target's.
     /// </summary>
     public static string NameOnDisk(string path)
     {
@@ -376,16 +370,13 @@ internal static class LocalCopy
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The name it was asked by, then.
+            // Then use the name asked for.
         }
 
         return Path.GetFileName(path);
     }
 
-    /// <summary>
-    /// Flushes <paramref name="stream"/>'s bytes to the disk. A drive that cannot flush
-    /// (invalid function or not supported) counts as done; any other failure throws.
-    /// </summary>
+    /// <summary>A drive that cannot flush counts as done; other failures throw.</summary>
     public static void FlushToDisk(FileStream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -395,15 +386,13 @@ internal static class LocalCopy
         }
         catch (IOException ex) when (ex.HResult is HResultInvalidFunction or HResultNotSupported)
         {
-            // The drive has no flush to offer; the bytes it took are as far as they go.
+            // This drive cannot flush.
         }
     }
 
     /// <summary>
-    /// Flushes the file at <paramref name="path"/> to the disk. It is opened for writing
-    /// with read, write and delete sharing, so that a program that shares it (a scanner,
-    /// a sync client) does not stop a move that works today; a read-only file has the
-    /// attribute taken off for the flush and put back, whatever happens.
+    /// The file is shared for read, write and delete, so scanners and sync clients do not stop a move that works today.
+    /// A read-only attribute is lifted for the flush and always restored.
     /// </summary>
     public static void FlushToDisk(string path)
     {
@@ -429,19 +418,13 @@ internal static class LocalCopy
         }
     }
 
-    /// <summary>
-    /// When an open file was last changed in any way, by Windows' own time for it: a program that writes into a file and
-    /// puts the old time back does not put this one back. 0 when its drive has none.
-    /// </summary>
+    /// <summary>Windows' change time, which a program cannot set back as it can the write time. 0 when the drive has none.</summary>
     public static long ChangeTimeOf(Stream file) =>
         file is FileStream open && GetFileInformationByHandleEx(open.SafeFileHandle, FileBasicInfo, out BasicInfo found, Marshal.SizeOf<BasicInfo>())
             ? found.ChangeTime
             : 0;
 
-    /// <summary>
-    /// A long path in Windows' extended form, as .NET's own file calls make it: without it
-    /// a path over 260 characters fails where Windows' long-path setting is off.
-    /// </summary>
+    /// <summary>Uses the <c>\\?\</c> form: without it paths over 260 characters fail when long paths are off.</summary>
     private static string Extended(string path)
     {
         // 248: a folder's limit is shorter than a file's.

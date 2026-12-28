@@ -26,16 +26,13 @@ public static class SshAgent
 
     private const string PipePrefix = @"\\.\pipe\";
 
-    /// <summary>
-    /// <c>SSH_AUTH_SOCK</c> when it is a local pipe, else the Windows OpenSSH agent's.
-    /// Anything after <c>\\.\pipe\</c> must be a plain pipe name: no further path.
-    /// </summary>
+    /// <summary><c>SSH_AUTH_SOCK</c> when it is a local pipe, else the Windows OpenSSH agent's pipe.</summary>
     public static string PipePath =>
         Environment.GetEnvironmentVariable("SSH_AUTH_SOCK") is { } path && path.StartsWith(PipePrefix, StringComparison.OrdinalIgnoreCase)
             ? path
             : PipePrefix + "openssh-ssh-agent";
 
-    /// <summary>A malformed SSH_AUTH_SOCK; it stays an IOException for the forwarding Bind (D-10).</summary>
+    /// <summary>A malformed SSH_AUTH_SOCK; it stays an IOException for the forwarding Bind.</summary>
     internal sealed class BadPipeNameException(string message) : IOException(message)
     {
     }
@@ -51,9 +48,6 @@ public static class SshAgent
         if (name.Length is 0 or > 256 || name.IndexOfAny(['\\', '/']) >= 0 || name.Contains("..", StringComparison.Ordinal) ||
             name.Any(char.IsControl))
         {
-            // An I/O failure like a dead pipe: the forwarding channel's Bind
-            // catches it and answers the server (vetting D-10); a
-            // SshConnectException there faulted the task unanswered.
             throw new BadPipeNameException($"SSH_AUTH_SOCK {PipePath} is not a pipe name (\\\\.\\pipe\\name)");
         }
 
@@ -129,9 +123,8 @@ public static class SshAgent
     }
 
     /// <summary>
-    /// The agent's comment for a public-key blob, when it lists the key; null
-    /// otherwise (no agent, no such key, or a malformed answer). Best effort:
-    /// the sign question falls back to the key's fingerprint.
+    /// The agent's comment for a public-key blob. Null when there is none to be had (no agent, no such key, a malformed
+    /// answer); the sign question then shows the key's fingerprint.
     /// </summary>
     public static string? CommentFor(byte[] blob)
     {
@@ -164,7 +157,7 @@ public static class SshAgent
         return null;
     }
 
-    /// <summary>Whether the agent's pipe is there, without the connect timeout a missing one costs.</summary>
+    /// <summary>Checking first avoids the connect timeout that a missing pipe costs.</summary>
     internal static bool PipeExists()
     {
         try
@@ -181,7 +174,6 @@ public static class SshAgent
 
     private static AgentKeys ParseIdentities(byte[] answer)
     {
-
         if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
         {
             throw new SshConnectException($"the SSH agent at {PipePath} did not list its keys");
@@ -220,7 +212,7 @@ public static class SshAgent
         return new AgentKeys(allowed);
     }
 
-    /// <summary>Asks the agent to sign; <paramref name="expected"/> is the signature format name it must use.</summary>
+    /// <summary><paramref name="expected"/> is the signature format the agent must use.</summary>
     private static byte[] Sign(byte[] blob, byte[] data, uint flags, string expected)
     {
         var request = new MemoryStream();
@@ -237,8 +229,8 @@ public static class SshAgent
 
         byte[] signature = new Reader(answer, 1).Bytes();
 
-        // An agent answers for itself: never pass on a signature of another
-        // kind than asked (an ssh-rsa SHA-1 one for an rsa-sha2-512 request).
+        // Never pass on a signature of another kind than was asked for, such as an ssh-rsa (SHA-1) one for
+        // rsa-sha2-512.
         string kind = Encoding.ASCII.GetString(new Reader(signature, 0).Bytes());
         if (kind != expected || !AllowList.UserKey.Contains(kind, StringComparer.Ordinal))
         {
@@ -249,19 +241,16 @@ public static class SshAgent
     }
 
     /// <summary>
-    /// The one way to the agent's pipe: connected, and its owner checked on the
-    /// handle that is then used, before a byte is sent. Any account can make a
-    /// pipe of this name while no agent runs, and would be given requests and
-    /// even private keys (AgentKeyring.Add).
+    /// The one way to the agent's pipe. Its owner is checked on the handle that is then used, before a byte is sent:
+    /// any account can make a pipe of this name while no agent runs, and would get requests and even private keys
+    /// (AgentKeyring.Add).
     /// </summary>
     private static NamedPipeClientStream ConnectTrusted()
     {
-        // Overlapped: one thread reads the agent's answers while another writes
-        // the server's requests. On a synchronous handle Windows serialises the
-        // two, and the write waits behind the read forever.
-        // Identification: the agent sees who asks but cannot act as the user.
-        // The Windows agent and Pageant need no more: OpenSSH's own ssh-add
-        // connects the same way, and neither impersonates the pipe's client.
+        // Asynchronous: on a synchronous handle Windows runs reads and writes one after the other, and a write would
+        // wait behind a read for ever.
+        // Identification: the agent sees who asks but cannot act as the user. The Windows agent and Pageant need no
+        // more, as neither impersonates its client.
         var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         try
         {
@@ -281,7 +270,7 @@ public static class SshAgent
         }
     }
 
-    /// <summary>The owner of the pipe behind the open handle; null when it cannot be read.</summary>
+    /// <summary>Read from the open handle. Null when the owner cannot be read.</summary>
     private static SecurityIdentifier? OwnerOf(NamedPipeClientStream pipe)
     {
         try
@@ -295,9 +284,8 @@ public static class SshAgent
     }
 
     /// <summary>
-    /// Whether a pipe of <paramref name="owner"/> may be the agent's: this user's,
-    /// the owner of what this process makes (an elevated one's objects belong to
-    /// the administrators), SYSTEM's or the administrators'. Unknown is not trusted.
+    /// Whether a pipe of <paramref name="owner"/> may be the agent's. Trusted: this user, the owner of what this
+    /// process makes (Administrators when elevated), SYSTEM and Administrators. An unknown owner is not.
     /// </summary>
     internal static bool IsTrustedOwner(SecurityIdentifier? owner)
     {
@@ -359,7 +347,7 @@ public static class SshAgent
         return answer;
     }
 
-    /// <summary>Waits for a pipe read; on expiry the pipe is disposed by the caller, which unblocks the read.</summary>
+    /// <summary>On timeout the caller disposes the pipe, which unblocks the read.</summary>
     private static async Task ReadOrTimeoutAsync(Task read, TimeSpan timeout)
     {
         try
@@ -378,9 +366,8 @@ public static class SshAgent
     }
 
     /// <summary>
-    /// Writes one request part with a deadline. A wedged agent that accepts the
-    /// pipe but never reads would otherwise block the write before any read
-    /// timeout could help; on expiry the caller's disposal closes the pipe.
+    /// Writes with a deadline: a wedged agent that takes the connection but never reads would block the write before
+    /// any read timeout. On expiry the caller's disposal closes the pipe.
     /// </summary>
     private static async Task WriteOrTimeoutAsync(Stream stream, byte[] data, TimeSpan timeout)
     {
@@ -466,7 +453,7 @@ public static class SshAgent
         public IReadOnlyCollection<HostAlgorithm> HostKeyAlgorithms { get; } = algorithms;
     }
 
-    /// <summary>One signature algorithm of one agent key; <see cref="Sign"/> asks the agent.</summary>
+    /// <summary>One signature algorithm of one agent key.</summary>
     private sealed class AgentKey(string name, byte[] blob, uint flags) : HostAlgorithm(name)
     {
         public override byte[] Data => blob;

@@ -4,13 +4,8 @@ using System.Windows.Controls;
 namespace Ssh.App;
 
 /// <summary>
-/// The one content panel every tab's surface stays a child of (PLAN.md 7, tab
-/// groups). Each child is arranged at its attached <see cref="BoundsProperty"/>;
-/// a child without bounds is arranged to nothing, which is how a tab behind its
-/// group's front tab is hidden. Nothing is ever reparented within a window: a
-/// terminal or RDP window keeps its parent for the tab's whole life, except a
-/// move between windows (PLAN.md 7.2), the one re-parent of a live native
-/// window.
+/// Holds every tab's surface (PLAN.md 7, tab groups). A child without bounds gets no size, hiding it. A terminal or RDP
+/// window keeps its parent for life, except when moved between windows (PLAN.md 7.2).
 /// </summary>
 public sealed class TabGroupsPanel : Panel
 {
@@ -18,10 +13,7 @@ public sealed class TabGroupsPanel : Panel
         "Bounds",
         typeof(Rect?),
         typeof(TabGroupsPanel),
-        // Measure too, not only arrange: a child given less room than it was
-        // last measured at is arranged at its measured size and clipped, so a
-        // tab whose bounds shrink (leaving full screen, a divider, a smaller
-        // window) would keep its old size.
+        // Measure too, or a tab whose bounds shrink is arranged at its old size and clipped.
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsParentMeasure | FrameworkPropertyMetadataOptions.AffectsParentArrange));
 
     public static Rect? GetBounds(UIElement element)

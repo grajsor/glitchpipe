@@ -7,13 +7,11 @@ using IDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 namespace Ssh.App;
 
 /// <summary>
-/// Files dropped here that are nowhere on a disk (PLAN.md 7.1): Windows' virtual files, as Outlook and a zip folder in
-/// Explorer drag them. They are written to a folder of the app's own, on a thread of their own, and are copied from there.
+/// Dropped virtual files (PLAN.md 7.1), as from Outlook or an Explorer zip folder: written to the app's own folder on
+/// their own thread, then copied.
 /// </summary>
-/// <remarks>
-/// Another program says what they are called, how long they are and what is in them, and may stall or end at any call.
-/// It has to give them only until the drop returns, so whoever got the drop waits for <see cref="Reading"/> in it.
-/// </remarks>
+/// <remarks>The other program may stall or end at any call. It gives the files only until the drop returns, so the drop
+/// handler waits there for <see cref="Reading"/>.</remarks>
 internal sealed class VirtualDrop
 {
     private const string Descriptor = "FileGroupDescriptorW";
@@ -26,7 +24,7 @@ internal sealed class VirtualDrop
     private const int HasChanged = 0x20;
     private const int HasSize = 0x40;
 
-    /// <summary>This much of the disk stays free, or half of what was free when that is less.</summary>
+    /// <summary>How much of the disk stays free, or half of what was free if that is less.</summary>
     private const long KeepsFree = 1L << 30;
 
     private static readonly TimeSpan WatchEvery = TimeSpan.FromMilliseconds(500);
@@ -38,10 +36,10 @@ internal sealed class VirtualDrop
     private readonly TaskCompletionSource<bool> _reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly byte[] _buffer = new byte[256 * 1024];
 
-    /// <summary>What has been written, below <see cref="_files"/>, and how many wanted that name.</summary>
+    /// <summary>Names written below <see cref="_files"/>, and how many wanted each.</summary>
     private readonly Dictionary<string, int> _taken = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The names that stand in <see cref="_files"/> itself: those are copied, with what is in them.</summary>
+    /// <summary>Top-level names: these are copied, with their content.</summary>
     private readonly HashSet<string> _tops = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CopyItem> _items = [];
 
@@ -63,16 +61,16 @@ internal sealed class VirtualDrop
         _files = Path.Combine(_folder, "files");
     }
 
-    /// <summary>One at a time in the app: each waits inside its drop, and the first would end only after the last. For the window's thread.</summary>
+    /// <summary>One at a time: each waits inside its drop, so the first would end only after the last. Window's thread only.</summary>
     public static bool IsBusy { get; set; }
 
-    /// <summary>True: read, with <see cref="Items"/> or <see cref="Problem"/>. False: stopped, and nothing is left of it.</summary>
+    /// <summary>True when read, with <see cref="Items"/> or <see cref="Problem"/>. False when stopped, with nothing left.</summary>
     public Task<bool> Reading => _reading.Task;
 
     /// <summary>Why nothing of it is copied; null when it is.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>What is to be copied, and what could not be read, for the copy's report.</summary>
+    /// <summary>Includes what could not be read, for the report.</summary>
     public IReadOnlyList<CopyItem> Items => _items;
 
     /// <summary>The row's words while it is read.</summary>
@@ -99,7 +97,7 @@ internal sealed class VirtualDrop
         thread.Start();
     }
 
-    /// <summary>At once, also while the program does not answer: its thread deletes what is there when that call has ended.</summary>
+    /// <summary>Returns at once; the drop's thread deletes the files when its call ends.</summary>
     public void Stop()
     {
         if (_reading.TrySetResult(false))
@@ -129,7 +127,7 @@ internal sealed class VirtualDrop
             }
             catch (Exception ex)
             {
-                // Another program's object can fail with anything, and on this thread that would end the app.
+                // Their object can throw anything, which on this thread would end the app.
                 Problem = $"what was dropped cannot be read: {OneLine((ex as SourceException)?.InnerException ?? ex)}";
             }
         }
@@ -191,7 +189,7 @@ internal sealed class VirtualDrop
 
     private CopyItem Item(FileEntry entry) => new(CopyDirection.ToServer, _files, entry, _toFolder, Ask: true) { Passing = true };
 
-    /// <summary>The files as the program lists them; nothing in the list is believed yet.</summary>
+    /// <summary>The files as the program lists them. Nothing in the list is trusted yet.</summary>
     private List<Given> List()
     {
         STGMEDIUM medium = Get(Descriptor, -1, TYMED.TYMED_HGLOBAL);
@@ -325,7 +323,7 @@ internal sealed class VirtualDrop
     private void Leave(string name, string reason, bool skipped) =>
         _items.Add(Item(new FileEntry(name, FileKind.File, 0, DateTime.MinValue, false)) with { NotRead = (reason, skipped) });
 
-    /// <summary>The checked name once more, now as Windows reads the path: it must be that very place.</summary>
+    /// <summary>The path as Windows reads it must be exactly this place.</summary>
     private string Place(string name)
     {
         string place = Path.Combine(_files, name);
@@ -374,7 +372,7 @@ internal sealed class VirtualDrop
             }
             catch (Exception)
             {
-                // Not every stream can do these two, and one whose program is gone says so when it is read.
+                // Not every stream can do these two; a dead program shows on read.
             }
 
             long came = 0;
@@ -443,13 +441,13 @@ internal sealed class VirtualDrop
         return true;
     }
 
-    /// <summary>A whole mail comes as a storage, which is what a <c>.msg</c> file is: its program writes it into ours.</summary>
+    /// <summary>A whole mail comes as a storage (a <c>.msg</c> file), which its program writes into ours.</summary>
     private void WriteStorage(IntPtr unknown, string place)
     {
         var source = (IStorage)Marshal.GetObjectForIUnknown(unknown);
         try
         {
-            // Windows' own storage file stays open, and grows, for as long as the program holds it: also after a stop.
+            // Not Windows' storage file: it would stay open and growing while the program holds it, even after a stop.
             using var bytes = new StorageBytes(place, Moved);
             Marshal.ThrowExceptionForHR(StgCreateDocfileOnILockBytes(bytes, 0x1012, 0, out IStorage target)); // a new one, for us alone
             try
@@ -483,7 +481,7 @@ internal sealed class VirtualDrop
         return medium;
     }
 
-    /// <summary>A call into the program: what it fails with is the program's, and not this PC's disk's.</summary>
+    /// <summary>Marks a failure as the program's, not this disk's.</summary>
     private static void Ask(Action call)
     {
         try
@@ -502,7 +500,7 @@ internal sealed class VirtualDrop
         Interlocked.Exchange(ref _movedAt, Environment.TickCount64);
     }
 
-    /// <summary>Beside the thread that reads, which may be in a call: how full the disk is, and that a stop gets through.</summary>
+    /// <summary>On a timer, as the reading thread may be stuck in a call: watches disk space and pushes a stop through.</summary>
     private void Watch()
     {
         if (_over)
@@ -570,7 +568,7 @@ internal sealed class VirtualDrop
 
     private const string ProgramEnded = "the program it was in has ended";
 
-    /// <summary>RPC's words for a program that is not there any more.</summary>
+    /// <summary>RPC codes for a program that is gone.</summary>
     private static bool IsProgramGone(int code) =>
         unchecked((uint)code) is 0x800706BA or 0x800706BE or 0x80010007 or 0x80010012 or 0x80010108;
 
@@ -623,7 +621,7 @@ internal sealed class VirtualDrop
         void Stat(out STATSTG stat, int flag);
     }
 
-    /// <summary>The file a mail's storage is kept in. Once it is closed, what the program still writes fails.</summary>
+    /// <summary>The file a mail's storage is kept in. Once closed, further writes fail.</summary>
     /// <param name="grew">Told by how many bytes the file has grown.</param>
     [ComVisible(true)]
     private sealed class StorageBytes(string path, Action<int> grew) : ILockBytes, IDisposable

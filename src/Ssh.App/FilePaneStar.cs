@@ -4,7 +4,7 @@ using System.Windows.Controls;
 
 namespace Ssh.App;
 
-/// <summary>The star beside the pane's drop-down: whether its folder is a favourite (PLAN.md 7.1).</summary>
+/// <summary>The star shows whether the pane's folder is a favourite (PLAN.md 7.1).</summary>
 public partial class FilePane
 {
     internal void ShowStar(bool favourite)
@@ -21,7 +21,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The keyboard on this pane's row, which keeps it when it has it.</summary>
+    /// <summary>Does nothing when the list already has the keyboard.</summary>
     internal void KeepKeyboard()
     {
         if (!List.IsKeyboardFocusWithin)
@@ -31,7 +31,7 @@ public partial class FilePane
         }
     }
 
-    /// <summary>The tooltip names the key as the Keyboard page has it when it opens.</summary>
+    /// <summary>The key is read each time the tooltip opens.</summary>
     private void StarButton_ToolTipOpening(object sender, ToolTipEventArgs e)
     {
         string key = AppSettings.Current.KeyMap.Text(KeyCommand.FileFavourites);

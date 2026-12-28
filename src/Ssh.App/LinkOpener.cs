@@ -34,7 +34,7 @@ public static class LinkOpener
             (rest.Length > 200 ? rest[..200] + "…" : rest);
     }
 
-    /// <summary>Opens off the UI thread; false when the shell refused, so the caller can say so (review F107).</summary>
+    /// <summary>Opens off the UI thread; false when the shell refused, so the caller can say so.</summary>
     public static Task<bool> OpenAsync(string uri)
     {
         if (!IsOpenable(uri))
@@ -52,7 +52,7 @@ public static class LinkOpener
         {
             try
             {
-                // The parsed, escaped form, never the server's raw text (review F058).
+                // The parsed, escaped form, never the server's raw text.
                 using Process? started = Process.Start(new ProcessStartInfo(new Uri(uri).AbsoluteUri) { UseShellExecute = true });
                 return true;
             }

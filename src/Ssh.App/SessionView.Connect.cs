@@ -9,7 +9,7 @@ namespace Ssh.App;
 // An ssh connect, from the form's target to the shell.
 public partial class SessionView
 {
-    /// <summary>Fills the form from a session and connects; a named one links the tab to it.</summary>
+    /// <summary>A named session also links the tab to it.</summary>
     public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
     {
         _connectFromForm = false;
@@ -31,10 +31,7 @@ public partial class SessionView
         _ = await ConnectAsync();
     }
 
-    /// <summary>
-    /// A disconnected tab of this session opens again with the session as it is
-    /// saved now, keeping the tab and its scrollback (PLAN.md 4.2, 7.2).
-    /// </summary>
+    /// <summary>Opens a disconnected tab again with the session as saved now, keeping its scrollback (PLAN.md 4.2, 7.2).</summary>
     internal async Task OpenAgainAsync(SavedSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -57,7 +54,7 @@ public partial class SessionView
         }
 
         ApplySavedSession(session);
-        _tabForwards = [.. _formForwards]; // the saved ones, but for what a Duplicate leaves to the first tab
+        _tabForwards = [.. _formForwards]; // the saved ones, less those a Duplicate leaves to the first tab
         _forwardsBaselineSet = false;
         _logWanted = session.Log;
         _bridge.Show("[reconnecting]\r\n");
@@ -82,11 +79,7 @@ public partial class SessionView
         TerminalCard.Visibility = Visibility.Visible;
     }
 
-    /// <summary>
-    /// Wakes a direct session's host when its port does not answer (PLAN.md
-    /// 3.14): null when there is nothing to do or the port answered, else the
-    /// reason the attempt must end with.
-    /// </summary>
+    /// <summary>Wakes a direct session's sleeping host (PLAN.md 3.14). Returns why the attempt must end, else null.</summary>
     private async Task<string?> WakeIfAsleepAsync(SavedSession session, string host, int port, CancellationToken cancellationToken)
     {
         if (session.WakeMac.Length == 0 || !session.IsDirect)
@@ -113,8 +106,7 @@ public partial class SessionView
             return sent;
         }
 
-        // The wait counts down once a second (PLAN.md 3.14), on the status
-        // line an SSH tab and the RDP card both show.
+        // SSH tabs and the RDP card both show this status line (PLAN.md 3.14).
         int seconds = session.WakeWait ?? Wake.DefaultWaitSeconds;
         DateTime until = DateTime.UtcNow.AddSeconds(seconds);
         void ShowLeft()
@@ -153,7 +145,7 @@ public partial class SessionView
 
         if (IsConnected)
         {
-            // A live connection is only replaced once the user agrees, and by a form that can connect.
+            // A live connection is replaced only if the form can connect and the user agrees.
             if (FormCanConnect())
             {
                 AskReconnect();
@@ -166,10 +158,10 @@ public partial class SessionView
         _ = await ConnectAsync();
     }
 
-    /// <summary>The owner made this view a tab: connect now, as the form's Connect does while the dialog stays open.</summary>
+    /// <summary>The owner made this view a tab: connects now. While the dialog stays open, this counts as the form's Connect.</summary>
     internal Task StartConnectAsync()
     {
-        // Save & Connect has already closed the form; its connect runs as Open's.
+        // After Save & Connect the form is already closed, so this connects as Open does.
         _connectFromForm = IsFormShown;
         _editsSaved = false;
         RefreshFormButtons();
@@ -184,32 +176,26 @@ public partial class SessionView
         }
     }
 
-    /// <summary>
-    /// Cancel and Escape while connecting. An RDP control that is dialling
-    /// hears no token: the tab ends it itself, as any other end (review F039).
-    /// </summary>
+    /// <summary>Cancel and Escape while connecting. An RDP control that is dialling ignores the token, so the tab ends it itself.</summary>
     private void CancelConnect()
     {
-        // Not Cancel: the connect would go on, and close a jump host's connection, on this thread.
+        // Cancel() would run the rest of the connect on this thread, including closing a jump host's connection.
         _ = _connectCancel?.CancelAsync();
-        _dropRdpCertificateQuestion?.Invoke(); // the attempt waits for its answer, not for the token
+        _dropRdpCertificateQuestion?.Invoke(); // the attempt waits for the answer, not the token
         if (IsRdp && _rdpView is not null)
         {
             OnRdpEnded(new RdpEnd("connect cancelled", Failed: false));
         }
     }
 
-    /// <summary>A connect begins, or goes on after a question of its own: Cancel replaces Connect.</summary>
+    /// <summary>Cancel replaces Connect.</summary>
     private void BeginConnect()
     {
         _life.ConnectStarted();
         ShowPhase();
     }
 
-    /// <summary>
-    /// The form's fields as an SSH connect takes them. One that is wrong is named on the
-    /// message line and gets the keyboard; nothing of the tab is changed.
-    /// </summary>
+    /// <summary>A wrong field is named on the message line and gets the keyboard. The tab is not changed.</summary>
     private bool TryReadConnect(out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump)
     {
         advanced = new SavedSession();
@@ -257,7 +243,7 @@ public partial class SessionView
             return false;
         }
 
-        // A typed form's wake fields get the checks a saved session gets (PLAN.md 3.14).
+        // The wake fields of a typed form are checked like those of a saved session (PLAN.md 3.14).
         if (advanced.WakeMac.Length > 0 && !Wake.TryParseMac(advanced.WakeMac, out _))
         {
             ShowAdvanced(true);
@@ -325,7 +311,7 @@ public partial class SessionView
         return TryReadJump(out jump);
     }
 
-    /// <summary>The form's jump host as it is saved now; null when there is none. One that cannot be used is named, as a wrong field is.</summary>
+    /// <summary>A jump host that cannot be used is named, like a wrong field.</summary>
     private bool TryReadJump(out JumpHost? jump)
     {
         jump = null;
@@ -354,7 +340,7 @@ public partial class SessionView
         return true;
     }
 
-    /// <summary>Whether Connect would take the form as it stands; if not, it says why.</summary>
+    /// <summary>If not, the form says why.</summary>
     private bool FormCanConnect()
     {
         if (!FormIsRdp)
@@ -371,7 +357,7 @@ public partial class SessionView
         return false;
     }
 
-    /// <summary>A connect that a field refused before it began: with no form open to show it, the tab ends with the reason.</summary>
+    /// <summary>With no form open to show a refused field, the tab ends with the reason.</summary>
     private bool RefuseConnect()
     {
         if (!IsFormShown)
@@ -404,7 +390,6 @@ public partial class SessionView
             return await ConnectRdpAsync(rdpSession);
         }
 
-        // An SSH connect in this tab needs no RDP tunnel.
         DisposeRdpTunnel();
         _ranRdp = false;
 
@@ -412,7 +397,7 @@ public partial class SessionView
         {
             if (!retrying && !IsFormShown)
             {
-                StopReconnect(); // the tab ends with what is wrong; with the form open its reconnect goes on
+                StopReconnect(); // the tab ends; with the form open, its reconnect goes on
             }
 
             return RefuseConnect();
@@ -423,11 +408,11 @@ public partial class SessionView
         UseTerminalColours(FormTerminalColours());
         bool logWanted = retrying ? _logWanted : LogCheck.IsChecked == true;
 
-        // A new shell replaces any AFTER LOGIN sequence still waiting on the old one.
+        // AFTER LOGIN lines still waiting on the old shell are dropped.
         _loginCommandsRun?.Cancel();
         _loginCommands = advanced.LoginCommands;
 
-        // A proxy with a user needs its password: typed, else the saved one.
+        // The typed password wins over the saved one.
         string? proxyPassword = null;
         bool typedProxyPassword = false;
         bool askProxyInTerminal = false;
@@ -457,8 +442,8 @@ public partial class SessionView
         List<PortForward> forwards = [.. options.Forwards];
         if (retrying && _tabForwards is { } tabForwards)
         {
-            // An automatic retry has no form to ask: it restarts the tab's live
-            // set, but for what a Duplicate leaves to the first tab.
+            // An automatic retry has no form to ask. It restarts the tab's live forwards, except those a Duplicate
+            // leaves to the first tab.
             forwards = tabForwards;
             options = options with
             {
@@ -469,7 +454,7 @@ public partial class SessionView
 
         if (target.StartsWith('@') && _connectFromForm)
         {
-            // PuTTY's "login as:", in the form: Enter connects with the name.
+            // This is PuTTY's "login as:" in the form: Enter then connects with the name.
             ShowMessage("login as: enter the user name", "Warn");
             AskIn(UserField);
             return false;
@@ -505,9 +490,8 @@ public partial class SessionView
         }
         else if (AuthCombo.SelectedIndex == 1)
         {
-            // A typed password wins; otherwise a linked password session uses
-            // its saved one (PLAN.md 2.4): here for the form, which asks when
-            // there is none; any other connect takes it when the server asks.
+            // A typed password wins over the linked session's saved one (PLAN.md 2.4). A connect from the form reads
+            // the saved one here and asks if there is none. Other connects read it when the server asks.
             string password = PasswordField.Password;
             if (password.Length == 0 && _connectFromForm && SavedPasswordTarget() is { } saved &&
                 SavedPasswords.Read(saved) is { } stored)
@@ -541,7 +525,7 @@ public partial class SessionView
             };
         }
 
-        // Only now: a question of the form's own above leaves the tab's reconnect running.
+        // The reconnect stops only now, so it keeps running if the form asked for something above.
         if (!retrying)
         {
             StopReconnect();
@@ -561,8 +545,8 @@ public partial class SessionView
         _connectCancel = thisConnect;
         CancellationToken cancellationToken = thisConnect.Token;
 
-        // Every SSH connect asks the server's keyboard-interactive prompts in
-        // this tab's terminal, whether the form or the drawer started it.
+        // The server's keyboard-interactive prompts are asked in this tab's terminal, also when the form started the
+        // connect.
         auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
         auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
 
@@ -613,10 +597,10 @@ public partial class SessionView
         bool jumpTypedPassword = false;
         bool jumpTypedPassphrase = false;
         SavedLogin own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
-        List<SavedLogin> logins = [own]; // in the order they are made, the tab's own last
+        List<SavedLogin> logins = [own]; // in the order they are made, this tab's own last
         FocusTerminalByItself();
 
-        // What is saved for this login: its session's own, else one for exactly its user, host and port.
+        // The saved password is the session's own, else one for exactly this user, host and port.
         string? savedTarget = SavedPasswordTarget();
         string? SavedPassword()
         {
@@ -629,8 +613,8 @@ public partial class SessionView
             return SavedPasswords.ReadForLogin(user, host, port);
         }
 
-        // A question that is still open ends with its connection: it would take the next key, and the next
-        // connect could not ask. Not left as this tab's cancel, which would read as the user's.
+        // A question that is still open ends with its connection. Else it takes the next key, and the next connect
+        // cannot ask. _connectCancel is dropped first, so this does not look like the user's cancel.
         void EndQuestion()
         {
             if (!thisConnect.IsCancellationRequested && ReferenceEquals(_connectCancel, thisConnect))
@@ -651,19 +635,18 @@ public partial class SessionView
 
             if (ex.Retryable && !passwordAsked && !IsClosed)
             {
-                _pendingReuse = pendingReuse?.Copy(); // nothing refused the original's secrets: the next try has them too
+                _pendingReuse = pendingReuse?.Copy(); // the reused secrets were not refused
             }
 
-            // No form is open to show it: a typed password is not kept for the
-            // next attempt to send again (review F055). A changed host key is
-            // the exception: Replace connects again with what was just typed.
+            // With no form open, a typed password is not kept for a later attempt to send. A changed host key is
+            // different: Replace connects again with what was just typed.
             if (!IsFormShown && ex.ChangedHostKey is null)
             {
                 PasswordField.Clear();
                 ProxyPasswordField.Clear();
             }
 
-            if (!retrying) // else RetryAsync decides: the next try, or the end
+            if (!retrying) // else RetryAsync decides what comes next
             {
                 _life.Ended();
             }
@@ -679,19 +662,15 @@ public partial class SessionView
                 _bridge.Show($"{(failed.Hop is { } hop ? $"jump host {hop.Name}: " : string.Empty)}the server refused the saved password\r\n");
             }
 
-            // A changed key ends the tab the way every other failed connect
-            // does — failed pill, the reason on the status line, Reconnect and
-            // Edit Session — and then asks; a Reconnect asks again from
-            // RetryAsync, once its own ending has run (PLAN.md 2.1). It never
-            // leaves the form in the tab. An RDP tab's jump host never reaches
-            // this path: it keeps its hard failure.
+            // A changed key ends the tab, and then asks. The form never stays in the tab. On a retry, RetryAsync does
+            // the asking (PLAN.md 2.1). An RDP tab's jump host never gets here.
             if (ex.ChangedHostKey is { } changed)
             {
                 _askedField = null;
                 _retryFailure = ex;
                 if (FormStays && _formSnapshot is { } opened)
                 {
-                    // Replace connects again with the form's fields: not with what was only being typed there.
+                    // Replace connects with the form's fields, so what was only being typed there is removed.
                     PutFormBack(opened.Form, opened.Filled, opened.Linked);
                     _rdpSession = opened.Rdp;
                     PasswordField.Clear();
@@ -725,11 +704,8 @@ public partial class SessionView
                 (auth.Kind == AuthKind.Password || passwordAsked || ex.Hop is not null) &&
                 ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused)
             {
-                // Three refused passwords end the
-                // tab, including a refused key's password fallback and a jump
-                // host's refused login, which is named. A question that timed
-                // out or was cancelled, and a step after an accepted one, keep
-                // their own message on the status line.
+                // Three refused passwords end the tab, also after a refused key or at a jump host, which is named. A
+                // timeout, a cancel or a later login step keeps its own message.
                 string reason = ex.Hop is null ? "login failed" : ex.Message;
                 ShowNotice($"[{reason} · press r to retry]\r\n");
                 ShowEnded(reason, "failed", BadBrush);
@@ -738,18 +714,16 @@ public partial class SessionView
 
             if (!IsFormShown)
             {
-                // No dialog was open: the tab ends with the reason on the status line.
                 EndWithoutDialog(ex.Message);
                 return false;
             }
 
-            // The connect screen comes back first: the field asked for must be
-            // shown before it can take the focus.
+            // The connect screen comes first, as a hidden field cannot take the focus.
             ShowConnectScreen();
 
             if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
             {
-                // Like ssh(1): the key was refused, so ask for the password in place.
+                // The key was refused, so the form asks for the password, like ssh(1).
                 AuthCombo.SelectedIndex = 1;
                 _formFilled = _formFilled with { Auth = SavedSessionAuth.Password, KeyPath = string.Empty };
                 SetBadge("failed", BadBrush);
@@ -774,9 +748,9 @@ public partial class SessionView
                     "Bad");
                 if (ex.OlderWouldHelp)
                 {
-                    // At the box, which stays the user's to tick.
+                    // The box gets the focus, but only the user ticks it.
                     ShowAdvanced(true);
-                    ConnectScreen.UpdateLayout(); // the keyboard brings it into view, which needs its place
+                    ConnectScreen.UpdateLayout(); // the box must be laid out before it can scroll into view
                     AskIn(OlderAlgorithmsCheck);
                 }
                 else if (_passphraseMode || auth.Kind == AuthKind.Password)
@@ -833,8 +807,8 @@ public partial class SessionView
             typedProxyPassword = true;
         }
 
-        // The only question asked before the connection opens is the user
-        // name; a plain TCP connect first settles whether the port answers.
+        // The user name is asked for before the connection opens, so a plain TCP connect first settles whether the port
+        // answers.
         if (!_connectFromForm && loginUser.Length == 0 && jump is null && proxy is null)
         {
             var (_, probeHost, probePort) = Session.ParseTarget("probe" + target);
@@ -889,7 +863,7 @@ public partial class SessionView
             jumpReuse.JumpTarget is { Length: > 0 } reusedJumpTarget &&
             string.Equals(reusedJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
         {
-            // A duplicate reuses the jump's typed secret too (spec goal 11).
+            // A duplicate reuses the jump host's typed secret too.
             if (jumpReuse.JumpPassphrase?.Reveal() is { Length: > 0 } reusedJumpPassphrase && jump.Auth.Kind == AuthKind.Key)
             {
                 jump.Auth.Passphrase = reusedJumpPassphrase;
@@ -901,7 +875,7 @@ public partial class SessionView
             }
         }
 
-        // In the form, before a Replace: the terminal says that it is sent.
+        // The password was typed in the form before a Replace, so the terminal says when it is sent.
         bool typedBefore = !_connectFromForm && auth.Kind == AuthKind.Password &&
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword;
         auth.MaySendPassword = key =>
@@ -913,7 +887,7 @@ public partial class SessionView
             }
             else if (may == false && auth.AskPassword is null)
             {
-                // The form's password is held back: the terminal asks for one, as for any other login.
+                // The form's password is held back, so the terminal asks for one, as for any other login.
                 _usedSavedPassword = false;
                 auth.AskPassword = _ => AskThePassword("Password: ");
                 auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
@@ -951,7 +925,7 @@ public partial class SessionView
                 cancellationToken);
         }
 
-        // From the dialog too, for a server that wants a password after it accepted the key: it steps aside.
+        // A server may want a password after it accepted the key, also on a form connect. The dialog then steps aside.
         if (!_connectFromForm || auth.Kind != AuthKind.Password)
         {
             // The password saved for this user, host and port answers first (PLAN.md 2.4).
@@ -965,7 +939,7 @@ public partial class SessionView
             });
         }
 
-        // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9, D16).
+        // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9).
         for (JumpHost? hop = jump; hop is not null; hop = hop.Via)
         {
             AskJumpInTerminal(hop);
@@ -973,10 +947,8 @@ public partial class SessionView
 
         void AskJumpInTerminal(JumpHost hop)
         {
-            // The jump host is a saved session too: its own login asks in this
-            // terminal first, before the target's (PLAN.md 3.9, spec goal 2).
-            // It has no form of its own, so this is set for a form connect as
-            // well; a saved password is used without asking.
+            // The jump host's login asks in this terminal first, also on a form connect, as it has no form (PLAN.md
+            // 3.9). A saved password is used without asking.
             (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
             var login = new SavedLogin(hop.Target, hop) { Lines = LoginLines(jumpLoginHost, jumpLoginUser) };
             logins.Insert(0, login);
@@ -1055,7 +1027,7 @@ public partial class SessionView
                 terminal: _terminalType,
                 options: options,
                 cancellationToken: cancellationToken);
-            _login.End(); // one that was only just being printed as the login went through
+            _login.End(); // one that was still printing when the login finished
 
             if (IsClosed || cancellationToken.IsCancellationRequested)
             {
@@ -1096,7 +1068,7 @@ public partial class SessionView
         }
         catch (Exception ex)
         {
-            // One that nobody expected ends this tab, not the app with every other one.
+            // An unexpected error ends this tab, not the app with all its other tabs.
             bool expected = ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException;
             if (!expected)
             {
@@ -1138,9 +1110,8 @@ public partial class SessionView
 
         if (!_forwardsBaselineSet)
         {
-            // A linked tab's baseline is what the saved session holds on disk;
-            // a Duplicate carries a modified copy in memory but must still see
-            // its live changes as unsaved.
+            // A linked tab is compared with the saved session on disk. A Duplicate has a changed copy in memory, and
+            // its live changes must still show as unsaved.
             string baselineText = _linkedSession is { Name.Length: > 0 } linked
                 ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
                     ?? linked.Forwards
@@ -1164,7 +1135,7 @@ public partial class SessionView
             PasswordField.Clear();
             _passphraseMode = false;
             ApplyAuthVisibility();
-            _formSnapshot = null; // the form is what the tab is connected with now: Cancel has nothing to put back
+            _formSnapshot = null; // the tab is connected with what the form holds, so Cancel has nothing to put back
         }
 
         SetTitleParts(session.User, session.Host, session.Port);
@@ -1172,8 +1143,7 @@ public partial class SessionView
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
         AddRecent(target);
-        // A reconnect keeps the tab's own Log to File choice; only a fresh
-        // connect takes the form's (the user, 2026-12-18; review F101).
+        // A reconnect keeps the tab's own Log to File choice. Only a fresh connect takes the form's.
         if (!retrying)
         {
             _logWanted = logWanted;
@@ -1189,7 +1159,8 @@ public partial class SessionView
             FocusTerminalByItself();
         }
 
-        // What a lost connection must ask for before it can retry (PLAN.md 3.7). One typed and saved in the same go is a saved one.
+        // For a retry after a lost connection (PLAN.md 3.7). A password typed and saved in the same connect counts as
+        // saved.
         bool passwordSaved = session.PasswordUsed is { } used && (passwordAsked || !_usedSavedPassword) &&
             string.Equals(SavedPassword(), used.Reveal(), StringComparison.Ordinal);
         bool proxyPasswordSaved = typedProxyPassword &&
@@ -1228,15 +1199,15 @@ public partial class SessionView
         if (_closedInConnect is { } ended && session.HasClosed)
         {
             _closedInConnect = null;
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSessionClosed(session, ended)); // once what waits for this connect has run
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSessionClosed(session, ended)); // after what is waiting for this connect has run
         }
 
         return true;
     }
 
     /// <summary>
-    /// Makes a tab ready that connects later, perhaps in the background; call it while the tab is selected. A
-    /// remote desktop needs no terminal, but its view laid out once: nothing in one that never was takes the keyboard.
+    /// Makes a tab ready that connects later, maybe in the background. Call it while the tab is selected. A remote
+    /// desktop needs its view laid out once, or it cannot take the keyboard.
     /// </summary>
     internal async Task PrepareAsync(SessionProtocol protocol)
     {

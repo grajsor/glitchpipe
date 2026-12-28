@@ -7,10 +7,7 @@ using System.Windows.Threading;
 
 namespace Ssh.App;
 
-/// <summary>
-/// The app's open windows (PLAN.md 7.2): open order, each window's number,
-/// and the z-order hit test a tab drag uses.
-/// </summary>
+/// <summary>The open windows (PLAN.md 7.2): order, numbers, and a tab drag's hit test.</summary>
 internal static class AppWindows
 {
     public const string NumberProperty = "GlitchPipe.Window";
@@ -21,16 +18,15 @@ internal static class AppWindows
     private static readonly Dictionary<IntPtr, MainWindow> ByHandle = [];
     private static int _next;
 
-    /// <summary>Exit, logoff or Restart Now is closing every window: record and save once (PLAN.md 7.2).</summary>
+    /// <summary>Exit, logoff or Restart Now is closing all windows, so all is recorded and saved only once (PLAN.md 7.2).</summary>
     public static bool Quitting { get; set; }
 
-    /// <summary>The registered windows in open order.</summary>
+    /// <summary>In open order.</summary>
     public static IReadOnlyList<MainWindow> All => Windows;
 
     /// <summary>
-    /// The window used last: the highest of ours in the z order (an activation puts a window on
-    /// top at once, before WPF dispatches its Activated; gates 759-764), else the one activated
-    /// last, else the last opened.
+    /// The highest of ours in the z order, as activation raises a window before WPF says Activated. Else the last
+    /// activated, else the last opened.
     /// </summary>
     public static MainWindow? Last
     {
@@ -53,7 +49,7 @@ internal static class AppWindows
         }
     }
 
-    /// <summary>Records a window's activation (PLAN.md 7.2: handoffs go to the window activated last).</summary>
+    /// <summary>Handoffs go to the window activated last (PLAN.md 7.2).</summary>
     public static void Activated(MainWindow window)
     {
         ArgumentNullException.ThrowIfNull(window);
@@ -90,7 +86,6 @@ internal static class AppWindows
     public static int NumberOf(MainWindow? window) =>
         window is not null && Numbers.TryGetValue(window, out int number) ? number : 0;
 
-    /// <summary>The registered window whose tabs hold <paramref name="tab"/>, or null.</summary>
     public static MainWindow? Holding(IAppTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
@@ -112,7 +107,7 @@ internal static class AppWindows
         _ = SetProp(hwnd, NumberProperty, (IntPtr)_next);
     }
 
-    /// <summary>Idempotent: drops the window from the registry, its property, and hands the app's main window on.</summary>
+    /// <summary>Safe to repeat; also hands the app's main window on.</summary>
     public static void Unregister(MainWindow window, IntPtr hwnd)
     {
         ArgumentNullException.ThrowIfNull(window);
@@ -124,7 +119,7 @@ internal static class AppWindows
 
         _ = Windows.Remove(window);
         _ = ActivationOrder.Remove(window);
-        _ = Numbers.Remove(window); // a closed window is not kept to the end (review F082)
+        _ = Numbers.Remove(window); // so closed windows are not kept
         if (Application.Current is { } app)
         {
             app.MainWindow = Windows.FirstOrDefault();
@@ -132,12 +127,9 @@ internal static class AppWindows
     }
 
     /// <summary>
-    /// The app window under <paramref name="screenPixels"/>: the first visible,
-    /// not minimised, not cloaked top-level window in EnumWindows' z order whose
-    /// rectangle holds the point, or null when that is another program's (a drop
-    /// there tears off). The app's own other windows (popups, dialogs) and
-    /// click-through windows are looked through. Enabled or not: the caller
-    /// decides what a disabled window means.
+    /// The app window under <paramref name="screenPixels"/>; null if another program's is there (a drop tears off).
+    /// Skips hidden, minimised, cloaked and click-through windows and the app's popups and dialogs. A disabled window
+    /// counts: the caller decides.
     /// </summary>
     public static MainWindow? At(Point screenPixels)
     {
@@ -209,15 +201,15 @@ internal static class AppWindows
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr hwnd);
 
-    /// <summary>The app's window in front, its dialogs counting as it; null when another program is.</summary>
+    /// <summary>The app's window in front, also through its dialog.</summary>
     public static MainWindow? InFront() =>
         ByHandle.TryGetValue(RootOwner(GetForegroundWindow()), out MainWindow? window) && Windows.Contains(window) ? window : null;
 
-    /// <summary>Whether a window of Windows' is this one, or a dialog or popup of it.</summary>
+    /// <summary>Also true for a dialog or popup of it.</summary>
     public static bool IsOf(Window window, IntPtr hwnd) =>
         hwnd != IntPtr.Zero && RootOwner(hwnd) == new WindowInteropHelper(Root(window)).Handle;
 
-    /// <summary>Not GA_ROOTOWNER: that goes by GetParent, which names the owner of a WS_POPUP window only, and a WPF dialog is none.</summary>
+    /// <summary>Not GA_ROOTOWNER: it follows GetParent, which finds owners of WS_POPUP windows only, and a WPF dialog is none.</summary>
     private static IntPtr RootOwner(IntPtr hwnd)
     {
         hwnd = GetAncestor(hwnd, 2 /* GA_ROOT */);
@@ -230,8 +222,8 @@ internal static class AppWindows
     }
 
     /// <summary>
-    /// The user works in another of the app's windows than <paramref name="window"/> (a dialog counts as its owner):
-    /// nothing in this one takes the keyboard by itself (PLAN.md 7.2). Any focus here, WPF's too, would bring it forward.
+    /// The user works in another of the app's windows (dialogs count as their owner). Then nothing here may take the
+    /// keyboard (PLAN.md 7.2): any focus, WPF's too, would bring this window forward.
     /// </summary>
     public static bool AnotherInFront(Window window) => InFront() is { } front && !ReferenceEquals(front, Root(window));
 
@@ -246,12 +238,12 @@ internal static class AppWindows
     }
 
     /// <summary>
-    /// For a window's PreviewGotKeyboardFocus: a field that is given the keyboard while another of the app's windows is
-    /// in front only becomes the one that gets it when this window comes forward. True when it was held back.
+    /// For PreviewGotKeyboardFocus. While another of our windows is in front, the field gets the keyboard only once
+    /// this window comes forward. True when held back.
     /// </summary>
     public static bool HoldFocus(Window window, KeyboardFocusChangedEventArgs e)
     {
-        // Windows' own focus is here already when it is the user who comes to this window.
+        // Windows' focus is already here when the user is coming to this window.
         if (e.NewFocus is not UIElement field || !AnotherInFront(window) || IsOf(window, GetFocus()))
         {
             return false;
@@ -260,7 +252,7 @@ internal static class AppWindows
         e.Handled = true;
         if (field is Window)
         {
-            return true; // nobody's place to type
+            return true; // nobody types there
         }
 
         IInputElement? before = Held.TryGetValue(window, out HeldField? was) ? was.Before : FocusManager.GetFocusedElement(window);
@@ -274,7 +266,7 @@ internal static class AppWindows
 
     private static readonly ConditionalWeakTable<Window, HeldField> Held = new();
 
-    /// <summary>By itself WPF gives the keyboard to what had it in this window before.</summary>
+    /// <summary>WPF alone would focus what had it before.</summary>
     private static void GiveHeld(object? sender, EventArgs e)
     {
         var window = (Window)sender!;
@@ -287,7 +279,7 @@ internal static class AppWindows
         _ = Held.Remove(window);
         _ = window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            // The click that brought the window forward may have gone to another field, or into another tab.
+            // The activating click may have chosen another field or tab.
             IInputElement? now = FocusManager.GetFocusedElement(window);
             if (held.Field.IsVisible && (now is null || ReferenceEquals(now, held.Before) || ReferenceEquals(now, held.Field)) &&
                 (window is not MainWindow main || (main.TabMayTakeKeyboard && !main.InAnotherTab(held.Field))))

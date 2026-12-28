@@ -21,10 +21,8 @@ public enum Bell
 }
 
 /// <summary>
-/// The bell's actions: a white flash over the terminal, a short generated tone,
-/// the taskbar button when the app is behind another window, and the test trace
-/// (PLAN.md 6/7). Flash and beep are throttled to one each per 500 ms; the beep
-/// also waits for its tone to finish.
+/// The bell (PLAN.md 6/7): white flash, generated tone, taskbar button when the app is behind another window, test
+/// trace. Flash and beep at most once per 500 ms; a beep also waits for the last tone.
 /// </summary>
 public static class BellSignal
 {
@@ -36,31 +34,26 @@ public static class BellSignal
     private static long _lastFlash;
     private static long _lastBeep;
     /// <summary>
-    /// The windows whose taskbar button this app set flashing, and when that
-    /// flash ends by itself (its count × the system's blink rate). It also ends
-    /// when the window comes forward; until then a new bell does not flash it
-    /// again (vetting I-6, R45-10).
+    /// Taskbar buttons this app set flashing, and when each flash ends by itself (count × system blink rate). It also
+    /// ends when the window comes forward; until then a new bell does not restart it.
     /// </summary>
     private static readonly Dictionary<Window, long> TaskbarFlashing = [];
 
-    /// <summary>The flash's count: FLASHW_TIMERNOFG flashes until the window comes forward.</summary>
+    /// <summary>FLASHW_TIMERNOFG flashes until the window comes forward.</summary>
     private const uint TaskbarFlashCount = uint.MaxValue;
     private static byte[]? _tone;
     private static int _toneHertz;
     private static int _toneMilliseconds;
-    // PlaySound(SND_MEMORY | SND_ASYNC) reads its buffer after the call
-    // returns, so the WAV lives in a pinned array: the GC can never move it
-    // under winmm's thread (vetting I-3).
+    // PlaySound(SND_MEMORY | SND_ASYNC) reads its buffer after returning, so the WAV is pinned: the GC must not move it
+    // under winmm.
     private static byte[]? _toneBuffer;
     private static int _playerHertz;
     private static int _playerMilliseconds;
 
     /// <summary>
-    /// Does the setting's actions for one bell: the mark is the tab's own (the
-    /// caller sets <see cref="SessionView.HasBell"/>); the flash only for the
-    /// active tab, the beep whichever tab rang, the taskbar when the window is
-    /// not in front. With <c>SSH_BELL_TRACE</c> each action is appended to that
-    /// file and no sound is played.
+    /// One bell: flash only for the active tab, beep for any tab, taskbar if the window is not in front. The caller
+    /// sets <see cref="SessionView.HasBell"/>. With <c>SSH_BELL_TRACE</c> actions are appended to that file and no
+    /// sound plays.
     /// </summary>
     public static void Ring(Window window, SessionView tab, bool active)
     {
@@ -102,9 +95,8 @@ public static class BellSignal
     }
 
     /// <summary>
-    /// Something waits for the user (PLAN.md 7.1, a save that failed; 7.2, a question): the
-    /// taskbar button flashes until the window comes forward, whatever the bell
-    /// setting. Nothing when the window is in front or its button still flashes.
+    /// Something waits for the user (PLAN.md 7.1 failed save, 7.2 question): the taskbar button flashes until the
+    /// window comes forward, whatever the bell setting. Not if already in front or flashing.
     /// </summary>
     public static void Attention(Window window)
     {
@@ -115,7 +107,7 @@ public static class BellSignal
         }
     }
 
-    /// <summary>Sets the taskbar button flashing; false when the window is in front, has no handle yet or flashes already.</summary>
+    /// <summary>Flashes the taskbar button; false when the window is in front, flashes already or has no handle yet.</summary>
     private static bool CallFromTaskbar(Window window, long now)
     {
         if (IsForeground(window) || TaskbarStillFlashing(window, now) || !FlashTaskbar(window))
@@ -145,7 +137,7 @@ public static class BellSignal
         }
     }
 
-    /// <summary>The 16-bit mono WAV for that pitch and length, built again when the pair changes.</summary>
+    /// <summary>A 16-bit mono WAV, built again only when the pitch or the length changes.</summary>
     internal static byte[] Tone(int hertz, int milliseconds)
     {
         lock (Gate)
@@ -204,8 +196,8 @@ public static class BellSignal
     }
 
     /// <summary>
-    /// Sounds the settings page's tone (not throttled), or with
-    /// <c>SSH_BELL_TRACE</c> records what would have sounded.
+    /// Plays the tone for the settings page, without throttling. With <c>SSH_BELL_TRACE</c> it only records what would
+    /// have sounded.
     /// </summary>
     public static void PlayTone(int hertz, int milliseconds)
     {
@@ -222,12 +214,9 @@ public static class BellSignal
     private static readonly Dictionary<Window, (Window Flash, DispatcherTimer Timer)> FlashWindows = [];
 
     /// <summary>
-    /// A white 25 % layer over the terminal for 120 ms. It is a window of its own,
-    /// owned by the main window, so it sits above the terminal's native window. It
-    /// is not a Popup: WPF cuts a popup to 75 % of the screen's area
-    /// (Popup.RestrictSize), which left the bottom of a large terminal unflashed.
-    /// Its timer runs at Normal priority: at the default Background a busy window
-    /// kept the flash up for seconds.
+    /// A white 25 % layer over the terminal for 120 ms: an owned window, so it lies above the native terminal window.
+    /// Not a Popup, which WPF cuts to 75 % of the screen's area (Popup.RestrictSize). The timer is Normal priority: at
+    /// Background a busy window kept the flash up for seconds.
     /// </summary>
     private static long Flash(SessionView tab)
     {
@@ -381,7 +370,7 @@ public static class BellSignal
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The trace is a test seam; a full or missing file must not break the bell.
+            // The trace is only for tests; a full or missing file must not break the bell.
         }
     }
 
@@ -406,7 +395,7 @@ public static class BellSignal
     private static extern bool FlashWindowEx(ref FlashWindowInfo info);
 }
 
-/// <summary>Reads an unknown or wrong-typed bell as flash, keeping the rest of the file.</summary>
+/// <summary>An unknown or wrong-typed bell reads as flash, and the rest of the file is kept.</summary>
 public sealed class BellConverter : JsonConverter<Bell>
 {
     public override Bell Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

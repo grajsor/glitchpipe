@@ -4,9 +4,8 @@ using System.Text;
 namespace Ssh.App;
 
 /// <summary>
-/// The command line's editor (PLAN.md 7.1): one thread, one row that scrolls
-/// sideways, the history and the keys. <c>show</c> gets the text for the
-/// terminal, ANSI and all.
+/// The editor of the command line (PLAN.md 7.1): one thread, one row that scrolls sideways, and the history.
+/// <c>show</c> gets the terminal's text, with ANSI codes.
 /// </summary>
 public sealed class LineEditor(Action<string> show)
 {
@@ -33,7 +32,7 @@ public sealed class LineEditor(Action<string> show)
         }
     }
 
-    /// <summary>The prompt's colour, 0xRRGGBB. The lines already entered keep theirs.</summary>
+    /// <summary>As 0xRRGGBB. Lines already entered keep their colour.</summary>
     public int PromptColour
     {
         get => _promptColour;
@@ -47,7 +46,7 @@ public sealed class LineEditor(Action<string> show)
             _promptColour = value;
             if (!_busy)
             {
-                Draw(); // a command that runs has no prompt, and perhaps half a line of its own there
+                Draw(); // a running command has no prompt, and perhaps half a line of its own there
             }
         }
     }
@@ -68,7 +67,7 @@ public sealed class LineEditor(Action<string> show)
 
     public int Cursor => _cursor;
 
-    /// <summary>A command runs: no prompt, and the keys are kept for later.</summary>
+    /// <summary>While a command runs there is no prompt, and keys are kept for later.</summary>
     public bool Busy
     {
         get => _busy;
@@ -103,7 +102,7 @@ public sealed class LineEditor(Action<string> show)
 
     public event Action? TabPressed;
 
-    /// <summary>Ctrl+C; the argument is true when it dropped a typed line.</summary>
+    /// <summary>Ctrl+C. The argument is true when it dropped a typed line.</summary>
     public event Action<bool>? Interrupted;
 
     public void Feed(string keys)
@@ -114,7 +113,7 @@ public sealed class LineEditor(Action<string> show)
         {
             if (_busy)
             {
-                // Ctrl+C stops at once; everything else waits.
+                // Ctrl+C acts at once, everything else waits.
                 int stop = keys.IndexOf('\u0003', i);
                 if (stop < 0)
                 {
@@ -244,9 +243,8 @@ public sealed class LineEditor(Action<string> show)
     }
 
     /// <summary>
-    /// Quoted names at the cursor (<see cref="FileWords.Quote"/>), with a space after
-    /// each and one before where a word would touch them. Never read as keys; while a
-    /// command runs they go into the line at once, as a paste does.
+    /// Inserts quoted names (<see cref="FileWords.Quote"/>) with spaces around them as needed. They are never read as
+    /// keys, and go in at once also while a command runs.
     /// </summary>
     public void InsertNames(IReadOnlyCollection<string> quoted)
     {
@@ -261,7 +259,7 @@ public sealed class LineEditor(Action<string> show)
         Draw();
     }
 
-    /// <summary>Completion: replaces a range and leaves the cursor after it, before what comes with it in <paramref name="after"/>.</summary>
+    /// <summary>For completion. The cursor ends after <paramref name="text"/> and before <paramref name="after"/>.</summary>
     public void Replace(int start, int length, string text, string after = "")
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -291,17 +289,13 @@ public sealed class LineEditor(Action<string> show)
         Draw();
     }
 
-    /// <summary>An empty screen and the prompt.</summary>
     public void Clear()
     {
         show("\u001b[2J\u001b[H");
         Draw();
     }
 
-    /// <summary>
-    /// The whole escape sequence that starts at <paramref name="i"/>, by its
-    /// last character; -1 is an Escape alone.
-    /// </summary>
+    /// <summary>The index of the last character of the escape sequence at <paramref name="i"/>, or -1 for a lone Escape.</summary>
     private int Escape(string keys, int i)
     {
         if (i + 1 >= keys.Length)
@@ -513,12 +507,9 @@ public sealed class LineEditor(Action<string> show)
         string line = _line.ToString();
         int available = Math.Max(1, _columns - ViewerText.Cells(prompt));
 
-        // Only the columns that fit are sent: with a long pasted line the rest
-        // of it used to be drawn off screen on every key (vetting I-7). The cut
-        // counts the cells of grapheme clusters, not UTF-16 units: an accent
-        // made of two units is one column (vetting R45-9), a wide character two.
-        // The character the caret stands on is always whole in the row, and
-        // behind the last one there is a cell for the caret.
+        // Send only what fits, or a long pasted line is drawn off screen on every key. Width is counted in cells of
+        // grapheme clusters, not UTF-16 units (a two-unit accent is one column, a wide character two). The character at
+        // the caret is always whole, and after the last one there is a cell for the caret.
         int[] boundaries = Boundaries(line);
         int caret = FirstAtOrAfter(boundaries, _cursor);
         int own = caret < boundaries.Length ? Math.Max(1, CellsAt(line, boundaries, caret)) : 1;
@@ -557,11 +548,10 @@ public sealed class LineEditor(Action<string> show)
         return first < boundaries.Length ? "…" + _prompt[boundaries[first]..] : "…";
     }
 
-    /// <summary>The cells of the character that starts at a boundary.</summary>
     private static int CellsAt(string text, int[] boundaries, int at) =>
         ViewerText.Cells(text, boundaries[at], at + 1 < boundaries.Length ? boundaries[at + 1] : text.Length);
 
-    /// <summary>The boundary so many cells before another one, or as near to it as whole characters come.</summary>
+    /// <summary>Goes back by up to that many cells, in whole characters.</summary>
     private static int Back(string text, int[] boundaries, int from, int cells)
     {
         while (from > 0 && (cells -= CellsAt(text, boundaries, from - 1)) >= 0)
@@ -572,16 +562,11 @@ public sealed class LineEditor(Action<string> show)
         return from;
     }
 
-    /// <summary>The line whose boundaries <see cref="_boundaries"/> holds.</summary>
     private string? _boundariesFor;
 
     private int[] _boundaries = [0];
 
-    /// <summary>
-    /// The line's grapheme boundaries, parsed once per line and searched: every
-    /// arrow, Backspace and Delete used to parse the whole line, twice
-    /// (vetting I-7).
-    /// </summary>
+    /// <summary>The line's grapheme boundaries, kept so that arrows, Backspace and Delete do not parse the line again.</summary>
     private int[] Boundaries(string text)
     {
         if (_boundariesFor is null || !string.Equals(_boundariesFor, text, StringComparison.Ordinal))
@@ -593,7 +578,6 @@ public sealed class LineEditor(Action<string> show)
         return _boundaries;
     }
 
-    /// <summary>The index in <paramref name="boundaries"/> of the first boundary at or after <paramref name="index"/>.</summary>
     private static int FirstAtOrAfter(int[] boundaries, int index)
     {
         int low = 0;
