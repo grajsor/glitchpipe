@@ -9139,6 +9139,32 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(app.IsShown("StatusReconnect"), "the ended tab offers Reconnect");
             StringAssert.Contains(app.Pills()[0].Current.ItemStatus, "closed", "the given-up tab says closed");
             Assert.IsFalse(app.IsShown("ConnectButton"), "the terminal stays, not the connect screen");
+
+            // r starts the schedule again; Escape and Stop each end the wait for the next try, and nothing is tried after that.
+            const string Stopped = "disconnected · reconnect stopped · press r to reconnect";
+            foreach (string way in new[] { "Escape", "Stop" })
+            {
+                await term.TypeAsync("r");
+                await AppDriver.WaitAsync(
+                    () => app.Text("StatusLine").Contains("attempt 2 · next in 3 s", StringComparison.Ordinal) && app.IsShown("StatusStop"),
+                    TimeSpan.FromSeconds(15),
+                    $"r tries again, and waits for its third try, before {way}");
+                if (way == "Escape")
+                {
+                    await term.EscapeAsync();
+                }
+                else
+                {
+                    app.Invoke("StatusStop");
+                }
+
+                await AppDriver.WaitAsync(() => app.Text("StatusLine") == Stopped, Short, $"{way} ends the wait");
+                Assert.IsFalse(app.IsShown("StatusStop"), $"nothing is left to stop after {way}");
+                Assert.IsTrue(app.IsShown("StatusReconnect"), $"Reconnect stays after {way}");
+            }
+
+            await AppDriver.PauseAsync(3500); // negative window: longer than the 3 s the stopped try had left
+            Assert.AreEqual(Stopped, app.Text("StatusLine"), "a stopped tab tries nothing by itself");
         }
         finally
         {
