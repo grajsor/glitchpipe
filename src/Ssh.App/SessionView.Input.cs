@@ -84,7 +84,7 @@ public partial class SessionView
     public bool ShowsLeftOutMark => _showsInputToggle && _leftOut;
 
     public string InputToggleTip => _leftOutByApp
-        ? "connected while input went to all tabs · click to take it in"
+        ? "came while input went to all tabs · click to take it in"
         : _leftOut ? "left out of the input sent to all tabs · click to take it back"
         : "receives the input sent to all tabs · click to leave it out";
 
