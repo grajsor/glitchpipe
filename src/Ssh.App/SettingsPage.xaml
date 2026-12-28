@@ -343,6 +343,14 @@
                                               Style="{StaticResource FormCheck}"
                                               Content="edit a paste with line breaks before it is sent"
                                               automation:AutomationProperties.AutomationId="EditMultiLinePasteCheck" />
+                                    <!-- Belongs to the box above: indented under it, and greyed while that is off. -->
+                                    <CheckBox x:Name="PasteBlocksDirectlyCheck"
+                                              Style="{StaticResource FormCheck}"
+                                              Margin="164,6,0,2"
+                                              Content="not when the program takes it as one block (vim, bash)"
+                                              ToolTip="vim and the prompts of today's bash, zsh and fish do: no line runs by itself · tmux always says so, also for a program in it that runs each line"
+                                              IsEnabled="{Binding IsChecked, ElementName=EditMultiLinePasteCheck}"
+                                              automation:AutomationProperties.AutomationId="PasteBlocksDirectlyCheck" />
                                     <CheckBox x:Name="ServerSetsClipboardCheck"
                                               Style="{StaticResource FormCheck}"
                                               Content="let the server set the clipboard (OSC 52)"

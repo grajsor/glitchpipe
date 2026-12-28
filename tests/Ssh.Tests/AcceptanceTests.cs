@@ -10614,6 +10614,23 @@ public sealed partial class AcceptanceTests
             Assert.IsFalse(other.Text().Contains(Password, StringComparison.Ordinal), $"tab {index} got the password typed at another tab's login question");
         }
 
+        // d connected while sending was on: it is left out until its mark is clicked.
+        page = await ShowTabAsync(app, 0);
+        await page.RunAsync("echo early-$((6*8))");
+        pageB = await ShowTabAsync(app, 1);
+        await pageB.WaitForAsync("early-48");
+        login = await ShowTabAsync(app, 3);
+        StringAssert.Contains(app.Text("StatusLine"), " · left out of the input to all tabs");
+        // Negative window: d has time to show a relayed line.
+        await AppDriver.PauseAsync(500);
+        Assert.IsFalse(login.Text().Contains("early-48", StringComparison.Ordinal), "a tab that came later got nothing");
+        AppDriver.Click(PillPart(app.Pills()[3], "TabInputButton") ?? throw new AssertFailedException("d's pill has no input mark button"));
+        await AppDriver.WaitAsync(() => InputMarked(app.Pills()[3]), Short, "the pill's mark takes d in");
+        page = await ShowTabAsync(app, 0);
+        await page.RunAsync("echo taken-$((5*5))");
+        login = await ShowTabAsync(app, 3);
+        await login.WaitForAsync("taken-25");
+
         await ShowTabAsync(app, 1);
         await app.OpenContextMenuAsync(app.Pills()[1]);
         AppDriver.Click(await app.WaitMenuItemAsync("Send Input to All Tabs", Short));

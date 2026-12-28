@@ -2649,7 +2649,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `passwords` is unavailable while `sessions` is unticked. The notes say what
   changes: `SessionImport.SettingsNote` for settings names. `agentForwarding`,
   `askBeforeAgentSigns`, `serverSetsClipboard`, `checkForUpdates`,
-  `updateInterval`, `editMultiLinePaste`, `rightClickPastes` and `logKeepDays`
+  `updateInterval`, `editMultiLinePaste`, `pasteBlocksDirectly`, `rightClickPastes` and `logKeepDays`
   come first, are never cut and have their new value (`askBeforeAgentSigns off`,
   `logKeepDays 3: older logs go to the Recycle Bin`); then the lists that are
   replaced (`renames: your 3 are replaced by 5`, the highlight lines the same
@@ -3231,6 +3231,7 @@ The settings are written to `settings.json` in the settings folder (4.7):
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
 | `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
 | `editMultiLinePaste` | true | a paste with a line break, of under 10,000 lines and at most 1 MiB, opens the paste box first (6) |
+| `pasteBlocksDirectly` | false | with `editMultiLinePaste` on: no paste box where the program takes a paste as one block (6) |
 | `serverSetsClipboard` | true | a program on the server may set the clipboard with OSC 52, as in Windows Terminal (how tmux and vim copy to this PC); off cancels the sequence and the status line says ` · clipboard write blocked` (6) |
 | `scrollbackLines` | 10,000 | history lines for terminals created after saving; 1,000–32,000 (the control keeps 32,767 rows including the visible ones), open tabs keep theirs; a stored larger value loads as 32,000 |
 | `scrollToBottomOnInput` | true | a typed key or a paste jumps to the bottom; applies to every tab at once |
@@ -3552,7 +3553,9 @@ the defaults; a bad one, as above.
   over 1 MiB or of 10,000 lines or more only asks, in the header (the paste box would take long to open with it):
   `paste 2.3 MiB (41,000 lines) into <tab title>?`, action `Paste`, Cancel
   focused. One over 8 MiB, the most that can wait to be sent (below), is not asked
-  about: the status line says `too big to paste · 8 MiB at most`. Smaller text with a line break first opens the **paste box** (unless `editMultiLinePaste` is off): a popup with the
+  about: the status line says `too big to paste · 8 MiB at most`. Smaller text with a line break first opens the **paste box** (unless `editMultiLinePaste` is off, or
+  `pasteBlocksDirectly` is on and the program asked for bracketed paste, so that no line runs by itself; while the tab sends to all tabs,
+  every tab that receives must have asked. tmux always asks, also for a program in it that did not): a popup with the
   text to edit titled `paste N lines · Enter pastes · click the text to edit`,
   `Paste` pre-selected and `Cancel`; Enter pastes, Escape cancels, and in the
   text Enter adds a line and `Ctrl+Enter` pastes. Ctrl+Z takes back what was edited
@@ -3898,7 +3901,12 @@ the defaults; a bad one, as above.
   which). Every receiving tab's status line says ` · input to N tabs` in
   `Warn` (N counting itself). Mouse reports, focus reports and the terminal's own
   answers to a program are never relayed. Sending is off at start, and a tab
-  that disconnects stops receiving until it connects again.
+  that disconnects stops receiving. A tab that gets its shell while sending is on
+  (a reconnect, a new tab, a Duplicate) or comes from another window starts left out: it
+  would get the rest of a line, and may have missed the lines before. The mark's tooltip says so, and the
+  status line of every left-out tab says ` · left out of the input to all tabs` in `Warn`. A
+  click on the mark or the menu takes it in; switching sending off and on takes in all that the app left out,
+  and none that the user did.
   **Letters:** in an open menu a letter picks its item, and in a dialog, a sheet and the forwards card Alt and a
   letter press a button; the letter is underlined as Windows is set, else once Alt is pressed or when the
   menu was opened with the keyboard. No menu and no dialog uses one letter twice, and an item has the same letter

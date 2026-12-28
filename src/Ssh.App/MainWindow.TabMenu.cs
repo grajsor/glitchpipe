@@ -370,8 +370,7 @@ public partial class MainWindow
 
     private void TabMenuSendInput_Click(object sender, RoutedEventArgs e)
     {
-        _sendToAll = !_sendToAll;
-        RecomputeInputTargets();
+        SwitchSendToAll();
     }
 
     /// <summary>
@@ -568,8 +567,7 @@ public partial class MainWindow
                 view.ShowForm();
                 break;
             case KeyCommand.InputToAllTabs when _active is SessionView { IsLocal: false, HasShell: true }:
-                _sendToAll = !_sendToAll;
-                RecomputeInputTargets();
+                SwitchSendToAll();
                 break;
             case KeyCommand.JoinAllTabs:
                 JoinAllTabs(); // does nothing with one group

@@ -616,6 +616,7 @@ public partial class SettingsPage : UserControl
         ClickDriftField.Text = settings.ClickDriftPixels.ToString(CultureInfo.InvariantCulture);
         RightClickPastesCheck.IsChecked = settings.RightClickPastes;
         EditMultiLinePasteCheck.IsChecked = settings.EditMultiLinePaste;
+        PasteBlocksDirectlyCheck.IsChecked = settings.PasteBlocksDirectly;
         ServerSetsClipboardCheck.IsChecked = settings.ServerSetsClipboard;
         LogFolderField.Text = settings.LogFolder;
         LogTimestampsCheck.IsChecked = settings.LogTimestamps;
@@ -808,6 +809,7 @@ public partial class SettingsPage : UserControl
             AskBeforeAgentSigns = AskBeforeAgentSignsCheck.IsChecked == true,
             RightClickPastes = RightClickPastesCheck.IsChecked == true,
             EditMultiLinePaste = EditMultiLinePasteCheck.IsChecked == true,
+            PasteBlocksDirectly = PasteBlocksDirectlyCheck.IsChecked == true,
             ServerSetsClipboard = ServerSetsClipboardCheck.IsChecked == true,
             TabTitle = TabTitleCombo.SelectedIndex >= 0 ? (TabTitleMode)TabTitleCombo.SelectedIndex : TabTitleMode.Name,
             DrawerPlacement = DrawerPlacementCombo.SelectedIndex >= 0 ? (DrawerPlacement)DrawerPlacementCombo.SelectedIndex : DrawerPlacement.Group,

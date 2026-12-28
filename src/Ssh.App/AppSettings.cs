@@ -86,6 +86,7 @@ public sealed record AppSettings
         "clickDriftPixels",
         "rightClickPastes",
         "editMultiLinePaste",
+        "pasteBlocksDirectly",
         "serverSetsClipboard",
         "scrollbackLines",
         "scrollToBottomOnInput",
@@ -332,6 +333,9 @@ public sealed record AppSettings
 
     /// <summary>A paste with a line break opens the paste box to edit it first.</summary>
     public bool EditMultiLinePaste { get; init; } = true;
+
+    /// <summary>No paste box where the program takes a paste as one block (PLAN.md 6): no line of it runs by itself.</summary>
+    public bool PasteBlocksDirectly { get; init; }
 
     /// <summary>A program on the server may set the clipboard (OSC 52), as in Windows Terminal (PLAN.md 6).</summary>
     public bool ServerSetsClipboard { get; init; } = true;

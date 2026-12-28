@@ -99,6 +99,7 @@ public static class SessionImport
         "checkForUpdates",
         "updateInterval",
         "editMultiLinePaste",
+        "pasteBlocksDirectly",
         "rightClickPastes",
         "logKeepDays",
     ];
@@ -165,6 +166,7 @@ public static class SessionImport
             "serverSetsClipboard" => OnOff(settings.ServerSetsClipboard),
             "checkForUpdates" => OnOff(settings.CheckForUpdates),
             "editMultiLinePaste" => OnOff(settings.EditMultiLinePaste),
+            "pasteBlocksDirectly" => OnOff(settings.PasteBlocksDirectly),
             "rightClickPastes" => OnOff(settings.RightClickPastes),
             "updateInterval" => settings.UpdatesEvery() switch
             {

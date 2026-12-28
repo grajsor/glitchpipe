@@ -253,7 +253,7 @@ arrived, or a bell in `Acc` in the same slot when it rang; while the server does
 answer, a `Warn` question mark in their place (PLAN.md 7). A tab receiving
 `Send Input to All Tabs` shows the 10 px `TabInput`
 mark (two `Acc` chevrons, 1.5 px round-cap strokes) after it, 4 px before the
-title; a tab left out shows the same mark at 35 % opacity. The mark is a
+title; a tab left out, by the user or because it connected while sending was on, shows the same mark at 35 % opacity. The mark is a
 borderless button (`TabInputToggle`, hand cursor) that leaves the tab out or
 takes it back.
 
@@ -658,14 +658,15 @@ card, a test agent's two keys), `06-settings-files.png`,
 │ ├────────────┤ │ │ click drift     [ 5 ] pixels                     │    │
 │ │ Connections│ │ │                 [x] right-click pastes (…)       │    │
 │ ├────────────┤ │ │                 [x] edit a paste with line …     │    │
-│ │ Files      │ │ │                 [ ] let the server set the …     │    │
-│ ├────────────┤ │ ╰──────────────────────────────────────────────────╯    │
-│ │ Startup    │ │ ╭──────────────────────────────────────────────────╮    │
-│ ├────────────┤ │ │▓ scrollback                                     ▓│    │
-│ │ Keyboard   │ │ ├──────────────────────────────────────────────────┤    │
-│ ├────────────┤ │ │ scrollback lines [ 10000 ]                       │    │
-│ │ Commands   │ │ │                  applies to new tabs …           │    │
-│ ╰────────────╯ │ │                  [x] scroll to the bottom …      │    │
+│ │ Files      │ │ │                   [ ] not when the program …     │    │
+│ ├────────────┤ │ │                 [ ] let the server set the …     │    │
+│ │ Startup    │ │ ╰──────────────────────────────────────────────────╯    │
+│ ├────────────┤ │ ╭──────────────────────────────────────────────────╮    │
+│ │ Keyboard   │ │ │▓ scrollback                                     ▓│    │
+│ ├────────────┤ │ ├──────────────────────────────────────────────────┤    │
+│ │ Commands   │ │ │ scrollback lines [ 10000 ]                       │    │
+│ ╰────────────╯ │ │                  applies to new tabs …           │    │
+│                │ │                  [x] scroll to the bottom …      │    │
 │                │ ╰──────────────────────────────────────────────────╯    │
 │                │   … bell, logs, highlight                               │
 ├──────────────────────────────────────────────────────────────────────────┤
@@ -1026,7 +1027,8 @@ connected · 192.0.2.12                                   latency · 12 ms
 
 The visible line leads with the host (and a non-default port): `connected ·
 192.0.2.12`, then warnings and details; a running log adds ` · logging`, a
-tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, and
+tab receiving `Send Input to All Tabs` adds ` · input to N tabs` in `Warn`, one left out of it
+` · left out of the input to all tabs`, and
 a forwarded agent the server has used adds ` · agent used N×` once N is above
 zero. Older algorithms are the first warning: `connected · 192.0.2.12 · older algorithms`,
 or `· older algorithms to bastion` when only the jump host needs them. A tab whose account has no shell says `connected · no shell · 192.0.2.12`
@@ -1174,7 +1176,8 @@ question.
 Catalogue: not in it (it needs a connected tab); the paste box is
 its own popup over the terminal.
 
-A paste with a line break, of under 10,000 lines and at most 1 MiB, opens a 560 px card at the pointer (top left for a
+A paste with a line break, of under 10,000 lines and at most 1 MiB (with the setting for it on, only where the program
+does not take it as one block), opens a 560 px card at the pointer (top left for a
 keyboard paste): `paste 3 lines · Enter pastes · click the text to edit` in
 12 px `Dim`, the text in a multi-line field (3 to about 12 lines), then `Paste`
 (pre-selected) and `Cancel`. Enter pastes and Escape cancels; in the text Enter

@@ -391,6 +391,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _logWanted;
     private bool _relayingPaste;
     private bool _leftOut;
+    private bool _leftOutByApp;
     private bool _receivesInput;
     private bool _showsInputToggle;
     private int _inputToTabs;

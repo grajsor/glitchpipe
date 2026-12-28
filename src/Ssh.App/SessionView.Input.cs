@@ -25,14 +25,35 @@ public partial class SessionView
     public bool LeftOut
     {
         get => _leftOut;
-        set
+        set => LeaveOut(value, byApp: false);
+    }
+
+    /// <summary>The tab came while input went to all tabs: it starts left out (PLAN.md 7), unless the user left it out already.</summary>
+    public void LeaveOutOnArrival()
+    {
+        if (!_leftOut)
         {
-            if (Set(ref _leftOut, value))
-            {
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InputToggleTip)));
-                UpdateConnectedStatus();
-            }
+            LeaveOut(true, byApp: true);
+        }
+    }
+
+    /// <summary>Sending was switched: a tab that only the app left out is in again.</summary>
+    public void TakeInAfterArrival()
+    {
+        if (_leftOutByApp)
+        {
+            LeaveOut(false, byApp: false);
+        }
+    }
+
+    private void LeaveOut(bool leftOut, bool byApp)
+    {
+        _leftOutByApp = byApp;
+        if (Set(ref _leftOut, leftOut, nameof(LeftOut)))
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InputToggleTip)));
+            UpdateConnectedStatus();
         }
     }
 
@@ -55,14 +76,16 @@ public partial class SessionView
             if (Set(ref _showsInputToggle, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowsLeftOutMark)));
+                UpdateConnectedStatus();
             }
         }
     }
 
     public bool ShowsLeftOutMark => _showsInputToggle && _leftOut;
 
-    public string InputToggleTip => _leftOut
-        ? "left out of the input sent to all tabs · click to take it back"
+    public string InputToggleTip => _leftOutByApp
+        ? "came while input went to all tabs · click to take it in"
+        : _leftOut ? "left out of the input sent to all tabs · click to take it back"
         : "receives the input sent to all tabs · click to leave it out";
 
     /// <summary>How many tabs receive the typed input, this one included; 0 when sending is off.</summary>

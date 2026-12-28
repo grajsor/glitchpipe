@@ -78,7 +78,7 @@ window and it joins that one, scrollback and all.
   not save waits for `r`. After a crash or a power cut, the next start offers
   your tabs back.
 - **Duplicate** opens a second shell without logging in again. **Send Input to
-  All Tabs** types into every SSH tab of the window.
+  All Tabs** types into every SSH tab of the window; one that connects later starts left out.
 - **Colour** a session or a whole folder, so production looks like production.
 - **A local tab** runs PowerShell, Command Prompt or any program you name.
 
@@ -108,7 +108,7 @@ Terminal, with full colour and the mouse.
 - **Highlight** errors, warnings or your own words and `/regexes/`, without
   changing the output. You switch it on in Settings.
 - Selecting copies and right-click pastes. A paste of several lines is shown
-  before it runs.
+  before it runs; a setting skips that where no line would run by itself.
 - `Ctrl+Shift+F` finds in the scrollback, `Ctrl`+click opens a web link, and the
   status line shows the server's latency.
 - Six colour schemes, one of them light, for all sessions or one, a dark or light

@@ -196,6 +196,11 @@ public partial class MainWindow
             view.IsActive = false;
         }
 
+        if (view is SessionView leaving)
+        {
+            leaving.ShowsInputToggle = false; // to a window it goes to it is new
+        }
+
         TabInfo? info = _infos.TryGetValue(view, out TabInfo? known) ? known : null;
         if (info is not null)
         {
