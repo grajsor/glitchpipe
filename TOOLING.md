@@ -1606,10 +1606,11 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 - After a release, `gate.sh github` tries for up to 5 minutes until the signature is there. The script itself waits up to 2 for the tag, which must be the same on both sides. Then it makes a draft with the release's text, sends every file, compares
   GitHub's SHA-256 of each with its own, and only then publishes. So a release there is never without its signature. The newest `YYMMDD.N` is GitHub's latest.
 - A build record that names another commit than the tag's stays out (261227.2 and before: the history was rewritten since).
-- **It never makes a run red:** what fails is a warning in the run's log, and the release on Forgejo stands. Each nightly, also a red or skipped one, tries again for the newest release and says when
-  `master` differs on the two sides. Until then the app hears from GitHub that the version before is the latest, and does not ask further.
-- By hand, on the CI box as `runner`, with the token in `PUBLIC_RELEASE_TOKEN`: `/usr/local/lib/shh-ci/github-release.sh <tag>`. Exit code 0: it is there; 3: not signed yet; 1: failed. Twice does no harm.
-- **To take a release back,** delete it on both sides, Forgejo first: from there the next nightly would copy it again.
+- **It never makes a run red:** what fails is a warning in the run's log, and the release on Forgejo stands. Until it is copied, the app hears from GitHub that the version before is the
+  latest, and does not ask further.
+- **Copying again is by hand:** Run workflow, `copy to github`, with the tag. It is red when it fails; twice does no harm.
+- **A nightly publishes nothing.** Its last step (`gate.sh github-check`, without the token) only warns when the newest release is not on GitHub or `master` differs on the two sides.
+- **To take a release back,** delete it on both sides.
 
 **Changing it.**
 - `ci/runner/*` → on the development machine: `scp ci/runner/*
@@ -1650,7 +1651,7 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   releases. To rotate it, make a new token and replace the secret under
   Settings → Actions → Secrets.
 - `PUBLIC_RELEASE_TOKEN`, a secret in the same place, is a fine-grained GitHub token for `glitchpipe` alone with
-  **Contents: read and write**. It has an end date: from then on each release and nightly warns that GitHub does not take it.
+  **Contents: read and write**. It has an end date: from then on each release's run warns that GitHub does not take it.
 
 **Focused tests on the VM** (the lean check for a branch, between full
 gates): `ci/vm-probe.ps1`, installed as `<home>\probe.ps1` and run by

@@ -1,0 +1,22 @@
+# Copies one signed release to GitHub, when the copy that belongs to the release
+# failed (TOOLING.md "The copy on GitHub"). Only ever started by hand.
+name: copy to github
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release, YYMMDD.N. It becomes public on GitHub'
+        type: string
+        required: true
+
+jobs:
+  copy:
+    runs-on: build-vm
+    timeout-minutes: 20
+    steps:
+      - name: Copy the release to GitHub
+        run: /usr/local/lib/shh-ci/github-release.sh "$TAG"
+        env:
+          TAG: ${{ inputs.tag }}
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}

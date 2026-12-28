@@ -1,7 +1,7 @@
 #!/bin/sh
 # github-release.sh TAG - copies a signed release, as it is, to the public
 # repository on GitHub, where the app looks first (PLAN.md Updates). gate.sh
-# calls it after a release and at the end of each nightly.
+# calls it after a release, and the workflow "copy to github" by hand.
 #
 # Exit code 0: it is there, or was already. 3: it is not signed yet. 1: failed,
 # and nobody sees anything of it: a release is a draft on GitHub until all its
