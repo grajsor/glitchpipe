@@ -1324,6 +1324,8 @@ anyone with root on it.
 
 ### 3.13 RDP sessions
 
+#### 3.13.1 How it opens
+
 A saved session can be `protocol: rdp`: it opens in a tab like an SSH session,
 but in Windows' own Remote Desktop ActiveX control (`mstscax.dll`, the engine
 of `mstsc`) hosted inside the tab. The remote desktop is fitted to the tab
@@ -1367,6 +1369,8 @@ jump host is connected and its tunnel opened first, and the tunnel is kept
 while the target's login dialog waits (a refused target password asks again
 without reconnecting the jump); cancelling the target's login closes it.
 
+#### 3.13.2 The control, and its risks
+
 - **Interop:** declared by hand, with no `COMReference`, `tlbimp` or `aximp`.
   Every interface ID, DISPID, vtable slot and enum value is read from the
   installed `mstscax.dll`'s type library (`LoadTypeLibEx`) and recorded, with
@@ -1399,6 +1403,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   `127.0.0.1`, not the remote name. A certificate the app read through the
   tunnel and trusts (below) is verified by the app instead, and the line says
   no such thing.
+
+#### 3.13.3 Saved fields and the password
+
 - **Saved fields:** name, folder, host, port (default 3389), user (`empty`
   always asks; `DOMAIN\user` and `user@domain` are typed as is), startup,
   `jump`, and `rdp`:
@@ -1447,6 +1454,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   used: an unsaved form asks for the password even when a credential exists
   under the typed target, and opening or saving a session links it, as for
   SSH (2.4).
+
+#### 3.13.4 Size, and how a connection goes
+
 - **Fit to the tab:** on a size change, debounced 300 ms, the surface's device
   pixels (rounded down to even, then to a multiple of 4 because xorgxrdp aligns
   its framebuffer to 4; clamped 200–8192) are set with
@@ -1556,6 +1566,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   controller reached), 7175 (wrong smart card PIN), and 8455 or extended reason 10
   (the server takes no password from an app: Microsoft says a saved one, and the control
   calls every password it is handed that, a typed one too).
+
+#### 3.13.5 Keyboard and diagnostics
+
 - **Keyboard:** the control reads keys in its own input window
   (`IHWindowClass`), which runs on the control's own thread, not the app's.
   While it has the keyboard, Ctrl+Tab and the app's other shortcuts go to the
@@ -1630,6 +1643,8 @@ without reconnecting the jump); cancelling the target's login closes it.
   monitor and the remote desktop resized in place to the monitor's size
   (rounded to 4) and back; `ContainerHandledFullScreen` carries the request.
 
+#### 3.13.6 Full screen
+
 **Full screen:** entered from the tab menu's `Full Screen` on a connected RDP
 tab or the `fullScreen` key (no default); the window covers the whole monitor
 it is mostly on, taskbar included, without the header, the pills, the status
@@ -1660,6 +1675,8 @@ its own process the moment it is shown (`RdpConnectionBar`, a `SetWinEventHook`
 for `EVENT_OBJECT_SHOW`). The strip is the only bar. The app has no state the
 control calls full screen; for `keys = fullScreen` the app routes Windows'
 combinations to the remote desktop itself while its tab is full screen (above).
+
+#### 3.13.7 Which computer it is, and the ways to it
 
 - **Identity:** `AuthenticationLevel` is 2, and 0 only for an RDP connection
   through a jump host whose certificate the app read itself through the tunnel
@@ -3064,6 +3081,8 @@ With `SSH_SETTINGS` and `SSH_SESSIONS` set (every test) none of this is done and
 
 ## 5. Settings
 
+### 5.1 The dialog
+
 `Settings…` in the drawer's `⋯` menu closes the drawer and opens the
 **Settings dialog**: the same modal
 window as the connection form (3.1), 164 wider than it — a 152 px category
@@ -3092,6 +3111,8 @@ through empty room, and a page is shown from its top; the Keyboard page is a
 list as tall as that, which scrolls. `Ctrl+Tab` and `Ctrl+Shift+Tab` move to the
 next and previous page, wrapping; a Save with a refused value selects that
 value's page, focuses its field and shows the message.
+
+### 5.2 Keyboard
 
 **Keyboard:** every command that has a key, and the tab menu's commands that
 have none by default, under `everywhere` (the window's
@@ -3167,6 +3188,8 @@ file tab's key row (`<key> Copy`) and its row menu. A command with no key shows
 nothing there: `saved sessions`, `Copy`, a menu item without shortcut text. A
 key moved away from reaches the shell again.
 
+### 5.3 Startup and the settings folder
+
 **Startup:** `connect at startup` lists the startup sessions in the order their
 tabs open (left to right; the active one has the keyboard, the last if none is
 chosen), each as its name or `folder / name` with an `active` mark on the
@@ -3199,6 +3222,8 @@ copy from PC to PC. They are never in both for one copy of the app (what belongs
 - When the other folder's settings are taken, they are in force at once in every window, as those of an imported profile are
   (4.3): theme, fonts, keys, sessions, layouts and favourites; open tabs stay. Only what was changed on the page goes over
   them; the startup list does not, as it was made of the sessions that are put away. What of them could not be read is said as at a start (below).
+
+### 5.4 `settings.json`
 
 The settings are written to `settings.json` in the settings folder (4.7):
 
@@ -3301,6 +3326,8 @@ the same way on a smaller primary work area (a 1280 × 752 desktop, 1920 × 1200
 at 150%, once opened the window past the screen's bottom). A missing or bad file means the default, and one that another program holds is not written over; a field that this version does not know stays in the file; `--size` still wins. The test seam is
 `SSH_WINDOW`.
 
+### 5.5 Opening it, and Apply
+
 The Settings dialog's page, import sheet and export sheet are created on first
 open; the drawer stays eager. A new tab's font field carries the default and the
 current family only; the installed monospace list fills on the dropdown's
@@ -3320,6 +3347,8 @@ goes back to the active terminal when the dialog closes. A missing file means
 the defaults; a bad one, as above.
 
 ## 6. Terminal
+
+### 6.1 Colours and highlighting
 
 - **Colours:** the session's `terminal colours` (3.3), else the `colorScheme` setting,
   pick the palette (`ColorSchemes`, never design tokens), **xterm by default**; a change
@@ -3370,6 +3399,9 @@ the defaults; a bad one, as above.
   server's text unchanged; a plain hit wins over an overlapping regex hit. Off
   by default, with the starter words `error failed fatal` (red) and
   `warning timeout` (yellow).
+
+### 6.2 Keys, Find and scrolling
+
 - **Keys:** every key goes to the remote, `Esc` (which also takes the mark off
   marked text), `Ctrl+C` and `Alt+…` included, except the app's own, the Keyboard page's everywhere keys (5):
   copy and paste below, find (`Ctrl+Shift+F`), the tab keys (7), new window
@@ -3434,6 +3466,9 @@ the defaults; a bad one, as above.
   history by the terminal's height, repeating while held, also after the
   connection has ended. On the alternate screen (vim, less), which has no history,
   the keys go to the program and the two items are greyed.
+
+### 6.3 Reset, and what a program left switched on
+
 - **Reset Screen and Scrollback:** in the window's tab menu, for an SSH or local
   terminal. It shows `ESC c` (RIS) and `ESC [3J` (erase scrollback) through the
   same output path, under one show lock, so a reset never lands inside a chunk
@@ -3452,6 +3487,9 @@ the defaults; a bad one, as above.
   Done with escape sequences, so the app's own mode parser follows. A font a
   program has loaded into the terminal (DECDLD) stays until Reset Screen and
   Scrollback, as no sequence removes it.
+
+### 6.4 Links, zoom and the wheel
+
 - **Links:** `Ctrl`+click on an OSC 8 link or a plain-text URL opens it in the
   default browser; URL detection is on for every terminal. Only absolute
   `http`/`https` URIs open — `file:`, UNC, `javascript:`, `ms-*:`, `mailto:`
@@ -3497,6 +3535,9 @@ the defaults; a bad one, as above.
   program that takes the mouse gets, and `Ctrl`+wheel's zoom come once for each whole
   notch. What is left counts towards the next one, a turn the other way starts
   over, and several notches at once count for each. Every tab counts for itself.
+
+### 6.5 Copy, mark and paste
+
 - **Copy,** as SecureCRT with copy on select: the control's own selection is
   used, with the app's `wordDelimiters` set on every new terminal and on every
   open one when the setting changes. A double-click (with or without Shift)
@@ -3572,6 +3613,9 @@ the defaults; a bad one, as above.
   can sit over the native terminal. When the connection is gone by the time the box or
   the size question is answered, nothing is pasted and the status line says `not
   connected · nothing was pasted`; the box stays open with its text.
+
+### 6.6 What a program may do
+
 - **Macros and repeats have a limit:** a program may define macros and repeat
   a letter, as in Windows Terminal, but one read of the server's output prints
   at most 262,144 characters of macro text and 4 million repeated letters,
@@ -3602,6 +3646,9 @@ the defaults; a bad one, as above.
   status line of that tab says `clipboard set by the server` in passing (below), each time:
   never for text that was refused or that another program kept off the clipboard, for the
   user's own copies, or in a local program's tab.
+
+### 6.7 Drawing, input methods, the mouse and the status line
+
 - **When drawing fails** (a graphics driver that is replaced or keeps
   resetting), the terminal starts again by itself, in software; if that fails too, when
   it is shown or gets the keyboard. The shell goes on meanwhile.
@@ -3644,6 +3691,9 @@ the defaults; a bad one, as above.
   maximum. A paste jumps when the bar says it is scrolled back; the
   `ScrollSeam` help text is refreshed from the bar's `ValueChanged`. No key,
   character or wheel heuristic is used.
+
+### 6.8 How it is built
+
 - **Our terminal build:** the app loads `external/terminal/bin`'s DLLs and
   calls the patch's `Fkshh…` exports through `TerminalNative`, with
   the terminal handle reached by reflection (`TerminalControl.termContainer`
@@ -3689,6 +3739,10 @@ the defaults; a bad one, as above.
   is cancelled with CAN.
 
 ## 7. Tabs and questions
+
+### 7.0 Tabs
+
+#### 7.0.1 Tab groups
 
 - **Tab groups:** several tabs on screen at once. The window
   holds one or more groups; a group is a full tab strip with one tab in front.
@@ -3791,6 +3845,8 @@ the defaults; a bad one, as above.
     the keyboard tab takes the first slot, the rest follow, extras go into the
     last slot as tabs, a slot with no tab is not made, and the picker closes.
     The keyboard stays with the same tab.
+
+#### 7.0.2 Tab pills
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
   with a 2 × 14 vertical colour mark before everything else in the pill
@@ -3990,6 +4046,9 @@ the defaults; a bad one, as above.
   the cursor's blink). The pill has no tooltip (the scroll shows the name), but
   while it shows a shell's title: then one line has the name and the address,
   `web-01 · alice@web-01.example.com`, and the next the whole title.
+
+#### 7.0.3 Activity, `+`, screen readers and the bars
+
 - **Activity mark:** a connected SSH tab has a 10 px mark 4 px from the pill's
   left edge and 4 px before its title. Quiet is an `Ok` checkmark; a tab that is not active and has
   received remote output on its **normal screen** shows an `Acc` exclamation
@@ -4033,6 +4092,9 @@ the defaults; a bad one, as above.
 - **The bars** are slim, and the window's bottom-right corner has a resize grip
   (none while maximized), so the window is easy to resize without hitting its
   thin edge; their sizes and look are in SCREENS.md, "Window".
+
+#### 7.0.4 Questions, and the strip's layout
+
 - **Questions are asked in the app:** closing a connected tab, closing the
   window with connected tabs, a huge paste, a key on a network share, a changed
   host key or certificate (2.1, 3.13) and the notices ask in a **question card** (deleting a saved session asks inside the
@@ -4082,6 +4144,8 @@ tab-font setting, coalesced to one loaded-priority pass; it does not use
 `LayoutUpdated`. `known_hosts` keeps one parsed snapshot per file for the
 whole app, keyed by existence, length and last-write time, and `Append` drops
 it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
+
+#### 7.0.5 One running copy, and the start
 
 - **One instance and the taskbar jump list:** one running copy per exe file in a
   Windows session: two builds in different folders (a stable one and a test

@@ -2980,9 +2980,10 @@ public sealed partial class LiveTests
         (Session session, ShellCapture output) = await OpenShellAsync(ModernPort, PasswordAuth());
         await using (session)
         {
-            await WriteAsync(session, "echo \"$TERM $COLORTERM\"\r");
+            // iutf8 without a minus: the server's line editing deletes whole characters (Session.OpenShell asks for it).
+            await WriteAsync(session, "echo \"$TERM $COLORTERM[$(stty -a | grep -o '.iutf8')]\"\r");
             Assert.IsTrue(
-                await output.WaitForAsync("xterm-256color truecolor", TimeSpan.FromSeconds(10)),
+                await output.WaitForAsync("xterm-256color truecolor[ iutf8]", TimeSpan.FromSeconds(10)),
                 output.Text);
             Assert.IsTrue(session.ColorTermAdvertised, "the server accepted COLORTERM");
         }

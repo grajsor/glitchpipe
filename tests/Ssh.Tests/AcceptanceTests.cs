@@ -17775,9 +17775,26 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_flood_stays_bounded_and_ctrl_c_is_prompt()
     {
-        (AppDriver app, Term page) = await ConnectedAsync();
+        string echoes = Path.Combine(_directory, "echo.txt");
+        (AppDriver app, Term page) = await ConnectedAsync(new Dictionary<string, string> { ["SSH_ECHO_TRACE"] = echoes });
         await using (app)
         {
+            // A key's echo, sent to parsed: a timer or a queue on the output path would show here first. The limits here
+            // are wide, for a test server on a slow Wi-Fi.
+            await AppDriver.PauseAsync(300);
+            File.Delete(echoes);
+            for (int i = 0; i < 30; i++)
+            {
+                await page.TypeAsync("e");
+                await AppDriver.PauseAsync(40);
+            }
+
+            double[] times = [.. File.ReadAllLines(echoes).Select(line => double.Parse(line, CultureInfo.InvariantCulture)).Order()];
+            Note($"echo: {times.Length} keys, median {times[times.Length / 2]:0.00} ms, slowest {times[^1]:0.00} ms");
+            await page.TypeAsync("\u0015");
+            Assert.IsTrue(times.Length >= 25, $"only {times.Length} echoes traced");
+            Assert.IsTrue(times[times.Length / 2] < 10, $"a key's echo took {times[times.Length / 2]:0.0} ms (median)");
+
             double baseline = app.WorkingSetMb();
 
             // 50 MB of base64 through the terminal.
@@ -17795,7 +17812,9 @@ public sealed partial class AcceptanceTests
             }
 
             Assert.IsTrue(await page.ContainsAsync("big-22"), "50 MB did not finish in 3 minutes");
-            Note($"50 MB: {watch.Elapsed.TotalSeconds:0.0} s, working set {baseline:0} → peak {peak:0} MB, slowest UIA read {slowestUi} ms");
+            double took = watch.Elapsed.TotalSeconds;
+            Note($"50 MB: {took:0.0} s, working set {baseline:0} → peak {peak:0} MB, slowest UIA read {slowestUi} ms");
+            Assert.IsTrue(took < 20, $"50 MB took {took:0.0} s");
             Assert.IsTrue(slowestUi < 1000, $"UI stalled for {slowestUi} ms");
 
             // Nothing dropped: numbered lines streamed at full speed must reach
@@ -17831,7 +17850,7 @@ public sealed partial class AcceptanceTests
             await page.WaitForAsync("stop-20", TimeSpan.FromSeconds(30));
             Note($"yes: working set {early:0} MB at 2 s, {late:0} MB at 6 s; Ctrl+C → prompt in {watch.ElapsedMilliseconds} ms");
             Assert.IsTrue(late - early < 30, $"memory grew {late - early:0} MB in 4 s of `yes`");
-            Assert.IsTrue(watch.ElapsedMilliseconds < 3000, $"Ctrl+C took {watch.ElapsedMilliseconds} ms to show");
+            Assert.IsTrue(watch.ElapsedMilliseconds < 1000, $"Ctrl+C took {watch.ElapsedMilliseconds} ms to show");
         }
     }
 
