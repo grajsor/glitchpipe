@@ -163,10 +163,8 @@ jobs:
           MODE: ${{ steps.plan.outputs.mode }}
           SHA: ${{ steps.plan.outputs.sha }}
 
-      # Also after a red or a skipped night: a copy that failed is made up for here.
+      # Only looks, also after a red or a skipped night. No token here: a nightly publishes nothing.
       - name: Is GitHub up to date
         if: always() && (github.event_name == 'schedule' || steps.plan.outputs.mode == 'nightly')
         continue-on-error: true
-        run: /usr/local/lib/shh-ci/gate.sh github
-        env:
-          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: /usr/local/lib/shh-ci/gate.sh github-check
