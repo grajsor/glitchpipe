@@ -561,6 +561,7 @@ public partial class MainWindow : Window, ITabDragSink
         KeyCommand.Settings,
         KeyCommand.FullScreen,
         KeyCommand.SendCommand,
+        KeyCommand.ReopenClosed,
     ];
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

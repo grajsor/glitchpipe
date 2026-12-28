@@ -153,6 +153,9 @@
             <MenuItem Header="_New Window"
                       Click="NewWindowMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuNewWindow" />
+            <!-- No letter: every one of its name is taken (PLAN.md 7). -->
+            <MenuItem Header="Reopen Closed"
+                      automation:AutomationProperties.AutomationId="TabMenuReopenClosed" />
             <MenuItem Header="Settin_gs…"
                       Click="SettingsMenu_Click"
                       automation:AutomationProperties.AutomationId="TabMenuSettings" />

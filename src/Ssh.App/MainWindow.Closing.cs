@@ -165,6 +165,11 @@ public partial class MainWindow
             RememberOwnPlacement();
         }
 
+        if (closesEmptyWindow)
+        {
+            RememberClosedTab(view); // only the user's own closes come with it
+        }
+
         TabPlace place = DetachTab(view);
         view.DisposeSession();
         if (view is SessionView terminal)
@@ -227,7 +232,7 @@ public partial class MainWindow
         if (Tabs.Count == 0)
         {
             // A window with an open question (an app notice) stays until it is answered.
-            if (closesEmptyWindow && AppWindows.All.Count > 1 && _questions.Current is null)
+            if (closesEmptyWindow && GoesWithLastTab)
             {
                 _closeConfirmed = true;
                 _ = Dispatcher.BeginInvoke(() => Close());
@@ -566,6 +571,11 @@ public partial class MainWindow
             LastTabs.Flush();
             JumpListBuilder.FlushPending();
             SaveWindowFile(this);
+        }
+
+        if (!quitting && !last)
+        {
+            RememberClosedWindow();
         }
 
         foreach (IAppTab tab in Tabs.ToArray())
