@@ -616,7 +616,7 @@ public partial class MainWindow
             }
         }
 
-        if (atEnd && s_lastTime is { } unused && !AppSettings.Current.ReopenTabs && windows.TrueForAll(window => window.Tabs.Tabs.Count == 0))
+        if (atEnd && s_lastTime is { Windows.Count: > 0 } unused && !AppSettings.Current.ReopenTabs && windows.TrueForAll(window => window.Tabs.Tabs.Count == 0))
         {
             (windows, active) = ([.. unused.Windows], unused.Active);
         }

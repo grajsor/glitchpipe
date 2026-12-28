@@ -86,6 +86,7 @@ public partial class MainWindow
 
         var building = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         s_restoring = building.Task;
+        Closed += (_, _) => building.TrySetResult(); // nobody waits for the rest of a closed window
         Task opening;
         try
         {
@@ -112,9 +113,12 @@ public partial class MainWindow
 
     private void EmptyReopen_Click(object sender, RoutedEventArgs e) => ReopenLastTime();
 
-    /// <summary>How many of last time's tabs can open and are not open already; none when only local programs are left.</summary>
+    /// <summary>
+    /// How many of last time's tabs can open and are not open already. None when only local programs are left, or while
+    /// the sessions they need cannot be read.
+    /// </summary>
     private static int LastTimeCount(SavedSessionLoadResult saved) =>
-        s_lastTime?.Without(OpenRecords()) is { } left && AnyOpenable(left, saved.Sessions)
+        s_lastTime?.Without(OpenRecords()) is { } left && AnyOpenable(left, saved.Sessions) && (saved.Error is null || !left.NamesSessions)
             ? left.Windows.Sum(window => window.Tabs.Tabs.Count(tab => IsOpenable(tab, saved.Sessions, includeLocal: true)))
             : 0;
 
@@ -135,6 +139,12 @@ public partial class MainWindow
         }
 
         SavedSessionLoadResult saved = SavedSessionStore.Shared.Read();
+        if (saved.Error is not null && s_lastTime is { NamesSessions: true })
+        {
+            OpenLauncherOrDialog(); // unreadable since the button was made: the drawer says why, and nothing is used up
+            return;
+        }
+
         if (LastTimeCount(saved) == 0 || !AppWindows.All.Contains(this))
         {
             return;
@@ -165,12 +175,19 @@ public partial class MainWindow
             foreach (ClosedItem closed in OpenableClosed(saved))
             {
                 bool top = reopen.Items.Count == 0 && key.Length > 0;
+                string time = ClosedAt(closed.At);
                 var item = new MenuItem
                 {
                     Header = closed.Title.Replace("_", "__", StringComparison.Ordinal), // a name's underscore is no access key
-                    InputGestureText = top ? key : ClosedAt(closed.At),
+                    InputGestureText = top ? key : time,
                     Tag = top ? null : ClosedTime,
                 };
+                AutomationProperties.SetHelpText(item, "closed " + time);
+                if (!top)
+                {
+                    AutomationProperties.SetAcceleratorKey(item, string.Empty); // the time is no key
+                }
+
                 item.Click += (_, _) => ReopenClosed(closed);
                 reopen.Items.Add(item);
             }

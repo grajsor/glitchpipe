@@ -928,7 +928,8 @@ and also after Escape on the crash notice (When the app fails). The empty window
 `Reopen Closed ▸` (7) a line, `20 tabs from last time`. Tabs that are open already are left out and not counted, and with none left but
 local programs nothing is offered. The first recorded window's tabs come into the window that asks, which stays where it is; the
 others open at their own places. When the app ends with no tab to record, that old record is
-kept instead of an empty one, so that a look at the app loses nothing; not at `Restart Now`, whose next start would open them all.
+kept instead of an empty one, so that a look at the app loses nothing (a crash or a power cut then does); not at `Restart Now`, whose
+next start would open them all.
 
 **Each copy of the exe has its own record**, so that a test build beside the daily one neither opens nor overwrites its tabs:
 `tabs-exe-<hash of the exe's path>.json` beside `tabs.json`. Every write puts the same text into both, the own one first; `exe` and
@@ -3915,13 +3916,13 @@ the defaults; a bad one, as above.
   click on the mark or the menu takes it in; switching sending off and on takes in all that the app left out,
   and none that the user did.
   **Reopen Closed ▸** lists what the user closed, the latest first: a tab by its title (` · rdp` behind a remote desktop's), a
-  window as `window with 6 tabs · mail, nas, pi…`, each with the time (the day too when it was not today), and last, behind a line, the tabs from last time
+  window as `window with 6 tabs · mail, nas, pi…`, each but the top one, which shows the key, with the time (the day too when it was not today), and last, behind a line, the tabs from last time
   (3.6). `Ctrl+Shift+Z` brings back the top one, and pressed again the next, but never the tabs from last time: one press too many would start
   all their logins. With nothing to bring back the item is greyed (`nothing was closed`).
   Counted are a tab the user closes and a window closed while another stays, but no tab that a saved layout or a session from the drawer replaces, none
   moved to another window and no file tab. The last ten are kept, in memory only, until the app ends, as the record of 3.6 has them: never a password.
   A tab comes back at the end of the strip that has the keyboard, in the window that asks, and logs in again; a Duplicate shares its original's
-  connection while that tab is open. A window comes back at its place with its tabs arranged as they were, and so does a tab
+  connection while that tab is connected. A window comes back at its place with its tabs arranged as they were, and so does a tab
   that was the last of its window and closed it. What is used leaves the list. A line whose session is gone is not shown; while the saved sessions cannot be
   read it is, and opens the drawer, which says why.
   **Letters:** in an open menu a letter picks its item, and in a dialog, a sheet and the forwards card Alt and a

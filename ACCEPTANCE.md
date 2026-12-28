@@ -604,6 +604,7 @@ one waits until the release is signed.
 - [ ] **A pill under a dialog does not drag:** with a modal dialog open over a window, its pills start no drag.
 - [ ] **A session's colour changed in one window's drawer recolours its tab in the other window.**
 - [ ] **What goes along with a moved tab:** a file tab's open viewer follows to the new window and hides with it; an open find bar stays open with its text; the tab's colour mark and badges move with its pill.
+- [ ] **Reopen Closed (PLAN.md 7):** a closed tab, a closed window and `Ctrl+Shift+Z` twice; with `reopen the tabs from last time` off, exit with tabs open and start again: `Reopen N Tabs` in the empty window brings them back, and a start closed unused leaves them for the next.
 - [ ] **New Window's cascade:** `New Window` opens 32 DIP right and down from the opening window's normal bounds, inside that monitor's work area (also near the bottom-right corner), never maximised.
 - [ ] **Dividers:** dragged with an RDP tab beside it, the surfaces re-fit live and the remote screen resizes once, on release; a double-click makes both sides equal, and the tab in each keeps its own size.
 - [ ] **A double-click on `‹` or `›` at its end** (a small window, many tabs): the window does not maximize. Posted clicks do not reach WPF's buttons; the test checks the arrow stays enabled.
