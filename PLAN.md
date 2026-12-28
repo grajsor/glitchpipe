@@ -5431,6 +5431,7 @@ release, or has one that is not signed, whose download fails or stands still for
 release, settles it, and the second is not asked. An unsigned or badly signed newer release there stays what is said when the second, behind it, calls this version the latest. With no good release from either, the app says what a site that answered said, GitHub's word before the
 other's, else that the check failed. What is trusted is the signature, never the site: the same checks hold for both. The app names itself to both as `GlitchPipe`,
 without its version; they see the address it asks from. Copies up to 261227.2 know only `scm.safehex.se`.
+A release is made on `scm.safehex.se` and signed there; CI then copies it to GitHub as it is, where it is seen only once all its files are there, the signature among them.
 
 A release's build time (About's `built`) is the time of its commit, so that every machine builds the same exe from it.
 

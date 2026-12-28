@@ -8,6 +8,7 @@
 #   gate.sh wait      print the log until "<id> gate done"; the whole run has at most 80 minutes (20 of them for the fixture lock)
 #   gate.sh collect   copy the zip back and print the summary; fail unless green
 #   gate.sh publish   copy the exe back and make the release (RELEASE_TOKEN)
+#   gate.sh github    copy release VERSION to GitHub, or without one the newest, and compare master there; only ever warns (PUBLIC_RELEASE_TOKEN)
 #   gate.sh nightly-done   remember the commit a green nightly ran
 #   gate.sh installed REF [FOLDER]   by hand: which installed scripts are not that branch's or tag's (or which in FOLDER)
 #
@@ -44,6 +45,8 @@ TASK=shh-gate
 KIND=gate
 SERVER=https://scm.safehex.se
 REPO=bmr/glitchpipe
+PUBLIC_GIT=https://github.com/grajsor/glitchpipe.git
+MIRROR_WAIT=60
 NIGHTLY_FILE="$HOME/last-green-nightly"
 WAIT_MINUTES=80   # a nightly takes about 37 minutes on the VM (2026-12-09), a release gate about 9; plus up to 20 minutes waiting for the fixture lock
 BUSY_MINUTES=20   # longest wait for a hand-started gate or probe to finish
@@ -131,7 +134,7 @@ raw_file() { curl -fsS -m 30 -o "$3" "$SERVER/$REPO/raw/$1/$2" 2>/dev/null; }
 
 box_scripts() {
     lib=${2:-$(dirname "$0")}; fresh=$(mktemp); same=0
-    for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
+    for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh github-release.sh; do
         if ! raw_file "$1" "ci/runner/$script" "$fresh"; then
             echo "${1#*/}'s ci/runner/$script could not be fetched"; same=1
         elif ! cmp -s "$fresh" "$lib/$script"; then
@@ -369,6 +372,32 @@ publish() {
     echo "$answer"
 }
 
+# The release on the server stands, whatever becomes of its copy: everything
+# here is a warning, and the next nightly tries again.
+github() {
+    lib=$(cd "$(dirname "$0")" && pwd)
+    version=${VERSION:-}; waits=15   # 5 minutes, for the signature of a release that was made just now
+    if [ -z "$version" ]; then
+        waits=0
+        version=$(curl -fsS -m 30 "$SERVER/api/v1/repos/$REPO/releases/latest" | jq -r '.tag_name // empty') || version=
+        # A push takes a moment to get there.
+        [ "$(master_at "$SERVER/$REPO.git")" = "$(master_at "$PUBLIC_GIT")" ] || { sleep "$MIRROR_WAIT"
+            [ "$(master_at "$SERVER/$REPO.git")" = "$(master_at "$PUBLIC_GIT")" ]; } \
+            || echo "::warning::master on GitHub is not this server's: is the mirror stuck? (TOOLING.md \"The copy on GitHub\")"
+    fi
+    [ -n "$version" ] || { echo "::warning::the server did not name its newest release: GitHub's was not looked at"; return 0; }
+    while :; do
+        rc=0; said=$(timeout 840 "$lib/github-release.sh" "$version" 2>&1) || rc=$?
+        [ "$rc" = 3 ] && [ "$waits" -gt 0 ] || break
+        waits=$((waits - 1)); sleep 20
+    done
+    if [ "$rc" = 0 ]; then printf '%s\n' "$said"; return 0; fi
+    [ "$rc" != 124 ] || said=$(printf '%s\n%s' "$said" "the copying was stopped after 14 minutes")
+    printf '%s\n' "$said" | sed '$d'
+    echo "::warning::$version is not on GitHub: $(printf '%s\n' "$said" | tail -n1) (TOOLING.md \"The copy on GitHub\")"
+}
+master_at() { timeout 30 git ls-remote "$1" refs/heads/master 2>/dev/null | awk '$2 == "refs/heads/master" { print $1 }'; }
+
 nightly_done() { : "${SHA:?}"; printf '%s' "$SHA" > "$NIGHTLY_FILE"; echo "remembered $SHA"; }
 
 case ${1:-} in
@@ -378,7 +407,8 @@ case ${1:-} in
     wait) wait_done ;;
     collect) collect ;;
     publish) publish ;;
+    github) github ;;
     nightly-done) nightly_done ;;
     installed) shift; installed "$@" ;;
-    *) die "usage: gate.sh resolve|start|stage <phase>|wait|collect|publish|nightly-done|installed <ref> [folder]" ;;
+    *) die "usage: gate.sh resolve|start|stage <phase>|wait|collect|publish|github|nightly-done|installed <ref> [folder]" ;;
 esac

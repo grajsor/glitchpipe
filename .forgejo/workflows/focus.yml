@@ -34,7 +34,7 @@ on:
 jobs:
   focus:
     runs-on: build-vm
-    # Busy wait (20) + start (1) + run (70, a 20-minute fixture-lock wait included) + collect: under the runner's 115.
+    # Busy wait (20) + start (1) + run (70, a 20-minute fixture-lock wait included) + collect: under the runner's 145.
     timeout-minutes: 100
     env:
       MACHINE: ${{ inputs.machine || 'laptop' }}

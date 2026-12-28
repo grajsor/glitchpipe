@@ -110,7 +110,7 @@ chmod 600 "$HOME_DIR/.ssh/config"
 # test brings no steps of its own. Its workflow file could: only who may push, or
 # approve a run, starts one (TOOLING.md "CI").
 install -d -m 755 "$LIB"
-for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh; do
+for script in gate.sh focus.sh follow.sh infra.sh release-notes.sh github-release.sh; do
     if [ -f "$HERE/$script" ]; then
         install -m 755 "$HERE/$script" "$LIB/$script"
     fi

@@ -39,8 +39,8 @@ concurrency:
 jobs:
   gate:
     runs-on: build-vm
-    # Busy wait (20) + start (1) + gate (80, a 20-minute fixture-lock wait included) + collect and publish: never hangs.
-    timeout-minutes: 110
+    # Busy wait (20) + start (1) + gate (80, a 20-minute fixture-lock wait included) + collect, publish and the copy to GitHub: never hangs.
+    timeout-minutes: 140
     # The nightly and tag pushes have no inputs: the laptop.
     env:
       MACHINE: ${{ inputs.machine || 'laptop' }}
@@ -142,6 +142,15 @@ jobs:
           SHA: ${{ steps.plan.outputs.sha }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
+      # Where the app looks first (PLAN.md Updates). It holds up nothing: the release is out.
+      - name: Copy the release to GitHub
+        if: success() && steps.plan.outputs.release == 'true'
+        continue-on-error: true
+        run: /usr/local/lib/shh-ci/gate.sh github
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+
       - name: Remember the gated nightly
         # A nightly started by hand on master counts too: the scheduled one
         # then skips that commit.
@@ -153,3 +162,11 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
           MODE: ${{ steps.plan.outputs.mode }}
           SHA: ${{ steps.plan.outputs.sha }}
+
+      # Also after a red or a skipped night: a copy that failed is made up for here.
+      - name: Is GitHub up to date
+        if: always() && (github.event_name == 'schedule' || steps.plan.outputs.mode == 'nightly')
+        continue-on-error: true
+        run: /usr/local/lib/shh-ci/gate.sh github
+        env:
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
