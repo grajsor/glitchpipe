@@ -726,7 +726,7 @@ selection and on the chosen row), then the `add` row, then
 `reopen the tabs from last time` as a `FormCheck`; under it the card `updates`:
 the `FormCheck` `check when the app starts`, then `while it runs` with a list at
 `ChoiceWidth` (`every hour`, `every 12 hours`, `every day`, `every week`, `never`)
-and the hint `from scm.safehex.se`; under that the card `settings folder`: the `FormCheck`
+and the hint `from github.com, else scm.safehex.se`; under that the card `settings folder`: the `FormCheck`
 `settings follow me to other PCs (%APPDATA%)` and, under it, a `FieldNote` `now: {folder} · updates and other large files always stay there`,
 `now: {folder} · updates and other large files stay in {folder}`, or, when nothing can be saved beside the exe, `now: {folder} · {why}`, a ticked box greyed), Keyboard and Commands
 (`commands`: the note, the examples and the box; the box is as tall as its

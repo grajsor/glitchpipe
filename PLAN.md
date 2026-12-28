@@ -5382,7 +5382,7 @@ and the repaint work, and it has the keyboard in its new window.
 A release build (its version is `v<YYMMDD.N>`, see TOOLING.md) with a public
 key built in (`UpdateKey.PublicKeys`, base64 SubjectPublicKeyInfo; one or more of them, any of which may have signed a
 release, so that a lost or stolen key can be replaced by a spare that every installed copy knows already) checks
-Forgejo's releases 30 s after the window is shown (the setting
+the releases (**Where it asks**, below) 30 s after the window is shown (the setting
 `checkForUpdates`, default on), and while it runs every hour, every 12 hours,
 every day (the default), every week or never (`updateInterval`), counted from the
 app's start or the last of these checks. A changed interval counts at once. After one
@@ -5425,11 +5425,18 @@ version must equal the tag too, or it is not offered (`<tag> not offered: the
 signed file is another version`): an old signed release served under a new tag
 is refused (with `SSH_UPDATE_KEY`, a test key signing dev builds, this is skipped).
 
+**Where it asks:** the latest release on GitHub (`api.github.com/repos/grajsor/glitchpipe`) first. Only when nothing comes of that, the one
+on `scm.safehex.se`: GitHub cannot be reached, refuses (it takes 60 requests an hour from one address), does not answer within 30 s, has no
+release, or has one that is not signed, whose download fails or stands still for 30 s, or whose signature does not verify. An answer from GitHub that this version is the latest, or a good newer
+release, settles it, and the second is not asked. With no good release from either, the app says what a site that answered said, GitHub's word before the
+other's, else that the check failed. What is trusted is the signature, never the site: the same checks hold for both. The app names itself to both as `GlitchPipe`,
+without its version; they see the address it asks from. Copies up to 261227.2 know only `scm.safehex.se`.
+
 A release's build time (About's `built`) is the time of its commit, so that every machine builds the same exe from it.
 
-A copy with a test's instance name (`SSH_INSTANCE_NAME`) checks by itself only with an `SSH_UPDATE_URL`: a test never asks Forgejo unasked.
+A copy with a test's instance name (`SSH_INSTANCE_NAME`) checks by itself only with an `SSH_UPDATE_URL`: a test never asks a site unasked.
 The tests' switches cannot move a user's updates: `SSH_UPDATE_URL` counts only for a server on this PC (a loopback address)
-or for the built-in address itself, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
+or for one of the two built-in addresses, which is then the only one asked, `SSH_UPDATE_KEY` only with one on this PC, and `SSH_UPDATE_VERSION` with one on this PC or in a development build. A server on this PC is asked without
 any proxy, which would send even that request to another machine. While a switch is set that says
 whom the app trusts (`SSH_UPDATE_URL`, `SSH_UPDATE_KEY`, `SSH_UPDATE_VERSION`, `SSH_KNOWN_HOSTS`, `SSH_RDP_KNOWN_HOSTS`, `SSH_PUTTY_HOST_KEYS`, `SSH_FOLDERS`),
 or any other variable that the app reads for its tests (`SSH_KEY_TRACE` writes down every key), About names it in a row of its own, `switches`, in `Warn`:
