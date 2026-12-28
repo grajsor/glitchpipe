@@ -279,11 +279,13 @@ public partial class SessionView
             _logFailure = string.Empty;
             _bridge.Log = log;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            bool expected = ex is IOException or UnauthorizedAccessException or ArgumentException;
+            string reason = expected ? ex.Message : Faults.Words(Faults.Report(ex));
             if (generation == _logGeneration)
             {
-                _logFailure = $"log not written: {ex.Message}";
+                _logFailure = $"log not written: {reason}";
                 _bridge.HoldForLog(false); // a log turned on later starts there
             }
         }
