@@ -210,13 +210,13 @@ public partial class MainWindow : Window, ITabDragSink
         Activated += (_, _) =>
         {
             AppWindows.Activated(this);
-            TabUse.Now(_active);
             UpdateRdpKeyHook();
             DropLinksQuestionIfUntrue(); // back from Windows' page, perhaps
 
             // What arrived while something else was in front did not get the keyboard, and what asks waited.
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
+                TabUse.Now(_active); // here, as GoTo raises the window before it chooses the tab
                 (_active as SessionView)?.ShowWaitingPages();
                 if (_cardWaits && _questions.Current is { } question && QuestionPopup.IsOpen)
                 {
