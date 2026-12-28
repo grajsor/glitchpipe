@@ -241,6 +241,7 @@ public partial class FilePane : UserControl
         int generation = ++_generation;
         Opening? opening = BeginOpening(side, folder, place);
         bool? shown = null;
+        bool othersRows = false; // the folder is named already, and the rows are still the old one's
         _opening = true;
         _listing = true;
         _going = place;
@@ -261,6 +262,7 @@ public partial class FilePane : UserControl
             _watcher?.Dispose();
             _watcher = null;
             LeavePlace();
+            othersRows = true;
             Side = side;
             bool typing = IsTypingPath;
             Folder = folder;
@@ -272,6 +274,7 @@ public partial class FilePane : UserControl
             _selectAfter = place?.Row ?? row;
             UpdateSideHeading();
             Build(entries, sameFolder: false);
+            othersRows = false;
             Watch();
             ReachPlace(place);
             FolderChanged?.Invoke();
@@ -283,21 +286,25 @@ public partial class FilePane : UserControl
         {
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
-            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (generation != _generation || _stopped)
             {
                 return null;
             }
 
-            string reason = OneLine(ex.Message);
+            string reason = ReasonFor(ex);
             shown = false;
             _opening = false;
             _listing = false;
             _going = null;
             _selectAfter = null;
             EndOpening(opening);
+            if (othersRows)
+            {
+                DropRows();
+            }
+
             LastFailure = reason;
             if (_reloadAfter)
             {
@@ -336,6 +343,7 @@ public partial class FilePane : UserControl
         }
 
         bool? shown = null;
+        bool othersRows = false; // as in ShowSideAsync
         _opening = !string.Equals(folder, Folder, StringComparison.Ordinal);
         _listing = true;
         _going = null;
@@ -360,6 +368,7 @@ public partial class FilePane : UserControl
             }
 
             bool typing = same ? PathField.IsKeyboardFocusWithin : IsTypingPath;
+            othersRows = !same;
             Folder = folder;
 
             // A reload or a slow folder must not erase a path being typed.
@@ -386,6 +395,7 @@ public partial class FilePane : UserControl
             }
 
             Build(entries, same);
+            othersRows = false;
             Watch();
             ReachPlace(null);
             FolderChanged?.Invoke();
@@ -396,10 +406,9 @@ public partial class FilePane : UserControl
         {
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
-            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            string reason = OneLine(ex.Message);
+            string reason = ReasonFor(ex);
             if (generation == _generation)
             {
                 if (_opening)
@@ -412,6 +421,11 @@ public partial class FilePane : UserControl
                 _opening = false;
                 _listing = false;
                 EndOpening(opening);
+                if (othersRows)
+                {
+                    DropRows();
+                }
+
                 LastFailure = reason;
                 if (_reloadAfter)
                 {
@@ -431,6 +445,40 @@ public partial class FilePane : UserControl
         {
             opening?.End.TrySetResult(shown);
         }
+    }
+
+    private static string ReasonFor(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or
+            ArgumentException or NotSupportedException or System.Net.Sockets.SocketException or OperationCanceledException
+            ? OneLine(ex.Message)
+            : Faults.Words(Faults.Report(ex));
+
+    /// <summary>
+    /// After an error between a new folder's name and its rows. The rows are the old folder's, and a delete or a copy
+    /// would take their namesakes in the new one.
+    /// </summary>
+    private void DropRows()
+    {
+        EndMark();
+        _syncing = true;
+        try
+        {
+            _every = _rows = new FileRowList([]);
+            _resting = [];
+            _cursor = null;
+            _hiddenCursor = null;
+            _cursorIndex = -1;
+            _marking = false;
+            _picked = false;
+            _builtSide = null; // the next listing builds the folder as a new one
+            List.ItemsSource = _rows;
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        SelectionChanged?.Invoke(this);
     }
 
     /// <summary>Uses CancelAsync, not Cancel, or waiting code would resume right here.</summary>
