@@ -250,18 +250,18 @@ public partial class SessionView
         TracePaste("text", filtered.Length);
         if (PasteFilter.NeedsConfirmation(filtered))
         {
-            (double mib, int lines) = PasteFilter.SizeOf(filtered);
+            (double mb, int lines) = PasteFilter.SizeOf(filtered);
             double most = (_session?.Backlog ?? _local!.Backlog).Limit / (1024.0 * 1024.0);
-            if (mib > most)
+            if (mb > most)
             {
                 // It goes out as one piece, which the input's queue would refuse after the question.
-                SayInPassing(string.Create(CultureInfo.InvariantCulture, $"too big to paste · {most:0} MiB at most"));
+                SayInPassing(string.Create(CultureInfo.InvariantCulture, $"too big to paste · {most:0} MB at most"));
                 return;
             }
 
             string question = string.Create(
                 CultureInfo.InvariantCulture,
-                $"paste {mib:0.0} MiB ({lines:N0} lines) into {TabTitle}?");
+                $"paste {mb:0.0} MB ({lines:N0} lines) into {TabTitle}?");
             if (Window.GetWindow(this) is MainWindow window)
             {
                 // Answered later: by then the tab may have lost its shell, or the program its paste mode.

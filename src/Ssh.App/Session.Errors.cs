@@ -264,12 +264,6 @@ public sealed partial class Session
             return $"no common {kind}: server offers only {string.Join(',', offers)}{(offers.Any(IsOld) ? " · too old for this app" : string.Empty)}";
         }
 
-        if (message.Contains("Host key validation failed", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("Host key received", StringComparison.OrdinalIgnoreCase))
-        {
-            return "host key was not trusted";
-        }
-
         return message;
     }
 

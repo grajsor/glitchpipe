@@ -786,7 +786,7 @@ public sealed partial class AcceptanceTests
                 shift: true,
                 until: () => app.IsShown("ConfirmText")); // Ctrl+Shift+V
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question");
-            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MB (");
             StringAssert.EndsWith(app.Text("ConfirmText"), $" into {title}?");
             await app.WaitFocusAsync("ConfirmCancelButton", "Cancel is the default");
             app.ConfirmCancel();
@@ -803,7 +803,7 @@ public sealed partial class AcceptanceTests
                 shift: true,
                 until: () => app.IsShown("ConfirmText"));
             await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the huge-paste question again");
-            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MiB (");
+            StringAssert.StartsWith(app.Text("ConfirmText"), "paste 2.0 MB (");
             StringAssert.EndsWith(app.Text("ConfirmText"), $" into {title}?");
             app.ConfirmYes();
 
@@ -7661,6 +7661,20 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(
             File.Exists(app.KnownHostsPath) && File.ReadAllText(app.KnownHostsPath).Length > 0,
             "declining writes nothing");
+
+        // A changed key is a hard failure here: no Replace, unlike an SSH tab.
+        byte[] other = new byte[51];
+        Random.Shared.NextBytes(other);
+        string wrong = $"[{FixtureHost.Address}]:2222 ssh-ed25519 {Convert.ToBase64String(other)}\n";
+        File.WriteAllText(app.KnownHostsPath, wrong);
+        app.Invoke("StatusReconnect");
+        await AppDriver.WaitAsync(
+            () => app.Text("StatusLine").Contains($"host key changed for [{FixtureHost.Address}]:2222", StringComparison.Ordinal), Short, "the changed key's ending");
+        // Negative window: the SSH tab's question comes right after its ending.
+        await AppDriver.PauseAsync(500);
+        Assert.IsFalse(app.IsShown("ConfirmYesButton"), "no Replace for a remote desktop's jump host");
+        Assert.AreEqual(wrong, File.ReadAllText(app.KnownHostsPath), "the stored key stays");
+        File.WriteAllText(app.KnownHostsPath, string.Empty);
 
         // Reconnect asks again; accepting saves the jump host's key and the
         // saved RDP password reaches the connected tab (no login dialog).

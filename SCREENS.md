@@ -1151,7 +1151,7 @@ the others are kept as a backup, in the folder “GlitchPipe before 2026-12-27�
 
 The year is there when it is not this one. A screen reader reads the rows and the note with the question. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
-(clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MiB
+(clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MB
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
 it?`. No app question has an answer field; a login prompt is asked in its
 tab's terminal. The window's own question (`2 sessions open ·

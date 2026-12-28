@@ -24,7 +24,7 @@ public static class RdpFileImport
         try
         {
             return new FileInfo(file).Length > 1024 * 1024
-                ? new ImportCandidate(new SavedSession { Name = name }, [], "could not read: over 1 MiB")
+                ? new ImportCandidate(new SavedSession { Name = name }, [], "could not read: over 1 MB")
                 : Parse(name, TextOf(File.ReadAllBytes(file)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

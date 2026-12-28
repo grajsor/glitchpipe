@@ -1,0 +1,56 @@
+# What the app takes from SSH.NET's own words and names, for which there is no type: the source file under
+# src/Renci.SshNet, then the text that must be in it. build.ps1 stops when one is gone, or a new release of
+# SSH.NET would send the app's messages down the general path without a word. Above each group: who relies on it.
+
+# Session.Errors.cs: how a connection ended, and what the server could not agree on
+Session.cs | The connection was closed by the server: {0} ({1}).
+Session.cs | An established connection was aborted by the server.
+Session.cs | Client not connected.
+Security/KeyExchange.cs | No matching host key algorithm (server offers {
+Security/KeyExchange.cs | No matching client encryption algorithm (server offers {
+Security/KeyExchange.cs | No matching server encryption algorithm (server offers {
+Security/KeyExchange.cs | No matching client MAC algorithm (server offers {
+Security/KeyExchange.cs | No matching server MAC algorithm (server offers {
+Security/KeyExchange.cs | No matching client compression algorithm (server offers {
+Security/KeyExchange.cs | No matching server compression algorithm (server offers {
+ServiceFactory.cs | No matching key exchange algorithm (server offers {
+Session.cs | the server did not answer the login
+
+# Session.Errors.cs, Session.Shared.cs, RemoteFiles.cs, FilesCommand.cs: no more channels, no file transfer
+Channels/ChannelSession.cs | Failed to open a channel
+SubsystemSession.cs | Subsystem '{0}' could not be executed.
+SubsystemSession.cs | Channel was closed.
+SubsystemSession.cs | The command was refused
+Session.cs | the server sent a message that cannot be read
+
+# Session.Jump.cs: a jump host that forbids the way on
+Channels/ChannelDirectTcpip.cs | administratively prohibited
+
+# CopyQueue.SameSide.cs: a copy within the server that wrote too little
+SftpClient.cs | the server wrote less than it was asked to
+
+# Session.Login.cs: which methods the server takes, an expired password
+ClientAuthentication.cs | No suitable authentication method found to complete authentication ({0}).
+ClientAuthentication.cs | No authentication methods defined
+SshMessageFactory.cs | Message type {0} is not valid
+
+# Session.Keys.cs: a wrong passphrase
+PrivateKeyFile.OpenSSH.cs | random check bytes
+PrivateKeyFile.PuTTY.cs | MAC verification failed
+PrivateKeyFile.SSHCOM.cs | Invalid passphrase
+
+# Session.cs, ProxyRefusals: a proxy's no, which another try does not change
+Connection/HttpConnector.cs | HTTP: Status code {httpStatusCode},
+Connection/Socks4Connector.cs | SOCKS4: Client is not running identd
+Connection/Socks4Connector.cs | SOCKS4: Client's identd
+Connection/Socks4Connector.cs | SOCKS4 only supports IPv4
+Connection/Socks5Connector.cs | SOCKS5: Connection not allowed by ruleset
+Connection/Socks5Connector.cs | SOCKS5: Username/Password authentication failed
+Connection/Socks5Connector.cs | SOCKS5: No acceptable authentication methods
+Connection/Socks5Connector.cs | SOCKS5: SOCKS 5 cannot support host names
+Connection/Socks5Connector.cs | Proxy username is too long
+Connection/Socks5Connector.cs | Proxy password is too long
+
+# Session.Shell.cs, by reflection; what else it reaches throws by itself when it is gone
+Common/ChannelRequestEventArgs.cs | public RequestInfo Info
+Messages/Connection/ChannelRequest/ExitStatusRequestInfo.cs | public uint ExitStatus

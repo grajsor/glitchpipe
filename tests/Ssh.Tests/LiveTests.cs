@@ -3020,6 +3020,31 @@ public sealed partial class LiveTests
         Assert.AreEqual("ED25519", questions[0].KeyType);
         StringAssert.StartsWith(questions[0].Fingerprint, "SHA256:");
         Assert.IsFalse(File.Exists(path), "declining must not append to known_hosts");
+        await NothingIsOfferedAsync(path, _ => false, "was not trusted");
+    }
+
+    /// <summary>A server whose host key is not accepted gets no login: the agent signs nothing and no saved password is read.</summary>
+    private async Task NothingIsOfferedAsync(string knownHosts, Func<HostKeyQuestion, bool> answer, string refusal)
+    {
+        using var agent = new TestAgent(new Renci.SshNet.PrivateKeyFile(KeyPath("client_ed25519")));
+        SshConnectException? refused = await WithAgentPipeAsync(agent.PipePath, () => ConnectFailureAsync(ModernPort, AgentAuth(), knownHosts, answer));
+        StringAssert.Contains(refused?.Message, refusal);
+        Assert.AreEqual(0, agent.Signed.Count, "the agent signed before the host key was accepted");
+
+        bool read = false;
+        var saved = new AuthRequest
+        {
+            Kind = AuthKind.Password,
+            AskPassword = _ => null,
+            SavedPassword = () =>
+            {
+                read = true;
+                return Password;
+            },
+        };
+        refused = await ConnectFailureAsync(ModernPort, saved, knownHosts, answer);
+        StringAssert.Contains(refused?.Message, refusal);
+        Assert.IsFalse(read, "the saved password was read before the host key was accepted");
     }
 
     [TestMethod]
@@ -3109,6 +3134,7 @@ public sealed partial class LiveTests
         StringAssert.Contains(error.Message, "host key changed");
         StringAssert.Contains(error.Message, "SHA256:");
         Assert.IsFalse(asked, "a changed key is a hard failure, never a prompt");
+        await NothingIsOfferedAsync(path, _ => true, "host key changed");
 
         // Nor is a file that cannot be read one without the host in it.
         string held = NewKnownHostsPath(File.ReadAllText(path));

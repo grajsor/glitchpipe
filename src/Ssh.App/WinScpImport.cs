@@ -61,7 +61,7 @@ public static class WinScpImport
     {
         if (new FileInfo(file).Length > MaxFileBytes)
         {
-            throw new InvalidDataException($"could not read {Path.GetFileName(file)}: over 4 MiB");
+            throw new InvalidDataException($"could not read {Path.GetFileName(file)}: over 4 MB");
         }
 
         var sites = new Dictionary<string, Dictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
