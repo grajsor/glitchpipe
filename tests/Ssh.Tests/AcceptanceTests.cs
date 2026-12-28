@@ -17779,7 +17779,8 @@ public sealed partial class AcceptanceTests
         (AppDriver app, Term page) = await ConnectedAsync(new Dictionary<string, string> { ["SSH_ECHO_TRACE"] = echoes });
         await using (app)
         {
-            // A key's echo, sent to parsed: a timer or a queue on the output path would show here first.
+            // A key's echo, sent to parsed: a timer or a queue on the output path would show here first. The limits here
+            // are wide, for a test server on a slow Wi-Fi.
             await AppDriver.PauseAsync(300);
             File.Delete(echoes);
             for (int i = 0; i < 30; i++)
@@ -17792,7 +17793,7 @@ public sealed partial class AcceptanceTests
             Note($"echo: {times.Length} keys, median {times[times.Length / 2]:0.00} ms, slowest {times[^1]:0.00} ms");
             await page.TypeAsync("\u0015");
             Assert.IsTrue(times.Length >= 25, $"only {times.Length} echoes traced");
-            Assert.IsTrue(times[times.Length / 2] < 5, $"a key's echo took {times[times.Length / 2]:0.0} ms (median)");
+            Assert.IsTrue(times[times.Length / 2] < 10, $"a key's echo took {times[times.Length / 2]:0.0} ms (median)");
 
             double baseline = app.WorkingSetMb();
 
@@ -17813,7 +17814,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(await page.ContainsAsync("big-22"), "50 MB did not finish in 3 minutes");
             double took = watch.Elapsed.TotalSeconds;
             Note($"50 MB: {took:0.0} s, working set {baseline:0} → peak {peak:0} MB, slowest UIA read {slowestUi} ms");
-            Assert.IsTrue(took < 10, $"50 MB took {took:0.0} s");
+            Assert.IsTrue(took < 20, $"50 MB took {took:0.0} s");
             Assert.IsTrue(slowestUi < 1000, $"UI stalled for {slowestUi} ms");
 
             // Nothing dropped: numbered lines streamed at full speed must reach

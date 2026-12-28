@@ -12,6 +12,7 @@ current figures are here; superseded runs are in this file's git history.
 | One 1 GiB file, down / up | 198 / 205 MB/s (`sftp.exe`: 163 / 194) | 2026-12-10 |
 | 10,000 small files, down / up | 662 / 2,357 files/s (`sftp.exe`: 723 / 763) | 2026-12-10 |
 | Peak memory, one session streaming | about 280 MB | 2026-12-10 |
+| Memory for each further idle tab | about 19 MB | 2026-12-28 |
 
 ## The machines
 
@@ -110,6 +111,23 @@ The difference is UI Automation's trip to another process. Drawing comes on
 the renderer's next frame, after both clocks, as in Windows Terminal. This is
 localhost: over a network, add the round trip. Windows Terminal + `ssh.exe`
 cannot be timed this way without real keystrokes, which the tests never send.
+
+## Many tabs
+
+Startup sessions left alone, one window, on the build laptop (Core i7-13700HX), one run of 30 s for each row, 2026-12-28. The CPU
+figure is of one core and moves by a few per cent between rows of the same kind; the graphics figure is Windows' `GPU Engine` counter for the app.
+
+| Tabs | CPU | Graphics | Private memory | Threads |
+|---|---:|---:|---:|---:|
+| 1, idle | 1.9 % | 0.1 % | 138 MB | 44 |
+| 10, idle | 2.7 % | 0.0 % | 304 MB | 217 |
+| 20, idle | 4.8 % | 0.1 % | 500 MB | 409 |
+| 20, `top -d 0.5` in the visible one | 3.3 % | 1.0 % | 502 MB | 406 |
+| 20, `top` in one hidden | 1.7 % | 1.3 % | 502 MB | 406 |
+| 20, `top` in five hidden | 2.9 % | 4.9 % | 505 MB | 400 |
+| the same, minimised | 3.5 % | 3.6 % | 505 MB | 403 |
+
+Idle tabs cost next to no CPU. A hidden tab whose program keeps writing is drawn all the same: about 1 % of the graphics card for each `top`.
 
 ## File copies
 
