@@ -65,11 +65,30 @@ public abstract record UpdateResult
 /// <summary>Finds, downloads and verifies a release (PLAN.md Updates).</summary>
 public static class UpdateCheck
 {
-    private const string ForgejoBase = "https://scm.safehex.se/api/v1/repos/bmr/shh";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    /// <summary>
+    /// Where the releases are, in the order they are asked (PLAN.md Updates). Both answer in the same shape. The
+    /// signature decides what is trusted, not the site.
+    /// </summary>
+    private static readonly string[] Sites =
+    [
+        "https://api.github.com/repos/grajsor/glitchpipe",
+        "https://scm.safehex.se/api/v1/repos/bmr/glitchpipe",
+    ];
+
+    /// <summary>For an answer of a few KB, and between two parts of a download: a site that hangs must not keep the other from being asked.</summary>
+    private static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(30);
+
+    private static readonly HttpClient Http = Named(new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
 
     /// <summary>For a server on this PC: a proxy set in the environment would send even those requests to another machine.</summary>
     private static readonly HttpClient Direct = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromMinutes(10) };
+
+    /// <summary>GitHub refuses a request without a name. It says no version and nothing about this PC.</summary>
+    private static HttpClient Named(HttpClient client)
+    {
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("GlitchPipe");
+        return client;
+    }
 
     private static HttpClient For(string url) => IsOnThisPc(url) ? Direct : Http;
 
@@ -217,26 +236,54 @@ public static class UpdateCheck
         }
 
         string current = VersionSwitch() ?? buildTag;
-        string baseUrl = overrideUrl ?? ForgejoBase;
+        return await AskInTurnAsync(overrideUrl is null ? Sites : [overrideUrl], current, keys, download, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The first site that settles it; else what the first one that answered said, or how the last one failed.</summary>
+    private static async Task<UpdateResult> AskInTurnAsync(
+        IReadOnlyList<string> sites, string current, IReadOnlyList<string> keys, bool download, CancellationToken cancellationToken)
+    {
+        UpdateResult? unsettled = null;
+        foreach (string site in sites)
+        {
+            UpdateResult result = await AskAsync(site, current, keys, download, cancellationToken).ConfigureAwait(false);
+            if (result is UpdateResult.Ready or UpdateResult.NotOffered { Kind: NotOfferedKind.Available })
+            {
+                return result;
+            }
+
+            if (result is UpdateResult.NotOffered { Kind: NotOfferedKind.UpToDate, Tag: { } latest })
+            {
+                if (unsettled is UpdateResult.NotOffered { Kind: NotOfferedKind.NotSigned or NotOfferedKind.BadSignature })
+                {
+                    return unsettled; // the first knows a newer release: this site is behind, not this copy up to date
+                }
+
+                // Keep the latest release's download: another build that shares updates\ may be about to install it.
+                PruneUpdates(AppFile.UpdatesFolder, Path.Combine(AppFile.UpdatesFolder, $"Ssh.App-{latest}.exe"));
+                return result;
+            }
+
+            if (unsettled is null or UpdateResult.Failed)
+            {
+                unsettled = result;
+            }
+        }
+
+        return unsettled!;
+    }
+
+    private static async Task<UpdateResult> AskAsync(
+        string site, string current, IReadOnlyList<string> keys, bool download, CancellationToken cancellationToken)
+    {
         string updatesDir = AppFile.UpdatesFolder;
         try
         {
-            using HttpResponseMessage latest = await For(baseUrl)
-                .GetAsync($"{baseUrl.TrimEnd('/')}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-            latest.EnsureSuccessStatusCode();
-            string latestJson = await ReadMetadataAsync(latest.Content, cancellationToken).ConfigureAwait(false);
+            string latestJson = await GetMetadataAsync($"{site.TrimEnd('/')}/releases/latest", cancellationToken).ConfigureAwait(false);
             UpdateOffer offer = Choose(latestJson, current);
             if (offer.Tag is null || offer.ExeUrl is null || offer.SigUrl is null)
             {
-                if (offer.Kind == NotOfferedKind.UpToDate && offer.Latest is { } latestTag)
-                {
-                    // Keep the latest release's download: another build that shares updates\ may be about to install
-                    // it.
-                    PruneUpdates(updatesDir, Path.Combine(updatesDir, $"Ssh.App-{latestTag}.exe"));
-                }
-
-                return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag);
+                return new UpdateResult.NotOffered(offer.Reason, offer.Kind, offer.Tag ?? offer.Latest);
             }
 
             string tag = offer.Tag;
@@ -245,15 +292,7 @@ public static class UpdateCheck
                 return new UpdateResult.NotOffered($"{tag} is out", NotOfferedKind.Available, tag);
             }
 
-            string signature;
-            using (HttpResponseMessage sigResponse = await For(offer.SigUrl)
-                .GetAsync(offer.SigUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false))
-            {
-                sigResponse.EnsureSuccessStatusCode();
-                signature = await ReadMetadataAsync(sigResponse.Content, cancellationToken).ConfigureAwait(false);
-            }
-
+            string signature = await GetMetadataAsync(offer.SigUrl, cancellationToken).ConfigureAwait(false);
             Directory.CreateDirectory(updatesDir);
             // The file has this one name whatever the release calls it, as copies of every version share this folder
             // (PLAN.md Updates).
@@ -272,8 +311,10 @@ public static class UpdateCheck
 
             try
             {
+                using var stalled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                stalled.CancelAfter(AnswerLimit);
                 using (HttpResponseMessage exeResponse = await For(offer.ExeUrl)
-                    .GetAsync(offer.ExeUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                    .GetAsync(offer.ExeUrl, HttpCompletionOption.ResponseHeadersRead, stalled.Token)
                     .ConfigureAwait(false))
                 {
                     exeResponse.EnsureSuccessStatusCode();
@@ -287,8 +328,9 @@ public static class UpdateCheck
                     byte[] buffer = new byte[81920];
                     long total = 0;
                     int read;
-                    while ((read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                    while ((read = await body.ReadAsync(buffer, stalled.Token).ConfigureAwait(false)) > 0)
                     {
+                        stalled.CancelAfter(AnswerLimit); // for each part, not for the whole: a slow line is no stalled one
                         total += read;
                         if (total > MaxDownload)
                         {
@@ -315,9 +357,14 @@ public static class UpdateCheck
                 PruneUpdates(updatesDir, target);
                 return new UpdateResult.Ready(tag, target, offer.PageUrl, signature);
             }
-            catch
+            catch (Exception ex)
             {
                 TryDelete(part);
+                if (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    throw new IOException($"the download stood still for {AnswerLimit.TotalSeconds:0} s");
+                }
+
                 throw;
             }
         }
@@ -328,8 +375,10 @@ public static class UpdateCheck
         catch (Exception ex) when (ex is HttpRequestException
             or IOException
             or UnauthorizedAccessException
-            or TaskCanceledException
-            or NotSupportedException)
+            or OperationCanceledException
+            or NotSupportedException
+            or InvalidOperationException // an address or a character set in the answer that is none
+            or FormatException)
         {
             return new UpdateResult.Failed($"could not check for updates: {ex.Message}");
         }
@@ -389,17 +438,17 @@ public static class UpdateCheck
         KeySwitch() is { } key ? [key] : UpdateKey.PublicKeys;
 
     /// <summary>
-    /// <c>SSH_UPDATE_URL</c>, only when it is a server on this PC or the built-in one; any other address is ignored
+    /// <c>SSH_UPDATE_URL</c>, only when it is a server on this PC or a built-in one; any other address is ignored
     /// (PLAN.md Updates).
     /// </summary>
     internal static string? ServerSwitch() =>
-        Switch("SSH_UPDATE_URL") is { } url && (IsOnThisPc(url) || string.Equals(url.TrimEnd('/'), ForgejoBase, StringComparison.Ordinal))
+        Switch("SSH_UPDATE_URL") is { } url && (IsOnThisPc(url) || Sites.Contains(url.TrimEnd('/'), StringComparer.Ordinal))
             ? url
             : null;
 
     /// <summary>
     /// <c>SSH_UPDATE_VERSION</c>, the version to take as the running one. It counts only with a server on this PC, or
-    /// in a development build with the built-in server.
+    /// in a development build with a built-in server.
     /// </summary>
     internal static string? VersionSwitch() =>
         ServerSwitch() is { } url && (IsOnThisPc(url) || ReleaseTag().Length == 0) ? Switch("SSH_UPDATE_VERSION") : null;
@@ -414,6 +463,25 @@ public static class UpdateCheck
         Uri.TryCreate(url, UriKind.Absolute, out Uri? address) &&
         (address.Scheme == Uri.UriSchemeHttp || address.Scheme == Uri.UriSchemeHttps) &&
         address.IsLoopback;
+
+    /// <summary>A release JSON or a .sig, whole within <see cref="AnswerLimit"/>.</summary>
+    private static async Task<string> GetMetadataAsync(string url, CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(AnswerLimit);
+        try
+        {
+            using HttpResponseMessage answer = await For(url)
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token)
+                .ConfigureAwait(false);
+            answer.EnsureSuccessStatusCode();
+            return await ReadMetadataAsync(answer.Content, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new HttpRequestException($"{new Uri(url).Host} did not answer within {AnswerLimit.TotalSeconds:0} s");
+        }
+    }
 
     /// <summary>Reads a release JSON or .sig answer; over <see cref="MaxMetadata"/> throws <see cref="HttpRequestException"/>.</summary>
     internal static async Task<string> ReadMetadataAsync(HttpContent content, CancellationToken cancellationToken)

@@ -1058,7 +1058,7 @@
                                                 <ComboBoxItem Content="every week" />
                                                 <ComboBoxItem Content="never" />
                                             </ComboBox>
-                                            <TextBlock Text="from scm.safehex.se" Style="{StaticResource FieldHint}" />
+                                            <TextBlock Text="from github.com, else scm.safehex.se" Style="{StaticResource FieldHint}" />
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

@@ -269,7 +269,7 @@ public sealed class Screenshots
             // the release server's latest signed release is offered.
             var updateEnv = new Dictionary<string, string>
             {
-                ["SSH_UPDATE_URL"] = "https://scm.safehex.se/api/v1/repos/bmr/shh",
+                ["SSH_UPDATE_URL"] = "https://scm.safehex.se/api/v1/repos/bmr/glitchpipe",
                 ["SSH_UPDATE_VERSION"] = "261225.2",
                 ["SSH_UPDATE_DELAY_MS"] = "500",
             };

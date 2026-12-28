@@ -13901,7 +13901,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new[] { Session("alpha"), Session("beta") },
         }));
-        // Without a test's instance name the app would ask Forgejo for updates by itself.
+        // Without a test's instance name the app would ask for updates by itself.
         File.WriteAllText(Path.Combine(_directory, "settings.json"), JsonSerializer.Serialize(new { checkForUpdates = false }));
         var env = new Dictionary<string, string>
         {

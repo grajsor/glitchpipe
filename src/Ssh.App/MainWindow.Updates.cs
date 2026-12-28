@@ -19,7 +19,7 @@ public partial class MainWindow
     /// <summary>The first check comes 30 s after the window shows, then one at the chosen interval (PLAN.md Updates).</summary>
     private static void StartUpdateTimer()
     {
-        // A test's copy asks no server unasked: an answer from Forgejo would download an exe and show the pill in the middle of a test.
+        // A test's copy asks no server unasked: an answer from one would download an exe and show the pill in the middle of a test.
         if (_updateTimer is not null ||
             (UpdateCheck.ServerSwitch() is null && Environment.GetEnvironmentVariable(SingleInstance.NameVariable) is { Length: > 0 }))
         {
