@@ -200,8 +200,8 @@ to the build machines' copies and the CI box's `/etc/glitchpipe/infra.env`.
 .\build.ps1                    # build, the unit/live tests, then publish .\Ssh.App.exe into this folder
 .\build.ps1 -NoTest            # publish only
 .\build.ps1 -NoUpdateCheck     # skip the dependency report at the end
-.\build.ps1 -Acceptance        # then the 45 release UI acceptance tests (opens windows)
-.\build.ps1 -Acceptance -Full  # all 188, as the nightly's gate runs them
+.\build.ps1 -Acceptance        # then the release UI acceptance tests (opens windows)
+.\build.ps1 -Acceptance -Full  # all of them, as the nightly's gate runs them
 .\build.ps1 -Acceptance -Only "<filter>"  # only the tests the filter names, not a gate
 ```
 
@@ -458,7 +458,8 @@ icacls artifacts\publish\Ssh.App.exe /setintegritylevel Medium
 .NET SDK, a newer WindowsDesktop (WPF) runtime pack on nuget.org, outdated NuGet
 packages, vulnerable ones (transitive included), a newer stable SSH.NET release
 than the base in `external/sshnet/build.ps1`, a newer stable
-microsoft/terminal release than the one `external/terminal/build.ps1` pins, a
+microsoft/terminal release on the line `external/terminal/build.ps1` pins (1.25: fixes, security
+ones too, to be taken soon) and, apart from it, one of a newer line (a move of its own), a
 newer PGO profile for that release's branch, a
 newer stable release of a package the app ships without naming it
 (`BouncyCastle.Cryptography`, which SSH.NET brings along at the lowest version
@@ -482,7 +483,11 @@ look outdated on every run.
 An `[update]` is information, not a failure. `.\build.ps1` runs the report
 quietly at the end, printing the `[update]` lines or `dependencies: no
 updates`; an offline build reports `not checked` after a five-second probe.
-Run the script directly for the full detail. A newer WindowsDesktop pack only
+Run the script directly for the full detail; only then it also tries our changes on upstream's
+newest code: the SSH.NET commits (below), and with `external/terminal/try.ps1` the terminal patch
+on the newest preview of a newer line and on `main`. On 2026-12-28 all 32 files fitted 1.26's preview, and
+8 conflicted on `main`, most of them in the rewritten WPF host. That the text fits does not say
+that it compiles or works. A newer WindowsDesktop pack only
 reaches the app after a rebuild and republish, since the exe is
 self-contained.
 
@@ -623,7 +628,8 @@ rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 
 Windows Terminal's own control does most of the first ones; its WPF host at this
 release does not. Most of the last ten are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
-when it reaches a release, look at each of these first.
+when it reaches a release, look at each of these first (it is not in 1.26's preview of 2026-12-22;
+`external/terminal/try.ps1` says which files conflict).
 
 | Change | Where | On main |
 |---|---|---|
@@ -1421,11 +1427,11 @@ input says `vm`, which is the old VM (`old-vm` in the runner's scripts; [Machine
 
 Forgejo Actions runs the gate there: every acceptance test (`.\build.ps1
 -Acceptance -Full`) on the nightly and on a by-hand run of `master`, and the
-release set (`.\build.ps1 -Acceptance`, 45 tests, about 4.5 minutes on the build
+release set (`.\build.ps1 -Acceptance`, about 4.5 minutes on the build
 laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
-`[TestCategory("Release")]` (45 of the 188 acceptance tests). Every other
+`[TestCategory("Release")]`. Every other
 acceptance test is nightly-only, so **a new test never makes a release slower
 unless someone decides it should**: write it without the label, and add the
 label only when the plan says so. The unit, live and terminal-native tests run
@@ -1490,7 +1496,7 @@ nightly and a by-hand run without **publish** never publish.
 
 **An untested release** (your call, when the code was already seen green
 elsewhere):
-1. Make the tag with its text (above) and push it. It starts the release gate (the 45 release tests, about 6
+1. Make the tag with its text (above) and push it. It starts the release gate (the release tests, about 6
    minutes with the build), which holds the `gate` concurrency slot for that long.
 2. Cancel that run: Cancel in Forgejo, or `POST
    /api/v1/repos/bmr/glitchpipe/actions/runs/<id>/cancel` with the release
@@ -1875,7 +1881,21 @@ set -as terminal-features 'xterm*:RGB'
    ACCEPTANCE.md, whose last item waits until the release is signed, and the
    parts of [When that part changes](ACCEPTANCE.md#when-that-part-changes) that
    changed since the last release.
-6. Update the test counts in README.md, ACCEPTANCE.md and `build.ps1`'s
-   header, and the exe size under [Publish](#publish). The version comes from
+6. Update the exe size under [Publish](#publish). The version comes from
    the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.
 7. Stage files by name; commit; push. Rebuild after committing.
+
+### Taking a release back
+
+A release that must not reach anyone else:
+
+1. On its page: `Edit`, tick **Mark as pre-release**, save. The app, and the
+   README's link, ask for the latest release, which a pre-release never is. The release before
+   is the latest again, and copies that have not updated are offered nothing newer than that.
+2. Leave its files and the `.sig` alone. The signer signs every release from its first tag on that
+   has no `.sig`, a pre-release too, so a removed `.sig` is back within the hour.
+3. Release again under a higher tag, with the fault fixed or with the commit from before it.
+   A copy that has updated never goes back by itself: only a newer release reaches it.
+
+A copy that has downloaded the update but not restarted into it drops it at its next check, when the
+release it runs is the latest again; `Restart Now` before that still installs it.

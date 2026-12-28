@@ -2,11 +2,13 @@
 # check-updates.ps1 - what has moved since the pins in this repo were chosen.
 #
 # Read-only: it restores the solution (into obj/) and queries the network, and
-# writes nothing else but artifacts/sshnet-fork.git. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
+# writes nothing else but two copies of upstream's code in artifacts/. Reports a newer .NET SDK, a newer WindowsDesktop (WPF)
 # runtime pack, outdated NuGet packages, a newer stable SSH.NET release than
 # the base in external/sshnet/build.ps1, which of our SSH.NET commits conflict
 # with upstream's development branch (not with -Quiet), a newer stable microsoft/terminal
-# release than the one external/terminal is built from, a newer PGO profile for
+# release on the line external/terminal is built from, apart from it one of a newer
+# line, which files of our patch conflict with its newest preview and its main branch
+# (not with -Quiet), a newer PGO profile for
 # that release's branch than the one it is linked with, a newer release of a
 # package the app ships without naming it (BouncyCastle.Cryptography, through
 # SSH.NET), a newer Forgejo runner than ci/runner/install.sh pins, and the
@@ -244,27 +246,51 @@ if (-not $Quiet) {
 }
 
 # --- The terminal control (external/terminal) --------------------------------
-# Built here from a pinned microsoft/terminal release and committed; rebuilt
-# only when Microsoft ships a newer stable release.
+# Built here from a pinned microsoft/terminal release and committed. Several lines
+# (1.24, 1.25) get releases side by side: one on the pinned line is fixes, security
+# ones too, and wanted soon; a newer line is a move of its own. The trial says
+# what such a move will cost.
 Heading 'Terminal control (microsoft/terminal)'
+$try = @('main')
 try {
     $script = Join-Path $root 'external\terminal\build.ps1'
     $m = [regex]::Match((Get-Content $script -Raw), "\`$Tag\s*=\s*'v([0-9.]+)'")
     if (-not $m.Success) { throw "no `$Tag in $script" }
     $pinned = [version]$m.Groups[1].Value
+    $line = [version]"$($pinned.Major).$($pinned.Minor)"
     Note "pinned v$pinned (external/terminal/build.ps1)"
-    # releases/latest is the newest release that is neither a draft nor a prerelease.
-    $latest = Get-Json 'https://api.github.com/repos/microsoft/terminal/releases/latest'
-    $latestVersion = [version]($latest.tag_name -replace '^v', '')
-    Note "latest stable $($latest.tag_name), published $(([datetime]$latest.published_at).ToString('yyyy-MM-dd'))"
-    if ($latestVersion -gt $pinned) {
-        Want "microsoft/terminal $($latest.tag_name) is out: set `$Tag/`$Commit in external\terminal\build.ps1 (and `$PgoDatabase/`$PgoSha256 to the newest profile for its branch), run it (Visual Studio C++ UWP tools and SDK 10.0.26100; see TOOLING.md), check fkshh.patch still applies and the suite passes, then commit external\terminal\bin"
+    $releases = @(Get-Json 'https://api.github.com/repos/microsoft/terminal/releases?per_page=100' | ForEach-Object { $_ } |
+        Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+(\.\d+){3}$' } |
+        ForEach-Object {
+            $version = [version]$_.tag_name.Substring(1)
+            [pscustomobject]@{ Version = $version; Line = [version]"$($version.Major).$($version.Minor)"; Preview = $_.prerelease; Date = ([datetime]$_.published_at).ToString('yyyy-MM-dd') }
+        } | Sort-Object Version)
+    $same = $releases | Where-Object { -not $_.Preview -and $_.Line -eq $line } | Select-Object -Last 1
+    $newer = $releases | Where-Object { -not $_.Preview -and $_.Line -gt $line } | Select-Object -Last 1
+    $preview = $releases | Where-Object { $_.Preview -and $_.Line -gt $line } | Select-Object -Last 1
+    if (-not $same) { throw "no stable release of line $line among the newest $($releases.Count)" }
+    $how = "set `$Tag/`$Commit in external\terminal\build.ps1 (and `$PgoDatabase/`$PgoSha256 to the newest profile for its branch), run it (Visual Studio C++ UWP tools and SDK 10.0.26100; see TOOLING.md), check fkshh.patch still applies and the suite passes, then commit external\terminal\bin"
+    if ($same.Version -gt $pinned) {
+        Want "microsoft/terminal v$($same.Version) ($($same.Date)) is out, on our line ${line}: fixes, perhaps for security, so take it soon: $how"
     } else {
-        Ok "v$pinned is the latest stable release"
+        Ok "v$pinned is the newest stable release of line $line"
+    }
+    if ($newer) {
+        Want "microsoft/terminal v$($newer.Version) ($($newer.Date)) starts or continues line $($newer.Line), newer than our ${line}: a move of its own: look at 'What the terminal patch changes in the WPF host' in TOOLING.md first, then $how"
+    } else {
+        Ok "no stable release of a newer line"
+    }
+    if ($preview) {
+        Note "newest preview: v$($preview.Version) ($($preview.Date))"
+        $try = @("refs/tags/v$($preview.Version)") + $try
     }
 }
 catch {
     Unknown "could not check the terminal control: $($_.Exception.Message)"
+}
+if (-not $Quiet) {
+    try { & (Join-Path $root 'external\terminal\try.ps1') @try | ForEach-Object { Note $_ } }
+    catch { Unknown "could not try our terminal patch on upstream's code: $($_.Exception.Message)" }
 }
 
 # The PGO profile the control is linked with, from the same feed build.ps1 takes
