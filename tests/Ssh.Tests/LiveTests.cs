@@ -3206,26 +3206,37 @@ public sealed partial class LiveTests
     }
 
     [TestMethod]
-    public async Task A_new_key_type_for_a_known_host_is_asked_with_a_warning()
+    public async Task A_new_key_type_for_a_known_host_fails_without_a_prompt()
     {
         // The fixture has no P-521 host key, so it presents ed25519 for a host
         // that known_hosts only knows by an ECDSA key.
         byte[] other = new byte[40];
         Random.Shared.NextBytes(other);
-        string path = NewKnownHostsPath(
-            $"[{TestHost}]:{ModernPort} ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}\n");
+        string line = $"[{TestHost}]:{ModernPort} ecdsa-sha2-nistp521 {Convert.ToBase64String(other)}\n";
+        string path = NewKnownHostsPath(line);
         var questions = new List<HostKeyQuestion>();
-
-        SshConnectException? error = await ConnectFailureAsync(ModernPort, PasswordAuth(), path, question =>
+        bool Answer(HostKeyQuestion question)
         {
             questions.Add(question);
             return false;
-        });
+        }
+
+        SshConnectException? error = await ConnectFailureAsync(ModernPort, PasswordAuth(), path, Answer);
 
         Assert.IsNotNull(error);
-        Assert.AreEqual(1, questions.Count);
-        Assert.AreEqual("ED25519", questions[0].KeyType);
-        Assert.AreEqual("ECDSA", string.Join(',', questions[0].OtherKnownTypes));
+        StringAssert.Contains(error.Message, "new type of host key");
+        Assert.AreEqual(0, questions.Count, "a new type is a failure like a changed key, never a prompt");
+        Assert.AreEqual("ssh-ed25519", error.ChangedHostKey?.KeyType);
+        Assert.AreEqual("ECDSA", string.Join(',', error.ChangedHostKey!.OtherKnownTypes));
+        await NothingIsOfferedAsync(path, _ => true, "new type of host key");
+
+        // An RDP tab has no card for it, so its jump host asks.
+        await using var tunnel = new Session();
+        error = await Assert.ThrowsAsync<SshConnectException>(
+            () => tunnel.OpenTunnelAsync(new JumpHost("jump", $"{PasswordUser}@{TestHost}:{ModernPort}", PasswordAuth()), "127.0.0.1", 3390, path, Answer));
+        StringAssert.Contains(error.Message, "was not trusted");
+        Assert.AreEqual("ECDSA", string.Join(',', questions.Single().OtherKnownTypes));
+        Assert.AreEqual(line, File.ReadAllText(path), "nobody said yes, so nothing is written");
     }
 
     [TestMethod]

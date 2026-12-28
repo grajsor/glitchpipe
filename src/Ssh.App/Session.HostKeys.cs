@@ -98,25 +98,42 @@ public sealed partial class Session
 
             case KnownHostsState.Changed:
                 e.CanTrust = false;
-                _changedHostKey = new ChangedHostKey(host, port, keyType, [.. e.HostKey], fingerprint, result.Fingerprint);
+                _changedHostKey = new ChangedHostKey(host, port, keyType, [.. e.HostKey], fingerprint, result.Fingerprint) { TypeName = friendly };
                 _hostKeyReject =
                     $"host key changed for {display} — server sent {friendly} {fingerprint}, stored {result.Fingerprint}";
                 return;
 
             default:
+                string[] others = [.. KnownTypesOrEmpty(hosts, host, port).Where(type => type != KnownHosts.NormalizeKeyType(keyType))];
+
+                // Two ECDSA curves are both "ECDSA", so then their full names are shown.
+                bool alike = others.Any(type => FriendlyKeyType(type) == friendly);
+                string typeName = alike ? keyType : friendly;
+                string[] otherTypes = [.. others.Select(type => alike ? type : FriendlyKeyType(type)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+                bool? knownToPutty = PuttyHostKeys.Has(host, port, keyType, e.HostKey);
+                if (otherTypes.Length > 0 && !_asksNewType)
+                {
+                    e.CanTrust = false;
+                    _changedHostKey = new ChangedHostKey(host, port, keyType, [.. e.HostKey], fingerprint, string.Empty)
+                    {
+                        TypeName = typeName,
+                        OtherKnownTypes = otherTypes,
+                        KnownToPutty = knownToPutty,
+                    };
+                    _hostKeyReject =
+                        $"new type of host key for {display} — server sent {typeName} {fingerprint}, known_hosts has {string.Join(", ", otherTypes)}";
+                    return;
+                }
+
                 var question = new HostKeyQuestion
                 {
                     Host = host,
                     Port = port,
-                    KeyType = friendly,
+                    KeyType = typeName,
                     Fingerprint = fingerprint,
-                    OtherKnownTypes = [.. KnownTypesOrEmpty(hosts, host, port)
-                        .Where(type => type != KnownHosts.NormalizeKeyType(keyType))
-                        .Select(FriendlyKeyType)
-                        .Distinct(StringComparer.Ordinal)
-                        .Order(StringComparer.Ordinal)],
+                    OtherKnownTypes = otherTypes,
                     NotSaved = notSaved,
-                    KnownToPutty = PuttyHostKeys.Has(host, port, keyType, e.HostKey),
+                    KnownToPutty = knownToPutty,
                 };
 
                 bool accepted;

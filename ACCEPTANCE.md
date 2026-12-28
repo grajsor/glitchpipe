@@ -70,7 +70,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | The first connection asks in the terminal: `The authenticity of host '[fixture]:2222' can't be established.`, `ED25519 key fingerprint is SHA256:`, `Accept and save? (y/n):`; empty and `maybe` ask again; `n` → `host key for [fixture]:2222 was not trusted`, nothing appended; `yes` accepts, later connections and new tabs don't ask, one `[fixture]:2222` line | same |
 | A changed key fails with both fingerprints in the status line and asks `the host key of [fixture]:2222 changed · stored SHA256:…, now ED25519 SHA256:… · expected only if the server's keys were changed on purpose, else someone may be in between · replace the stored key?`, Cancel the default; Cancel leaves an ended tab, Replace keeps only the new key and connects again, where a saved password waits for `Send it? (y/n):` and `n` asks `Password:`; the form's `host keys known · ED25519` can be forgotten at once | `The_form_and_host_keys` |
 | A legacy-only server fails before auth: `no common key exchange: server offers only … · too old for this app` | same |
-| A new key type for a known host is announced in the terminal, an empty answer asks again, **n** declines, nothing is appended | `A_new_key_type_for_a_known_host_is_announced_with_no_as_default` |
+| A new key type for a known host fails the connect and asks in the card `known_hosts has ECDSA for [fixture]:2222, but the server sent a new ED25519 key SHA256:… · … · trust the new key too?`, nothing in the terminal; Cancel (the default) appends nothing, Add keeps both lines and connects | `A_new_key_type_for_a_known_host_asks_in_the_card` |
 | Key types known_hosts holds are negotiated first; `@revoked` wins (also tab-separated); hashed and wildcard lines match; two parallel first connects write one line; Replace takes the host out of a line whose pattern names it, and the pattern's other hosts keep their key; an open connection ends when its server renews the keys with another host key, or with one revoked by now | `LiveTests` (`A_tab_separated_revoked_key_fails_hard`, `Changed_host_key_fails_without_a_prompt`), `KnownHostsTests` (`A_line_appended_elsewhere_is_seen_by_the_next_check`, `Parallel_appends_write_one_line`) |
 | PuTTY's stored host key counts as the server's only when it is the same key | `KnownHostsTests.Only_the_key_putty_wrote_down_is_the_same` |
 | Only allow-listed algorithms are offered; compression only when asked; user keys never sign with SHA-1 | `AllowListTests`, `LiveTests.Each_client_key_logs_in_and_echoes`, `A_certificate_for_another_principal_is_refused` |
@@ -556,7 +556,7 @@ one waits until the release is signed.
 
 - [ ] **A real host of yours,** not the tests' server, with a key and with a
       password: the first connection asks with its fingerprint and appends one
-      line; a host known under another key type is announced as such.
+      line; a host known under another key type gets the card of a changed key, with Add.
 - [ ] **Kerberos through Windows** (left out where there is no domain; the tests'
       tickets are not Windows') on a domain-joined logon against a domain
       host: `kerberos` connects without typing; a short name the domain does
