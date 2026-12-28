@@ -43,6 +43,10 @@ None now.
 
 ## Dropped
 
+- **A Mark of the Web on files copied from a server** (the user, 2026-12-18): a
+  hassle for files the user fetched on purpose.
+- **FIDO2 security keys, and an X server in the app** (the user, 2026-12).
+- **A rewrite in Rust** (the user, 2026-12).
 - **Forgetting typed passwords after a set time** (the user, 2026-12-20): a tab
   keeps them encrypted in memory, so Duplicate and reconnect needn't ask again.
 - **Shorter timeouts in every test** (2026-12-20): only the long RDP drop sat one

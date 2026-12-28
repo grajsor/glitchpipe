@@ -168,7 +168,7 @@ you already have can take the file's settings.
   8–13× on colour.
 - **No delay you can feel when typing:** a key's echo is back in the terminal in
   about half a millisecond, with the server on the same PC.
-- **About 200 MB/s** each way for one big file, ahead of `sftp.exe`. 10,000
+- **About 200 MB/s** each way for one big file: faster than `sftp.exe` down, about level with it up. 10,000
   small files upload three times as fast as with it.
 - **The price is memory:** about 280 MB with one busy session, where PuTTY
   needs 28.
@@ -202,7 +202,7 @@ Found a fault or a security hole? Write to `gryzor<at>safehex.se`.
 
 Download `GlitchPipe-<version>.exe` from
 **[the releases page](https://scm.safehex.se/bmr/shh/releases/latest)** and run
-it. It needs Windows 10 or 11 (x64). The exe has no Windows code signature, so
+it. It needs Windows 10 or 11 (x64); it is tested on Windows 11 only. The exe has no Windows code signature, so
 SmartScreen may ask the first time. After that the app offers each new release
 itself.
 

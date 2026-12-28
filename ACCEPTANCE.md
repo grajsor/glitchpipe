@@ -1,7 +1,8 @@
 # ACCEPTANCE.md
 
-Every behaviour in [PLAN.md](PLAN.md), and the test that proves it. Almost all
-of it is automated; the two lists at the end need a person.
+The behaviours in [PLAN.md](PLAN.md) that have a test, and the test that proves each.
+The two lists at the end need a person. Not every behaviour is here: a small one
+gets no test, by decision (what is in neither place is untested).
 
 The acceptance tests start the real `Ssh.App.exe` against the sshd fixture
 (WSL, or the container with `SSH_FIXTURE_REMOTE`) and work through UI
@@ -15,8 +16,8 @@ don't type while they run.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh      # the fixture: idempotent
-.\build.ps1 -Acceptance               # build, publish, then the 45 release acceptance tests
-.\build.ps1 -Acceptance -Full         # all 188, as the nightly's gate runs them
+.\build.ps1 -Acceptance               # build, publish, then the release acceptance tests
+.\build.ps1 -Acceptance -Full         # all of them, as the nightly's gate runs them
 
 # Against the fixture container:
 $env:SSH_FIXTURE_REMOTE = 'root@<container>'
@@ -36,8 +37,8 @@ was only closing or the test had made its last check: after every test the
 exit code of an app that ended by itself (0 is the right one) and its new
 `crash-*.txt` files are looked at. A `fault-*.txt` is printed only.
 
-The whole suite is 1,156 tests (951 unit and live, 188 acceptance, 17 Windows
-RDP); `-Full` runs the 188 acceptance ones.
+No document says how many tests there are, as the number would soon be wrong: `--list-tests`
+(below) names them, and every run says how many it ran.
 
 Without `SSH_ACCEPTANCE=1` they are skipped, so a plain `dotnet test` never
 opens a window. Each test gets its own `known_hosts`, `sessions.json`,
@@ -45,8 +46,8 @@ opens a window. Each test gets its own `known_hosts`, `sessions.json`,
 Manager prefix and SSH agent pipe (none, or a `TestAgent`), never yours; the
 clipboard is snapshotted and put back in full around the copy and paste tests.
 Three tests stop and restart the fixture (`down.sh` / `up.sh`).
-`[TestCategory("Release")]` marks the release set (45); every other acceptance
-test is nightly-only (the nightly runs all 188). The release set is listed by
+`[TestCategory("Release")]` marks the release set; every other acceptance
+test is nightly-only (the nightly runs them all). The release set is listed by
 `dotnet test tests\Ssh.Tests\Ssh.Tests.csproj --list-tests --filter "TestCategory=Acceptance&TestCategory=Release"`,
 and everything else by the same command with `TestCategory!=Release`.
 A new test is nightly-only unless the plan says otherwise
@@ -590,6 +591,9 @@ one waits until the release is signed.
       `X11 display` `localhost:0` and `xeyes` on the server opens a window here.
 - [ ] **`ssh://` links with Windows itself** (PLAN.md 3.17; the tests do not touch the registry): tick `open ssh:// links with GlitchPipe`, Apply, `Choose in Windows…` opens Windows' page at GlitchPipe; choose it there, and back in Settings the line says `Windows opens them here`. A click on an `ssh://` link in a browser asks in the card, with the app running and with it closed; a link with a password is refused. Unticked and OK, a click no longer opens the app.
 - [ ] **Browse…** for a key opens Windows' file dialog in the key folder (that the chosen file lands in the key list is tested).
+- [ ] **An `R` forward after a broken connection:** with the network cut for a minute, the reconnected tab's `R` row says `trying again` while the server still holds the port, and listens again within five minutes by itself.
+- [ ] **Many tabs at one server:** twelve saved sessions of one server opened together all connect, eight at a time, none with `connection closed`.
+- [ ] **A real `.rdp` file** that an administrator handed out: `Browse…` in the import shows its host, user and gateway as `mstsc` does, and what is not taken over is named.
 - [ ] **A real `~/.ssh/config`:** copy yours, point `SSH_CONFIG` at the copy
       and import; the preview matches `ssh -G`.
 
@@ -711,6 +715,8 @@ one waits until the release is signed.
 - [ ] **Selecting, copying and pasting with the mouse in the command line:** a drag marks text, a right press copies it, and the next right press pastes; the paste stays on one line.
 - [ ] **A network drive that is gone** in the drive menu (`this PC ▾`): the menu opens at once, the drive says `not connected` when Windows gives up, and picking it leaves the pane as it was with the reason in the status; the window answers all the while.
 - [ ] **A drag of a deep server folder to Explorer:** while it lists the tree the progress row says `reading …` until Explorer starts copying, and the line goes once the listing is done.
+- [ ] **Dropping what is nowhere on a disk:** an attachment and a whole mail out of Outlook, and a file out of a zip folder in Explorer, onto a server's pane and onto this PC's: each arrives whole under its own name.
+- [ ] **The PC stays awake for a copy:** with Windows' sleep at 1 minute, a copy of several minutes goes on to its end while nobody touches the PC, and the PC sleeps some minutes after it.
 - [ ] **A copy over a slow link:** the progress line's percent, speed and time left track it, and typing in the terminal stays quick.
 
 #### The viewer

@@ -5443,12 +5443,12 @@ app's side of it, numbered the same: its chrome, its own components and words,
 and section 7 its screens. In short: dark by default, a light theme, and
 Windows' high contrast followed live (DESIGNGUIDE 2), monospace throughout,
 lowercase labels and Title Case actions, inline messages (no toasts), every
-colour a named token in `Theme.xaml`. The window works from 900 × 520.
+colour a named token with its values in `Palette.cs`. The window works from 900 × 520.
 
 ## 9. Tests
 
-Every item above has its test in [ACCEPTANCE.md](ACCEPTANCE.md). Each
-behaviour is proven once, at the cheapest level that can prove it; UI tests
+The items above that have a test are in [ACCEPTANCE.md](ACCEPTANCE.md), with the test. Each
+of those is proven once, at the cheapest level that can prove it; UI tests
 stay only for what only the window shows:
 
 - **Unit** for pure logic: `known_hosts`, the allow-list, parsers (config,
