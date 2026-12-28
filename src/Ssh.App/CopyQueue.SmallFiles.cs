@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace Ssh.App;
 
 // Small files side by side: which go in a lane, how many at once, and how the lanes end.
@@ -47,6 +49,70 @@ public sealed partial class CopyQueue
     }
 
     /// <summary>
+    /// Whether a folder is entered beside the small files in flight (PLAN.md 7.1). Not while one waits for its question
+    /// or the channel has to go, nor on a line so slow that the folder's list would wait too long behind them.
+    /// </summary>
+    private bool RunsOn(CopyItem item, LaneSet lanes, Batch batch) =>
+        item is { Work: FileWork.Copy, Entry.Kind: FileKind.Folder, Direction: CopyDirection.ToHere or CopyDirection.ToServer, Seen: null } &&
+        !lanes.HasAside && !_laneFailed && !_unanswered &&
+        Interlocked.Read(ref _asked) <= 15 * _pace.PerSecond &&
+
+        // A file that came first keeps its name: a server's "x" and "X" are one here, and marked items can share one.
+        !ClaimsAt(item, batch).Claims.Has(ClaimsAt(item, batch).Place);
+
+    /// <summary>Where a download or an upload claims its place, and the place.</summary>
+    private (Claims Claims, string Place) ClaimsAt(CopyItem item, Batch batch) => item.Direction == CopyDirection.ToHere
+        ? (batch.Claims, Path.Combine(item.ToFolder, item.ToName ?? item.Entry.Name))
+        : (batch.ServerClaims, PlaceName(_server.Join(item.ToFolder, item.ToName ?? item.Entry.Name)));
+
+    /// <summary>Others use the copy channel now: this is a lane, or a folder entered beside small files.</summary>
+    private static bool HasCompany => InLane.Value || CurrentItem.Value?.Lanes is { Running.Count: > 0 };
+
+    /// <summary>
+    /// A folder's own request. Beside small files it is watched as they are, and on another task, as a send the server
+    /// does not take would hold the walk. When it had no answer it may only have waited behind a file the server hangs
+    /// on, so it is asked once more, alone and on a new channel.
+    /// </summary>
+    private async Task<T> AskForFolderAsync<T>(Batch batch, Func<Task<T>> ask)
+    {
+        if (CurrentItem.Value?.Lanes is not { Running.Count: > 0 } lanes)
+        {
+            return await ask().ConfigureAwait(false);
+        }
+
+        try
+        {
+            Task<T> asked = Task.Run(ask);
+            await WaitForLanesAsync(asked).ConfigureAwait(false);
+            return await asked.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsSilence(ex) && !_stopped)
+        {
+            LeaveChannel(CurrentItem.Value);
+            _ = await EndLanesAsync(lanes, batch).ConfigureAwait(false);
+            if (batch.GivesUp || _stopped)
+            {
+                throw;
+            }
+
+            return await ask().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Records the lanes that have ended, without waiting; false when the connection is gone.</summary>
+    private static async Task<bool> TakeEndedAsync(LaneSet lanes)
+    {
+        bool alive = true;
+        foreach (Task<LaneEnd> ended in lanes.Running.FindAll(lane => lane.IsCompleted))
+        {
+            lanes.Running.Remove(ended);
+            alive &= lanes.Took(await ended.ConfigureAwait(false));
+        }
+
+        return alive;
+    }
+
+    /// <summary>
     /// Waits for the small files in flight. A failed file's channel is dropped once none uses it, and so are channels
     /// the server stopped answering on.
     /// </summary>
@@ -82,21 +148,25 @@ public sealed partial class CopyQueue
     private async Task<bool> SettleAsync(LaneSet lanes, Batch batch, CancellationToken askToken)
     {
         bool alive = await EndLanesAsync(lanes, batch).ConfigureAwait(false);
-        foreach ((int _, CopyItem item) in lanes.TakeAsideInOrder())
+        foreach (LaneEnd aside in lanes.TakeAsideInOrder())
         {
+            // Its own folder, as the walk may be in another one by now.
+            CurrentItem.Value = aside.Folder;
             if (_stopped)
             {
-                break;
+                // It only ends in its folder.
             }
-
-            if (batch.GivesUp)
+            else if (batch.GivesUp)
             {
-                batch.Leave(item.Within + item.Entry.Name, WhyLeft(batch));
-                AddLeft(item, batch);
-                continue;
+                batch.Leave(aside.Item.Within + aside.Item.Entry.Name, WhyLeft(batch));
+                AddLeft(aside.Item, batch);
+            }
+            else
+            {
+                alive = await CopyEntryAsync(aside.Item, batch, askToken).ConfigureAwait(false);
             }
 
-            alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
+            aside.Folder?.Ended();
         }
 
         return alive;
@@ -104,6 +174,7 @@ public sealed partial class CopyQueue
 
     private async Task<LaneEnd> CopyInLaneAsync(int at, CopyItem item, long asks, Batch batch, CancellationToken askToken)
     {
+        ItemState? folder = CurrentItem.Value;
         InLane.Value = true;
         int now = Interlocked.Increment(ref _atOnce);
         int most;
@@ -113,11 +184,11 @@ public sealed partial class CopyQueue
 
         try
         {
-            return new LaneEnd(at, item, await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false), Aside: false);
+            return new LaneEnd(at, item, folder, await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false), Aside: false);
         }
         catch (AskInOrderException)
         {
-            return new LaneEnd(at, item, Alive: true, Aside: true);
+            return new LaneEnd(at, item, folder, Alive: true, Aside: true);
         }
         finally
         {
@@ -130,29 +201,44 @@ public sealed partial class CopyQueue
     /// How a small file's lane ended: the connection is up or gone, or the file stepped aside to be asked about in
     /// order.
     /// </summary>
-    private sealed record LaneEnd(int At, CopyItem Item, bool Alive, bool Aside);
+    private sealed record LaneEnd(int At, CopyItem Item, ItemState? Folder, bool Alive, bool Aside);
 
-    /// <summary>The small files of one <see cref="CopyAllAsync"/> that are in flight or stepped aside.</summary>
+    /// <summary>
+    /// The small files that are in flight or stepped aside: of one <see cref="CopyAllAsync"/>, or of a tree whose
+    /// folders share them (<see cref="RunsOn"/>).
+    /// </summary>
     private sealed class LaneSet
     {
-        private readonly List<(int At, CopyItem Item)> _aside = [];
+        private readonly List<LaneEnd> _aside = [];
+        private int _next;
 
         public List<Task<LaneEnd>> Running { get; } = [];
+
+        public bool HasAside => _aside.Count > 0;
+
+        public bool HasAsideOutside(ItemState? folder) => _aside.Exists(end => !ReferenceEquals(end.Folder, folder));
+
+        /// <summary>A file's place in the order of the questions.</summary>
+        public int Next() => _next++;
 
         /// <summary>Records a lane's end; false when the connection is gone.</summary>
         public bool Took(LaneEnd end)
         {
             if (end.Aside)
             {
-                _aside.Add((end.At, end.Item));
+                _aside.Add(end); // it ends in its folder once it has been asked about
+            }
+            else
+            {
+                end.Folder?.Ended();
             }
 
             return end.Alive;
         }
 
-        public List<(int At, CopyItem Item)> TakeAsideInOrder()
+        public List<LaneEnd> TakeAsideInOrder()
         {
-            List<(int At, CopyItem Item)> aside = [.. _aside.OrderBy(entry => entry.At)];
+            List<LaneEnd> aside = [.. _aside.OrderBy(end => end.At)];
             _aside.Clear();
             return aside;
         }

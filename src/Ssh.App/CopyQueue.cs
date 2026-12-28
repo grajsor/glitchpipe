@@ -787,15 +787,17 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     /// <summary>
     /// Copies the items in order. Up to <see cref="Lanes"/> small files (<see cref="SmallFile"/>) go side by side, as
-    /// they spend their time on round trips. Anything else waits for them first, so a folder, a link or a big file
-    /// keeps its place (PLAN.md 7.1). Marked server files are deleted side by side too
+    /// they spend their time on round trips. Anything else waits for them first, so a link or a big file keeps its place
+    /// (PLAN.md 7.1), but for a folder that <see cref="RunsOn"/>: its files go in the same lanes, and whoever made those
+    /// waits for them. Marked server files are deleted side by side too
     /// (<see cref="DeleteServerFilesAsync"/>). False when the connection is gone or the batch is given up; the first
     /// item left is then named.
     /// </summary>
     private async Task<bool> CopyAllAsync(IEnumerable<CopyItem> items, Batch batch, CancellationToken askToken)
     {
-        CurrentItem.Value?.Entered = true;
-        var lanes = new LaneSet();
+        ItemState? folder = CurrentItem.Value;
+        folder?.Entered = true;
+        LaneSet lanes = folder?.Lanes ?? new LaneSet();
         bool alive = true;
         bool left = false;
         int index = 0;
@@ -826,9 +828,14 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 asks = 0;
             }
 
+            alive &= await TakeEndedAsync(lanes).ConfigureAwait(false);
+            bool runsOn = RunsOn(item, lanes, batch);
             if (!small)
             {
-                alive &= await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+                if (!runsOn)
+                {
+                    alive &= await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -846,6 +853,12 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                     Task<LaneEnd> done = await first.ConfigureAwait(false);
                     lanes.Running.Remove(done);
                     alive = lanes.Took(await done.ConfigureAwait(false));
+                }
+
+                if (lanes.HasAsideOutside(folder))
+                {
+                    // An earlier folder's question comes before more of this one.
+                    alive &= await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
                 }
             }
 
@@ -873,7 +886,16 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             if (small)
             {
                 Interlocked.Add(ref _asked, asks);
-                lanes.Running.Add(Task.Run(() => CopyInLaneAsync(at, item, asks, batch, askToken)));
+                folder?.Began();
+                int place = lanes.Next();
+                if (item is { Work: FileWork.Copy, Direction: CopyDirection.ToHere or CopyDirection.ToServer })
+                {
+                    // Before its lane runs, for a folder right behind it with the same name there (RunsOn).
+                    (Claims claims, string claimed) = ClaimsAt(item, batch);
+                    _ = claims.TryClaim(claimed, PathOf(item));
+                }
+
+                lanes.Running.Add(Task.Run(() => CopyInLaneAsync(place, item, asks, batch, askToken)));
             }
             else if (IsMarkedServerFile(item))
             {
@@ -883,11 +905,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
             }
             else
             {
-                alive = await CopyEntryAsync(item, batch, askToken).ConfigureAwait(false);
+                alive = await CopyEntryAsync(item, batch, askToken, runsOn ? lanes : null).ConfigureAwait(false);
             }
         }
 
-        bool settled = await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
+        bool settled = folder?.Lanes is not null || await SettleAsync(lanes, batch, askToken).ConfigureAwait(false);
         return alive && settled && !batch.LeftSome;
     }
 
@@ -996,7 +1018,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         "Design",
         "CA1031:Do not catch general exception types",
         Justification = "Every exception is one file's failure; the rest of its folder goes on (PLAN.md 7.1).")]
-    private async Task<bool> CopyEntryAsync(CopyItem item, Batch batch, CancellationToken askToken)
+    private async Task<bool> CopyEntryAsync(CopyItem item, Batch batch, CancellationToken askToken, LaneSet? lanes = null)
     {
         // Every file in the batch, at any depth, counts once, whatever its outcome; "file N" and "so far" on the
         // progress line come from here (PLAN.md 7.1).
@@ -1008,8 +1030,14 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
         bool stepsAside = false;
         int silences = batch.Silences;
-        var state = new ItemState(item, CurrentItem.Value);
+        var state = new ItemState(item, CurrentItem.Value) { Lanes = lanes };
         CurrentItem.Value = state;
+        if (lanes is not null)
+        {
+            state.Folder?.Began();
+            state.AtEnd = () => EndFolder(state, batch);
+        }
+
         try
         {
             if (item.NotRead is { } notRead)
@@ -1063,7 +1091,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 return true;
             }
 
-            if (item.Direction is CopyDirection.ToHere or CopyDirection.ToServer && !await GuardAcrossSidesAsync(item, batch).ConfigureAwait(false))
+            if (item.Direction is CopyDirection.ToHere or CopyDirection.ToServer && !await AskForFolderAsync(batch, () => GuardAcrossSidesAsync(item, batch)).ConfigureAwait(false))
             {
                 return true;
             }
@@ -1138,23 +1166,45 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
                 batch.AddDone(item.Entry.Size);
             }
 
-            if (!stepsAside && state.NotCome() is { } notCome)
+            if (!stepsAside && lanes is null && state.NotCome() is { } notCome)
             {
                 AddNotCome(notCome, state.Folder, batch);
             }
 
-            if (state is { Channel: not null, Silence: null } && batch.Silences == silences)
+            // One of the folder's files may have had no answer, which is counted later.
+            if (state is { Channel: not null, Silence: null } && batch.Silences == silences && (lanes is null || !_unanswered))
             {
                 // Whatever became of it, the server answered. After Stop nothing else may show that.
                 Moved();
                 batch.Answered();
             }
 
-            if (!InLane.Value)
+            if (!HasCompany)
             {
                 EndSilence(batch);
             }
+
+            if (lanes is not null)
+            {
+                state.Ended();
+            }
         }
+    }
+
+    /// <summary>The last of a folder that shared the lanes has ended.</summary>
+    private void EndFolder(ItemState state, Batch batch)
+    {
+        if (state.Copied && !_stopped && !batch.Gone && !batch.LeftSome)
+        {
+            batch.AddFolder(copied: true, moved: false);
+        }
+
+        if (state.NotCome() is { } notCome)
+        {
+            AddNotCome(notCome, state.Folder, batch);
+        }
+
+        state.Folder?.Ended();
     }
 
     /// <summary>What a failure means for the copy channel and the items after it; false when the connection is gone.</summary>
@@ -1166,7 +1216,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
         }
         else if (!KeepsChannel(ex, item) || moved)
         {
-            if (InLane.Value)
+            if (HasCompany)
             {
                 // The other lanes use the channel, so it is dropped when they are done.
                 _laneFailed = true;

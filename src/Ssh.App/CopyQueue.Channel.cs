@@ -138,7 +138,7 @@ public sealed partial class CopyQueue
 
         item.Silence = ex;
         LeaveChannel(item);
-        if (!InLane.Value)
+        if (!HasCompany)
         {
             CloseSilent();
         }

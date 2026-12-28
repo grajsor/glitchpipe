@@ -4657,8 +4657,10 @@ skips it `not newer`.
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
 round trips, not bytes (marked files on a server are deleted six at a time for the same reason, and what could
-not be deleted is named in their order), while a folder, a link or a bigger file waits for them
-and keeps its place; a file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
+not be deleted is named in their order), while a link or a bigger file waits for them
+and keeps its place. A folder copied between this PC and a server does not wait: its small files go beside the last ones of the folder before it. It does wait, as any other folder does (a move's,
+Synchronise's, one copied within the server or this PC), while a file is still to be asked about, after one that failed in a way that needs a new file channel or had no answer, when a file of the same copy has its name there (`x` and `X` on the server are one name here), and in a download
+on a line where what the small files asked for takes more than 15 s. A file of up to 64 MiB that is moved within the server is a rename and goes with them once the rename of one at least a quarter as big there took less than a second (some servers copy the file for it), but steps
 aside when it turns out that it has to be copied. Together the files going up have no more sent and not yet confirmed than one big file has, so typing in
 the terminal stays quick. How much that is follows the server's answers: less when they come more than 100 ms later than the fastest, and when it is
 already the least and they stay slow for 2 s, the line has become slower and their time is the new normal. A new run, and one after a
@@ -4668,7 +4670,7 @@ would wait behind the others for longer than an answer is waited for. A small fi
 that meets one already there steps aside: when the small files in flight are
 done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
-`Cancel` may already be copied. A copy, move or delete
+`Cancel` may already be copied, also a few in the next folders. A copy, move or delete
 shows in a row of its own between the panes and the keys (2026-12-23): on the
 left `<name> → <folder>`, on the right `61 % · 1.9 of 3.2 GB · 11.0 MB/s · 2 min
 left`, along the bottom edge an `Acc` line as long as the share done, and a `×`
