@@ -5980,7 +5980,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             _olderRefusal = ex.OlderWouldHelp ? ex.Message : string.Empty;
 
             if (JudgeSavedPasswords(logins, ex) is { StepAsked: false } failed &&
-                ex.Message.Contains("authentication", StringComparison.OrdinalIgnoreCase))
+                ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused or ConnectFailure.StepRefused or
+                    ConnectFailure.NotOffered or ConnectFailure.ClosedOverLogin)
             {
                 _bridge.Show($"{(failed.Hop is { } hop ? $"jump host {hop.Name}: " : string.Empty)}the server refused the saved password\r\n");
             }
@@ -6029,12 +6030,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
 
             if (!_connectFromForm &&
                 (auth.Kind == AuthKind.Password || passwordAsked || ex.Hop is not null) &&
-                ex.Message.Contains("authentication failed", StringComparison.Ordinal) &&
-                !ex.Message.Contains("no answer within", StringComparison.Ordinal) &&
-                !ex.Message.EndsWith("was cancelled", StringComparison.Ordinal) &&
-                !ex.Message.Contains("the server accepted", StringComparison.Ordinal))
+                ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused)
             {
-                // Three refused passwords (or the server's own limit) end the
+                // Three refused passwords end the
                 // tab, including a refused key's password fallback and a jump
                 // host's refused login, which is named. A question that timed
                 // out or was cancelled, and a step after an accepted one, keep
@@ -6077,7 +6075,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             {
                 SetBadge("failed", BadBrush);
                 ShowMessage(
-                    _usedSavedPassword && ex.Message == "authentication failed: the server refused the password"
+                    _usedSavedPassword && ex is { Failure: ConnectFailure.PasswordRefused, Hop: null }
                         ? "authentication failed: the server refused the saved password"
                         : ex.Message,
                     "Bad");
@@ -7817,7 +7815,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         string? cause = await Session.ProbeAsync(host, port, Session.ProbeTimeout, CancellationToken.None).ConfigureAwait(true);
-        if (cause is null || cause.StartsWith("timed out", StringComparison.Ordinal) ||
+        if (cause is null || cause.StartsWith(Session.TimedOutConnecting, StringComparison.Ordinal) ||
             _disposed || !ReferenceEquals(_rdpView, view) || _connected)
         {
             return;
@@ -8049,7 +8047,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         bool fromForm = _connecting && _connectFromForm;
-        bool refused = end.Failed && string.Equals(end.Message, "login failed", StringComparison.Ordinal);
+        bool refused = end.Failed && string.Equals(end.Message, RdpLifecycle.LoginRefused, StringComparison.Ordinal);
         bool saveRefused = _rdpPendingSave is not null;
         SavedSession? refusedSession = _rdpSession;
         ForgetRdpPendingSave();

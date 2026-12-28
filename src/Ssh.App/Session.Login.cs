@@ -281,13 +281,14 @@ public sealed partial class Session
             // SSH_MSG_USERAUTH_PASSWD_CHANGEREQ, the only one of that number a password can be answered with.
             bool expired = passwordSent && !passwordInKeyboard && ex is SshException &&
                 ex.Message.StartsWith("Message type 60 is not valid", StringComparison.Ordinal);
+            ConnectFailure failure = ConnectFailure.Other;
             string message = cancelled
                 ? "login cancelled"
                 : expired
                     ? "the password has expired · the server wants a new one · change it there first"
                     : ex is SshAuthenticationException && auth.Kind != AuthKind.Kerberos
-                        ? DescribeRefusedLogin(taken, passwordSent)
-                        : DescribeConnectError(ex, auth, host, port, proxy);
+                        ? DescribeRefusedLogin(taken, passwordSent, out failure)
+                        : DescribeConnectError(ex, auth, host, port, proxy, out failure);
             // After a refused key the server lists the methods that can still
             // succeed; ssh(1) goes on to ask for a password when one is there.
             bool passwordAllowed = auth.Kind == AuthKind.Key && ex is SshAuthenticationException && !FirstStepAccepted() &&
@@ -297,6 +298,7 @@ public sealed partial class Session
             DisposeQuietly(client);
             throw new SshConnectException(message, ex)
             {
+                Failure = failure,
                 Cancelled = cancelled,
                 PasswordAllowed = passwordAllowed,
                 LoginFailed = true,
@@ -426,7 +428,7 @@ public sealed partial class Session
                     }
                     catch (TimeoutException ex)
                     {
-                        throw new SshConnectException($"authentication failed: no answer within {LoginPrompt.TimeoutSeconds} s", ex);
+                        throw new SshConnectException($"authentication failed: no answer within {LoginPrompt.TimeoutSeconds} s", ex) { Failure = ConnectFailure.NoAnswer };
                     }
 
                     if (answer is null)
@@ -434,9 +436,9 @@ public sealed partial class Session
                         cancellationToken.ThrowIfCancellationRequested(); // the connect was cancelled, not the question
                         throw loginCancelled
                             ? new SshConnectException("login cancelled") { Cancelled = true }
-                            : new SshConnectException(auth.AskKeyboardPrompt is null
-                                ? "keyboard-interactive needs an answer only the window can ask"
-                                : "authentication failed: keyboard-interactive was cancelled");
+                            : auth.AskKeyboardPrompt is null
+                                ? new SshConnectException("keyboard-interactive needs an answer only the window can ask")
+                                : new SshConnectException("authentication failed: keyboard-interactive was cancelled") { Failure = ConnectFailure.NoAnswer };
                     }
 
                     prompt.Response = answer;
@@ -510,13 +512,14 @@ public sealed partial class Session
             : $"the {(auth.KeyPaths.Count == 1 ? "key" : "keys")} {string.Join(", ", auth.KeyPaths)}";
 
         // What the server said no to, which is not always what the login began with.
-        string DescribeRefusedLogin(string[]? taken, bool passwordSent)
+        string DescribeRefusedLogin(string[]? taken, bool passwordSent, out ConnectFailure failure)
         {
             string? accepted = keyMethod?.KeyAccepted == true ? (passwordMethod?.Accepted == true ? "the key and the password" : "the key")
                 : passwordMethod?.Accepted == true ? "the password"
                 : keyboardMethod?.Accepted == true ? (passwordInKeyboard ? "the password" : "the first step") : null;
             if (accepted is not null)
             {
+                failure = ConnectFailure.StepRefused;
                 string[] next = (lastTried ?? keyMethod)?.AllowedAuthentications ?? [];
                 return next.Length == 0 || next.Any(name => methods.Any(method => method.Name == name))
                     ? $"authentication failed: the server accepted {accepted} and refused the next step"
@@ -525,19 +528,22 @@ public sealed partial class Session
 
             if (taken is not null)
             {
+                failure = ConnectFailure.NotOffered;
                 string method = keyMethod is null ? "password" : "key";
                 return $"{(noKey is null ? string.Empty : noKey + " · ")}the server does not offer {method} authentication" +
                     (taken.Length > 0 ? $" · it takes {Cut(OneLine(string.Join(", ", taken)), MostRefusal)}" : string.Empty) +
                     (noKey == NoDefaultKey && taken.Contains("publickey") ? " · to use your SSH agent's keys, set the session to agent" : string.Empty);
             }
 
+            bool keyRefused = keyMethod is not null && (keyMethod.AllowedAuthentications is not null || !passwordSent);
+            failure = passwordSent && stepAsked is null && !keyRefused ? ConnectFailure.PasswordRefused : ConnectFailure.Refused;
             string refused = Refused(passwordSent);
             string wayIn = string.Empty;
-            if (keyMethod is not null && (keyMethod.AllowedAuthentications is not null || !passwordSent))
+            if (keyRefused)
             {
                 // What to do about it, and a password only when the server takes one. After a key file the login
                 // goes on to that: the dialog by asking for it, a tab by the password method alone.
-                string[] left = keyMethod.AllowedAuthentications ?? [];
+                string[] left = keyMethod?.AllowedAuthentications ?? [];
                 bool takesPassword = left.Any(name => name is "password" or "keyboard-interactive");
                 bool goesOn = auth.Kind != AuthKind.Agent && takesPassword && (auth.PasswordAfterKeyOnly || left.Contains("password"));
                 wayIn = passwordSent || goesOn ? string.Empty

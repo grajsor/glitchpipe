@@ -1,5 +1,36 @@
 namespace Ssh.App;
 
+/// <summary>
+/// What ended a connect, for the code that decides what happens next. Set where the sentence is made; the sentence
+/// is for the user, and its words may change.
+/// </summary>
+public enum ConnectFailure
+{
+    /// <summary>Whatever is only shown, as nothing goes by it: a key that cannot be read, a host key, the network, a proxy's refusal.</summary>
+    Other,
+
+    /// <summary>Nobody answered in time at the address.</summary>
+    TimedOut,
+
+    /// <summary>The server does not take this way to log in.</summary>
+    NotOffered,
+
+    /// <summary>The server refused the login: a key, a code, Kerberos, or several of them.</summary>
+    Refused,
+
+    /// <summary>The server refused the login, and the password was all it was sent.</summary>
+    PasswordRefused,
+
+    /// <summary>The server took one step of the login and refused the next, or wants one more.</summary>
+    StepRefused,
+
+    /// <summary>A question of the server's had no answer: nobody gave one in time, or it was cancelled.</summary>
+    NoAnswer,
+
+    /// <summary>The server closed the connection over the login, too many tries, say.</summary>
+    ClosedOverLogin,
+}
+
 /// <summary>A connect failure already reduced to one user-facing line.</summary>
 public sealed class SshConnectException : Exception
 {
@@ -16,6 +47,9 @@ public sealed class SshConnectException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <summary>What it was; <see cref="ConnectFailure.Other"/> when nothing goes by it.</summary>
+    public ConnectFailure Failure { get; init; }
 
     /// <summary>The concrete encrypted key the user must unlock, when known.</summary>
     public string? KeyPath { get; init; }

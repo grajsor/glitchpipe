@@ -358,13 +358,16 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// <summary>Display form used in messages: <c>host:22</c> or <c>[host]:2222</c>.</summary>
     public static string DisplayHost(string host, int port) => port == 22 ? $"{host}:{port}" : $"[{host}]:{port}";
 
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // a refusal took over 3 s on a busy laptop: Windows retries a connect after a reset (nightly 856)
+
+    /// <summary>How <see cref="ProbeAsync"/>'s answer begins when nobody answered in time.</summary>
+    internal const string TimedOutConnecting = "timed out connecting to ";
+
     /// <summary>
     /// One plain TCP connect to <paramref name="host"/>:<paramref name="port"/>, whichever of its
     /// addresses answers, closed at once: null when the port answers, or the check was cancelled;
     /// otherwise the message a connect gives. Never throws for network errors.
     /// </summary>
-    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5); // a refusal took over 3 s on a busy laptop: Windows retries a connect after a reset (nightly 856)
-
     public static async Task<string?> ProbeAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -380,7 +383,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            return $"timed out connecting to {DisplayHost(host, port)}";
+            return TimedOutConnecting + DisplayHost(host, port);
         }
         catch (SocketException ex)
         {
@@ -573,12 +576,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            string message = DescribeConnectError(ex, auth, host, port, proxy);
+            string message = DescribeConnectError(ex, auth, host, port, proxy, out ConnectFailure failure);
             DisposeKeys(keyFiles);
             DisposeQuietly(client);
             DisposeJump();
             throw new SshConnectException(message, ex)
             {
+                Failure = failure,
                 Retryable = IsRetryable(ex),
                 ChangedHostKey = _changedHostKey,
             };

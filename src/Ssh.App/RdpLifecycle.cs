@@ -143,7 +143,7 @@ public sealed class RdpLifecycle
     {
         // What the held control says to a server that chose TLS, or nothing; without the hold they mean other things too.
         4105 or 4361 when heldToCredSsp => "the server offered no protected login (CredSSP) this time · not connecting",
-        2055 => "login failed",
+        2055 => LoginRefused,
         5639 => "a policy of this PC does not allow sending the password to this server · ask your administrator to allow it",
         5895 => "a policy of this PC sends the password only to a server that proved its identity · connect to it directly and by its full name, or ask your administrator",
         6151 => "no domain controller could be reached to check the login · check the domain in the user name and the connection to its network",
@@ -153,6 +153,9 @@ public sealed class RdpLifecycle
         _ when extendedReason == 10 => PasswordNotTaken,
         _ => null,
     };
+
+    /// <summary>The end of a tab whose computer did not take the login.</summary>
+    public const string LoginRefused = "login failed";
 
     /// <summary>The end of a tab whose RD Gateway did not take the login.</summary>
     public const string GatewayRefused = "the gateway refused the login";
