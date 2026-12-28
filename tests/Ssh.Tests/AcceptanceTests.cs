@@ -58,7 +58,7 @@ public sealed partial class AcceptanceTests
 
     /// <summary>
     /// The exe under test: <c>SSH_ACCEPTANCE_EXE</c> if set (build.ps1 points
-    /// it at the published single-file exe), else the newest Ssh.App.exe
+    /// it at the published single-file exe), else the newest GlitchPipe.exe
     /// built for this configuration, with or without a runtime identifier.
     /// </summary>
     private static string Exe
@@ -76,11 +76,11 @@ public sealed partial class AcceptanceTests
 #else
                 "Release");
 #endif
-            return new DirectoryInfo(bin).EnumerateFiles("Ssh.App.exe", SearchOption.AllDirectories)
+            return new DirectoryInfo(bin).EnumerateFiles("GlitchPipe.exe", SearchOption.AllDirectories)
                 .Where(file => !file.FullName.Contains($"{Path.DirectorySeparatorChar}publish{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(file => file.LastWriteTimeUtc)
                 .FirstOrDefault()?.FullName
-                ?? throw new InvalidOperationException($"no Ssh.App.exe under {bin}; build first");
+                ?? throw new InvalidOperationException($"no GlitchPipe.exe under {bin}; build first");
         }
     }
 
@@ -9759,7 +9759,7 @@ public sealed partial class AcceptanceTests
     public async Task A_signed_update_is_offered_and_restarts_into_it()
     {
         const string Tag = "261299.1";
-        string copy = Path.Combine(_directory, "Ssh.App.exe");
+        string copy = Path.Combine(_directory, "GlitchPipe.exe");
         File.Copy(Exe, copy, overwrite: true);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
@@ -9837,7 +9837,7 @@ public sealed partial class AcceptanceTests
             // must leave no pill, and About must say why.
             string badDirectory = Path.Combine(_directory, "bad");
             Directory.CreateDirectory(badDirectory);
-            string badCopy = Path.Combine(badDirectory, "Ssh.App.exe");
+            string badCopy = Path.Combine(badDirectory, "GlitchPipe.exe");
             File.Copy(Exe, badCopy, overwrite: true);
             File.WriteAllText(Path.Combine(badDirectory, "known_hosts"), KnownHostLine());
             File.WriteAllText(Path.Combine(badDirectory, "sessions.json"), JsonSerializer.Serialize(new
@@ -12624,7 +12624,7 @@ public sealed partial class AcceptanceTests
     [TestMethod]
     public async Task A_start_deletes_an_old_unpacked_copy_of_the_app()
     {
-        string old = Path.Combine(Path.GetTempPath(), ".net", "Ssh.App", "test-" + Guid.NewGuid().ToString("N"));
+        string old = Path.Combine(Path.GetTempPath(), ".net", "GlitchPipe", "test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(old);
         await File.WriteAllTextAsync(Path.Combine(old, "app.dll"), "old");
         Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
@@ -14054,7 +14054,7 @@ public sealed partial class AcceptanceTests
     /// <summary>
     /// The test app's taskbar button: the one that shows a running window it
     /// did not before the app started. Its name is no guide: a running exe's
-    /// button is named after the exe ("Ssh.App - 1 running window"), a pinned
+    /// button is named after the exe ("GlitchPipe - 1 running window"), a pinned
     /// shortcut's after the shortcut ("Ssh - 1 running window pinned" on the
     /// build laptop), and a user's own copy may be pinned as "Ssh (2)".
     /// </summary>
@@ -14147,7 +14147,7 @@ public sealed partial class AcceptanceTests
     private static void EndStrayApps(AppDriver app)
     {
         string exe = Environment.GetEnvironmentVariable("SSH_ACCEPTANCE_EXE") ?? string.Empty;
-        foreach (Process process in Process.GetProcessesByName("Ssh.App"))
+        foreach (Process process in Process.GetProcessesByName("GlitchPipe"))
         {
             try
             {

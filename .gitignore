@@ -4,6 +4,7 @@ artifacts/
 tests/sshd/out/
 .fixture-host/
 *.user
+/GlitchPipe.exe
 /Ssh.App.exe
 # The app's own files, beside the exe that is started here (PLAN.md 4.7).
 /GlitchPipe/

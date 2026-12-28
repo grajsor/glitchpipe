@@ -204,8 +204,8 @@ public sealed class ThemeTests
     {
         string path = Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App", "Theme.xaml");
         string xaml = File.ReadAllText(path).Replace(
-            "xmlns:local=\"clr-namespace:Ssh.App\"", "xmlns:local=\"clr-namespace:Ssh.App;assembly=Ssh.App\"", StringComparison.Ordinal);
-        StringAssert.Contains(xaml, "assembly=Ssh.App", "the theme declares xmlns:local as this test expects");
+            "xmlns:local=\"clr-namespace:Ssh.App\"", "xmlns:local=\"clr-namespace:Ssh.App;assembly=GlitchPipe\"", StringComparison.Ordinal);
+        StringAssert.Contains(xaml, "assembly=GlitchPipe", "the theme declares xmlns:local as this test expects");
         return (ResourceDictionary)XamlReader.Parse(xaml);
     }
 

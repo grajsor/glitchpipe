@@ -235,9 +235,9 @@ publish() {
     name="GlitchPipe-$VERSION.exe"
     exe="out/$name"
     mkdir -p out
-    scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/Ssh.App.exe" "$exe" || die "no exe on the VM"
+    scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/GlitchPipe.exe" "$exe" || die "no exe on the VM"
     # The exe's SHA-256 as the build VM has it: what the release and the signer get.
-    hash=$(vm "(Get-FileHash -Algorithm SHA256 '$REPO_DIR\\artifacts\\publish\\Ssh.App.exe').Hash.ToLowerInvariant()" | tr -d '\r\n')
+    hash=$(vm "(Get-FileHash -Algorithm SHA256 '$REPO_DIR\\artifacts\\publish\\GlitchPipe.exe').Hash.ToLowerInvariant()" | tr -d '\r\n')
     [ "$(sha256sum "$exe" | cut -d' ' -f1)" = "$hash" ] || die "the exe that arrived is not the build VM's (${hash:-it gave no SHA-256})"
     api="$SERVER/api/v1/repos/$REPO"
     code=$(forgejo -s -o /dev/null -w '%{http_code}' "$api/tags/$VERSION")

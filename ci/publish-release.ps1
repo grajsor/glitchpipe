@@ -2,7 +2,7 @@
 # publish-release.ps1 - make the Forgejo release for a tag and attach the exe.
 #
 #   $env:FORGEJO_TOKEN = '<token that may write releases>'
-#   .\ci\publish-release.ps1 -Tag 261129.1 -Exe .\Ssh.App.exe
+#   .\ci\publish-release.ps1 -Tag 261129.1 -Exe .\GlitchPipe.exe
 #
 # The tag must already be pushed. An existing release is never overwritten:
 # delete it in Forgejo first if a tag really has to be published again, and only

@@ -24,7 +24,7 @@ public sealed class JumpListTests
             }
 
             SavedSession[] all = [.. Names.Select(name => new SavedSession { Name = name, Host = "h", User = "u" })];
-            JumpList list = JumpListBuilder.Build(recent, all, [], @"C:\app\Ssh.App.exe");
+            JumpList list = JumpListBuilder.Build(recent, all, [], @"C:\app\GlitchPipe.exe");
 
             JumpTask[] tasks = [.. list.JumpItems.OfType<JumpTask>().Where(task => task.CustomCategory is null)];
             Assert.AreEqual(2, tasks.Length, "the two tasks");
@@ -36,7 +36,7 @@ public sealed class JumpListTests
             Assert.AreEqual(5, recentTasks.Length, "at most five");
             Assert.AreEqual("f,e,d,c,a", string.Join(',', recentTasks.Select(task => task.Title)), "newest first, at most five");
             Assert.AreEqual("-- \"f\"", recentTasks[0].Arguments, "the session name is quoted, after -- so a name like --x is a name");
-            Assert.AreEqual(@"C:\app\Ssh.App.exe", recentTasks[0].ApplicationPath, "the same exe");
+            Assert.AreEqual(@"C:\app\GlitchPipe.exe", recentTasks[0].ApplicationPath, "the same exe");
         }
         finally
         {
@@ -63,7 +63,7 @@ public sealed class JumpListTests
                 Saved("nas", "home", favorite: true), Saved("win", "work", favorite: true) with { Protocol = SessionProtocol.Rdp },
                 Saved("top", favorite: true), Saved("r1"), Saved("r2"), Saved("r3"), Saved("r4"), Saved("r5"),
             ];
-            JumpTask[] items = [.. JumpListBuilder.Build(recent, all, ["work", "home"], @"C:\app\Ssh.App.exe").JumpItems.OfType<JumpTask>()];
+            JumpTask[] items = [.. JumpListBuilder.Build(recent, all, ["work", "home"], @"C:\app\GlitchPipe.exe").JumpItems.OfType<JumpTask>()];
             JumpTask[] listed = [.. items.Where(task => task.CustomCategory is not null)];
             Assert.AreEqual(
                 "Recent:r5,Recent:r4,Recent:r3,Recent:r2,Recent:r1,Favourites:top,Favourites:win (rdp),Favourites:nas",
@@ -129,15 +129,15 @@ public sealed class JumpListTests
     [TestMethod]
     public void Each_exe_file_has_its_own_jump_list()
     {
-        string stable = JumpListBuilder.AppIdFor(null, @"C:\stable\Ssh.App.exe");
-        Assert.AreNotEqual(stable, JumpListBuilder.AppIdFor(null, @"C:\build\Ssh.App.exe"), "two builds, two lists");
-        Assert.AreEqual(stable, JumpListBuilder.AppIdFor(null, @"c:\STABLE\ssh.app.exe"), "the same exe, whatever the case");
+        string stable = JumpListBuilder.AppIdFor(null, @"C:\stable\GlitchPipe.exe");
+        Assert.AreNotEqual(stable, JumpListBuilder.AppIdFor(null, @"C:\build\GlitchPipe.exe"), "two builds, two lists");
+        Assert.AreEqual(stable, JumpListBuilder.AppIdFor(null, @"c:\STABLE\glitchpipe.exe"), "the same exe, whatever the case");
     }
 
     [TestMethod]
     public void Test_instances_share_one_jump_list_that_is_not_the_users()
     {
-        const string exe = @"C:\stable\Ssh.App.exe";
+        const string exe = @"C:\stable\GlitchPipe.exe";
         string test = JumpListBuilder.AppIdFor("test-1", exe);
         Assert.AreEqual(test, JumpListBuilder.AppIdFor("test-2", exe));
         Assert.AreNotEqual(JumpListBuilder.AppIdFor(null, exe), test);

@@ -21,7 +21,7 @@ namespace Ssh.Tests;
 /// <see cref="TcpRelay"/> in front of the host makes the network drops.
 /// Opt-in (ACCEPTANCE.md, "Against a real Windows host"):
 /// <list type="bullet">
-/// <item><c>SSH_ACCEPTANCE_EXE</c>: the published <c>Ssh.App.exe</c>.</item>
+/// <item><c>SSH_ACCEPTANCE_EXE</c>: the published <c>GlitchPipe.exe</c>.</item>
 /// <item><c>SSH_WINRDP_HOST</c>, <c>SSH_WINRDP_USER</c>, <c>SSH_WINRDP_PASSWORD</c>:
 /// a Windows host on 3389 and a local account whose session may be logged off.</item>
 /// <item><c>SSH_WINRDP_DOMAIN_USER</c> (optional): the same account as <c>DOMAIN\user</c>

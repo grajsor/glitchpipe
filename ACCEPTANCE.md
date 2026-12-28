@@ -4,7 +4,7 @@ The behaviours in [PLAN.md](PLAN.md) that have a test, and the test that proves 
 The two lists at the end need a person. Not every behaviour is here: a small one
 gets no test, by decision (what is in neither place is untested).
 
-The acceptance tests start the real `Ssh.App.exe` against the sshd fixture
+The acceptance tests start the real `GlitchPipe.exe` against the sshd fixture
 (WSL, or the container with `SSH_FIXTURE_REMOTE`) and work through UI
 Automation (the WPF controls, the native dialogs,
 the terminal's text), window messages posted to the app's own terminal window
@@ -133,7 +133,7 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 | `~/.ssh/config` forwards become the app's `L/R/D` lines, every occurrence; keepalive (`0` is off), compression, agent, X11 (yes-words, any case) and SetEnv are imported; an inexpressible forward and the un-imitated keywords are noted | `SshConfigTests.Forwards_are_imported_as_the_apps_lines`, `Keepalive_compression_agent_x11_and_setenv_are_imported`, `What_the_app_will_not_imitate_is_noted`, `SessionImportTests.Ssh_config_options_reach_the_session` |
 | A saved session named on the command line opens one tab and connects; startup sessions are skipped | `A_saved_session_named_on_the_command_line_connects`, `CommandLineTests` |
 | One window per user: a second start with a saved name opens it in the running window and exits 0; `--new` opens the dialog; `--drawer` the drawer; no arguments only brings it forward | `A_second_start_opens_its_session_in_the_running_window`, `A_second_start_goes_to_the_last_window_or_the_form` |
-| A start deletes an unpacked copy of the app in `%TEMP%\.net\Ssh.App` that no one has started for a day | `A_start_deletes_an_old_unpacked_copy_of_the_app` |
+| A start deletes an unpacked copy of the app in `%TEMP%\.net\GlitchPipe` that no one has started for a day | `A_start_deletes_an_old_unpacked_copy_of_the_app` |
 | The jump list: `Saved Sessions…`, `Quick Connect…`, the favourites under `Favourites` first in the drawer's order (an RDP favourite as `name (rdp)`), and under `Recent` the five latest non-favourite saved sessions, newest first, names quoted; a renamed session leaves it | `JumpListTests`, `The_taskbar_jump_list_lists_recent_sessions_and_opens_one`, `A_renamed_session_leaves_the_jump_list`, `A_favorite_is_starred_listed_and_kept_by_an_edit` |
 | `ssh://user@host:port` on the command line opens an unnamed tab that connects like the form; a password in the target is refused in the message line; unknown options and bare hosts are refused | `A_target_on_the_command_line_connects_unnamed`, `Command_line_errors_end_their_tabs_without_dialogs`, `CommandLineTests` |
 | After a refused connect the `Connect` action has the keyboard and retries; an asking field keeps the focus | `The_form_connects_refuses_and_asks` |

@@ -238,7 +238,7 @@ SSH.NET from GitHub and patches it.
 git clone https://scm.safehex.se/bmr/shh.git
 cd shh
 .\build.ps1 -NoTest
-.\Ssh.App.exe
+.\GlitchPipe.exe
 ```
 
 </details>

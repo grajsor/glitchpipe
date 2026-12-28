@@ -203,8 +203,8 @@ Each line is a choice in the code and the figure that made it.
 
 ```powershell
 wsl.exe -e bash tests/sshd/up.sh
-.\build.ps1 -NoTest                     # publishes .\Ssh.App.exe
-$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\Ssh.App.exe"
+.\build.ps1 -NoTest                     # publishes .\GlitchPipe.exe
+$env:SSH_BENCH = '1'; $env:SSH_ACCEPTANCE_EXE = "$PWD\GlitchPipe.exe"
 dotnet test tests/Ssh.Tests -c Release --filter TestCategory=Benchmark --logger "console;verbosity=detailed"
 ```
 

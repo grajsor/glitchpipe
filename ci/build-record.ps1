@@ -32,8 +32,8 @@ Push-Location $root
 try { $sdk = Assert-Form 'SDK version' (dotnet --version) $number } finally { Pop-Location }
 
 # What the publish put into the exe, as its own list of parts says it.
-$lists = @(Get-ChildItem (Join-Path $root 'src\Ssh.App\obj\Release\*\win-x64\Ssh.App.deps.json'))
-if ($lists.Count -ne 1) { throw "expected one Ssh.App.deps.json from the publish, found $($lists.Count)" }
+$lists = @(Get-ChildItem (Join-Path $root 'src\Ssh.App\obj\Release\*\win-x64\GlitchPipe.deps.json'))
+if ($lists.Count -ne 1) { throw "expected one GlitchPipe.deps.json from the publish, found $($lists.Count)" }
 $parts = (Get-Content $lists[0].FullName -Raw | ConvertFrom-Json -AsHashtable).libraries
 $runtimes = @()
 $packages = @()
