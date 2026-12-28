@@ -4106,6 +4106,10 @@ it. The drawer's filter waits 150 ms; Enter or Down applies it at once.
 
 ### 7.1 The file tab
 
+A reference to 7.1 alone is older than the numbers below it.
+
+#### 7.1.1 The panes
+
 A connected SSH tab's menu has `Files (SFTP)`: it opens a tab named `files · <tab's
 title>` beside it, on the same connection (no second login, jump host or 2FA);
 choosing it again goes to the tab it already has (not to one that was left behind: its terminal is on another server by now, or
@@ -4183,6 +4187,9 @@ more add ` · N selected, <size>`, with
 `and 3 folders` after the size for folders nobody has counted (`4 selected, 12 KB and 3 folders`; only folders: `3 folders selected`). What does not fit is whole in the line's tooltip, and a
 reason does not say the path a second time. While the connection is lost the line says so when that happens or changes, not over and over: what a
 command says meanwhile stays until the next command, selection or change, as it does with a connection.
+
+#### 7.1.2 Marking, and Total Commander's keys
+
 **The right mouse button marks,** as in Total Commander (2026-12-23). A right
 click on a row marks it, or unmarks it when it was selected, and gives it the
 keyboard without moving down. Dragging with the right button does to every row
@@ -4275,6 +4282,8 @@ the other way round from there too. The path field is not on the way: `cd` and `
   folder meanwhile gets the file but no editor. A copy still open in the editor from
   a file of that name that is gone stays watched, and a save of it asks first.
 
+#### 7.1.3 The menu, the filter and favourite folders
+
 **Filter, favourites, compare and permissions** (2026-12-23; drawn first and picked by the
 user; the keys are the Keyboard page's, 5).
 
@@ -4341,6 +4350,8 @@ secret. The file is read each time the menu opens and written at once, through `
 so two windows or two builds see each other's; one that cannot be read is kept as
 `favourites.json.bad`, the menu starts empty and the status says so. It is not in an export (4.4).
 
+#### 7.1.4 Compare, and permissions
+
 **Compare the panes:** Shift+F2 compares the two folders shown, by name, size and
 changed time, without opening the folders in them. Both folders are read again first, `comparing…` in the status line meanwhile; when one cannot be read, another folder is opened, the panes are swapped or a row is held meanwhile, nothing is compared. In each list a sign stands before
 the name: `+` in `Ok`, only on this side; `›` in `Warn`, newer than the other one; `≠`
@@ -4393,6 +4404,8 @@ then `as a number`, a field that follows the boxes and they it, and after it
   says `permissions are still being changed`. Escape in a list stops it when no copy runs, which it would stop first, and the status says so meanwhile, `changing permissions · 120 done · Esc stops` (` · stopping` then, until the names under way are done), and
   after it `stopped · permissions of 120 names changed`; what is changed stays so. Closing the tab stops it too. In the dialog `Cancel` and Escape change nothing.
 
+#### 7.1.5 Search
+
 **Search** (2026-12-23; drawn and picked): Alt+F7, or `Search…` in the `≡` menu, opens the window `search`:
 `in`, the folder of that side; `name`; `with this text`; the box `also in the folders inside`, on; a list of what was found
 with `name`, `folder`, `size` and `changed`; a line `4 found · looked at 1,240 files`; and `Go There`, `F3 View`, `Close`. The
@@ -4411,6 +4424,8 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
 - Closing the window (Escape, `Close`, `×`) stops a search and keeps what was found: opened again while that side is in the folder
   searched or one inside it, the window is as it was; elsewhere `in` is the new folder, the other fields stay and the list is empty. Nothing is kept when the tab closes.
   A lost connection says `stopped: connection lost`, and what was found stays.
+
+#### 7.1.6 Rename many
 
 **Rename many** (2026-12-23; drawn and picked, everything on one screen as in Total Commander): F2, `F2 Rename…` or the row menu's `Rename…`
 with more than one marked opens a window `rename 4 files in <folder>` (`3 files and 2 folders`), on this PC and on the server. It has `new name`, `ending`,
@@ -4438,6 +4453,8 @@ with more than one marked opens a window `rename 4 files in <folder>` (`3 files 
 - **Saved:** `Save…` asks a name in the place of the list of saved ones: Enter keeps all the fields under it, one of the same name is replaced, Escape leaves it. Picking one fills the
   fields, `none` puts them back as at first, `Delete` takes the picked one away. They are in `settings.json` (`renames`), at most 50, and travel with the settings (4.4).
 - A tab whose connection is lost meanwhile says `stopped: connection lost`, and what was renamed is listed so.
+
+#### 7.1.7 Synchronise
 
 **Synchronise** (2026-12-23; drawn and picked): `Synchronise…` in the `≡` menu, and in the row a compare shows, opens a window
 for the two folders shown: `synchronise <folder> and <folder>`, a server's with its host before it; `which way`; the box `also the folders inside`, on; `skip`; one list of what differs, the left
@@ -4476,6 +4493,8 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
 - Both panes in one folder say `both panes show the same folder`, one inside the other `one folder is inside the other`, and a folder being
   read or a lost connection say what compare says.
 
+#### 7.1.8 A folder read again
+
 A re-read of the same folder keeps the selection (by name, on this PC too with its capitals: a folder there can tell
 `Notes.txt` from `notes.txt`), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
@@ -4495,6 +4514,8 @@ also leaves the rows alone while one is pressed or its menu is open, and is read
 drives list and a folder Windows cannot watch are read again only by Ctrl+R and after a copy or a command. The
 server's folder is read again each time the file tab is shown, while it is
 connected.
+
+#### 7.1.9 Copying: what is asked
 
 **Copying:** F5, F6, their buttons, the row menu's `Copy…` and `Move…`, and
 F5/F6 on the command line open the copy or move dialog; drags, drops from
@@ -4543,6 +4564,8 @@ files there with no question, `skip` leaves them with no question, and
 `overwrite older` replaces only one more than 2 s older without asking, else
 skips it `not newer`.
 
+#### 7.1.10 The copy itself
+
 **The copy itself:** when confirmed, F5 (or `F5 Copy…`) copies the pane in use's selection to the other
 pane's folder in the background, one file at a time except small ones: files
 of 1 MiB or less go six at a time on the copy channel, since their time is
@@ -4583,6 +4606,9 @@ replaces without a question only the file that was there the first time, and ask
 `… All` too, was for that time: it is asked again. The row then tells of these files only, and has `Try Again` again while some of
 them fail. It is there as long as the row, also after a reconnect; while the server is away it says `not connected to <host> · nothing copied` (`nothing moved`) in the status and the
 row stays.
+
+#### 7.1.11 A copy the connection cut, replacing, moves and links
+
 **A copy or a move that the connection cut goes on by itself (2026-12-27)** once the files are open again on a new connection: what `Try Again` would copy or move, in the
 same way, with the batches that waited behind it, and a question where `Try Again` would ask. Until then the row says ` · goes on when <tab> is connected again` after its result, not in
 `Bad` but for the `!`, and has no `Try Again`; its `×` means that it does not go on. Once it goes on, `went on after a lost connection` stands before the
@@ -4817,6 +4843,8 @@ thread. A selected link is resolved to its target's kind, size and time; a
 planted part link is removed as a link. F5 in the drive list says `a drive
 cannot be copied`.
 
+#### 7.1.12 Editing
+
 **Editing:** `F4 Edit` (or `Edit` in the row menu) on a server file copies it
 to `<root>\<8 hex>\<name>` (`SSH_EDIT_DIR`, else `edit` in the folder of this PC, 4.7), one
 folder per file, opens it in the editor from Settings (5, `editor`) — Windows'
@@ -4914,6 +4942,8 @@ edit goes on after the tab reconnects: its next save goes to the new
 connection. The edit's line gives way when a pane's selection changes, and when
 the connection is lost or comes back.
 
+#### 7.1.13 Viewing
+
 **Viewing:** `F3 View` (or `View` in the row menu, or Enter or a double-click on it) shows a file, from either
 pane; `F3` and `F4` take the row the keyboard is on, whatever is marked (while it is elsewhere, on the command line say, the one marked row, and with several `select a file to view`), and the row menu's `View` and `Edit` the one row the menu is for (grey for
 several); a link to a file shows the file it points to; a folder, a link to
@@ -4982,6 +5012,8 @@ without line breaks reads only its last piece). A lost connection keeps what was
 read and says `<name>: <reason>` in `Bad`, and so does a file that opens but cannot be read; the reason stays until a read succeeds. Nothing is run, written, uploaded or
 kept.
 
+#### 7.1.14 Renaming, moving and deleting
+
 **Renaming, moving and deleting:** the key row is `F2 Rename…`, `F3 View`, `F4 Edit`,
 `F5 Copy…`, `F6 Move…`, `F7 New Folder…`, `F8 Delete`, each naming its command's
 current key. The buttons fill the tab's width and follow it (2026-12-23), equally
@@ -5017,6 +5049,8 @@ deleting the pill says `moving`/`deleting` and the close question says
 name still there after it is tried again on its own, with its own reason (and
 its own question when the Recycle Bin cannot take it).
 
+#### 7.1.15 Dropping what is nowhere on a disk
+
 **Dropping what is nowhere on a disk** (2026-12-27): attachments and whole mails dragged out of Outlook, and files and
 folders dragged out of a zip folder in Explorer, can be dropped on the server's pane too, on a folder's row as well: all
 that a program offers as Windows' virtual files. Where it offers real files as well, those are taken. The pointer shows
@@ -5038,6 +5072,8 @@ says so in `Bad`, when the list cannot be read (`what was dropped cannot be read
 file in what was dropped`), over 100,000 files (`too many to drop`), and when the disk would have less than 1 GB left,
 or less than half of what was free: `not enough room on C: for what was dropped`.
 
+#### 7.1.16 Files as root
+
 **Files as root:** a session with a files command (3.4) has its files served by that command, for an account whose sudo asks for no
 password. Everything that opens a channel for the files runs it: the panes, copies, searches, sizes, permissions, drags to Explorer, saves
 from an editor, a Duplicate and the tab after a reconnect. The app reads from the command whose rights those are and does not ask the
@@ -5055,6 +5091,8 @@ the delete question says `… from <host> as root?`, Synchronise's `delete 3 on 
   with the drawer's `Edit` counts, like the rest, when the session is opened anew. The open file tab goes on as it is until its connection ends, and then says `connection lost · the session's files command has changed ·
   open Files (SFTP) again`.
 
+#### 7.1.17 Dragging out
+
 **Dragging out:** rows from either pane can be dragged to an Explorer window
 or the desktop; it always copies, and nothing outside the app can move or delete
 an original. With Shift held, Explorer refuses the drop: Shift means move, and
@@ -5070,6 +5108,8 @@ connection gives Explorer an error, never a short file that looks whole. A drag
 of more than 100,000 files copies nothing: the status line says `<name>: over
 100,000 files · too many to drag out · nothing was copied` in `Bad`, also while
 a copy runs.
+
+#### 7.1.18 A lost connection, large folders and refusals
 
 **A lost connection:** a 500 ms check says `connection lost · waiting for
 <title> to reconnect`, and when the terminal is connected again the files open
@@ -5108,6 +5148,8 @@ server's file transfer (SFTP) is a version this app does not speak` (a version
 outside 0–3), or `the server allows
 no more channels on this connection`; a refusal opens no tab and shows
 `<title>: <refusal>` as a notice under the terminal's pill.
+
+#### 7.1.19 The command line
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top, 12 px inside at the sides and 8 above and below: a row of `1*`, at
