@@ -20,6 +20,11 @@
                     <ColumnDefinition Width="110" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="?"
+                               Foreground="{StaticResource Warn}"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               Visibility="{Binding View.ShowsQuestionMark, Converter={StaticResource BoolToVis}}" />
                     <Image Style="{StaticResource TabAsksMark}"
                            Visibility="{Binding View.ShowsAsksMark, Converter={StaticResource BoolToVis}}" />
                     <Image Style="{StaticResource TabFailedMark}"

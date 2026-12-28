@@ -105,6 +105,7 @@ public partial class MainWindow
         }
 
         _active = tab;
+        TabUse.Now(tab);
         RequestStripLayout();
         if (FocusTracePath is not null)
         {

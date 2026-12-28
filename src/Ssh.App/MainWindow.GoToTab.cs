@@ -8,13 +8,28 @@ internal static class TabUse
 {
     private static readonly ConditionalWeakTable<IAppTab, StrongBox<long>> Last = [];
     private static long s_count;
+    private static (IAppTab Tab, long Before, long At)? s_raised;
 
-    public static void Now(IAppTab? tab)
+    public static void Now(IAppTab tab)
     {
-        if (tab is not null)
+        if (s_raised is { } raised && !ReferenceEquals(raised.Tab, tab) && Environment.TickCount64 - raised.At < 500)
         {
-            Last.GetOrCreateValue(tab).Value = ++s_count;
+            Last.GetOrCreateValue(raised.Tab).Value = raised.Before;
         }
+
+        s_raised = null;
+        Last.GetOrCreateValue(tab).Value = ++s_count;
+    }
+
+    /// <summary>
+    /// The tab's window came to the front. It does not count when another of its tabs is chosen right after, as by a
+    /// click on a pill of a window behind.
+    /// </summary>
+    public static void Raised(IAppTab tab)
+    {
+        long before = Of(tab);
+        Now(tab);
+        s_raised = (tab, before, Environment.TickCount64);
     }
 
     /// <summary>The higher, the later; 0 for a tab that never was in front.</summary>
@@ -62,6 +77,6 @@ public partial class MainWindow
     {
         string status = tab.PillStatus;
         int at = status.IndexOf(" · ", StringComparison.Ordinal);
-        return at < 0 ? string.Empty : status[(at + 3)..];
+        return at >= 0 ? status[(at + 3)..] : tab.ShowsQuestionMark ? "asks" : string.Empty;
     }
 }

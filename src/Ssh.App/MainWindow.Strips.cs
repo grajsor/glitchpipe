@@ -142,6 +142,11 @@ public partial class MainWindow
             SetPillTitleWidth(strip.Container, titleWidth);
         }
 
+        if (scrolls)
+        {
+            ShowArrows(strip); // a tab moved or got another name: neither scrolls
+        }
+
         return StripFit.Fits;
     }
 
@@ -207,13 +212,13 @@ public partial class MainWindow
             if (WantsOf(info.View) is { } wants &&
                 strip.Items.ItemContainerGenerator.ContainerFromItem(info) is FrameworkElement { IsLoaded: true } pill)
             {
-                // The mark, 10 px from the pill's edge or 18 after a colour, is what must be in sight.
-                double at = pill.TranslatePoint(new Point(10, 0), strip.Items).X;
+                // The mark is what must be in sight: 10 px wide, 10 px from the pill's edge, 8 more after a colour.
+                double at = pill.TranslatePoint(new Point(info.View.HasColour ? 18 : 10, 0), strip.Items).X;
                 if (at < from - 0.5)
                 {
                     left.Add((info.View.TabTitle, wants));
                 }
-                else if (at + 18 > to + 0.5)
+                else if (at + 10 > to + 0.5)
                 {
                     right.Add((info.View.TabTitle, wants));
                 }

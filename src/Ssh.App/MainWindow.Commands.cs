@@ -33,6 +33,11 @@ public partial class MainWindow
             _forwardsCard?.Close();
             _updateCard?.Close();
             _commandList?.Close();
+            if (QuestionCardOpen)
+            {
+                return; // it waited for the other list to close
+            }
+
             LeaveFullScreen();
             CommandList content = make();
             content.Width = Math.Min(660, Math.Max(0, ContentArea.ActualWidth - 12));
