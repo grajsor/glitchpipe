@@ -901,11 +901,19 @@ public partial class SessionView
             }
         }
 
-        if (!_connectFromForm && auth.Kind == AuthKind.Password &&
-            !string.IsNullOrEmpty(auth.Password) && !reusedPassword)
+        // In the form, before a Replace: the terminal says that it is sent.
+        bool typedBefore = !_connectFromForm && auth.Kind == AuthKind.Password &&
+            !string.IsNullOrEmpty(auth.Password) && !reusedPassword;
+        auth.MaySendPassword = key =>
         {
-            _login.Say("Password: \r\n", own.Lines);
-        }
+            bool? may = MaySendPassword(key, own.Target, own.Lines, cancellationToken);
+            if (may == true && typedBefore)
+            {
+                _login.Say("Password: \r\n", own.Lines);
+            }
+
+            return may;
+        };
 
         if (!_connectFromForm)
         {
@@ -991,6 +999,7 @@ public partial class SessionView
             hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
             hop.Auth.ShowLoginText = ShowServerText;
             hop.Auth.LoggedIn = _login.End;
+            hop.Auth.MaySendPassword = key => MaySendPassword(key, login.Target, login.Lines, cancellationToken);
             KeepSavedPasswordRules(login, hop.Auth);
 
             string? AskThePassword(string question, bool serversWords = false)

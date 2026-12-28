@@ -217,6 +217,14 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
     public string HostKeyFingerprint { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The server and its key, for <see cref="NewHostKeys"/>: of the one that logs in now, each jump host in turn and
+    /// the target last. There before any login, so also before <see cref="Host"/> is.
+    /// </summary>
+    internal string HostKeyId { get; private set; } = string.Empty;
+
+    internal static string HostKeyIdOf(string host, int port, string fingerprint) => $"{DisplayHost(host, port)} {fingerprint}";
+
     public string ServerVersion { get; private set; } = string.Empty;
 
     /// <summary>The TERM value sent to the server.</summary>

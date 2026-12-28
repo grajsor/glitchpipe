@@ -123,6 +123,7 @@ public partial class SessionView
     private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
     {
         string path = KnownHostsPath;
+        NewHostKeys.Note(Session.HostKeyIdOf(changed.Host, changed.Port, changed.Offered)); // before the file has it: another tab may connect at once
         try
         {
             // Off the window's thread: the write waits a moment for a program that has the file open.
@@ -251,9 +252,10 @@ public partial class SessionView
         }
 
         string display = Session.DisplayHost(question.Host, question.Port);
-        SuspendDialogForPrompt();
-        FocusTerminalOnUi();
-        try
+        question.Accept = AskYesNo(question.NotSaved ? "Accept? (y/n): " : "Accept and save? (y/n): ", Introduce, cancel) == true;
+        return question.Accept;
+
+        void Introduce()
         {
             if (question.OtherKnownTypes.Count == 0)
             {
@@ -277,10 +279,47 @@ public partial class SessionView
             {
                 _bridge.Show(KeyNotSaved + "\r\n");
             }
+        }
+    }
 
+    /// <summary>
+    /// Whether a password that nobody is typing now may go to the server with the key <paramref name="key"/> (PLAN.md
+    /// 2.4): asked while the key is held, in this tab's terminal. Null when the question ended without an answer.
+    /// </summary>
+    private bool? MaySendPassword(string key, string target, string lines, CancellationToken cancel)
+    {
+        if (!NewHostKeys.Holds(key))
+        {
+            return true;
+        }
+
+        (_, string host, int port) = Session.ParseTarget(target);
+        bool? send = AskYesNo(
+            "Send it? (y/n): ",
+            () => _login.Say($"The host key of {Session.DisplayHost(host, port)} is new. The password is not sent by itself.\r\n", lines),
+            cancel);
+        if (send == true)
+        {
+            NewHostKeys.Trust(key);
+        }
+
+        return send;
+    }
+
+    /// <summary>
+    /// A y/n question in the terminal below what <paramref name="introduce"/> prints; anything else asks again. Null
+    /// when it ended without an answer: Escape, Ctrl+C, a cancelled connect, a closed tab.
+    /// </summary>
+    private bool? AskYesNo(string question, Action introduce, CancellationToken cancel)
+    {
+        SuspendDialogForPrompt();
+        FocusTerminalOnUi();
+        try
+        {
+            introduce();
             while (!IsClosed)
             {
-                string? answer = AskLogin(question.NotSaved ? "Accept? (y/n): " : "Accept and save? (y/n): ", hidden: false, cancel);
+                string? answer = AskLogin(question, hidden: false, cancel);
                 if (answer is null)
                 {
                     break;
@@ -290,21 +329,19 @@ public partial class SessionView
                 if (choice.Equals("y", StringComparison.OrdinalIgnoreCase) ||
                     choice.Equals("yes", StringComparison.OrdinalIgnoreCase))
                 {
-                    question.Accept = true;
                     return true;
                 }
 
                 if (choice.Equals("n", StringComparison.OrdinalIgnoreCase) ||
                     choice.Equals("no", StringComparison.OrdinalIgnoreCase))
                 {
-                    break;
+                    return false;
                 }
 
                 _bridge.Show("Please type y or n: \r\n");
             }
 
-            question.Accept = false;
-            return false;
+            return null;
         }
         finally
         {

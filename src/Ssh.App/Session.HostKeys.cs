@@ -56,6 +56,7 @@ public sealed partial class Session
         string fingerprint = "SHA256:" + e.FingerPrintSHA256;
         HostKeyAlgorithm = keyType;
         HostKeyFingerprint = fingerprint;
+        HostKeyId = HostKeyIdOf(host, port, fingerprint);
 
         string friendly = FriendlyKeyType(keyType);
         if (friendly == "RSA" && e.KeyLength < MinRsaHostKeyBits)
@@ -132,6 +133,11 @@ public sealed partial class Session
                     e.CanTrust = false;
                     _hostKeyReject = $"host key for {display} was not trusted";
                     return;
+                }
+
+                if (question.OtherKnownTypes.Count > 0)
+                {
+                    NewHostKeys.Note(HostKeyId);
                 }
 
                 if (notSaved)
