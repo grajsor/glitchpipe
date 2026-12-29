@@ -1617,7 +1617,7 @@ public partial class SessionDrawer : UserControl
         _undoOffered = true;
         if (password is not null)
         {
-            RememberForget(SavedSessionStore.ToJson(password));
+            RememberForget(password, done: false);
         }
 
         DrawerUndo.Visibility = Visibility.Visible;
@@ -1662,7 +1662,7 @@ public partial class SessionDrawer : UserControl
             SavedPasswords.FollowJumpHosts(before, _sessions);
             SavedPasswords.ForgetLeft(session, before, _sessions);
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
-            RememberForget(null);
+            RememberForget(session, done: true);
         }
         catch (Win32Exception ex)
         {
@@ -1671,7 +1671,8 @@ public partial class SessionDrawer : UserControl
         }
     }
 
-    private void RememberForget(string? json)
+    /// <summary>For the next start (PLAN.md 4.2), beside those that are still there from an earlier delete.</summary>
+    private void RememberForget(SavedSession session, bool done)
     {
         if (Window.GetWindow(this) is not Window window)
         {
@@ -1680,7 +1681,7 @@ public partial class SessionDrawer : UserControl
 
         try
         {
-            WindowPlacement.Change(current => (current ?? WindowPlacement.FromWindow(window)) with { ForgetAtStart = json });
+            WindowPlacement.Change(current => (current ?? WindowPlacement.FromWindow(window)).ToForget(SavedSessionStore.ToJson(session), done));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1731,7 +1732,7 @@ public partial class SessionDrawer : UserControl
 
         if (password is not null)
         {
-            RememberForget(null);
+            RememberForget(password, done: true);
         }
 
         Reload(selectFirst: name is not null);

@@ -30,6 +30,18 @@ public sealed record WindowPlacement(
     public const double MinWidth = 900;
     public const double MinHeight = 520;
 
+    /// <summary>One deleted session a line in <see cref="ForgetAtStart"/>: added, or taken out once its password is gone.</summary>
+    internal WindowPlacement ToForget(string json, bool done)
+    {
+        List<string> left = [.. (ForgetAtStart ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(line => line != json)];
+        if (!done)
+        {
+            left.Add(json);
+        }
+
+        return this with { ForgetAtStart = left.Count > 0 ? string.Join('\n', left) : null };
+    }
+
     /// <summary>Another version's unknown fields, written back.</summary>
     [JsonInclude, JsonExtensionData]
     internal Dictionary<string, JsonElement>? Others { get; init; }

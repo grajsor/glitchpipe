@@ -1285,8 +1285,10 @@ public sealed class SavedSessionStore
     public void Restore(IReadOnlyList<SavedSession> sessions, IReadOnlyList<string> folders, IReadOnlyDictionary<string, string>? colours = null) =>
         Commit(sessions, folders, colours);
 
-    /// <summary>One saved session as JSON, for window.json's pending password removal.</summary>
-    public static string ToJson(SavedSession session) => JsonSerializer.Serialize(ToSessionJson(session), JsonOptions);
+    /// <summary>One saved session as one line of JSON, for window.json's pending password removals.</summary>
+    public static string ToJson(SavedSession session) => JsonSerializer.Serialize(ToSessionJson(session), LineOptions);
+
+    private static readonly JsonSerializerOptions LineOptions = new(JsonOptions) { WriteIndented = false };
 
     /// <summary>The session from <see cref="ToJson"/>, or null when it does not parse.</summary>
     public static SavedSession? FromJson(string json)

@@ -476,26 +476,31 @@ public partial class MainWindow
             return;
         }
 
-        SavedSession? deleted = forget.Length > 0 ? SavedSessionStore.FromJson(forget) : null;
-        if (deleted is not null && stored.Sessions.Any(session => string.Equals(session.Name, deleted.Name, StringComparison.OrdinalIgnoreCase)))
-        {
-            deleted = null;
-        }
-
+        List<SavedSession> deleted =
+        [
+            // An older version wrote one, over several lines.
+            .. (SavedSessionStore.FromJson(forget) is { } one ? [one] : forget.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(SavedSessionStore.FromJson))
+                .OfType<SavedSession>()
+                .Where(gone => !stored.Sessions.Any(session => string.Equals(session.Name, gone.Name, StringComparison.OrdinalIgnoreCase))),
+        ];
         try
         {
             // Or the deleted one's password could be taken for another's.
-            List<SavedSession> before = deleted is null ? [.. stored.Sessions] : [.. stored.Sessions, deleted];
+            List<SavedSession> before = [.. stored.Sessions, .. deleted];
             if (!named)
             {
                 SavedPasswords.NameJumpHosts(before);
             }
 
-            if (deleted is not null)
+            if (deleted.Count > 0)
             {
                 SavedPasswords.FollowJumpHosts(before, stored.Sessions);
-                SavedPasswords.ForgetLeft(deleted, before, stored.Sessions);
-                SavedPasswords.ForgetUnusedProxy(deleted, stored.Sessions);
+            }
+
+            foreach (SavedSession gone in deleted)
+            {
+                SavedPasswords.ForgetLeft(gone, before, stored.Sessions);
+                SavedPasswords.ForgetUnusedProxy(gone, stored.Sessions);
             }
 
             if (placement is not null)
