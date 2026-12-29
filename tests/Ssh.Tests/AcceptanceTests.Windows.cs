@@ -17,7 +17,7 @@ using Ssh.App;
 
 namespace Ssh.Tests;
 
-// The window tests: several windows, layouts, what comes back at the next start, Windows itself.
+// The window tests: several windows, layouts, what comes back at the next start, updates, crash reports, the command line, Windows itself.
 public sealed partial class AcceptanceTests
 {
     [TestMethod]

@@ -20,8 +20,6 @@ namespace Ssh.Tests;
 // The window tests: tabs, groups, their menu, and input to all tabs.
 public sealed partial class AcceptanceTests
 {
-    // ========================================================= tabs, window
-
     [TestMethod]
     public async Task Five_tabs_and_a_server_going_away()
     {

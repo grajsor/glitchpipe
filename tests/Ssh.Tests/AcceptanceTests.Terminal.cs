@@ -20,8 +20,6 @@ namespace Ssh.Tests;
 // The window tests: typing, copying, links, find, fonts and what a program shows.
 public sealed partial class AcceptanceTests
 {
-    // ============================================================ terminal
-
     private static readonly string[] Ansi16 =
     [
         "#000000", "#CD0000", "#00CD00", "#CDCD00", "#0000EE", "#CD00CD", "#00CDCD", "#E5E5E5",

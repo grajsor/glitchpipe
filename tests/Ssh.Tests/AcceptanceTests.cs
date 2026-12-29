@@ -121,6 +121,7 @@ public sealed partial class AcceptanceTests
         ForgetLogins(app);
     }
 
+    /// <summary>Deletes what a login leaves behind: saved passwords, keys, and the remote desktops' trusted certificates.</summary>
     private void ForgetLogins(AppDriver app)
     {
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
@@ -464,9 +465,6 @@ public sealed partial class AcceptanceTests
     private static readonly int[] FixturePorts = [2222, 2223, 2224, 2225];
 
     private const int ResizeDebounceMs = 300; // RdpView.ResizeDebounce; waits add a margin past it (the timer starts when the resize arrives).
-
-    // ================================================== connect and auth
-
 
     /// <summary>
     /// Types a path into a pane's path field, presses Enter and waits for the

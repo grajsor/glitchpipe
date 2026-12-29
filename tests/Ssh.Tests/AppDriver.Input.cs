@@ -17,6 +17,8 @@ namespace Ssh.Tests;
 internal sealed partial class AppDriver
 {
     private static int _chordMarker;
+
+    // Counted with SSH_ACCEPTANCE_TIME=1, as the times in AppDriver.cs.
     internal static long _inputDelayMs;
     internal static long _inputDelayCount;
 

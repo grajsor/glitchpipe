@@ -12,8 +12,6 @@ namespace Ssh.App;
 // The viewer's find.
 public sealed partial class FileViewer
 {
-    // ------------------------------------------------------------- find
-
     /// <summary>What is searched for. When empty, nothing is.</summary>
     private string _findText = string.Empty;
 
