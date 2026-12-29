@@ -374,11 +374,14 @@ public sealed partial class CopyQueue
         byte[] theirs = new byte[ReadBlock];
         while (!_stopped)
         {
+            there.MaxReadAhead = (int)Math.Clamp(_pace.ComesInTime / ReadBlock / Math.Max(1, Volatile.Read(ref _atOnce)), 1, 100);
             int read = await there.ReadAsync(theirs, CancellationToken.None).ConfigureAwait(false);
             if (read == 0)
             {
                 return local.Position == local.Length;
             }
+
+            _pace.Came(read);
 
             int mine = await local.ReadAtLeastAsync(ours.AsMemory(0, read), read, throwOnEndOfStream: false).ConfigureAwait(false);
             if (!ours.AsSpan(0, mine).SequenceEqual(theirs.AsSpan(0, read)))

@@ -1703,7 +1703,7 @@ public sealed partial class CopyQueue
         }
 
         await using var end = new SourceEnd(opened);
-        PacedStream paced = Paced(opened);
+        PacedStream paced = Paced(new MeasuredReads(opened, _pace, ReadsAhead));
         try
         {
             await WriteFromAsync(target, paced, 0, progress).ConfigureAwait(false);

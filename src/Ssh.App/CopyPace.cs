@@ -43,6 +43,9 @@ public sealed class CopyPace
         }
     }
 
+    /// <summary>The bytes that come within 15 s at the present speed, well inside the time an answer is waited for.</summary>
+    public long ComesInTime => (long)(15 * PerSecond);
+
     public void Came(int bytes)
     {
         lock (_gate)
