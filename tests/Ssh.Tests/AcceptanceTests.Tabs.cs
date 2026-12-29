@@ -2081,36 +2081,29 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
-    /// Posts a drag until the expected pill order appears. WPF sometimes drops
-    /// mouse messages posted to a window (for instance while the desktop is
-    /// locked, or the real pointer is elsewhere); retrying the same gesture
-    /// separates that from a broken drag. After three losses
-    /// <see cref="AssertPostedMouseLanded"/> decides.
+    /// Drags a pill until the expected order appears, or any change of the
+    /// order says the drag reached the strip.
     /// </summary>
     private async Task DragPillUntilAsync(AppDriver app, int index, double dx, string[] expected, string what)
     {
         string[] before = app.PillNames();
-        for (int attempt = 1; attempt <= 3; attempt++)
-        {
-            app.BringToFront();
-            await AppDriver.PauseAsync(150);
-            await app.DragAsync(app.Pills()[index], dx);
-            if (await OrderReachedAsync(app, expected, TimeSpan.FromSeconds(5)))
+        await PostedDragAsync(
+            app,
+            150,
+            () => $"{what}: the posted drag did not reach the app",
+            () => $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]",
+            async () =>
             {
-                return;
-            }
+                await app.DragAsync(app.Pills()[index], dx);
+                if (await OrderReachedAsync(app, expected, TimeSpan.FromSeconds(5)))
+                {
+                    return true;
+                }
 
-            // Any change means the posted drag reached the strip; only a
-            // drag that moved nothing is the locked/desktop problem.
-            if (!app.PillNames().SequenceEqual(before))
-            {
-                return;
-            }
-
-            Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3)");
-        }
-
-        AssertPostedMouseLanded(false, $"{what}: three posted drags; pills [{string.Join(" | ", app.PillNames())}]");
+                // Any change means the posted drag reached the strip; only a
+                // drag that moved nothing is the locked/desktop problem.
+                return !app.PillNames().SequenceEqual(before);
+            });
     }
 
     private static async Task<bool> OrderReachedAsync(AppDriver app, string[] expected, TimeSpan timeout)

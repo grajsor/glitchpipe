@@ -1108,13 +1108,10 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is not null, Short, "the dc row");
 
             // Dragging dc's row onto home's header moves it; a drag released
-            // where it started moves nothing. The posted gesture retries, and
-            // each attempt waits for the ghost, as the tab strip's drag test does.
-            bool dragged = false;
-            for (int attempt = 1; attempt <= 3 && !dragged; attempt++)
+            // where it started moves nothing. Each attempt waits for the ghost,
+            // as the tab strip's drag test does.
+            async Task<bool> DragDcAsync()
             {
-                app.BringToFront();
-                await AppDriver.PauseAsync(150);
                 AutomationElement? dc = app.DrawerSessionRow("dc");
                 Assert.IsNotNull(
                     dc,
@@ -1127,25 +1124,24 @@ public sealed partial class AcceptanceTests
                     $"last overlay close={app.LastOverlayCloseReason()}");
                 Rect from = dc.Current.BoundingRectangle;
                 Rect to = home.Current.BoundingRectangle;
+                bool dragged = false;
                 await app.DragAsync(
                     app.DrawerSessionRow("dc")!,
                     (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
                     (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
                     whileHeld: async () =>
                     {
-                        try
-                        {
-                            await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
-                            dragged = true;
-                        }
-                        catch (TimeoutException)
-                        {
-                            Note($"the drawer drag: the posted press did not reach the app (attempt {attempt} of 3)");
-                        }
+                        dragged = await SeenAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2));
                     });
+                return dragged;
             }
 
-            AssertPostedMouseLanded(dragged, "the drawer drag of dc");
+            await PostedDragAsync(
+                app,
+                150,
+                () => "the drawer drag: the posted press did not reach the app",
+                () => "the drawer drag of dc",
+                DragDcAsync);
             await AppDriver.WaitAsync(() => SessionFolder(app, "dc") == "home", Short, "dc moved onto the folder's header");
             await app.DragAsync(app.DrawerSessionRow("pi")!, 0, 0);
             Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the press and the release");
@@ -1157,38 +1153,35 @@ public sealed partial class AcceptanceTests
             // folder, a thin strip that was hard to hit and showed nothing).
             async Task DragPiToAsync(Func<Rect> target, Func<Task>? whileDragging = null)
             {
-                bool started = false;
-                for (int attempt = 1; attempt <= 3 && !started; attempt++)
-                {
-                    app.BringToFront();
-                    await AppDriver.PauseAsync(150);
-                    Rect from = app.DrawerSessionRow("pi")!.Current.BoundingRectangle;
-                    Rect to = target();
-                    await app.DragAsync(
-                        app.DrawerSessionRow("pi")!,
-                        (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
-                        (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
-                        whileHeld: async () =>
-                        {
-                            try
+                await PostedDragAsync(
+                    app,
+                    150,
+                    () => "the drawer drag of pi: the posted press did not reach the app",
+                    () => "the drawer drag of pi",
+                    async () =>
+                    {
+                        bool started = false;
+                        Rect from = app.DrawerSessionRow("pi")!.Current.BoundingRectangle;
+                        Rect to = target();
+                        await app.DragAsync(
+                            app.DrawerSessionRow("pi")!,
+                            (to.X + (to.Width / 2)) - (from.X + (from.Width / 2)),
+                            (to.Y + (to.Height / 2)) - (from.Y + (from.Height / 2)),
+                            whileHeld: async () =>
                             {
-                                await AppDriver.WaitAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2), "the drag ghost");
-                                started = true;
-                            }
-                            catch (TimeoutException)
-                            {
-                                Note($"the drawer drag of pi: the posted press did not reach the app (attempt {attempt} of 3)");
-                                return;
-                            }
+                                started = await SeenAsync(() => app.Find("DrawerDragGhost") is not null, TimeSpan.FromSeconds(2));
+                                if (!started)
+                                {
+                                    return;
+                                }
 
-                            if (whileDragging is not null)
-                            {
-                                await whileDragging();
-                            }
-                        });
-                }
-
-                AssertPostedMouseLanded(started, "the drawer drag of pi");
+                                if (whileDragging is not null)
+                                {
+                                    await whileDragging();
+                                }
+                            });
+                        return started;
+                    });
             }
 
             Rect tree = app.Get("DrawerTree").Current.BoundingRectangle;
