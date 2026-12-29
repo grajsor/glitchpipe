@@ -38,7 +38,7 @@ public partial class FilePane
     internal string? GoesTo => !_opening || _coming is not { } coming ? Folder : coming.IsOn(Side) ? coming.Folder : null;
 
     /// <summary>False until the pane has shown a folder.</summary>
-    internal bool HasShown => _builtSide is not null;
+    internal bool HasShown => _now.BuiltSide is not null;
 
     /// <summary>Null when this folder is not on its way.</summary>
     private Task<bool?>? OnItsWay(IFileSide side, string folder, FolderPlace? place = null)
@@ -69,7 +69,7 @@ public partial class FilePane
     /// <summary>Gives up the folder on its way. Returns null when the folder shown is only reread.</summary>
     private Opening? BeginOpening(IFileSide side, string folder, FolderPlace? place)
     {
-        Opening? opening = _builtSide is not null && SameSide(Side, side) && string.Equals(folder, Folder, StringComparison.Ordinal)
+        Opening? opening = _now.BuiltSide is not null && SameSide(Side, side) && string.Equals(folder, Folder, StringComparison.Ordinal)
             ? null
             : new Opening(side, folder, place);
 

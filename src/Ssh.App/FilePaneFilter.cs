@@ -7,8 +7,8 @@ using System.Windows.Media;
 namespace Ssh.App;
 
 /// <summary>
-/// The filter is a strip at the bottom of the pane (PLAN.md 7.1). Hidden rows are not in <see cref="_rows"/>, so
-/// nothing acts on them.
+/// The filter is a strip at the bottom of the pane (PLAN.md 7.1). Hidden rows are not in <see cref="PaneContent.Rows"/>,
+/// so nothing acts on them.
 /// </summary>
 public partial class FilePane
 {
@@ -17,21 +17,12 @@ public partial class FilePane
     private string _filterText = string.Empty;
     private NameFilter _filter = NameFilter.None;
 
-    /// <summary>Marked rows the filter hides: not selected, and marks again when shown.</summary>
-    private HashSet<FileRow> _resting = [];
-
-    /// <summary>
-    /// The keyboard's row while hidden and the list has not had the keyboard since. <see cref="_cursor"/> stands in,
-    /// null when nothing fits.
-    /// </summary>
-    private FileRow? _hiddenCursor;
-
     /// <summary>
     /// Includes <c>..</c>. When the keyboard is elsewhere no row has the frame: then it is the one selected row, or
     /// null for several.
     /// </summary>
     internal FileEntry? KeyboardRow =>
-        _cursor is not null && List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocusWithin: true } ? _cursor.Entry
+        _now.Cursor is not null && List.ItemContainerGenerator.ContainerFromItem(_now.Cursor) is ListViewItem { IsKeyboardFocusWithin: true } ? _now.Cursor.Entry
         : List.SelectedItems.Count == 1 ? ((FileRow)List.SelectedItems[0]!).Entry
         : null;
 
@@ -68,7 +59,7 @@ public partial class FilePane
             UpdateLayout();
             if (inSight)
             {
-                List.ScrollIntoView(_cursor);
+                List.ScrollIntoView(_now.Cursor);
             }
         }
 
@@ -203,10 +194,10 @@ public partial class FilePane
         _dragRow = null;
         _dragSelected = [];
         bool hadFocus = List.IsKeyboardFocusWithin;
-        FileRow? keyboard = _hiddenCursor ?? _cursor;
+        FileRow? keyboard = _now.HiddenCursor ?? _now.Cursor;
         HashSet<FileRow> marks = Marks();
-        bool rested = _resting.Count > 0;
-        marks.UnionWith(_resting);
+        bool rested = _now.Resting.Count > 0;
+        marks.UnionWith(_now.Resting);
 
         // The tab is told only once, as in SetMarks.
         _syncing = true;
@@ -214,23 +205,23 @@ public partial class FilePane
         try
         {
             List.SelectedItems.Clear();
-            _rows = Fitting(_every);
-            List.ItemsSource = _rows;
-            List<FileRow> shown = marks.Count == 0 ? [] : [.. _rows.Where(marks.Contains)];
+            _now.Rows = Fitting(_now.Every);
+            List.ItemsSource = _now.Rows;
+            List<FileRow> shown = marks.Count == 0 ? [] : [.. _now.Rows.Where(marks.Contains)];
             marks.ExceptWith(shown);
-            _resting = marks;
-            int index = keyboard is null ? -1 : _rows.IndexOf(keyboard);
-            _hiddenCursor = index < 0 ? keyboard : null;
-            if (index < 0 && _rows.Count > 0)
+            _now.Resting = marks;
+            int index = keyboard is null ? -1 : _now.Rows.IndexOf(keyboard);
+            _now.HiddenCursor = index < 0 ? keyboard : null;
+            if (index < 0 && _now.Rows.Count > 0)
             {
                 index = 0;
             }
 
-            _cursor = index < 0 ? null : _rows[index];
+            _now.Cursor = index < 0 ? null : _now.Rows[index];
             if (shown.Count > 0)
             {
                 // One mark left of several, or one come back, is still a mark.
-                _marking |= rested || _resting.Count > 0;
+                _now.Marking |= rested || _now.Resting.Count > 0;
                 List.SelectRows(shown);
             }
             else
@@ -250,9 +241,9 @@ public partial class FilePane
         {
             FocusKeyboardRow();
         }
-        else if (_cursor is not null)
+        else if (_now.Cursor is not null)
         {
-            List.ScrollIntoView(_cursor);
+            List.ScrollIntoView(_now.Cursor);
         }
 
         SelectionChanged?.Invoke(this);
@@ -261,9 +252,9 @@ public partial class FilePane
     /// <summary>With no mark shown the keyboard's row is selected, as if an arrow had reached it.</summary>
     private void ReachCursor()
     {
-        _marking = false;
-        _picked = false;
-        if (_cursor is not { IsUp: false } row)
+        _now.Marking = false;
+        _now.Picked = false;
+        if (_now.Cursor is not { IsUp: false } row)
         {
             return;
         }
@@ -283,14 +274,14 @@ public partial class FilePane
     /// <summary>Focuses the list itself when it shows no row.</summary>
     private void FocusKeyboardRow()
     {
-        if (_cursor is null)
+        if (_now.Cursor is null)
         {
             List.Focus();
             return;
         }
 
         FocusCursor();
-        List.StartRangeAt(_cursor);
+        List.StartRangeAt(_now.Cursor);
     }
 
     private void ShowFilterCount()
@@ -300,8 +291,8 @@ public partial class FilePane
             return;
         }
 
-        int all = _every.Count - (_every.Count > 0 && _every[0].IsUp ? 1 : 0);
-        int shown = _filter.IsEmpty ? all : _rows.Count;
+        int all = _now.Every.Count - (_now.Every.Count > 0 && _now.Every[0].IsUp ? 1 : 0);
+        int shown = _filter.IsEmpty ? all : _now.Rows.Count;
         FilterCount.Text = $"{shown} of {all}";
         FilterCount.Foreground = (Brush)FindResource(shown == 0 && !_filter.IsEmpty ? "Warn" : "Dim");
     }

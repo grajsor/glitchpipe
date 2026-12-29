@@ -15,8 +15,6 @@ public partial class FilePane
         KeyCommand.FileInvertMarks,
     ];
 
-    private FolderSizes _folderSizes = new();
-
     /// <summary>A check is queued (<see cref="StopUnmarkedCounts"/>).</summary>
     private bool _checkingCounts;
 
@@ -29,10 +27,10 @@ public partial class FilePane
     /// <summary>The sizes go with the rows to another pane, and a running count goes on.</summary>
     internal FolderSizes FolderSizes
     {
-        get => _folderSizes;
+        get => _now.Sizes;
         set
         {
-            _folderSizes = value;
+            _now.Sizes = value;
             value.Changed = OnFolderSize;
             value.Warned = message => Warned?.Invoke(message);
             value.Failed = message => Failed?.Invoke(message);
@@ -46,7 +44,7 @@ public partial class FilePane
 
     private void InitPattern()
     {
-        FolderSizes = _folderSizes;
+        FolderSizes = _now.Sizes;
         List.PreviewTextInput += (_, e) => e.Handled = JumpTo(e.Text);
 
         // A navigation key ends the typed name, also a marking arrow that is already handled.
@@ -78,12 +76,12 @@ public partial class FilePane
 
         bool goesOn = NameIsTyped;
         string before = goesOn ? _typed : string.Empty;
-        int from = goesOn && _cursor is not null ? Math.Max(0, CursorIndex) : 0;
+        int from = goesOn && _now.Cursor is not null ? Math.Max(0, CursorIndex) : 0;
         bool again = before.EndsWith(text, StringComparison.InvariantCultureIgnoreCase);
         FileRow? found = null;
-        for (int i = 0; i < _rows.Count; i++)
+        for (int i = 0; i < _now.Rows.Count; i++)
         {
-            FileRow row = _rows[(from + i) % _rows.Count];
+            FileRow row = _now.Rows[(from + i) % _now.Rows.Count];
             if (row.Entry.Name.StartsWith(before + text, StringComparison.InvariantCultureIgnoreCase))
             {
                 found = row;
@@ -106,10 +104,10 @@ public partial class FilePane
         _typedAt = Environment.TickCount64;
         if (found is not null)
         {
-            _cursor = found;
-            if (!_marking)
+            _now.Cursor = found;
+            if (!_now.Marking)
             {
-                _picked = false;
+                _now.Picked = false;
                 _syncing = true;
                 try
                 {
@@ -137,7 +135,7 @@ public partial class FilePane
     private bool SpaceTypes(KeyEventArgs e) => e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && NameIsTyped;
 
     /// <summary>A row only reached by arrows or click is no mark.</summary>
-    private bool OnlyReached => !_marking && !_picked && List.SelectedItems.Count == 1;
+    private bool OnlyReached => !_now.Marking && !_now.Picked && List.SelectedItems.Count == 1;
 
     private bool ShowsDrives => Side is LocalFiles && Folder.Length == 0;
 
@@ -161,13 +159,13 @@ public partial class FilePane
         }
     }
 
-    private bool CursorInSight => _cursor is not null && FindScroller(List) is { } scroller &&
+    private bool CursorInSight => _now.Cursor is not null && FindScroller(List) is { } scroller &&
         CursorIndex is int at && at >= scroller.VerticalOffset && at < scroller.VerticalOffset + scroller.ViewportHeight;
 
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
     private void ToggleAndCount()
     {
-        if (_cursor is not { IsUp: false } row)
+        if (_now.Cursor is not { IsUp: false } row)
         {
             return;
         }
@@ -209,17 +207,17 @@ public partial class FilePane
             _syncing = false;
         }
 
-        _marking = List.SelectedItems.Count > 0;
+        _now.Marking = List.SelectedItems.Count > 0;
         if (mark && row.Entry.Kind == FileKind.Folder)
         {
-            _folderSizes.Count(Side, Folder, row.Entry.Name);
+            _now.Sizes.Count(Side, Folder, row.Entry.Name);
         }
     }
 
     /// <summary>False when no row shown fits.</summary>
     internal bool MarkFitting(NameFilter filter, bool mark)
     {
-        HashSet<FileRow> fit = [.. _rows.Where(row => !row.IsUp && filter.Fits(row.Entry.Name, row.Entry.Kind == FileKind.Folder))];
+        HashSet<FileRow> fit = [.. _now.Rows.Where(row => !row.IsUp && filter.Fits(row.Entry.Name, row.Entry.Kind == FileKind.Folder))];
         if (fit.Count > 0)
         {
             HashSet<FileRow> marks = Marks();
@@ -243,16 +241,16 @@ public partial class FilePane
     }
 
     /// <summary>Includes the names the filter hides.</summary>
-    internal HashSet<string> MarkedNames => [.. Marks().Concat(_resting).Select(row => row.Entry.Name)];
+    internal HashSet<string> MarkedNames => [.. Marks().Concat(_now.Resting).Select(row => row.Entry.Name)];
 
     /// <summary>Used after a rename. The keyboard stays where it is.</summary>
     internal void MarkNames(HashSet<string> names)
     {
         bool Named(FileRow row) => !row.IsUp && names.Contains(row.Entry.Name);
-        List<FileRow> now = [.. _rows.Where(Named)];
-        _marking = now.Count > 0;
-        _picked = false;
-        _resting = _filter.IsEmpty ? [] : [.. _every.Where(row => Named(row) && !Fits(row))];
+        List<FileRow> now = [.. _now.Rows.Where(Named)];
+        _now.Marking = now.Count > 0;
+        _now.Picked = false;
+        _now.Resting = _filter.IsEmpty ? [] : [.. _now.Every.Where(row => Named(row) && !Fits(row))];
         ReplaceMarks(now);
     }
 
@@ -263,8 +261,8 @@ public partial class FilePane
     private void SetMarks(HashSet<FileRow> before, Func<FileRow, bool> marked)
     {
         FocusCursor();
-        List<FileRow> now = [.. _rows.Where(row => !row.IsUp && marked(row))];
-        _marking = now.Count > 0;
+        List<FileRow> now = [.. _now.Rows.Where(row => !row.IsUp && marked(row))];
+        _now.Marking = now.Count > 0;
         if (before.SetEquals(now))
         {
             // Nothing to do, and a row that is only reached stays as it is.
@@ -298,13 +296,13 @@ public partial class FilePane
     /// <summary>The total size, using the counted sizes of counted folders.</summary>
     internal long SizeOf(IEnumerable<FileEntry> entries) =>
         FileEntry.TotalSize(entries.Select(entry =>
-            entry.Kind == FileKind.Folder && _folderSizes.SizeOf(entry.Name) is { } size ? entry with { Size = size } : entry));
+            entry.Kind == FileKind.Folder && _now.Sizes.SizeOf(entry.Name) is { } size ? entry with { Size = size } : entry));
 
     private void OnFolderSize(string name)
     {
-        if (_every.Find(row => !row.IsUp && row.Entry.Name == name) is { } row)
+        if (_now.Every.Find(row => !row.IsUp && row.Entry.Name == name) is { } row)
         {
-            row.Counted = _folderSizes.SizeOf(name);
+            row.Counted = _now.Sizes.SizeOf(name);
         }
 
         FolderCounted?.Invoke();
@@ -313,7 +311,7 @@ public partial class FilePane
     /// <summary>On a reread: new rows get sizes, gone folders lose theirs.</summary>
     private void KeepFolderSizes(List<FileRow> rows)
     {
-        HashSet<string> left = [.. _folderSizes.Names];
+        HashSet<string> left = [.. _now.Sizes.Names];
         if (left.Count == 0)
         {
             return;
@@ -323,13 +321,13 @@ public partial class FilePane
         {
             if (!row.IsUp && row.Entry.Kind == FileKind.Folder && left.Remove(row.Entry.Name))
             {
-                row.Counted = _folderSizes.SizeOf(row.Entry.Name);
+                row.Counted = _now.Sizes.SizeOf(row.Entry.Name);
             }
         }
 
         foreach (string name in left)
         {
-            _folderSizes.Drop(name);
+            _now.Sizes.Drop(name);
         }
     }
 
@@ -339,7 +337,7 @@ public partial class FilePane
     /// </summary>
     private void StopUnmarkedCounts()
     {
-        if (_checkingCounts || _folderSizes.Unfinished.Count == 0)
+        if (_checkingCounts || _now.Sizes.Unfinished.Count == 0)
         {
             return;
         }
@@ -350,12 +348,12 @@ public partial class FilePane
             _checkingCounts = false;
 
             // A mark the filter hides is still a mark: its count goes on.
-            HashSet<string> marked = [.. Selected.Select(entry => entry.Name), .. _resting.Select(row => row.Entry.Name)];
-            foreach (string name in _folderSizes.Unfinished)
+            HashSet<string> marked = [.. Selected.Select(entry => entry.Name), .. _now.Resting.Select(row => row.Entry.Name)];
+            foreach (string name in _now.Sizes.Unfinished)
             {
                 if (!marked.Contains(name))
                 {
-                    _folderSizes.Drop(name);
+                    _now.Sizes.Drop(name);
                 }
             }
         });

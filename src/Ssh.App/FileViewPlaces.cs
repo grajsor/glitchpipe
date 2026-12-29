@@ -47,10 +47,17 @@ public partial class FileView
     }
 
     /// <summary>A reconnect updates the panes one at a time, so old data from one pane could land in a pane already updated.</summary>
-    private FilePane.Shown OnThisConnection(FilePane.Shown shown) =>
-        shown.Side is RemoteFiles files && !ReferenceEquals(files, _files)
-            ? shown with { Side = _files, ReadAgain = true }
-            : shown;
+    private FilePane.Shown OnThisConnection(FilePane.Shown shown)
+    {
+        if (shown.Now.Side is not RemoteFiles files || ReferenceEquals(files, _files))
+        {
+            return shown;
+        }
+
+        PaneContent now = shown.Now.Copy();
+        now.Side = _files;
+        return shown with { Now = now, ReadAgain = true };
+    }
 
     /// <summary>
     /// Says after half a second that a folder is opening, then shows the usual line or why it failed. An open viewer's
