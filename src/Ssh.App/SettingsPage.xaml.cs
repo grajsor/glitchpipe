@@ -434,7 +434,7 @@ public partial class SettingsPage : UserControl
         string? passphrase = AgentPassphraseRow.Visibility == Visibility.Visible ? AgentKeyPassphrase.Password : null;
         _agentBusy = true;
         AgentKeyAddButton.IsEnabled = false;
-        SayAgent("adding…", "Dim");
+        SayAgent("adding…", "Dim", waitedFor: true);
         bool locked;
         string? failure;
         try
@@ -470,7 +470,10 @@ public partial class SettingsPage : UserControl
         {
             bool asked = AgentPassphraseRow.Visibility == Visibility.Visible;
             AgentPassphraseRow.Visibility = Visibility.Visible;
-            SayAgent(failure ?? (asked ? "enter the key's passphrase" : "the key is encrypted · enter its passphrase and Add again"), failure is null && !asked ? "Dim" : "Bad");
+            SayAgent(
+                failure ?? (asked ? "enter the key's passphrase" : "the key is encrypted · enter its passphrase and Add again"),
+                failure is null && !asked ? "Dim" : "Bad",
+                waitedFor: true);
             AgentKeyPassphrase.Clear();
             _ = AgentKeyPassphrase.Focus();
             return;
@@ -523,12 +526,7 @@ public partial class SettingsPage : UserControl
         dialog.ShowPage(page, "new key · settings");
     }
 
-    private void SayAgent(string text, string brush)
-    {
-        AgentKeysMessage.Text = text;
-        AgentKeysMessage.Foreground = (Brush)FindResource(brush);
-        Live.Announce(AgentKeysMessage);
-    }
+    private void SayAgent(string text, string brush, bool waitedFor = false) => Live.Say(AgentKeysMessage, text, brush, waitedFor);
 
     /// <summary>Shows a page of the open dialog, its edits kept.</summary>
     public void ShowPageAt(int index) => SelectPage(index);
@@ -1752,12 +1750,7 @@ public partial class SettingsPage : UserControl
     private void ShowMessage(string text, string brush)
     {
         _keyMessage = false;
-        SettingsMessage.Text = text;
-        SettingsMessage.Foreground = (System.Windows.Media.Brush)FindResource(brush);
-        if (!string.Equals(brush, "Dim", StringComparison.Ordinal))
-        {
-            Live.Announce(SettingsMessage);
-        }
+        Live.Say(SettingsMessage, text, brush);
     }
 
     /// <summary>Picks the wake program (PLAN.md 3.14), starting in the folder of the current one.</summary>

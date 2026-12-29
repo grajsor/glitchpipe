@@ -178,6 +178,7 @@ public partial class MainWindow : Window, ITabDragSink
         _drawerContent.SessionsRead += () => _ = GoOnWithStartAsync();
         _drawerContent.NewSessionRequested += NewSessionHere;
         _drawerContent.SettingsRequested += () => OpenSettings();
+        _drawerContent.NoticeRequested += notice => AskNotice(notice, "OK", () => { });
         _drawerContent.ImportRequested += OpenImport;
         _drawerContent.ExportRequested += OpenExport;
 
@@ -286,6 +287,7 @@ public partial class MainWindow : Window, ITabDragSink
             AskNotice(failed, "OK", () => { }); // unsaid, the old version would look like the new one
         }
 
+        ForgetLeftAtStart(); // after the crash card is noted: the startup tabs wait for that one only
         ShowOtherSettingsNotice();
         ShowUnsentEditsNotice();
         ShowSettingsNotice();

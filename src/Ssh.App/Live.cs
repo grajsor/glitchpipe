@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Ssh.App;
@@ -32,6 +33,20 @@ public static class Live
                 });
             }
         };
+    }
+
+    /// <summary>
+    /// Writes a message line and announces it by DESIGNGUIDE.md's rule (Status text, messages and badges). Text set
+    /// past this method leaves the last message on record here, and the same one would not be announced again.
+    /// </summary>
+    /// <param name="tone">A colour token: <c>Dim</c>, <c>Ok</c>, <c>Warn</c> or <c>Bad</c>. <c>Dim</c> is routine.</param>
+    /// <param name="waitedFor">Announces a <c>Dim</c> message too, as the user waits for it or must act on it.</param>
+    public static void Say(TextBlock line, string text, string tone, bool waitedFor = false)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        line.Text = text;
+        line.Foreground = (Brush)line.FindResource(tone);
+        Announce(line, routine: !waitedFor && string.Equals(tone, "Dim", StringComparison.Ordinal));
     }
 
     /// <summary>Raises LiveRegionChanged once per changed, non-empty text on this line.</summary>

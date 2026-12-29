@@ -2219,6 +2219,10 @@ sessions; the password saved for the deleted session's address is removed then, 
 the session's method was, not at the delete (it stays while another saved session,
 whatever its method, logs in to the same address), and `window.json` remembers the
 pending removal as `ForgetAtStart` so a crash in between is cleaned up at the next start.
+When Windows does not remove it, the window's question card says so, as the drawer has moved on or is closed by then:
+`deleted nas · the saved password could not be removed · the next start tries again` with `OK`. `window.json` keeps the entry's
+name and when it was written as `PasswordsLeft`, never the password. The next start removes it, but not one that was saved
+again since or that a saved session uses; refused again, a card says `the saved password for root@nas could not be removed · the next start tries again`.
 If the file changed since, Undo says `saved sessions changed · nothing to undo`. When Undo
 cannot write the file it says `saved sessions could not be written · <reason>`;
 either way a deleted session stays deleted, and its saved password goes by the rule above.

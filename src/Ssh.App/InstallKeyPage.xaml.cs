@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace Ssh.App;
 
@@ -123,7 +122,7 @@ public partial class InstallKeyPage : UserControl
 
         _busy = true;
         InstallButton.IsEnabled = false;
-        Say("installing…", "Dim");
+        Say("installing…", "Dim", waitedFor: true);
         bool? added;
         string? refusal;
         try
@@ -184,10 +183,5 @@ public partial class InstallKeyPage : UserControl
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
-    private void Say(string text, string brush)
-    {
-        InstallMessage.Text = text;
-        InstallMessage.Foreground = (Brush)FindResource(brush);
-        Live.Announce(InstallMessage);
-    }
+    private void Say(string text, string brush, bool waitedFor = false) => Live.Say(InstallMessage, text, brush, waitedFor);
 }

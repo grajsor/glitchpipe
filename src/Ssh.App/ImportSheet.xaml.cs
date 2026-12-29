@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -953,8 +952,7 @@ public partial class ImportSheet : UserControl
         ImportPassphraseField.IsEnabled = !_decrypting && ImportPasswordsCheck.IsChecked == true;
         ImportFilePassphraseField.IsEnabled = !_decrypting;
         ImportDecryptButton.IsEnabled = !_decrypting;
-        ImportMessage.Foreground = (Brush)FindResource(_scanning || _decrypting ? "Dim" : "Bad");
-        ImportMessage.Text = _scanning
+        string message = _scanning
             ? _scanMessage
             : _decrypting
                 ? "decrypting…"
@@ -965,15 +963,11 @@ public partial class ImportSheet : UserControl
                         : folderValid
                             ? string.Empty
                             : "folder must be 0–40 characters and contain no control characters";
+        Say(message, _scanning || _decrypting ? "Dim" : "Bad", waitedFor: _decrypting);
     }
 
-    /// <summary><c>Bad</c> for what stopped the click, <c>Warn</c> for what the user must do first.</summary>
-    private void Say(string text, string tone)
-    {
-        ImportMessage.Text = text;
-        ImportMessage.Foreground = (Brush)FindResource(tone);
-        Live.Announce(ImportMessage);
-    }
+    /// <summary><c>Bad</c> for what stopped the click, <c>Warn</c> for what the user must do first, <c>Dim</c> for what runs.</summary>
+    private void Say(string text, string tone, bool waitedFor = false) => Live.Say(ImportMessage, text, tone, waitedFor);
 
     private static string ReplacedNote(int replaced) => replaced > 0 ? $" · {replaced} replaced" : string.Empty;
 

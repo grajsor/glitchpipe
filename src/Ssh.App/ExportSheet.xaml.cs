@@ -82,12 +82,8 @@ public partial class ExportSheet : UserControl
         ExportCommandsPart.IsChecked = false;
         ExportLayoutsPart.IsChecked = false;
         _updatingParts = false;
+        Show(string.Empty, "Dim"); // a sheet that is opened again says its message again
         UpdateExportState();
-        if (_readOnly)
-        {
-            Live.Announce(ExportMessage);
-        }
-
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
             if (_readOnly)
@@ -289,11 +285,7 @@ public partial class ExportSheet : UserControl
         ExportPassphraseAgainField.Clear();
     }
 
-    private void Show(string text, string tone)
-    {
-        ExportMessage.Text = text;
-        ExportMessage.Foreground = (Brush)FindResource(tone);
-    }
+    private void Show(string text, string tone, bool waitedFor = false) => Live.Say(ExportMessage, text, tone, waitedFor);
 
     private void UpdateExportState()
     {
@@ -549,7 +541,6 @@ public partial class ExportSheet : UserControl
         Faults.WatchHere(ExportSessions_ClickAsync(sender, e), why =>
         {
             Show($"the export did not work, {why}", "Bad");
-            Live.Announce(ExportMessage);
         });
 
     private async Task ExportSessions_ClickAsync(object sender, RoutedEventArgs e)
@@ -582,7 +573,6 @@ public partial class ExportSheet : UserControl
             catch (System.ComponentModel.Win32Exception ex)
             {
                 Show(ex.Message, "Bad");
-                Live.Announce(ExportMessage);
                 return;
             }
         }
@@ -620,8 +610,7 @@ public partial class ExportSheet : UserControl
         ExportSessionsButton.IsEnabled = false;
         ExportCancelButton.IsEnabled = false;
         ExportPartsRow.IsEnabled = false;
-        Show("encrypting…", "Dim");
-        Live.Announce(ExportMessage);
+        Show("encrypting…", "Dim", waitedFor: true);
         try
         {
             string passphrase = ExportPassphraseField.Password;
@@ -649,7 +638,6 @@ public partial class ExportSheet : UserControl
                 ExportPartsRow.IsEnabled = true;
                 UpdateExportState();
                 Show(ex.Message, "Bad");
-                Live.Announce(ExportMessage);
             }
 
             return;

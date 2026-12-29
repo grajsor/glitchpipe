@@ -472,23 +472,14 @@ public partial class SessionView
 
     private void ShowMessage(string text, string color)
     {
-        Brush brush = color switch
-        {
-            "Bad" => BadBrush,
-            "Warn" => WarnBrush,
-            "Ok" => OkBrush,
-            _ => DimBrush,
-        };
         if (IsConnected && text.Length > 0 && !IsFormShown)
         {
             // While connected no form is shown, so the status line shows the message until its next update.
-            SetStatus(text, brush);
+            SetStatus(text, Token(color));
             return;
         }
 
-        MessageText.Text = text;
-        MessageText.Foreground = brush;
-        Live.Announce(MessageText, routine: string.Equals(color, "Dim", StringComparison.Ordinal));
+        Live.Say(MessageText, text, color);
     }
 
     private void StartBusy()

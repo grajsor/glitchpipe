@@ -120,6 +120,9 @@ public partial class SessionDrawer : UserControl
     /// <summary>Carries the picked row's folder, or <c>""</c>.</summary>
     public event Action<string>? NewSessionRequested;
 
+    /// <summary>Something the drawer's own line cannot say, as it has moved on or is closed.</summary>
+    public event Action<string>? NoticeRequested;
+
     public event Action? SettingsRequested;
 
     public event Action? ImportRequested;
@@ -1612,7 +1615,11 @@ public partial class SessionDrawer : UserControl
         _undoPassword = password;
         _undoName = select;
         _undoOffered = true;
-        RememberForget(password is null ? null : SavedSessionStore.ToJson(password));
+        if (password is not null)
+        {
+            _ = Remember(placement => placement with { ForgetAtStart = SavedSessionStore.ToJson(password) });
+        }
+
         DrawerUndo.Visibility = Visibility.Visible;
         DrawerUseBackup.Visibility = Visibility.Collapsed;
         _keepingUndoMessage = true;
@@ -1636,13 +1643,10 @@ public partial class SessionDrawer : UserControl
         _undoColours = null;
         _undoPassword = null;
         _undoName = null;
-        RememberForget(null);
-        if (!forget)
+        if (forget)
         {
-            return;
+            ForgetPassword(password, before);
         }
-
-        ForgetPassword(password, before);
     }
 
     private void ForgetPassword(SavedSession? session, IReadOnlyList<SavedSession> before)
@@ -1652,33 +1656,46 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        List<string> said = [];
         try
         {
             // A remote desktop keeps its password when its jump host is deleted, for when it gets one again.
             SavedPasswords.FollowJumpHosts(before, _sessions);
-            SavedPasswords.ForgetLeft(session, before, _sessions);
-            SavedPasswords.ForgetUnusedProxy(session, _sessions);
         }
         catch (Win32Exception ex)
         {
-            DrawerMessage.Text = ex.Message;
-            DrawerMessage.Foreground = (Brush)FindResource("Warn");
+            said.Add(ex.Message);
+        }
+
+        Dictionary<string, long> left = SavedPasswords.ForgetDeleted(session, before, _sessions);
+        bool noted = Remember(placement => placement.WithPasswordsLeft(left) with { ForgetAtStart = null });
+        if (left.Count > 0)
+        {
+            said.Add("the saved password could not be removed" + (noted ? " · the next start tries again" : string.Empty));
+        }
+
+        if (said.Count > 0)
+        {
+            NoticeRequested?.Invoke($"deleted {session.Name} · {string.Join(" · ", said)}");
         }
     }
 
-    private void RememberForget(string? json)
+    /// <summary>Changes <c>window.json</c>; false when it could not be written.</summary>
+    private bool Remember(Func<WindowPlacement, WindowPlacement> change)
     {
         if (Window.GetWindow(this) is not Window window)
         {
-            return;
+            return false;
         }
 
         try
         {
-            WindowPlacement.Change(current => (current ?? WindowPlacement.FromWindow(window)) with { ForgetAtStart = json });
+            WindowPlacement.Change(current => change(current ?? WindowPlacement.FromWindow(window)));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            return false;
         }
     }
 
@@ -1724,7 +1741,11 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        RememberForget(null);
+        if (password is not null)
+        {
+            _ = Remember(placement => placement with { ForgetAtStart = null });
+        }
+
         Reload(selectFirst: name is not null);
         if (name is not null)
         {
@@ -1812,11 +1833,9 @@ public partial class SessionDrawer : UserControl
     {
         _layoutConfirmed = null;
         DrawerLayoutAnswers.Visibility = Visibility.Collapsed;
-        DrawerLayoutMessage.Text = text;
-        DrawerLayoutMessage.Foreground = (Brush)FindResource(tone);
         DrawerLayoutLine.Visibility = Visibility.Visible;
         ShowLayouts();
-        Live.Announce(DrawerLayoutMessage);
+        Live.Say(DrawerLayoutMessage, text, tone);
     }
 
     /// <summary>Asks in the layouts' line, with Cancel focused as the default.</summary>
@@ -1833,7 +1852,7 @@ public partial class SessionDrawer : UserControl
     {
         _layoutConfirmed = null;
         DrawerLayoutAnswers.Visibility = Visibility.Collapsed;
-        DrawerLayoutMessage.Text = string.Empty;
+        Live.Say(DrawerLayoutMessage, string.Empty, "Dim");
         DrawerLayoutLine.Visibility = Visibility.Collapsed;
         ShowLayouts();
     }
@@ -2148,20 +2167,16 @@ public partial class SessionDrawer : UserControl
             EndUndo();
         }
 
-        DrawerMessage.Text = text;
-        DrawerMessage.Foreground = (Brush)FindResource(tone);
-        Live.Announce(DrawerMessage, routine: string.Equals(tone, "Dim", StringComparison.Ordinal) && !_keepingUndoMessage); // Undo is there for a while only
+        Live.Say(DrawerMessage, text, tone, waitedFor: _keepingUndoMessage); // Undo is there for a while only
     }
 
     private void Ask(string question, string yes, Action onYes)
     {
         _confirmed = onYes;
-        DrawerMessage.Text = question;
-        DrawerMessage.Foreground = (Brush)FindResource("Warn");
         DrawerQuestionYes.Content = yes;
         DrawerQuestion.Visibility = Visibility.Visible;
         DrawerUndo.Visibility = Visibility.Collapsed; // back after a Cancel; meanwhile the question has the whole width
-        Live.Announce(DrawerMessage);
+        Live.Say(DrawerMessage, question, "Warn");
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerQuestionCancel.Focus());
     }
 
@@ -2184,8 +2199,7 @@ public partial class SessionDrawer : UserControl
         _confirmed = null;
         DrawerQuestion.Visibility = Visibility.Collapsed;
         DrawerUndo.Visibility = _undoOffered ? Visibility.Visible : Visibility.Collapsed;
-        DrawerMessage.Text = string.Empty;
-        DrawerMessage.Foreground = (Brush)FindResource("Dim");
+        Live.Say(DrawerMessage, string.Empty, "Dim");
         if (focusTree)
         {
             FocusTree();

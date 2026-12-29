@@ -105,9 +105,8 @@ public partial class NewKeyPage : UserControl
 
     private void Show(string message, Control focus)
     {
-        KeyMessage.Text = message;
         KeyMessage.Visibility = Visibility.Visible;
-        Live.Announce(KeyMessage);
+        Live.Say(KeyMessage, message, "Bad");
         focus.Focus();
     }
 }

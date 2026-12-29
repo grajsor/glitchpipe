@@ -23,12 +23,31 @@ public sealed record WindowPlacement(
     double FilesLineShare = 0,
     bool JumpHostsNamed = false,
     IReadOnlyDictionary<string, string>? CrashesNoticed = null,
-    string? OtherSettingsNoticed = null)
+    string? OtherSettingsNoticed = null,
+    IReadOnlyDictionary<string, long>? PasswordsLeft = null)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;
     public const double MinWidth = 900;
     public const double MinHeight = 520;
+
+    internal WindowPlacement WithPasswordsLeft(IReadOnlyDictionary<string, long> more)
+    {
+        var left = new Dictionary<string, long>(PasswordsLeft ?? new Dictionary<string, long>());
+        foreach ((string target, long written) in more)
+        {
+            left[target] = written;
+        }
+
+        return this with { PasswordsLeft = left.Count > 0 ? left : null };
+    }
+
+    /// <summary>Only those still as in <paramref name="done"/>: another copy may have noted one again.</summary>
+    internal WindowPlacement WithoutPasswordsLeft(IEnumerable<KeyValuePair<string, long>> done)
+    {
+        Dictionary<string, long> left = (PasswordsLeft ?? new Dictionary<string, long>()).Except(done).ToDictionary();
+        return this with { PasswordsLeft = left.Count > 0 ? left : null };
+    }
 
     /// <summary>Another version's unknown fields, written back.</summary>
     [JsonInclude, JsonExtensionData]

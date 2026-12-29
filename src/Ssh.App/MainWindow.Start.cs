@@ -463,6 +463,31 @@ public partial class MainWindow
             onShown: () => UnsentEditStore.Told(edits));
     }
 
+    /// <summary>Removes the passwords of deleted sessions that Windows refused to remove (PLAN.md 4.2).</summary>
+    private void ForgetLeftAtStart()
+    {
+        WindowPlacement? placement = WindowPlacement.Load();
+        if (placement?.PasswordsLeft is not { Count: > 0 } left || new SavedSessionStore().Load() is not { Error: null } stored)
+        {
+            return;
+        }
+
+        List<string> refused = SavedPasswords.ForgetAgain(left, stored.Sessions);
+        try
+        {
+            WindowPlacement.Change(current => (current ?? placement).WithoutPasswordsLeft(left.Where(one => !refused.Contains(one.Key))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next start looks at them again.
+        }
+
+        if (refused.Count > 0)
+        {
+            AskNotice($"the saved password for {string.Join(", ", refused)} could not be removed · the next start tries again", "OK", () => { });
+        }
+    }
+
     /// <summary>
     /// Catches the saved passwords up: a session deleted while its Undo was offered, and, once, jump hosts in remote
     /// desktops' names (PLAN.md 3.13, 4.1). Not while sessions.json cannot be read.
@@ -482,6 +507,7 @@ public partial class MainWindow
             deleted = null;
         }
 
+        Dictionary<string, long> left = [];
         try
         {
             // Or the deleted one's password could be taken for another's.
@@ -494,13 +520,12 @@ public partial class MainWindow
             if (deleted is not null)
             {
                 SavedPasswords.FollowJumpHosts(before, stored.Sessions);
-                SavedPasswords.ForgetLeft(deleted, before, stored.Sessions);
-                SavedPasswords.ForgetUnusedProxy(deleted, stored.Sessions);
+                left = SavedPasswords.ForgetDeleted(deleted, before, stored.Sessions);
             }
 
             if (placement is not null)
             {
-                WindowPlacement.Change(current => (current ?? placement) with { ForgetAtStart = null, JumpHostsNamed = true });
+                WindowPlacement.Change(current => (current ?? placement).WithPasswordsLeft(left) with { ForgetAtStart = null, JumpHostsNamed = true });
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
