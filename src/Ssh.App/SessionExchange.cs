@@ -249,7 +249,7 @@ public static class SessionExchange
             foreach (SavedSession session in export.Sessions)
             {
                 SavedSession normalized = session.Normalized();
-                sessions.Add(JsonSerializer.SerializeToNode(SavedSessionStore.ToSessionJson(normalized), SavedSessionStore.JsonOptions));
+                sessions.Add(JsonSerializer.SerializeToNode(normalized, SavedSessionStore.JsonOptions));
                 if (normalized.Folder.Length > 0 &&
                     export.FolderColours.TryGetValue(normalized.Folder, out string? colour) &&
                     colour is { Length: > 0 } &&
@@ -563,9 +563,9 @@ public static class SessionExchange
         string? reason;
         try
         {
-            if (node?.Deserialize<SavedSessionStore.SessionJson>(SavedSessionStore.JsonOptions) is { } json)
+            if (node?.Deserialize<SavedSession>(SavedSessionStore.JsonOptions) is { } session)
             {
-                return new ImportCandidate(SavedSessionStore.SessionOf(json).WithUnknownOf(null), []) { Whole = true };
+                return new ImportCandidate(session.WithUnknownOf(null), []) { Whole = true };
             }
 
             reason = "not a session";
@@ -681,7 +681,7 @@ public static class SessionExchange
             Version = Version,
             Exported = exported,
             Sessions = new JsonArray([.. sessions.Select(session =>
-                JsonSerializer.SerializeToNode(SavedSessionStore.ToSessionJson(session.Normalized()), SavedSessionStore.JsonOptions))]),
+                JsonSerializer.SerializeToNode(session.Normalized(), SavedSessionStore.JsonOptions))]),
             Secrets = secrets,
         };
         return JsonSerializer.Serialize(file, SavedSessionStore.JsonOptions);

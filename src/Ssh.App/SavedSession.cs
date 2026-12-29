@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Ssh.App;
 
@@ -49,12 +50,15 @@ public sealed record RdpSettings
     public RdpKeys Keys { get; init; } = RdpKeys.Remote;
 
     /// <summary>Ctrl+Alt+arrow leaves the remote desktop instead of reaching it.</summary>
+    [OnlyWhenSet]
     public bool LeaveKeys { get; init; }
 
     /// <summary>The RD Gateway, <c>host[:port]</c>, always used when set; empty uses none.</summary>
+    [OnlyWhenSet]
     public string Gateway { get; init; } = string.Empty;
 
     /// <summary>Empty means the computer's own login.</summary>
+    [OnlyWhenSet]
     public string GatewayUser { get; init; } = string.Empty;
 
     private const int DefaultGatewayPort = 443;
@@ -92,6 +96,7 @@ public sealed record RdpSettings
     }
 
     /// <summary>Unknown fields of <c>rdp</c>, written back unchanged (PLAN.md 4.1).</summary>
+    [JsonExtensionData]
     public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
 }
 
@@ -110,6 +115,9 @@ public static class TerminalTypes
 /// A named connection profile: what the user typed. Of a key only its <em>path</em>; no passwords, passphrases or key
 /// bytes are ever saved.
 /// </summary>
+/// <remarks>
+/// The file has every property here that can be set, in this order (<see cref="SessionFields"/>): a new one is saved without more ado.
+/// </remarks>
 public sealed record SavedSession
 {
     public string Name { get; init; } = string.Empty;
@@ -123,9 +131,6 @@ public sealed record SavedSession
     /// <summary>Empty means <see cref="AskUser"/> decides, as in PuTTY.</summary>
     public string User { get; init; } = string.Empty;
 
-    /// <summary>With an empty <see cref="User"/>: true asks when connecting, false uses the Windows user name.</summary>
-    public bool AskUser { get; init; }
-
     public SavedSessionAuth Auth { get; init; } = SavedSessionAuth.Key;
 
     /// <summary>Empty means the OpenSSH default key (no <c>-i</c>).</summary>
@@ -133,35 +138,14 @@ public sealed record SavedSession
 
     public string Terminal { get; init; } = TerminalTypes.Default;
 
-    /// <summary>Opens in a tab and connects when the app starts (PLAN.md 3.6).</summary>
-    public bool Startup { get; init; }
-
-    /// <summary>
-    /// Place among the startup tabs from 1, 0 none; they open in this order, then those without a place by folder and
-    /// name (PLAN.md 3.6).
-    /// </summary>
-    public int StartupOrder { get; init; }
-
-    /// <summary>The active tab after startup, at most one session (PLAN.md 3.6).</summary>
-    public bool StartupActive { get; init; }
-
-    /// <summary>In the taskbar menu's Favourites (PLAN.md 7).</summary>
-    public bool Favorite { get; init; }
-
-    /// <summary>Opens in its own window (PLAN.md 7.2).</summary>
-    public bool OwnWindow { get; init; }
-
-    /// <summary>A newer build's fields that this one does not know, written back unchanged (PLAN.md 4.1).</summary>
-    public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
-
     /// <summary>SSH or RDP (PLAN.md 3.13).</summary>
     public SessionProtocol Protocol { get; init; } = SessionProtocol.Ssh;
 
     /// <summary>Used only when <see cref="Protocol"/> is <see cref="SessionProtocol.Rdp"/>.</summary>
     public RdpSettings Rdp { get; init; } = new();
 
-    /// <summary>mstsc's default port; the record's <see cref="Port"/> default stays SSH's 22.</summary>
-    public const int DefaultRdpPort = 3389;
+    /// <summary>With an empty <see cref="User"/>: true asks when connecting, false uses the Windows user name.</summary>
+    public bool AskUser { get; init; }
 
     /// <summary>Empty means the settings' default.</summary>
     public string Font { get; init; } = string.Empty;
@@ -173,6 +157,7 @@ public sealed record SavedSession
     /// The terminal's colour scheme (<see cref="ColorSchemes.Word"/>). Empty, or a word this build does not know, means
     /// the settings'; an unknown word stays in the file.
     /// </summary>
+    [OnlyWhenSet]
     public string TerminalColours { get; init; } = string.Empty;
 
     /// <summary>Seconds between keepalives, 0 off; null means the settings'.</summary>
@@ -182,6 +167,7 @@ public sealed record SavedSession
     public bool? Compression { get; init; }
 
     /// <summary>Also offer the older algorithms (PLAN.md 2.2, 3.4). On a jump host this holds for the connection to that host.</summary>
+    [OnlyWhenSet]
     public bool OlderAlgorithms { get; init; }
 
     /// <summary><c>NAME=value</c> lines, sent as <c>env</c> requests (PLAN.md 3.4).</summary>
@@ -191,38 +177,18 @@ public sealed record SavedSession
     public string LoginCommands { get; init; } = string.Empty;
 
     /// <summary>The command that serves this session's files, as typed (PLAN.md 3.4); empty is the server's own SFTP.</summary>
+    [OnlyWhenSet]
     public string FilesCommand { get; init; } = string.Empty;
+
+    /// <summary>This session's own saved commands, one <c>name = text</c> a line (PLAN.md 4.1).</summary>
+    [OnlyWhenSet]
+    public string Commands { get; init; } = string.Empty;
 
     /// <summary>One <see cref="PortForward"/> per line: <c>L 8080:host:80</c>, <c>R …</c>, <c>D 1080</c>.</summary>
     public string Forwards { get; init; } = string.Empty;
 
     /// <summary>A <see cref="ProxySetting"/> as typed (<c>socks5://host:1080</c>); empty connects directly.</summary>
     public string Proxy { get; init; } = string.Empty;
-
-    /// <summary>Forward the local SSH agent to the server (PLAN.md 3.10).</summary>
-    public bool ForwardAgent { get; init; }
-
-    /// <summary>False offers only the key the session logged in with.</summary>
-    public bool ForwardAllAgentKeys { get; init; }
-
-    /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
-    public bool DelegateKerberos { get; init; }
-
-    /// <summary>This session's own saved commands, one <c>name = text</c> a line (PLAN.md 4.1).</summary>
-    public string Commands { get; init; } = string.Empty;
-
-    /// <summary>Log the output (PLAN.md 5); SSH only.</summary>
-    public bool Log { get; init; }
-
-    /// <summary>One of red, amber, green, blue, violet; empty is none (PLAN.md 4.1).</summary>
-    public string Colour { get; init; } = string.Empty;
-
-    /// <summary>Whether the pill and the drawer row show a stripe.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasColour => Colour.Length > 0;
-
-    /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
-    public string X11 { get; init; } = string.Empty;
 
     /// <summary>The name of the saved session to go through (PLAN.md 3.9); empty connects directly.</summary>
     public string Jump { get; init; } = string.Empty;
@@ -232,6 +198,58 @@ public sealed record SavedSession
 
     /// <summary>Seconds to wait for the port after waking; null means <see cref="Wake.DefaultWaitSeconds"/>.</summary>
     public int? WakeWait { get; init; }
+
+    /// <summary>Forward the local SSH agent to the server (PLAN.md 3.10).</summary>
+    public bool ForwardAgent { get; init; }
+
+    /// <summary>Log the output (PLAN.md 5); SSH only.</summary>
+    public bool Log { get; init; }
+
+    /// <summary>One of red, amber, green, blue, violet; empty is none (PLAN.md 4.1).</summary>
+    [OnlyWhenSet]
+    public string Colour { get; init; } = string.Empty;
+
+    /// <summary>False offers only the key the session logged in with.</summary>
+    [OnlyWhenSet]
+    public bool ForwardAllAgentKeys { get; init; }
+
+    /// <summary>The X server to forward X11 to (<c>localhost:0</c>); empty is off (PLAN.md 3.11).</summary>
+    public string X11 { get; init; } = string.Empty;
+
+    /// <summary>Delegate the Kerberos ticket to the server, for kerberos auth (PLAN.md 3.12).</summary>
+    public bool DelegateKerberos { get; init; }
+
+    /// <summary>Opens in a tab and connects when the app starts (PLAN.md 3.6).</summary>
+    public bool Startup { get; init; }
+
+    /// <summary>
+    /// Place among the startup tabs from 1, 0 none; they open in this order, then those without a place by folder and
+    /// name (PLAN.md 3.6).
+    /// </summary>
+    public int StartupOrder { get; init; }
+
+    /// <summary>The active tab after startup, at most one session (PLAN.md 3.6).</summary>
+    [OnlyWhenSet]
+    public bool StartupActive { get; init; }
+
+    /// <summary>In the taskbar menu's Favourites (PLAN.md 7).</summary>
+    [OnlyWhenSet]
+    public bool Favorite { get; init; }
+
+    /// <summary>Opens in its own window (PLAN.md 7.2).</summary>
+    [OnlyWhenSet]
+    public bool OwnWindow { get; init; }
+
+    /// <summary>A newer build's fields that this one does not know, written back unchanged (PLAN.md 4.1).</summary>
+    [JsonExtensionData]
+    public IReadOnlyDictionary<string, JsonElement>? Unknown { get; init; }
+
+    /// <summary>mstsc's default port; the record's <see cref="Port"/> default stays SSH's 22.</summary>
+    public const int DefaultRdpPort = 3389;
+
+    /// <summary>Whether the pill and the drawer row show a stripe.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasColour => Colour.Length > 0;
 
     /// <summary>Null when there is no proxy, or it is invalid.</summary>
     [JsonIgnore]
@@ -979,6 +997,7 @@ public sealed class SavedSessionStore
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { SessionFields.Describe } },
     };
 
     /// <summary>
@@ -1286,15 +1305,14 @@ public sealed class SavedSessionStore
         Commit(sessions, folders, colours);
 
     /// <summary>One saved session as JSON, for window.json's pending password removal.</summary>
-    public static string ToJson(SavedSession session) => JsonSerializer.Serialize(ToSessionJson(session), JsonOptions);
+    public static string ToJson(SavedSession session) => JsonSerializer.Serialize(session, JsonOptions);
 
     /// <summary>The session from <see cref="ToJson"/>, or null when it does not parse.</summary>
     public static SavedSession? FromJson(string json)
     {
         try
         {
-            SessionJson? parsed = JsonSerializer.Deserialize<SessionJson>(json, JsonOptions);
-            return parsed is null ? null : SessionOf(parsed);
+            return JsonSerializer.Deserialize<SavedSession>(json, JsonOptions);
         }
         catch (JsonException)
         {
@@ -1449,15 +1467,14 @@ public sealed class SavedSessionStore
         var read = new List<(SavedSession Session, int Place)>(file.Sessions.Count);
         for (int index = 0; index < file.Sessions.Count; index++)
         {
-            SessionJson? session = file.Sessions[index];
-            if (session is null)
+            if (file.Sessions[index] is not { } session)
             {
                 string message = $"{FileName}: session {index + 1} is not a session";
                 ResetState(_loaded, message);
                 return new SavedSessionLoadResult([], message, FileExists: true, file.Version);
             }
 
-            read.Add((SessionOf(session), index + 1));
+            read.Add((session, index + 1));
         }
 
         if (file.Version < 5)
@@ -2169,7 +2186,7 @@ public sealed class SavedSessionStore
                 Version = CurrentVersion,
                 Folders = [.. folders],
                 FolderColours = colours.Count == 0 ? null : new Dictionary<string, string>(colours, StringComparer.OrdinalIgnoreCase),
-                Sessions = [.. sessions.Select(session => ToSessionJson(session))],
+                Sessions = [.. sessions],
                 Unknown = _unknown,
             },
             JsonOptions);
@@ -2180,56 +2197,6 @@ public sealed class SavedSessionStore
         {
             throw new InvalidOperationException(ChangedOutside);
         }
-    }
-
-    internal static SavedSession SessionOf(SessionJson json)
-    {
-        string name = json.Name ?? string.Empty;
-        SavedSessionAuth auth = json.Auth ?? SavedSessionAuth.Key;
-        string keyPath = json.KeyPath ?? string.Empty;
-        string terminal = string.IsNullOrWhiteSpace(json.Terminal) ? TerminalTypes.Default : json.Terminal;
-        SessionProtocol protocol = json.Protocol ?? SessionProtocol.Ssh;
-        return new SavedSession
-        {
-            Name = name,
-            Folder = json.Folder ?? string.Empty,
-            Host = json.Host ?? string.Empty,
-            Port = json.Port ?? (protocol == SessionProtocol.Rdp ? SavedSession.DefaultRdpPort : 22),
-            User = json.User ?? string.Empty,
-            Auth = auth,
-            KeyPath = keyPath,
-            Terminal = terminal,
-            Protocol = protocol,
-            Rdp = protocol == SessionProtocol.Rdp ? RdpOf(json.Rdp) : new RdpSettings(),
-            Startup = json.Startup ?? false,
-            StartupOrder = json.StartupOrder ?? 0,
-            StartupActive = json.StartupActive ?? false,
-            Favorite = json.Favorite ?? false,
-            OwnWindow = json.OwnWindow ?? false,
-            AskUser = json.AskUser ?? false,
-            Font = json.Font ?? string.Empty,
-            FontSize = json.FontSize ?? 0,
-            TerminalColours = json.TerminalColours ?? string.Empty,
-            KeepAlive = json.KeepAlive,
-            Compression = json.Compression,
-            OlderAlgorithms = json.OlderAlgorithms ?? false,
-            Environment = json.Environment ?? string.Empty,
-            LoginCommands = json.LoginCommands ?? string.Empty,
-            FilesCommand = json.FilesCommand ?? string.Empty,
-            Commands = json.Commands ?? string.Empty,
-            Forwards = json.Forwards ?? string.Empty,
-            Proxy = json.Proxy ?? string.Empty,
-            Jump = json.Jump ?? string.Empty,
-            WakeMac = json.WakeMac ?? string.Empty,
-            WakeWait = json.WakeWait,
-            ForwardAgent = json.ForwardAgent ?? false,
-            ForwardAllAgentKeys = json.ForwardAllAgentKeys ?? false,
-            X11 = json.X11 ?? string.Empty,
-            DelegateKerberos = json.DelegateKerberos ?? false,
-            Log = json.Log ?? false,
-            Colour = json.Colour ?? string.Empty,
-            Unknown = json.Unknown,
-        };
     }
 
     private static bool TryPrepare(
@@ -2352,51 +2319,6 @@ public sealed class SavedSessionStore
         return true;
     }
 
-    internal static SessionJson ToSessionJson(SavedSession session) => new()
-    {
-        Name = session.Name,
-        Folder = session.Folder,
-        Host = session.Host,
-        Port = session.Port,
-        User = session.User,
-        Auth = session.Auth,
-        KeyPath = session.KeyPath,
-        Terminal = session.Terminal,
-        Protocol = session.Protocol,
-        Rdp = session.Protocol == SessionProtocol.Rdp ? RdpJsonOf(session.Rdp) : null,
-        Startup = session.Startup,
-        StartupOrder = session.Startup && session.StartupOrder > 0 ? session.StartupOrder : null,
-        StartupActive = session.StartupActive ? true : null,
-        Favorite = session.Favorite ? true : null,
-        OwnWindow = session.OwnWindow ? true : null,
-        AskUser = session.AskUser,
-        Font = session.Font,
-        FontSize = session.FontSize,
-        TerminalColours = session.TerminalColours.Length > 0 ? session.TerminalColours : null,
-        KeepAlive = session.KeepAlive,
-        Compression = session.Compression,
-        OlderAlgorithms = session.OlderAlgorithms ? true : null,
-        Environment = session.Environment,
-        LoginCommands = session.LoginCommands,
-        FilesCommand = session.FilesCommand.Length > 0 ? session.FilesCommand : null,
-        Commands = session.Commands.Length > 0 ? session.Commands : null,
-        Forwards = session.Forwards,
-        Proxy = session.Proxy,
-        Jump = session.Jump,
-        WakeMac = session.WakeMac,
-        WakeWait = session.WakeWait,
-        ForwardAgent = session.ForwardAgent,
-        ForwardAllAgentKeys = session.ForwardAllAgentKeys ? true : null,
-        X11 = session.X11,
-        DelegateKerberos = session.DelegateKerberos,
-        Log = session.Log ? true : null,
-        Colour = session.Colour.Length > 0 ? session.Colour : null,
-        Unknown = AsJson(session.Unknown),
-    };
-
-    private static Dictionary<string, JsonElement>? AsJson(IReadOnlyDictionary<string, JsonElement>? unknown) =>
-        unknown is null ? null : new Dictionary<string, JsonElement>(unknown);
-
     private string FileName => Path.GetFileName(FilePath);
 
     private sealed class VersionOnly
@@ -2412,155 +2334,7 @@ public sealed class SavedSessionStore
 
         public Dictionary<string, string>? FolderColours { get; init; }
 
-        public List<SessionJson?>? Sessions { get; init; }
-
-        [JsonExtensionData]
-        public Dictionary<string, JsonElement>? Unknown { get; init; }
-    }
-
-    internal sealed class SessionJson
-    {
-        public string? Name { get; init; }
-
-        public string? Folder { get; init; }
-
-        public string? Host { get; init; }
-
-        public int? Port { get; init; }
-
-        public string? User { get; init; }
-
-        public SavedSessionAuth? Auth { get; init; }
-
-        public string? KeyPath { get; init; }
-
-        public string? Terminal { get; init; }
-
-        public SessionProtocol? Protocol { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public RdpJson? Rdp { get; init; }
-
-        public bool? AskUser { get; init; }
-
-        public string? Font { get; init; }
-
-        public int? FontSize { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? TerminalColours { get; init; }
-
-        public int? KeepAlive { get; init; }
-
-        public bool? Compression { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public bool? OlderAlgorithms { get; init; }
-
-        public string? Environment { get; init; }
-
-        public string? LoginCommands { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? FilesCommand { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? Commands { get; init; }
-
-        public string? Forwards { get; init; }
-
-        public string? Proxy { get; init; }
-
-        public string? Jump { get; init; }
-
-        public string? WakeMac { get; init; }
-
-        public int? WakeWait { get; init; }
-
-        public bool? ForwardAgent { get; init; }
-
-        public bool? Log { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? Colour { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public bool? ForwardAllAgentKeys { get; init; }
-
-        public string? X11 { get; init; }
-
-        public bool? DelegateKerberos { get; init; }
-
-        public bool? Startup { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonConverter(typeof(StartupOrderConverter))]
-        public int? StartupOrder { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public bool? StartupActive { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public bool? Favorite { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public bool? OwnWindow { get; init; }
-
-        [JsonExtensionData]
-        public Dictionary<string, JsonElement>? Unknown { get; init; }
-    }
-
-    /// <summary>The settings an <c>rdp</c> object holds (tabs.json and layouts.json write one too).</summary>
-    internal static RdpSettings RdpOf(RdpJson? json) => new()
-    {
-        Clipboard = json?.Clipboard ?? true,
-        Drives = json?.Drives ?? false,
-        Printers = json?.Printers ?? true,
-        SmartCards = json?.SmartCards ?? false,
-        Audio = json?.Audio ?? RdpAudio.Here,
-        Keys = json?.Keys ?? RdpKeys.Remote,
-        LeaveKeys = json?.LeaveKeys ?? false,
-        Gateway = json?.Gateway ?? string.Empty,
-        GatewayUser = json?.GatewayUser ?? string.Empty,
-        Unknown = json?.Unknown,
-    };
-
-    internal static RdpJson RdpJsonOf(RdpSettings settings) => new()
-    {
-        Clipboard = settings.Clipboard,
-        Drives = settings.Drives,
-        Printers = settings.Printers,
-        SmartCards = settings.SmartCards,
-        Audio = settings.Audio,
-        Keys = settings.Keys,
-        LeaveKeys = settings.LeaveKeys ? true : null,
-        Gateway = settings.Gateway.Length > 0 ? settings.Gateway : null,
-        GatewayUser = settings.GatewayUser.Length > 0 ? settings.GatewayUser : null,
-        Unknown = AsJson(settings.Unknown),
-    };
-
-    internal sealed class RdpJson
-    {
-        public bool? Clipboard { get; init; }
-
-        public bool? Drives { get; init; }
-
-        public bool? Printers { get; init; }
-
-        public bool? SmartCards { get; init; }
-
-        public RdpAudio? Audio { get; init; }
-
-        public RdpKeys? Keys { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public bool? LeaveKeys { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? Gateway { get; init; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? GatewayUser { get; init; }
+        public List<SavedSession?>? Sessions { get; init; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Unknown { get; init; }
