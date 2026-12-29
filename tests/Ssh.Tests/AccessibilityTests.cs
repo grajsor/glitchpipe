@@ -76,15 +76,19 @@ public sealed class AccessibilityTests
                 seam?.SetValue(null, count);
                 try
                 {
-                    line.Text = "refused";
-                    Ssh.App.Live.Announce(line);
+                    line.Resources["Dim"] = System.Windows.Media.Brushes.Gray;
+                    line.Resources["Bad"] = System.Windows.Media.Brushes.Red;
+                    Ssh.App.Live.Say(line, "refused", "Bad");
                     Assert.AreEqual(1, raised, "the error is announced");
-                    line.Text = "saved nas";
-                    Ssh.App.Live.Announce(line, routine: true);
+                    Ssh.App.Live.Say(line, "saved nas", "Dim");
                     Assert.AreEqual(1, raised, "a routine message is not announced");
-                    line.Text = "refused";
-                    Ssh.App.Live.Announce(line);
+                    Ssh.App.Live.Say(line, "refused", "Bad");
                     Assert.AreEqual(2, raised, "the same error after a routine message is announced again");
+                    Ssh.App.Live.Say(line, string.Empty, "Dim");
+                    Ssh.App.Live.Say(line, "refused", "Bad");
+                    Assert.AreEqual(3, raised, "and after a clear");
+                    Ssh.App.Live.Say(line, "adding…", "Dim", waitedFor: true);
+                    Assert.AreEqual(4, raised, "a routine message somebody waits for is announced");
                 }
                 finally
                 {

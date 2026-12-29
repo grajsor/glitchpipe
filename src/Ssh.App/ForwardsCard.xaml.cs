@@ -460,11 +460,7 @@ public partial class ForwardsCard : UserControl
         DoneRequested?.Invoke();
     }
 
-    private void ShowError(string text)
-    {
-        ForwardError.Text = text;
-        Live.Announce(ForwardError);
-    }
+    private void ShowError(string text) => Live.Say(ForwardError, text, "Bad");
 
     /// <summary>A row is updated in place so that its buttons keep the keyboard.</summary>
     private sealed class ForwardRow : System.ComponentModel.INotifyPropertyChanged

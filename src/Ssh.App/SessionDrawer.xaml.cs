@@ -1661,8 +1661,7 @@ public partial class SessionDrawer : UserControl
         }
         catch (Win32Exception ex)
         {
-            DrawerMessage.Text = ex.Message;
-            DrawerMessage.Foreground = (Brush)FindResource("Warn");
+            Live.Say(DrawerMessage, ex.Message, "Warn");
         }
     }
 
@@ -1812,11 +1811,9 @@ public partial class SessionDrawer : UserControl
     {
         _layoutConfirmed = null;
         DrawerLayoutAnswers.Visibility = Visibility.Collapsed;
-        DrawerLayoutMessage.Text = text;
-        DrawerLayoutMessage.Foreground = (Brush)FindResource(tone);
         DrawerLayoutLine.Visibility = Visibility.Visible;
         ShowLayouts();
-        Live.Announce(DrawerLayoutMessage);
+        Live.Say(DrawerLayoutMessage, text, tone);
     }
 
     /// <summary>Asks in the layouts' line, with Cancel focused as the default.</summary>
@@ -1833,7 +1830,7 @@ public partial class SessionDrawer : UserControl
     {
         _layoutConfirmed = null;
         DrawerLayoutAnswers.Visibility = Visibility.Collapsed;
-        DrawerLayoutMessage.Text = string.Empty;
+        Live.Say(DrawerLayoutMessage, string.Empty, "Dim");
         DrawerLayoutLine.Visibility = Visibility.Collapsed;
         ShowLayouts();
     }
@@ -2148,20 +2145,16 @@ public partial class SessionDrawer : UserControl
             EndUndo();
         }
 
-        DrawerMessage.Text = text;
-        DrawerMessage.Foreground = (Brush)FindResource(tone);
-        Live.Announce(DrawerMessage, routine: string.Equals(tone, "Dim", StringComparison.Ordinal) && !_keepingUndoMessage); // Undo is there for a while only
+        Live.Say(DrawerMessage, text, tone, waitedFor: _keepingUndoMessage); // Undo is there for a while only
     }
 
     private void Ask(string question, string yes, Action onYes)
     {
         _confirmed = onYes;
-        DrawerMessage.Text = question;
-        DrawerMessage.Foreground = (Brush)FindResource("Warn");
         DrawerQuestionYes.Content = yes;
         DrawerQuestion.Visibility = Visibility.Visible;
         DrawerUndo.Visibility = Visibility.Collapsed; // back after a Cancel; meanwhile the question has the whole width
-        Live.Announce(DrawerMessage);
+        Live.Say(DrawerMessage, question, "Warn");
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => DrawerQuestionCancel.Focus());
     }
 
@@ -2184,8 +2177,7 @@ public partial class SessionDrawer : UserControl
         _confirmed = null;
         DrawerQuestion.Visibility = Visibility.Collapsed;
         DrawerUndo.Visibility = _undoOffered ? Visibility.Visible : Visibility.Collapsed;
-        DrawerMessage.Text = string.Empty;
-        DrawerMessage.Foreground = (Brush)FindResource("Dim");
+        Live.Say(DrawerMessage, string.Empty, "Dim");
         if (focusTree)
         {
             FocusTree();

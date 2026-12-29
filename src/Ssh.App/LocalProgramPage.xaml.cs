@@ -99,9 +99,7 @@ public partial class LocalProgramPage : UserControl
 
     private void ShowMessage(string text, string brush)
     {
-        ProgramMessage.Text = text;
-        ProgramMessage.Foreground = (Brush)FindResource(brush);
         ProgramMessage.Visibility = Visibility.Visible;
-        Live.Announce(ProgramMessage);
+        Live.Say(ProgramMessage, text, brush);
     }
 }
