@@ -1339,22 +1339,36 @@ internal sealed partial class AppDriver : IAsyncDisposable
 
     private const int SharingViolation = unchecked((int)0x80070020);
 
+    // Shared by the waits here and Term.WaitForAsync.
+    internal static readonly int[] WaitDelays = [15, 25, 40, 60, 100, 150, 250];
+
+    private static readonly object WaitMatched = new();
+
     public static async Task WaitAsync(Func<bool> condition, TimeSpan timeout, string what)
+    {
+        await WaitLoopAsync(() => condition() ? WaitMatched : null, timeout, what);
+    }
+
+    public static async Task<T> WaitAsync<T>(Func<T?> probe, TimeSpan timeout, string what) where T : class
+    {
+        return await WaitLoopAsync(probe, timeout, what);
+    }
+
+    private static async Task<T> WaitLoopAsync<T>(Func<T?> probe, TimeSpan timeout, string what) where T : class
     {
         long began = AppDriver.CountTime || WaitTrace.Path is not null ? Stopwatch.GetTimestamp() : 0;
         bool timedOut = false;
         try
         {
             var watch = Stopwatch.StartNew();
-            int[] delays = [15, 25, 40, 60, 100, 150, 250];
             int poll = 0;
             while (watch.Elapsed < timeout)
             {
                 try
                 {
-                    if (condition())
+                    if (probe() is { } found)
                     {
-                        return;
+                        return found;
                     }
                 }
                 catch (ElementNotAvailableException)
@@ -1366,7 +1380,7 @@ internal sealed partial class AppDriver : IAsyncDisposable
                     // The app is saving the file the condition reads; ask again.
                 }
 
-                await Task.Delay(delays[Math.Min(poll++, delays.Length - 1)]);
+                await Task.Delay(WaitDelays[Math.Min(poll++, WaitDelays.Length - 1)]);
             }
 
             throw new TimeoutException($"timed out after {timeout.TotalSeconds:0} s waiting for {what}");
@@ -1520,106 +1534,96 @@ internal sealed partial class AppDriver : IAsyncDisposable
         return Term.For(terminal!);
     }
 
+    /// <summary>The active terminal right now, or null; it does not wait.</summary>
+    private Term? FindActiveTerminal()
+    {
+        try
+        {
+            Query();
+            // The OS focus is the truth after a tab switch: the native
+            // terminal window may not be in the window's UIA tree yet.
+            IntPtr focusedHwnd = FocusedHwnd();
+            if (focusedHwnd != IntPtr.Zero)
+            {
+                AutomationElement direct = AutomationElement.FromHandle(focusedHwnd);
+                if (direct.Current.ClassName == "WPFTermControl")
+                {
+                    return Term.For(direct);
+                }
+            }
+
+            AutomationElement[] all =
+            [
+                .. LiveWindow().FindAll(TreeScope.Descendants, new OrCondition(TerminalCondition, TerminalCardCondition)).Cast<AutomationElement>()
+            ];
+            AutomationElement[] terminals =
+                [.. all.Where(element => element.Current.ClassName == "WPFTermControl")];
+            AutomationElement[] cards =
+                [.. all.Where(element => element.Current.AutomationId == "TerminalCard")];
+
+            // The connection puts the keyboard in the visible terminal;
+            // a hidden tab's native window can still report on-screen.
+            AutomationElement? focused = terminals.FirstOrDefault(
+                element => element.Current.HasKeyboardFocus && element.Current.NativeWindowHandle != 0);
+            if (focused is not null)
+            {
+                return Term.For(focused);
+            }
+
+            foreach (AutomationElement card in cards)
+            {
+                System.Windows.Rect bounds = card.Current.BoundingRectangle;
+                if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+                {
+                    continue;
+                }
+
+                AutomationElement? terminal = terminals.FirstOrDefault(element =>
+                    element.Current.NativeWindowHandle != 0 &&
+                    !element.Current.IsOffscreen &&
+                    bounds.IntersectsWith(element.Current.BoundingRectangle));
+                if (terminal is not null)
+                {
+                    return Term.For(terminal);
+                }
+            }
+
+            foreach (AutomationElement element in terminals)
+            {
+                if (!element.Current.IsOffscreen && element.Current.NativeWindowHandle != 0)
+                {
+                    return Term.For(element);
+                }
+            }
+
+            return null;
+        }
+        catch (ElementNotAvailableException)
+        {
+            // The tree changed under us; ask again.
+            return null;
+        }
+    }
+
     /// <summary>
     /// The active terminal once it is no longer <paramref name="previous"/>: a
     /// tab switch can be reported before its native terminal has the focus, so
-    /// a read straight after a pill click can still be the old tab (vetting
-    /// L-2/L-12). The arrival wait is 15 s; a desktop that never switches (a
-    /// stuck app) fails loudly.
+    /// a read straight after a pill click can still be the old tab. The
+    /// arrival wait is 15 s; a desktop that never switches (a stuck app) fails
+    /// loudly.
     /// </summary>
-    public async Task<Term> ActiveTerminalAfterAsync(IntPtr previous)
-    {
-        var watch = Stopwatch.StartNew();
-        while (true)
-        {
-            Term term = await ActiveTerminalAsync();
-            if (term.Hwnd != previous)
+    public Task<Term> ActiveTerminalAfterAsync(IntPtr previous) =>
+        WaitAsync(
+            () =>
             {
-                return term;
-            }
+                Term? terminal = FindActiveTerminal();
+                return terminal is not null && terminal.Hwnd != previous ? terminal : null;
+            },
+            TimeSpan.FromSeconds(15),
+            $"the active terminal to change from 0x{previous:X}");
 
-            if (watch.Elapsed >= TimeSpan.FromSeconds(15))
-            {
-                throw new TimeoutException($"the active terminal did not change from 0x{previous:X}");
-            }
-
-            await Task.Delay(50);
-        }
-    }
-
-    public async Task<Term> ActiveTerminalAsync()    {
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < TimeSpan.FromSeconds(15))
-        {
-            try
-            {
-                Query();
-                // The OS focus is the truth after a tab switch: the native
-                // terminal window may not be in the window's UIA tree yet.
-                IntPtr focusedHwnd = FocusedHwnd();
-                if (focusedHwnd != IntPtr.Zero)
-                {
-                    AutomationElement direct = AutomationElement.FromHandle(focusedHwnd);
-                    if (direct.Current.ClassName == "WPFTermControl")
-                    {
-                        return Term.For(direct);
-                    }
-                }
-
-                AutomationElement[] all =
-                [
-                    .. LiveWindow().FindAll(TreeScope.Descendants, new OrCondition(TerminalCondition, TerminalCardCondition)).Cast<AutomationElement>()
-                ];
-                AutomationElement[] terminals =
-                    [.. all.Where(element => element.Current.ClassName == "WPFTermControl")];
-                AutomationElement[] cards =
-                    [.. all.Where(element => element.Current.AutomationId == "TerminalCard")];
-
-                // The connection puts the keyboard in the visible terminal;
-                // a hidden tab's native window can still report on-screen.
-                AutomationElement? focused = terminals.FirstOrDefault(
-                    element => element.Current.HasKeyboardFocus && element.Current.NativeWindowHandle != 0);
-                if (focused is not null)
-                {
-                    return Term.For(focused);
-                }
-
-                foreach (AutomationElement card in cards)
-                {
-                    System.Windows.Rect bounds = card.Current.BoundingRectangle;
-                    if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
-                    {
-                        continue;
-                    }
-
-                    AutomationElement? terminal = terminals.FirstOrDefault(element =>
-                        element.Current.NativeWindowHandle != 0 &&
-                        !element.Current.IsOffscreen &&
-                        bounds.IntersectsWith(element.Current.BoundingRectangle));
-                    if (terminal is not null)
-                    {
-                        return Term.For(terminal);
-                    }
-                }
-
-                foreach (AutomationElement element in terminals)
-                {
-                    if (!element.Current.IsOffscreen && element.Current.NativeWindowHandle != 0)
-                    {
-                        return Term.For(element);
-                    }
-                }
-            }
-            catch (ElementNotAvailableException)
-            {
-                // The tree changed under us; ask again.
-            }
-
-            await Task.Delay(100);
-        }
-
-        throw new TimeoutException("no visible terminal");
-    }
+    public Task<Term> ActiveTerminalAsync() =>
+        WaitAsync(FindActiveTerminal, TimeSpan.FromSeconds(15), "a visible terminal");
 
     /// <summary>Working set (or private bytes) of the app, in MB. One process: no browser.</summary>
     public double WorkingSetMb(bool privateBytes = false)
@@ -1993,7 +1997,7 @@ internal sealed class Term
         {
             var watch = Stopwatch.StartNew();
             TimeSpan limit = timeout ?? TimeSpan.FromSeconds(15);
-            int[] delays = [15, 25, 40, 60, 100, 150, 250];
+            int[] delays = AppDriver.WaitDelays;
             int poll = 0;
             while (watch.Elapsed < limit)
             {
