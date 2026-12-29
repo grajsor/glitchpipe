@@ -14,12 +14,11 @@ public partial class FileView
 
     private void TakeDialog(ModalDialog dialog)
     {
-        if (_open is not { } open || !ReferenceEquals(open.Dialog, dialog))
+        if (ReferenceEquals(_open?.Dialog, dialog))
         {
-            return;
+            _open = null;
         }
 
-        _open = null;
         _closingKeyHeld = true;
         dialog.CloseForm();
     }

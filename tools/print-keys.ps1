@@ -120,7 +120,7 @@ function Get-KeyText([string] $Command, [string] $Chord, [int] $Line, [string] $
 }
 
 try {
-    Add-Type -AssemblyName PresentationCore
+    Add-Type -AssemblyName WindowsBase
 }
 catch {
     Stop-WithError("cannot load the WPF Key names: $($_.Exception.Message)")
