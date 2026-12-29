@@ -432,7 +432,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   Escape, a pick or a click outside closes it.
 - **Save Layout…** (the tab menu's `Layouts ▸`, first): opens the
   drawer with its `layouts` name field filled, selected and focused (7.6), and
-  is greyed while no open tab could be recorded.
+  is greyed while no open tab of any window could be recorded, and on `≡` it
+  is there with no tab or a file tab in front too.
 - **The update pill** (`UpdatePill`): right before `≡` and 8 px from it, a
   `Button` 22 high, `Acc` text at 11.5 px on a `RowSel` fill with a 1 px `Acc`
   border, corner radius 10, padding `10,2`; hidden until a newer signed
@@ -880,7 +881,7 @@ Catalogue: `07-drawer.png`.
   and `Cancel`, `Button.Small`, 6 px apart), the section's own message line under it (margin `8,0,8,6`: the
   text wraps, `Warn` for a question with its `Button.Small` answers 6 px under it at the right,
   `Bad` for an error, `Dim` otherwise), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
-  trimmed, its tab count in `Dim` (`SelFg` while selected) at 11 px at the row's right; `MaxHeight` 140
+  trimmed, its tab count (`7 in 2 windows` with more than one) in `Dim` (`SelFg` while selected) at 11 px at the row's right; `MaxHeight` 140
   (five rows, then it scrolls), and a 1 px `Line` under it. The section shows
   only while a layout shows, the name field is open or its line has text.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
@@ -1131,7 +1132,7 @@ login question in a tab's terminal is `17-terminal-question.png`; the
 question state itself is not in the catalogue (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
-question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`, …) and
+question in `Warn`, the action (`Close`, `Close All`, `Close Window`, `Paste`, `OK`, …) and
 `Cancel` (the default; Escape too; when a connected tab, a window or the app closes, the action is the default),
 all `Button.Small`, 8 px apart. A notice whose action does more than close it has a second button in `Cancel`'s place that does what
 Escape does, the action staying the default: `OK` beside `Open Folder`, `Not Now` beside `Import…`, and `Cancel` with `Reopen 6 Tabs` (between them `Only Startup Tabs`, when there are any, and `Open Folder`). With extra
@@ -1159,7 +1160,7 @@ question hangs under that tab's pill, its left edge at the pill's left edge
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
 it?`. No app question has an answer field; a login prompt is asked in its
 tab's terminal. The window's own question (`2 sessions open ·
-close all?`; Exit's with more windows, `2 sessions open in 2 windows · exit?`) and questions with no tab hang at the right, 10 px inside the
+close all?`; while other windows are open `2 sessions open in this window · close it?`, with `Close Window`, `Close All 2 Windows` and `Cancel` in the row under it; Exit's with more windows, `2 sessions open in 2 windows · exit?`) and questions with no tab hang at the right, 10 px inside the
 window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
 until answered: a click elsewhere does not cancel it (a tab's `close {tab}?`

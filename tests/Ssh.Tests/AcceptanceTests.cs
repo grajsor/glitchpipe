@@ -2044,7 +2044,8 @@ public sealed partial class AcceptanceTests
             Short, "b and c connect in the second window");
         await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 3, Short, "three connections");
         second.PostClose();
-        Assert.AreEqual("2 sessions open · close all?", await second.WaitConfirmAsync(step: "closing the second window"), "closing a window asks about its own tabs");
+        Assert.AreEqual("2 sessions open in this window · close it?", await second.WaitConfirmAsync(step: "closing the second window"), "closing a window asks about its own tabs, and says so while another is open");
+        Assert.AreEqual("Close Window|Close All 2 Windows", $"{second.Text("ConfirmYesButton")}|{second.Text("ConfirmMore1")}", "it can close them all too");
         Assert.IsFalse(app.IsShown("ConfirmText"), "the first window asks nothing");
         second.ConfirmYes();
         await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the closed window goes");
@@ -10508,6 +10509,67 @@ public sealed partial class AcceptanceTests
             {
                 return false;
             }
+        }
+    }
+
+    [TestMethod]
+    public async Task A_layout_brings_every_window_back()
+    {
+        object Saved(string name, bool ownWindow) => new { name, folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", ownWindow };
+        File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new { version = 5, folders = Array.Empty<string>(), sessions = new[] { Saved("plain", false), Saved("own", true) } }));
+        static bool Connected(AppDriver window) => window.PillCount() == 1 && window.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal);
+        Rect placed;
+        await using (AppDriver app = await StartAsync())
+        {
+            await app.OpenSavedAsync("plain");
+            await AppDriver.WaitAsync(() => Connected(app), Short, "plain connects");
+            IntPtr[] before = app.AppWindowHandles();
+            await app.OpenSavedAsync("own");
+            AppDriver own = await app.WaitNewAppWindowAsync(before, "own opens a window");
+            await AppDriver.WaitAsync(() => Connected(own), Short, "own connects in its window");
+            double scale = own.Scale();
+            Rect work = own.WorkArea();
+            own.Place(new Rect(work.Left + (60 * scale), work.Top + (50 * scale), 950 * scale, 560 * scale));
+            placed = own.WindowRect();
+
+            // Saved from the first window, the layout has both.
+            app.BringToFront();
+            await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
+            await app.SaveLayoutAsync("both");
+            await AppDriver.WaitAsync(() => app.DrawerLayoutRow("both") is not null, Short, "the layout is saved");
+            AutomationElement row = app.DrawerLayoutRow("both")!;
+            AutomationElement count = row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerLayoutCount"));
+            Assert.AreEqual("2 in 2 windows", count.Current.Name, "the row counts the tabs of every window");
+            Assert.AreEqual("plain\nown", row.Current.HelpText, "the tooltip has a line for each window");
+
+            // The × of one window closes them all.
+            own.PostClose();
+            Assert.AreEqual("1 session open in this window · close it?", await own.WaitConfirmAsync(step: "closing own's window"));
+            own.Invoke("ConfirmMore1");
+            await AppDriver.WaitAsync(() => app.HasExited, Short, "Close All 2 Windows closes the app");
+        }
+
+        await using (AppDriver app = await StartAsync())
+        {
+            await AppDriver.WaitAsync(() => app.Find("SessionDrawer") is not null, Short, "the launcher");
+            IntPtr[] before = app.AppWindowHandles();
+            await app.DrawerLayoutMenuAsync("both", "Open");
+            AppDriver own = await app.WaitNewAppWindowAsync(before, "own's window comes back");
+            await AppDriver.WaitAsync(() => Connected(app) && Connected(own), Short, "both windows connect");
+            Assert.AreEqual("plain tab/own tab", $"{string.Join('|', app.PillNames())}/{string.Join('|', own.PillNames())}", "each session in its window");
+            Rect back = own.WindowRect();
+            Assert.AreEqual(placed.Left, back.Left, 2, $"own's place: saved at {placed}, back at {back}");
+            Assert.AreEqual(placed.Top, back.Top, 2, $"own's place: saved at {placed}, back at {back}");
+            await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the window it was saved from is in front");
+
+            // Opened again it asks once for both, and takes the place of both.
+            before = app.AppWindowHandles();
+            await app.DrawerLayoutMenuAsync("both", "Open");
+            Assert.AreEqual("2 sessions open in 2 windows · close them and open both?", await app.WaitConfirmAsync());
+            app.ConfirmYes();
+            AppDriver again = await app.WaitNewAppWindowAsync(before, "own's window is a new one");
+            await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 2 && Connected(app) && Connected(again), Short, "the old window is gone and both connect");
+            await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 2, Short, "no connection is left of the old ones");
         }
     }
 

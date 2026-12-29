@@ -53,7 +53,7 @@ public partial class SessionDrawer : UserControl
     private List<LayoutRow> _layoutRows = [];
     private IReadOnlyList<SavedLayout> _savedLayouts = [];
     private Action? _layoutConfirmed;
-    private LastTabsFile? _savingLayout;
+    private LastWindowsFile? _savingLayout;
     private string _renamingLayout = string.Empty;
 
     public SessionDrawer()
@@ -1786,7 +1786,7 @@ public partial class SessionDrawer : UserControl
     /// Save Layout… was chosen: shows the name field at the top of the layouts section, with the suggested name
     /// selected (PLAN.md 4.5).
     /// </summary>
-    public void StartSaveLayout(LastTabsFile record)
+    public void StartSaveLayout(LastWindowsFile record)
     {
         ArgumentNullException.ThrowIfNull(record);
         CancelRename();
@@ -1814,8 +1814,25 @@ public partial class SessionDrawer : UserControl
             }
 
             // A local tab counts too; only a missing one does not.
-            List<LastTab> tabs = [.. layout.Tabs.Tabs.Where(tab => tab.Session.Length > 0 || tab.Target.Length > 0 || tab.Protocol == "local")];
-            rows.Add(new LayoutRow(layout, tabs.Count.ToString(CultureInfo.InvariantCulture), LayoutTip(tabs)));
+            IEnumerable<LastTabsFile> windows = layout.Windows is { } file
+                ? file.Windows.Select(item => item.Tabs)
+                : [layout.Tabs];
+            List<string> tips = [];
+            int count = 0;
+            foreach (LastTabsFile window in windows)
+            {
+                List<LastTab> tabs = [.. window.Tabs.Where(tab => tab.Session.Length > 0 || tab.Target.Length > 0 || tab.Protocol == "local")];
+                if (tabs.Count == 0)
+                {
+                    continue;
+                }
+
+                count += tabs.Count;
+                tips.Add(LayoutTip(tabs));
+            }
+
+            string text = tips.Count > 1 ? $"{count} in {tips.Count} windows" : count.ToString(CultureInfo.InvariantCulture);
+            rows.Add(new LayoutRow(layout, text, string.Join("\n", tips)));
         }
 
         _layoutRows = rows;
@@ -1980,11 +1997,11 @@ public partial class SessionDrawer : UserControl
         WriteLayout(name, record, replace: false);
     }
 
-    private void WriteLayout(string name, LastTabsFile record, bool replace)
+    private void WriteLayout(string name, LastWindowsFile record, bool replace)
     {
         try
         {
-            if (!_layouts.Save(new SavedLayout(name, record), replace))
+            if (!_layouts.Save(SavedLayout.OfWindows(name, record), replace))
             {
                 AskLayout($"replace the layout {name}?", "Replace", () => WriteLayout(name, record, replace: true));
                 return;

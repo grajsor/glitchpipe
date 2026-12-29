@@ -73,7 +73,11 @@ public sealed class SessionExchangeTests
                 Editor = @"C:\tools\ed.exe",
                 LogFolder = @"D:\logs",
             },
-            [new SavedLayout("work", new LastTabsFile([LastTab.OfSession("web")], null, 0))]);
+            [SavedLayout.OfWindows("work", new LastWindowsFile(
+                [
+                    new LastWindow(new LastTabsFile([LastTab.OfSession("web")], null, 0), new WindowPlacement(10, 20, 1000, 700, false)),
+                    new LastWindow(new LastTabsFile([LastTab.OfSession("nas")], null, 0), new WindowPlacement(50, 60, 900, 600, false)),
+                ], 0))]);
     }
 
     [TestMethod]
@@ -299,6 +303,8 @@ public sealed class SessionExchangeTests
         Assert.AreEqual("Ctrl+Shift+Q", file.Settings["keys"]!["closeTab"]!.GetValue<string>());
         Assert.AreEqual("up = uptime", file.Settings["commands"]!.GetValue<string>());
         Assert.AreEqual("work", file.Layouts.Single().Name);
+        Assert.AreEqual("web|nas", string.Join('|', file.Layouts.Single().AllTabs.Select(tab => tab.Session)), "every window travels");
+        Assert.IsTrue(file.Layouts.Single().Windows!.Windows.All(window => window.Placement is null), "but not where it stood");
         Assert.AreEqual(When, file.Exported);
 
         SessionExchangeFile older = SessionExchange.Open(SessionExchange.Read(Version3), "correct horse");

@@ -376,25 +376,57 @@ public static class LastTabs
             Tabs = ToEntries(first.Tabs),
             Layout = first.Layout,
             Keyboard = first.Keyboard,
-            Windows =
-            [
-                .. file.Windows.Select(window => new WindowFile
-                {
-                    Left = window.Placement?.Left,
-                    Top = window.Placement?.Top,
-                    Width = window.Placement?.Width,
-                    Height = window.Placement?.Height,
-                    Maximized = window.Placement?.Maximized,
-                    Tabs = ToEntries(window.Tabs.Tabs),
-                    Layout = window.Tabs.Layout,
-                    Keyboard = window.Tabs.Keyboard,
-                }),
-            ],
+            Windows = ToWindowEntries(file.Windows),
             Active = file.Active,
             Exe = Environment.ProcessPath,
             Pc = Environment.MachineName,
         };
         return JsonSerializer.Serialize(written, Options);
+    }
+
+    internal static List<WindowFile> ToWindowEntries(IReadOnlyList<LastWindow> windows)
+    {
+        return
+        [
+            .. windows.Select(window => new WindowFile
+            {
+                Left = window.Placement?.Left,
+                Top = window.Placement?.Top,
+                Width = window.Placement?.Width,
+                Height = window.Placement?.Height,
+                Maximized = window.Placement?.Maximized,
+                Tabs = ToEntries(window.Tabs.Tabs),
+                Layout = window.Tabs.Layout,
+                Keyboard = window.Tabs.Keyboard,
+            }),
+        ];
+    }
+
+    /// <summary>A null entry is skipped; a window without a whole place has none.</summary>
+    internal static List<LastWindow> FromWindowEntries(IReadOnlyList<WindowFile?> entries)
+    {
+        List<LastWindow> windows = [];
+        foreach (WindowFile? window in entries)
+        {
+            // A null window must not end the app at start.
+            if (window is null)
+            {
+                continue;
+            }
+
+            LastTabsFile tabs = FromEntries(window.Tabs, window.Layout, window.Keyboard);
+            WindowPlacement? placement = window.Left is double left &&
+                window.Top is double top &&
+                window.Width is double width &&
+                window.Height is double height &&
+                width > 0 &&
+                height > 0
+                ? new WindowPlacement(left, top, width, height, window.Maximized ?? false)
+                : null;
+            windows.Add(new LastWindow(tabs, placement));
+        }
+
+        return windows;
     }
 
     /// <summary>Bad JSON gives no windows (PLAN.md 7.2).</summary>
@@ -409,26 +441,7 @@ public static class LastTabs
 
             if (file.Version >= 3 && file.Windows is { Count: > 0 })
             {
-                List<LastWindow> windows = [];
-                foreach (WindowFile? window in file.Windows)
-                {
-                    // A null window must not end the app at start.
-                    if (window is null)
-                    {
-                        continue;
-                    }
-
-                    LastTabsFile tabs = FromEntries(window.Tabs, window.Layout, window.Keyboard);
-                    WindowPlacement? placement = window.Left is double left &&
-                        window.Top is double top &&
-                        window.Width is double width &&
-                        window.Height is double height &&
-                        width > 0 &&
-                        height > 0
-                        ? new WindowPlacement(left, top, width, height, window.Maximized ?? false)
-                        : null;
-                    windows.Add(new LastWindow(tabs, placement));
-                }
+                List<LastWindow> windows = FromWindowEntries(file.Windows);
 
                 if (windows.Count == 0)
                 {

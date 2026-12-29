@@ -521,7 +521,7 @@ public partial class ExportSheet : UserControl
             return string.Empty;
         }
 
-        LastTab[] tabs = [.. layouts.SelectMany(layout => layout.Tabs.Tabs)];
+        LastTab[] tabs = [.. layouts.SelectMany(layout => layout.AllTabs)];
         int others = Others(tabs.SelectMany(tab => new[] { tab.Session, tab.Jump }), row => row.Name) +
             Others(tabs.Select(tab => tab.Target), row => row.Session.Target) +
             Others(tabs.Select(tab => tab.Proxy), row => row.Session.Proxy) +

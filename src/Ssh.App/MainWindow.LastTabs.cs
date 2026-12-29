@@ -58,7 +58,8 @@ public partial class MainWindow
         IReadOnlyList<SavedSession> startup,
         IAppTab? front = null,
         TaskCompletionSource? built = null,
-        bool offered = false)
+        bool offered = false,
+        bool layout = false)
     {
         List<(LastTab Record, SessionView View)> reopened = offered ? OpenOriginals() : [];
         var starts = new Dictionary<SessionView, Task>();
@@ -72,7 +73,20 @@ public partial class MainWindow
         LastWindow firstRecord = recorded.Windows.Count > 0
             ? recorded.Windows[first]
             : new LastWindow(LastTabsFile.Empty, null);
-        if (!offered && firstRecord.Placement is { } firstPlacement)
+        SavedSession? firstOwn = layout ? OnlyOwnSession(firstRecord) : null;
+        if (firstOwn is not null)
+        {
+            if (!OnSessionPlace && AppWindows.All.Count(window => !window.OnSessionPlace) == 1)
+            {
+                SaveWindowFile(this);
+            }
+
+            if ((firstRecord.Placement ?? SessionWindows.Find(firstOwn.Name)) is { } firstPlace)
+            {
+                WindowPlacement.Put(this, WindowPlacement.OnScreens(firstPlace));
+            }
+        }
+        else if (!offered && firstRecord.Placement is { } firstPlacement)
         {
             WindowPlacement.Put(this, WindowPlacement.OnScreens(firstPlacement));
         }
@@ -80,6 +94,33 @@ public partial class MainWindow
         bool firstRecordOpensNothing = !firstRecord.Tabs.Tabs.Any(tab => IsOpenable(tab, sessions, includeLocal: true));
         static bool Records(LastWindow window, SavedSession session) => window.Tabs.Tabs.Any(tab =>
             string.Equals(tab.Session, session.Name, StringComparison.OrdinalIgnoreCase));
+
+        SavedSession? OnlyOwnSession(LastWindow window)
+        {
+            LastTab? only = null;
+            foreach (LastTab tab in window.Tabs.Tabs)
+            {
+                if (!IsOpenable(tab, sessions, includeLocal: true))
+                {
+                    continue;
+                }
+
+                if (only is not null)
+                {
+                    return null;
+                }
+
+                only = tab;
+            }
+
+            if (only is null || only.Session.Length == 0)
+            {
+                return null;
+            }
+
+            return sessions.FirstOrDefault(session => session.OwnWindow && string.Equals(session.Name, only.Session, StringComparison.OrdinalIgnoreCase));
+        }
+
         List<SavedSession> unrecorded = [.. startup.Where(session => !recorded.Windows.Any(window => Records(window, session)))];
         List<SavedSession> ownStartup = [.. unrecorded.Where(session => session.OwnWindow)];
         // Includes those the record names: the marked one gets the keyboard when the record names no tab.
@@ -119,7 +160,11 @@ public partial class MainWindow
                     continue;
                 }
 
-                WindowPlacement place = firstBounds.Beside(index);
+                WindowPlacement place = layout && windowRecord.Placement is null &&
+                    OnlyOwnSession(windowRecord) is { } laterOwn &&
+                    SessionWindows.Find(laterOwn.Name) is { } ownPlace
+                    ? ownPlace
+                    : firstBounds.Beside(index);
                 if (windowRecord.Placement is { } kept)
                 {
                     // Windows of a gone monitor would all open centred, one on another.
@@ -171,7 +216,7 @@ public partial class MainWindow
             }
 
             // Not BringForward: its Focus() would take the keyboard from the terminal a startup connect just focused.
-            if (!ReferenceEquals(active, this) || openedOwnWindows)
+            if (layout || !ReferenceEquals(active, this) || openedOwnWindows)
             {
                 _ = active.Activate();
             }
@@ -183,9 +228,13 @@ public partial class MainWindow
 
             // Recording starts now, not after the connects and their questions, which may wait for good. A second
             // start's tab in the middle would keep a terminal from loading.
-            Reopened();
-            s_tabsRecordable = true;
-            _startupBegun.TrySetResult();
+            if (!layout)
+            {
+                Reopened();
+                s_tabsRecordable = true;
+                _startupBegun.TrySetResult();
+            }
+
             restoring.TrySetResult();
             built?.TrySetResult();
         }

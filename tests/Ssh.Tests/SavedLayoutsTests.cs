@@ -69,6 +69,13 @@ public sealed class SavedLayoutsTests
         IReadOnlyList<SavedLayout> after = new SavedLayouts(_path).Read();
         Assert.AreEqual(50, after.Count);
         Assert.AreEqual("db", after.Single(layout => layout.Name == "work").Tabs.Tabs.Single().Session);
+
+        // The same layout from a profile, which holds no places, does not take the places here away.
+        var placed = new SavedLayouts(Path.Combine(_directory, "placed.json"));
+        SavedLayout both = SavedLayout.OfWindows("both", new LastWindowsFile([new LastWindow(web, new WindowPlacement(10, 20, 1000, 700, false))], 0));
+        placed.Save(both);
+        Assert.AreEqual(0, placed.Import([both.WithoutPlaces()]).Replaced.Count, "only the places differ");
+        Assert.AreEqual(10, placed.Read().Single().Windows!.Windows[0].Placement!.Left, "the place stays");
     }
 
     [TestMethod]
@@ -114,6 +121,22 @@ public sealed class SavedLayoutsTests
         Assert.AreEqual(0.4, read.Tabs.Layout!.Sizes![0], 1e-9, "the sizes come back");
         Assert.AreEqual(2, read.Tabs.Keyboard, "the keyboard tab comes back");
         Assert.AreEqual("layout 1", store.NextName(), "pair does not take a number");
+        Assert.IsNull(read.Windows, "a layout from before has no windows");
+
+        // In a file of its own: the counts below are pair's file.
+        string windowsPath = Path.Combine(_directory, "windows.json");
+        var windows = new SavedLayouts(windowsPath);
+        LastTab copy(string name) => LastTab.OfSession(name) with { Duplicate = true };
+        var first = new LastWindow(new LastTabsFile([copy("late"), copy("gone"), LastTab.OfSession("a")], null, 2), new WindowPlacement(10, 20, 1000, 700, false));
+        var second = new LastWindow(new LastTabsFile([LastTab.OfSession("late"), copy("a")], null, 1), new WindowPlacement(1200, 30, 900, 600, true));
+        windows.Save(SavedLayout.OfWindows("both", new LastWindowsFile([first, second], 1)));
+        windows.SessionRenamed("late", "later");
+        SavedLayout both = new SavedLayouts(windowsPath).Read().Single();
+        Assert.AreEqual("later*|gone*|a/later|a*", Names(both.Windows!), "every window comes back, and a rename reaches each");
+        Assert.AreEqual("later*|gone*|a", string.Join('|', both.Tabs.Tabs.Select(Name)), "the outer tabs are the first window's, for older versions");
+        Assert.AreEqual((1, 1200.0, true), (both.Windows!.Active, both.Windows.Windows[1].Placement!.Left, both.Windows.Windows[1].Placement!.Maximized), "the one in front and the places");
+        Assert.AreEqual("later*||a/later|a*", Names(both.ToOpen()!), "only a Duplicate whose original is nowhere in the layout is left out, and its place stays");
+        Assert.IsTrue(both.WithoutPlaces().Windows!.Windows.All(window => window.Placement is null), "a profile holds no places");
 
         store.Save(new SavedLayout("PAIR", new LastTabsFile([LastTab.OfSession("b")], null, 0)));
         Assert.AreEqual("PAIR:b", string.Join(',', store.Read().Select(l => $"{l.Name}:{l.Tabs.Tabs[0].Session}")), "the same name, case ignored, replaces");
@@ -153,5 +176,7 @@ public sealed class SavedLayoutsTests
         }
 
         Assert.IsNotNull(failed, "a save that writes nothing throws, so the drawer can say so");
+        static string Name(LastTab tab) => tab.Duplicate ? tab.Session + "*" : tab.Session;
+        static string Names(LastWindowsFile file) => string.Join('/', file.Windows.Select(window => string.Join('|', window.Tabs.Tabs.Select(Name))));
     }
 }

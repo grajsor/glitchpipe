@@ -126,6 +126,7 @@ public partial class MainWindow
         string noShell = local ? "the program has ended" : view?.IsConnected == true ? "this account has no shell" : "not connected";
         BuildSendCommandMenu(menu, view);
         bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
+        bool anySaveable = AppWindows.All.Any(window => window.CurrentRecord().Tabs.Count > 0);
         // One group has nothing to join.
         SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, "already together");
         SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), "nothing to reconnect");
@@ -157,7 +158,8 @@ public partial class MainWindow
             ShowTabItem(menu, "TabMenuJoin", menuButton);
             ShowTabItem(menu, "TabMenuReconnectAll", menuButton);
             ShowTabItem(menu, "TabMenuArrange", menuButton);
-            ShowTabItem(menu, "TabMenuSaveLayout", false);
+            ShowTabItem(menu, "TabMenuSaveLayout", menuButton);
+            SetTabItem(menu, "TabMenuSaveLayout", anySaveable, "no tab can be saved");
             ShowTabItem(menu, "TabMenuLeaveOut", false);
             ShowTabItem(menu, "TabMenuClose", true);
             ShowTabItem(menu, "TabMenuTerminal", false);
@@ -219,9 +221,9 @@ public partial class MainWindow
         ShowTabItem(menu, "TabMenuReconnectAll", tab);
         ShowTabItem(menu, "TabMenuArrange", tab);
         SetTabItem(menu, "TabMenuArrange", tab, null);
-        // Save Layout… needs a tab that can be recorded (PLAN.md 4.5).
-        ShowTabItem(menu, "TabMenuSaveLayout", tab);
-        SetTabItem(menu, "TabMenuSaveLayout", CurrentRecord().Tabs.Count > 0, "no tab can be saved");
+        // Save Layout… needs a tab in some window that can be recorded (PLAN.md 4.5).
+        ShowTabItem(menu, "TabMenuSaveLayout", tab || menuButton);
+        SetTabItem(menu, "TabMenuSaveLayout", anySaveable, "no tab can be saved");
         SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
         ShowTabItem(menu, "TabMenuLeaveOut", sshNoLocal);
         SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, sendsInput ? "not sending to all tabs" : noShell);

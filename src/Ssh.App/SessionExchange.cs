@@ -307,7 +307,7 @@ public static class SessionExchange
 
         if (export.Parts.Contains(ProfilePart.Layouts))
         {
-            JsonObject layouts = JsonNode.Parse(SavedLayouts.ToText(export.Layouts))!.AsObject();
+            JsonObject layouts = JsonNode.Parse(SavedLayouts.ToText([.. export.Layouts.Select(layout => layout.WithoutPlaces())]))!.AsObject();
             root["layouts"] = layouts["layouts"]?.DeepClone() ?? new JsonArray();
         }
 
@@ -476,7 +476,7 @@ public static class SessionExchange
                     continue;
                 }
 
-                kept.Add(layout with { Name = name });
+                kept.Add((layout with { Name = name }).WithoutPlaces());
             }
 
             layouts = kept;

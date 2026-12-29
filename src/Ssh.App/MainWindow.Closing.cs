@@ -327,6 +327,12 @@ public partial class MainWindow
             return;
         }
 
+        AskExit();
+    }
+
+    /// <summary>Exit's question, counting every window; overModal shows it over this window's dialog.</summary>
+    private void AskExit(bool overModal = false)
+    {
         int connected = AppWindows.All.Sum(window => window.Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null));
         int copies = AppWindows.All.Sum(window => window.OpenFileViews().Count(view => view.IsCopying));
         int edits = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.UnsentEditCount));
@@ -342,6 +348,11 @@ public partial class MainWindow
                 {
                     if (AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.UnsentEditCount > 0)))
                     {
+                        if (overModal)
+                        {
+                            CloseOpenDialogs();
+                        }
+
                         _ = ConfirmExitWithSaveAsync();
                     }
                     else
@@ -350,6 +361,7 @@ public partial class MainWindow
                     }
                 },
                 Source = QuestionSource.User,
+                AllowOverModal = overModal,
                 More = edits > 0 && AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
                     ? [new QuestionChoice("Exit Without Saving", ExitWithoutSaving)]
                     : [],
@@ -494,6 +506,44 @@ public partial class MainWindow
         _pendingView?.HideForm();
     }
 
+    /// <summary>Closes this window, saving its edits first; a save may ask.</summary>
+    private void CloseThisWindow()
+    {
+        if (OpenFileViews().Any(view => view.UnsentEditCount > 0))
+        {
+            // A save may ask, and its question does not show under a dialog.
+            CloseOpenDialogs();
+            _ = ConfirmWindowCloseAsync();
+        }
+        else
+        {
+            CloseConfirmed();
+        }
+    }
+
+    /// <summary>Close All from a window's question; an unsent edit here, or a copy, open file or unsent edit elsewhere, still needs Exit's question (PLAN.md 7.2).</summary>
+    private void CloseAllWindows()
+    {
+        if (AppWindows.All.Count == 1)
+        {
+            CloseThisWindow();
+            return;
+        }
+
+        bool editsHere = OpenFileViews().Any(view => view.UnsentEditCount > 0);
+        bool busyElsewhere = AppWindows.All.Any(window => !ReferenceEquals(window, this) &&
+            (window.OpenFileViews().Any(view => view.IsCopying)
+             || window.OpenFileViews().Any(view => view.OpenEditCount > 0)
+             || window.OpenFileViews().Any(view => view.UnsentEditCount > 0)));
+        if (editsHere || busyElsewhere)
+        {
+            AskExit(overModal: true);
+            return;
+        }
+
+        QuitAll(false);
+    }
+
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (_updating)
@@ -512,7 +562,8 @@ public partial class MainWindow
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
-        (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies, edits, OpenFileViews().Sum(view => view.OpenEditCount));
+        int windows = AppWindows.All.Count;
+        (string Text, string Action)? close = CloseQuestions.ForWindow(connected, copies, edits, OpenFileViews().Sum(view => view.OpenEditCount), windows);
         if (close is { } question && !_closeConfirmed)
         {
             e.Cancel = true;
@@ -521,31 +572,26 @@ public partial class MainWindow
                 BringForward(); // closed from the taskbar: the question hides with the window
             }
 
+            var more = new List<QuestionChoice>();
+            if (edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
+            {
+                more.Add(new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving));
+            }
+
+            if (windows > 1)
+            {
+                more.Add(new QuestionChoice($"Close All {windows} Windows", CloseAllWindows));
+            }
+
             Ask(new Question
             {
                 Text = question.Text,
                 Action = question.Action,
                 ActionIsDefault = true,
-                // Only edits need an awaited save. Other closes run at once, so their exceptions reach the crash
-                // handler.
-                OnYes = () =>
-                {
-                    if (OpenFileViews().Any(view => view.UnsentEditCount > 0))
-                    {
-                        // A save may ask, and its question does not show under a dialog.
-                        CloseOpenDialogs();
-                        _ = ConfirmWindowCloseAsync();
-                    }
-                    else
-                    {
-                        CloseConfirmed();
-                    }
-                },
+                OnYes = CloseThisWindow,
                 Source = QuestionSource.User,
                 AllowOverModal = true, // the taskbar's Close and Alt+F4 reach a window under its dialog
-                More = edits > 0 && OpenFileViews().Any(view => view.OffersCloseWithoutSaving)
-                    ? [new QuestionChoice("Close Without Saving", CloseWindowWithoutSaving)]
-                    : [],
+                More = more,
             });
             return;
         }
