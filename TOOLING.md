@@ -355,11 +355,9 @@ icacls artifacts\publish\GlitchPipe.exe /setintegritylevel Medium
   bug is fixed in a runtime pack update, drop the property and republish,
   keeping in mind that the cheap manifest fix would leave two or three DLLs
   beside the exe.
-- The folder then holds exactly one file, `GlitchPipe.exe`: about 78 MB
-  compressed, about 162 MiB without compression. Both are worked out, not
-  measured: the build of 2026-12-26 (83,785,929 bytes; 178.4 MiB without
-  compression) less .NET's texts in 13 other languages, which are no longer in
-  it, plus the app's symbols, which now are. Without `-Version` a republish differs by a few hundred
+- The folder then holds exactly one file, `GlitchPipe.exe`: 78,387,209 bytes
+  in release 261229.1, about 162 MiB without compression (worked out, not
+  measured). Without `-Version` a republish differs by a few hundred
   bytes, because the `BuildTime` stamp is inside the assembly.
 - **Single-file compression:** kept; it makes the exe 56.1 % smaller (measured
   2026-11-29: 187,035,010 bytes plain). The bundle then extracted 470
