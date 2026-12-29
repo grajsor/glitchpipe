@@ -12,7 +12,7 @@ internal sealed class MeasuredReads(SftpFileStream file, CopyPace pace, Func<int
     /// <summary>SSH.NET's reads without a buffer size of the channel's own.</summary>
     public const int Block = 32 * 1024;
 
-    /// <summary>For a file that is read alone on its channel.</summary>
+    /// <summary>For a file with a speed of its own to measure, as nothing else of note comes on its channel meanwhile.</summary>
     public static MeasuredReads Alone(SftpFileStream file)
     {
         var pace = new CopyPace();

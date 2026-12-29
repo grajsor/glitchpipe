@@ -11,8 +11,13 @@ public sealed partial class CopyQueue
     /// </summary>
     private const long SmallRename = 64 * SmallFile;
 
-    /// <summary>The least a small download has on the way at a time.</summary>
-    private static long AsksFor(CopyItem item) => item.Direction == CopyDirection.ToHere ? Math.Min(item.Entry.Size, ReadBlock) : 0;
+    /// <summary>The least a small file that comes here has on the way at a time; one copied on the server through this PC does too.</summary>
+    private long AsksFor(CopyItem item) => item.Direction == CopyDirection.ToHere || ComesThroughHere(item) ? Math.Min(item.Entry.Size, ReadBlock) : 0;
+
+    /// <summary>Also true before the channel is open, when nobody knows whether the server copies by itself.</summary>
+    private bool ComesThroughHere(CopyItem item) =>
+        item.Direction == CopyDirection.OnServer && (item.Work == FileWork.Copy || item.ByCopy) &&
+        !(CopyOnServer && _copy?.SupportsCopyData == true);
 
     /// <summary>
     /// A small file waits behind what the others asked for. On a slow line that exceeds the answer timeout and all

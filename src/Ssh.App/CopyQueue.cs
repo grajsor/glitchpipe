@@ -823,7 +823,7 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
             bool small = IsSmall(item);
             long asks = small ? AsksFor(item) : 0;
-            if (asks > 0 && !HasRoomFor(asks) && StaysHere(item, batch))
+            if (asks > 0 && item.Direction == CopyDirection.ToHere && !HasRoomFor(asks) && StaysHere(item, batch))
             {
                 asks = 0;
             }

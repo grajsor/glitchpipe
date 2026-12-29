@@ -4675,7 +4675,8 @@ reconnect, measures afresh. Reads from the server are 64 KiB each. From a server
 starts beside others only while what they ask for comes within 15 s at the line's present speed: on a line of a few KB/s they go one or two at a time (more when they are tiny: 64 KiB in all may always be asked for), or each
 would wait behind the others for longer than an answer is waited for. A bigger file has no more on the way either than comes within 15 s, but always one read; nor have a comparison, a copy between
 two server folders through this PC, and the viewer with its find and the file fetched for a program of your own (the viewer always four reads of 32 KiB, a file of up to 1 MiB for a program all at once).
-Below some 1 KB/s one read alone takes longer than that wait, and a file of more than some 60 KB fails. A small file
+Below some 1 KB/s one read alone takes longer than that wait, and a file of more than some 60 KB fails; the viewer fails below some 2 KB/s,
+and a file of 1 MiB for a program below some 17 KB/s. A small file
 that meets one already there steps aside: when the small files in flight are
 done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
