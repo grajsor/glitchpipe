@@ -4646,7 +4646,7 @@ public sealed partial class AcceptanceTests
                 "the notice counts the recorded tabs");
             Assert.AreEqual("Reopen 2 Tabs", app.Get("ConfirmYesButton").Current.Name, "the action reopens them");
             Assert.AreEqual("Open Folder", app.Get("ConfirmMore1").Current.Name, "and the report can be opened");
-            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "the offer has no Cancel");
+            Assert.AreEqual("Cancel", app.Get("ConfirmCancelButton").Current.Name, "and there is a no");
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the two tabs reopen");
             for (int index = 0; index < 2; index++)
@@ -4718,7 +4718,7 @@ public sealed partial class AcceptanceTests
             string notice = app.Text("ConfirmText");
             StringAssert.Contains(notice, "the last session ended with an error · report in");
             Assert.IsTrue(notice.Contains(reports[0], StringComparison.Ordinal));
-            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+            Assert.AreEqual("OK", app.Get("ConfirmCancelButton").Current.Name, "the notice can be closed without its action");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the crash notice");
             await AppDriver.WaitAsync(
@@ -4740,7 +4740,7 @@ public sealed partial class AcceptanceTests
                 "settings.json: terminalFontSize not read · its default is in use · the file is kept as settings.json.bad",
                 app.Text("ConfirmText"),
                 "the first notice names the value that was not read; the same report is noticed only once");
-            Assert.IsFalse(app.IsShown("ConfirmCancelButton"), "a notice has one action");
+            Assert.AreEqual("OK", app.Get("ConfirmCancelButton").Current.Name, "the notice can be closed without its action");
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("ConfirmText"), Short, "Escape dismisses the settings notice");
             Assert.IsTrue(File.Exists(Path.Combine(_directory, "settings.json.bad")), "the file is kept beside it");
