@@ -30,7 +30,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("modern"),
             },
         }));
         string local = Path.Combine(_directory, "files", "target");
@@ -40,7 +40,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(local, "here.txt"), "local-ok");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-view-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}'");
@@ -151,12 +151,12 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("modern"),
             },
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-view-{Guid.NewGuid():N}";
         await page.RunAsync(

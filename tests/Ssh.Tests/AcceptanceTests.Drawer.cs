@@ -159,13 +159,13 @@ public sealed partial class AcceptanceTests
 
         // Open connects in the active new tab.
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the session to connect");
+        await WaitConnectedAsync(app, "the session to connect");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "Open closes the drawer");
 
         // Open in New Tab always adds a tab.
         await app.OpenSavedInNewTabAsync("a");
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "a new tab");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab connects");
+        await WaitConnectedAsync(app, "the second tab connects");
 
         // Edit opens the dialog filled in; it adds no tab and does not connect.
         AppDriver.Click(app.Pills()[0]);
@@ -234,13 +234,11 @@ public sealed partial class AcceptanceTests
         // Part 2: Drawer_keyboard_and_names
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 1);
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         const string sessions = """
             { "version": 4, "folders": ["home"], "sessions": [
               { "name": "n1", "folder": "home", "host": "n1", "port": 22, "user": "bmr",
@@ -323,11 +321,7 @@ public sealed partial class AcceptanceTests
         // Part 3: Drawer_filter_narrows_the_tree
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         string[] folders = ["home", "work", "misc"];
         string many3 = JsonSerializer.Serialize(new
         {
@@ -1229,10 +1223,10 @@ public sealed partial class AcceptanceTests
             folders = new List<string> { "home", "work" },
             sessions = new object[]
             {
-                new { name = "scratch", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("scratch"),
                 new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color" },
-                new { name = "pi", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "dc", folder = "work", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("pi", folder: "home"),
+                KeySession("dc", folder: "work"),
             },
         }));
 
@@ -1328,10 +1322,7 @@ public sealed partial class AcceptanceTests
 
             // The password saved before every folder action still connects.
             await app.OpenSavedAsync("nas");
-            await AppDriver.WaitAsync(
-                () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                Short,
-                "nas connects with its saved password, never asked");
+            await WaitConnectedAsync(app, "nas connects with its saved password, never asked");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "Open closes the drawer");
 
             // Collapse and expand with the chevron; the state survives closing and reopening.
@@ -1522,10 +1513,7 @@ public sealed partial class AcceptanceTests
         // Typing narrows the tree and Enter opens the first match in this tab.
         await app.TypeIntoFocusAsync("p", enter: true);
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer to close on open");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the launcher's session to connect");
+        await WaitConnectedAsync(app, "the launcher's session to connect");
 
         // + opens the launcher again; it makes no tab before Connect.
         ((InvokePattern)app.Get("NewTabButton").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
@@ -1554,10 +1542,7 @@ public sealed partial class AcceptanceTests
         await app.WaitFocusAsync("DrawerFilter", "the filter keeps the keyboard");
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the quick connect's tab");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the typed target connects");
+        await WaitConnectedAsync(app, "the typed target connects");
         Assert.AreEqual(FixtureHost.Address, app.PillTitle(1), "a typed tab is titled by its host");
 
         // The quick connect closed the drawer; New Session's launcher opens it again.
@@ -1616,10 +1601,7 @@ public sealed partial class AcceptanceTests
             },
         }));
         await using AppDriver app = await StartAsync(env);
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the startup session");
+        await WaitConnectedAsync(app, "the startup session");
 
         await app.ShowDrawerAsync();
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("scratch") is not null, Short, "the drawer's rows");
@@ -1635,8 +1617,7 @@ public sealed partial class AcceptanceTests
         // Open from the drawer connects with the session's own terminal type.
         await app.OpenSavedAsync("dc");
         Term page = await VisibleTerminalAsync(app, "the opened session");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the opened session's connection");
+        await WaitConnectedAsync(app, "the opened session's connection");
         await page.RunAsync("echo term-$TERM");
         await page.WaitForAsync("term-xterm-direct");
     }

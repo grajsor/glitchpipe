@@ -48,7 +48,7 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "xrdp", folder = string.Empty, host = FixtureHost.Address, port = 3390, user = "sshtest", auth = "password", protocol = "rdp", rdp = new { } },
-                new { name = "ssh", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("ssh"),
             },
         }));
         AppDriver.SavePasswordFor(_directory, $"rdp:sshtest@{FixtureHost.Address}:3390", Password);
@@ -167,7 +167,7 @@ public sealed partial class AcceptanceTests
             string shotAfter = AppDriver.ScreenShot("after-double-click");
             throw new TimeoutException($"{ex.Message}; row at {rowRect}, screenshot '{shotAfter}'; status '{app.Text("StatusLine")}', pill '{app.Pills()[0].Current.ItemStatus}'; rdp trace tail:\n{trace[Math.Max(0, trace.Length - 4000)..]}", ex);
         }
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the SSH tab connects");
+        await WaitConnectedAsync(app, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);
         AutomationElement? sshItem = app.Find("TabMenuFullScreen");
         Assert.IsTrue(sshItem is null || sshItem.Current.IsOffscreen, "an SSH tab has no Full Screen");
@@ -463,13 +463,11 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.Find("RdpLoginDialog"), "a tab closed while it waits opens nothing");
 
         // Part 2: An_ended_background_rdp_tab_leaves_the_keyboard_alone
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 1);
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         await using var relay = new TcpRelay(2222, holdUpstream: true);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         string key = JsonSerializer.Serialize(Out("client_ed25519"));
@@ -486,9 +484,9 @@ public sealed partial class AcceptanceTests
             """);
 
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+        await WaitConnectedAsync(app, "a opens", pills: 1);
         await app.OpenSavedInNewTabAsync("b");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b opens");
+        await WaitConnectedAsync(app, "b opens", pills: 2);
         await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
         await WaitChordAsync(app, () => app.Find("GroupTabStrip") is not null, "b in a group of its own");
         await app.OpenSavedInNewTabAsync("rdp-held");
@@ -584,11 +582,9 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.Dialog(), "both questions were in the tab");
 
         // Part 2: An_rdp_tab_connected_from_its_form_asks_its_jump_host_over_it
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Empty); // the jump host is unknown
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "sessions": [
@@ -1104,9 +1100,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
         DeleteSessions();
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         AppDriver.SavePasswordFor(_directory, "rdp:sshtest@127.0.0.1:3390", Password);
         await app.OpenNewConnectionAsync();
         // A credential exists under the RDP target the form will type; an
@@ -1170,12 +1164,10 @@ public sealed partial class AcceptanceTests
         Assert.IsNull(app.SavedPassword($"sshtest@{FixtureHost.Address}:3390"), "not under the ssh target");
 
         // Part 3: Editing_an_rdp_session_keeps_its_settings_and_moves_its_password
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "folders": ["work"], "sessions": [
               { "name": "dc", "folder": "work", "host": "dc.lan", "port": 3389, "user": "bmr",
@@ -1244,7 +1236,7 @@ public sealed partial class AcceptanceTests
                 ex);
         }
         await app.OpenSavedAsync("pw");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connects with the moved password");
+        await WaitConnectedAsync(app, "connects with the moved password");
 
         // Switching to key auth forgets it.
         await app.EditSavedAsync("pw");
@@ -1462,11 +1454,9 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.SshConnects(2222), "one tunnel");
 
         // Part 2: An_rdp_tab_asks_its_jump_hosts_passphrase_in_its_dialog
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -1527,7 +1517,7 @@ public sealed partial class AcceptanceTests
             "the rdp tab through the jump");
 
         // Part 3: An_rdp_tab_says_why_its_jump_host_refused_the_tunnel
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
         File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
@@ -1558,9 +1548,7 @@ public sealed partial class AcceptanceTests
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "sessions": [
               { "name": "modern", "folder": "", "host": "{{FixtureHost.Address}}", "port": 2222, "user": "sshtest",
@@ -1660,9 +1648,7 @@ public sealed partial class AcceptanceTests
         // Part 2: A_wrong_jump_password_asks_again_and_three_end_the_tab
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         SeedPasswordJump();
         await OpenSavedSessionAsync(app, "inner");
         Term term = await app.ActiveTerminalAsync();
@@ -1688,9 +1674,7 @@ public sealed partial class AcceptanceTests
         // Part 3: A_jump_host_asks_its_password_in_the_terminal
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         SeedPasswordJump();
         await OpenSavedSessionAsync(app, "inner");
         Term jumpTerm = await app.ActiveTerminalAsync();
@@ -1713,40 +1697,29 @@ public sealed partial class AcceptanceTests
             "Reconnect asks the jump host again");
         await jumpTerm.TypeAsync(Password);
         await jumpTerm.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the connection through the jump");
+        await WaitConnectedAsync(app, "the connection through the jump");
         StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
         Assert.IsFalse(jumpTerm.Text().Contains(Password, StringComparison.Ordinal), "the jump password is not in the scrollback");
         await AppDriver.PauseAsync(500); // negative window: the jump's password is never offered for saving
         Assert.IsFalse(app.IsShown("SaveOfferSave"), "the jump password is never offered for saving");
 
         // Part 4: Duplicate_reuses_the_jump_password
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         SeedPasswordJump();
         await OpenSavedSessionAsync(app, "inner");
         Term term4 = await app.ActiveTerminalAsync();
         await term4.WaitForAsync("Password:");
         await term4.TypeAsync(Password);
         await term4.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the first connection");
+        await WaitConnectedAsync(app, "the first connection");
 
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the duplicated tab");
         Term copyTerm = await app.ActiveTerminalAfterAsync(term4.Hwnd); // the copy's own, not the first tab's (vetting L-12)
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the copy connects");
+        await WaitConnectedAsync(app, "the copy connects");
         Assert.IsFalse(copyTerm.Text().Contains("Password:", StringComparison.Ordinal), "the copy does not ask for the jump password");
     }
 

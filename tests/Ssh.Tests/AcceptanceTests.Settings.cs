@@ -30,7 +30,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("modern"),
             },
         }));
         File.WriteAllText(Path.Combine(_directory, "settings.json"), """{ "viewer": "C:\\Tools\\look.exe" }""");
@@ -45,7 +45,7 @@ public sealed partial class AcceptanceTests
             ["SSH_VIEW_DIR"] = view,
         });
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-vset-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}' && printf view-me > '{remote}/note.txt' && printf x > '{remote}/bad\\name.txt'");
@@ -173,9 +173,7 @@ public sealed partial class AcceptanceTests
         // Part 2: Settings_is_one_dialog_for_every_window
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), TwoSessions("a", "b"));
         await app.OpenSavedAsync("a");  // wait connected and app.PillNames()[0] == "a tab"
@@ -344,8 +342,7 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync("Password:", Short);
         await term.TypeAsync(Password);
         await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the login");
+        await WaitConnectedAsync(app, "the login");
         await AppDriver.WaitAsync(() => app.IsShown("SaveOfferSave"), Short, "the save offer");
 
         app.Get("SaveOfferNever").SetFocus();
@@ -405,7 +402,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "Escape closes the row menu again");
 
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a tab for its menu");
+        await WaitConnectedAsync(app, "a tab for its menu");
         before = app.TopLevelWindows();
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AutomationElement close = await app.WaitMenuItemAsync("Close Tab", Short);

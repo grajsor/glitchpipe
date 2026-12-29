@@ -54,7 +54,7 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(added.Text().Contains("Accept and save?", StringComparison.Ordinal), "nothing about the key in the terminal");
         await added.TypeAsync(Password);
         await added.EnterAsync();
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Add connects again");
+        await WaitConnectedAsync(app, "Add connects again");
         string[] lines = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(2, lines.Length, "the new key beside the old one");
         Assert.AreEqual(known, lines[0], "the old line stays");
@@ -73,7 +73,7 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "a-slow", folder = "", host = "127.0.0.1", port = slow.Port, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b-fast", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                KeySession("b-fast", startup: true),
             },
         }));
 
@@ -169,13 +169,11 @@ public sealed partial class AcceptanceTests
             "the dialog closes once connected");
 
         // Part 2: Host_key_prompt_and_every_key_type
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.Delete(Path.Combine(_directory, "known_hosts"));
         DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         await app.OpenNewConnectionAsync();
         // This test is about the host-key question itself.
 
@@ -212,8 +210,7 @@ public sealed partial class AcceptanceTests
         await WaitHostKeyAsync(app, term);
         await term.TypeAsync("yes");
         await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "yes accepts and saves");
+        await WaitConnectedAsync(app, "yes accepts and saves");
         string firstStatus = app.Text("StatusLine");
         StringAssert.StartsWith(firstStatus, $"connected · {FixtureHost.Address}:2222");
         string firstHelp = app.Get("StatusLine").Current.HelpText;
@@ -256,14 +253,10 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(fresh.Text().Contains("Accept and save? (y/n):", StringComparison.Ordinal), "a remembered key is not asked again");
 
         // Part 3: Password_keyboard_interactive_and_wrong_passwords
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 1);
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
 
         foreach (string target in new[] { Modern, Keyboard })
@@ -290,11 +283,7 @@ public sealed partial class AcceptanceTests
         // Part 4: Changed_key_and_legacy_server_fail_inline_without_a_prompt
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         byte[] other = new byte[51];
         Random.Shared.NextBytes(other);
@@ -329,7 +318,7 @@ public sealed partial class AcceptanceTests
         await replaced.WaitForAsync("Password:", Short);
         await replaced.TypeAsync(Password);
         await replaced.EnterAsync();
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Replace connects again");
+        await WaitConnectedAsync(app, "Replace connects again");
         string[] lines4 = File.ReadAllLines(app.KnownHostsPath);
         Assert.AreEqual(1, lines4.Length, "one line for the host");
         Assert.IsFalse(lines4[0].Contains(Convert.ToBase64String(other), StringComparison.Ordinal), "the old key is gone");
@@ -462,10 +451,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, app.Pills().Length, "the tab stays");
 
         app.Invoke("StatusReconnect");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "Reconnect reconnects in the same tab");
+        await WaitConnectedAsync(app, "Reconnect reconnects in the same tab");
         Assert.AreEqual(1, app.Pills().Length, "the same tab, no new pill");
 
         // r after exit reconnects in the same tab, as after a loss.
@@ -473,10 +459,7 @@ public sealed partial class AcceptanceTests
         await reconnected.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab again");
         await reconnected.TypeAsync("r");
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "r reconnects after exit");
+        await WaitConnectedAsync(app, "r reconnects after exit");
         Assert.AreEqual(1, app.Pills().Length, "still the same tab");
 
         // A lost connection says so, keeps its scrollback, retries, and comes back.
@@ -491,7 +474,7 @@ public sealed partial class AcceptanceTests
             "the tab says retrying while the timer runs");
         // The connection r had made was lost within a minute, so its attempt still counts (PLAN.md 3.7).
         await reconnected.WaitForAsync("[reconnected after 2 attempts]", TimeSpan.FromSeconds(15));
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
+        await WaitConnectedAsync(app, "connected again");
         StringAssert.Contains(reconnected.Text(), "before-2", "the scrollback stays");
     }
 
@@ -510,10 +493,7 @@ public sealed partial class AcceptanceTests
         Term second = await app.ActiveTerminalAsync();
 
         AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the first tab active");
+        await WaitConnectedAsync(app, "the first tab active");
         Term first = await app.ActiveTerminalAsync();
         await second.RunAsync("exit");
 
@@ -642,7 +622,7 @@ public sealed partial class AcceptanceTests
         Toggle(app, "SavePasswordCheck");
         app.SelectCombo("TerminalCombo", "xterm");
         app.Invoke("SaveConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "Save & Connect");
+        await WaitConnectedAsync(app, "Save & Connect");
         (IntPtr editMenu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Edit Session…", Short));
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(editMenu), Short, "the menu closes before Edit Session");
@@ -689,7 +669,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "Reconnect closes the form");
         page = await app.ActiveTerminalAsync();
         await page.WaitForAsync("[reconnected after", Short);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects again");
+        await WaitConnectedAsync(app, "the tab connects again");
         await page.RunAsync("echo form-$TERM");
         await page.WaitForAsync("form-xterm-direct");
         await app.ExitAsync();
@@ -710,7 +690,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("password", app.ComboSelection("AuthCombo"));
         Assert.AreEqual("xterm", app.ComboSelection("TerminalCombo"));
         app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected without typing the password");
+        await WaitConnectedAsync(app, "connected without typing the password");
         await app.ExitAsync();
         app.Invoke("StatusEditSession");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is not null, Short, "the form on the ended tab");
@@ -769,7 +749,7 @@ public sealed partial class AcceptanceTests
             TimeSpan.FromSeconds(5),
             "the tab says retrying while the timer runs");
         await term.WaitForAsync("[reconnected after 1 attempt]", TimeSpan.FromSeconds(15));
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected again");
+        await WaitConnectedAsync(app, "connected again");
         StringAssert.Contains(term.Text(), "before-2", "the scrollback stays");
 
         // The server stays away: the connection lasted less than a minute, so the
@@ -888,7 +868,7 @@ public sealed partial class AcceptanceTests
             "the proxy password asked for");
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
+        await WaitConnectedAsync(app, "connected through the proxy");
         Term term = await app.ActiveTerminalAsync();
 
         StopFixture();
@@ -902,7 +882,7 @@ public sealed partial class AcceptanceTests
             await StartFixtureAsync();
             started = true;
             await term.EnterAsync();
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "reconnected through the proxy");
+            await WaitConnectedAsync(app, "reconnected through the proxy");
         }
         finally
         {
@@ -942,11 +922,7 @@ public sealed partial class AcceptanceTests
         // Part 2: Rdp_a_refused_connection_says_why
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         app.SelectCombo("ProtocolCombo", "rdp");
         app.SetValue("TargetField", FixtureHost.Address);
@@ -968,11 +944,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         _ = await app.ConnectAsync(Modern, keyPath: Out("client_ed25519_enc"), expectConnected: false);
         StringAssert.StartsWith(app.Text("MessageLine"), "key is encrypted — enter passphrase for ");
@@ -990,19 +962,12 @@ public sealed partial class AcceptanceTests
         await term.WaitForAsync("Enter passphrase for ssh-fixture:", Short);
         await term.TypeAsync("fixture-passphrase");
         await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "reconnected with the passphrase");
+        await WaitConnectedAsync(app, "reconnected with the passphrase");
 
         // Part 4: Empty_user_asks_like_putty_and_kerberos_is_offered
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
 
         // "if empty: ask": Connect asks "login as" in the form and waits.
@@ -1159,11 +1124,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the form closed");
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         using var proxy = new HttpConnectProxy("px", "proxy-pw");
         app.SetValue("TargetField", Modern);
@@ -1181,7 +1142,7 @@ public sealed partial class AcceptanceTests
 
         app.SetValue("ProxyPasswordField", "proxy-pw");
         app.Invoke("SaveConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "connected through the proxy");
+        await WaitConnectedAsync(app, "connected through the proxy");
         StringAssert.Contains(app.Text("StatusLine"), $" · via http 127.0.0.1:{proxy.Port}");
         Assert.AreEqual($"{FixtureHost.Address}:2222", proxy.LastTarget);
 
@@ -1203,11 +1164,7 @@ public sealed partial class AcceptanceTests
         // Part 3: Connecting_can_be_cancelled
         await app.ClosePillAsync(0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         await using var relay = new TcpRelay(2222, holdUpstream: true);
 
@@ -1361,7 +1318,7 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "nas", folder = "home", host = FixtureHost.Address, port = 2222, user = "bmr", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "other", folder = "home", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("other", folder: "home"),
             },
         }));
 
@@ -1408,7 +1365,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(strip.Right <= pillTitle.Left, $"the mark is before the name: {strip} then {pillTitle}");
 
         await app.OpenSavedInNewTabAsync("other");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the other tab");
+        await WaitConnectedAsync(app, "the other tab");
         AutomationElement otherPill = app.Pills()[1];
         Assert.IsNull(otherPill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")), "an uncoloured session has no strip");
 

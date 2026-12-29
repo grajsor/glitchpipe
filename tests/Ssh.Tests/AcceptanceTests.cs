@@ -104,6 +104,42 @@ public sealed partial class AcceptanceTests
         File.Delete(Path.Combine(_directory, "sessions.json.bak"));
     }
 
+    /// <summary>Closes a connected tab, which asks first.</summary>
+    private static async Task CloseAskedAsync(AppDriver app, int pill)
+    {
+        string closing = app.PillTitle(pill);
+        await app.ClosePillAsync(pill);
+        Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync());
+        app.ConfirmYes();
+    }
+
+    /// <summary>For the next part of a joined test: no saved sessions, the fixture's host keys known, and no logins kept.</summary>
+    private void CleanForNextPart(AppDriver app)
+    {
+        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
+        DeleteSessions();
+        ForgetLogins(app);
+    }
+
+    private void ForgetLogins(AppDriver app)
+    {
+        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
+        TryDelete(Path.Combine(_directory, "keys"));
+        AppDriver.DeleteCredentials(app.CredentialPrefix);
+    }
+
+    /// <summary>Waits until the tab in front says it is connected; with <paramref name="pills"/>, among that many tabs.</summary>
+    private static Task WaitConnectedAsync(AppDriver app, string what, int? pills = null) =>
+        AppDriver.WaitAsync(
+            () => (pills is null || app.Pills().Length == pills) && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
+            Short,
+            what);
+
+    /// <summary>A saved session on the fixture that logs in with its key, for sessions.json.</summary>
+    private static object KeySession(string name, string folder = "", bool startup = false) => startup
+        ? new { name, folder, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup }
+        : new { name, folder, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" };
+
     /// <summary>
     /// WebView2 child processes hold the profile for a moment after the app
     /// exits; retry for a few seconds rather than leave 10+ MB per test behind.

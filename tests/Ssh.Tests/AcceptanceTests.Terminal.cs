@@ -101,13 +101,9 @@ public sealed partial class AcceptanceTests
 
             // Part 2: A_double_click_leaves_the_word_selected
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -160,13 +156,9 @@ public sealed partial class AcceptanceTests
 
             // Part 3: A_card_opened_after_a_terminal_double_click_stays_open
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -219,13 +211,9 @@ public sealed partial class AcceptanceTests
 
             // Part 4: A_huge_paste_asks_first
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -279,13 +267,9 @@ public sealed partial class AcceptanceTests
 
             // Part 5: Cursor_blink_follows_the_windows_animation_setting
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -686,11 +670,7 @@ public sealed partial class AcceptanceTests
         {
             await app.ClosePillAsync(0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -842,13 +822,9 @@ public sealed partial class AcceptanceTests
 
             // Part 3: Connected_tab_is_all_terminal_and_tab_completes
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -889,7 +865,7 @@ public sealed partial class AcceptanceTests
             Term copy = await app.ActiveTerminalAfterAsync(page.Hwnd); // the copy's own, not the first tab's (vetting L-12)
             await AppDriver.PauseAsync(500); // negative window: the copy must not ask
             Assert.IsFalse(copy.Text().Contains("Password:", StringComparison.Ordinal), "the duplicated tab does not ask");
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicated tab connects");
+            await WaitConnectedAsync(app, "the duplicated tab connects");
             await copy.RunAsync("echo copy-$((1+1))");
             await copy.WaitForAsync("copy-2");
 
@@ -964,14 +940,10 @@ public sealed partial class AcceptanceTests
 
             // Part 2: Mouse_reporting_double_click_goes_to_the_program_and_shift_selects
         {
-            { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 1);
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             Term page = await app.ActiveTerminalAsync();
@@ -1008,13 +980,9 @@ public sealed partial class AcceptanceTests
 
             // Part 3: Double_click_and_shift_gestures_copy_the_selection
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             Term page = await app.ActiveTerminalAsync();
@@ -1464,13 +1432,9 @@ public sealed partial class AcceptanceTests
 
             // Part 2: Input_scrolls_back_to_the_bottom_unless_turned_off
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -1619,13 +1583,9 @@ public sealed partial class AcceptanceTests
 
             // Part 3: The_scrollback_follows_the_setting
         {
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             Term oldTab = await app.ActiveTerminalAsync();
@@ -1670,14 +1630,10 @@ public sealed partial class AcceptanceTests
         {
             await app.EscapeAsync();
             await AppDriver.WaitAsync(() => !app.IsShown("SettingsCard"), Short, "the settings card closed");
-            { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-            { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+            await CloseAskedAsync(app, 1);
+            await CloseAskedAsync(app, 0);
             await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -1714,11 +1670,7 @@ public sealed partial class AcceptanceTests
 
             // Part 5: The_cursor_follows_its_setting
         {
-            File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-            DeleteSessions();
-            File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-            TryDelete(Path.Combine(_directory, "keys"));
-            AppDriver.DeleteCredentials(app.CredentialPrefix);
+            CleanForNextPart(app);
             await app.OpenNewConnectionAsync();
             _ = await app.ConnectAsync(Modern, password: Password);
             page = await app.ActiveTerminalAsync();
@@ -1867,7 +1819,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_OPEN_URI"] = opened });
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("printf 'see https://example.com/x now\\n'; printf 'file:///C:/Windows/win.ini\\n'");
         await page.WaitForAsync("file:///C:/Windows/win.ini");
@@ -1928,7 +1880,7 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_HOVER_TRACE"] = hoverTrace });
         app.MoveOffRealPointer();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         // After a clear, on the top rows, and built from pieces so only the
         // output holds the text the pictures and the hover find: on a
@@ -2090,7 +2042,7 @@ public sealed partial class AcceptanceTests
         app.MoveOffRealPointer();
         Console.WriteLine(app.RealPointerReport());
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync(
             "printf 'see https://example.com/x now\\n'; " +
@@ -2331,7 +2283,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync(
             "n=nee; for i in $(seq 1 300); do if [ \"$i\" = 50 ] || [ \"$i\" = 250 ]; then echo \"row-$i ${n}dle-a\"; else echo \"row-$i\"; fi; done");
@@ -2385,7 +2337,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync(
             "n=nee; for i in $(seq 1 300); do if [ \"$i\" = 50 ] || [ \"$i\" = 250 ]; then echo \"row-$i ${n}dle-a\"; else echo \"row-$i\"; fi; done");
@@ -2447,7 +2399,7 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "logged", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", log = true },
-                new { name = "plain", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("plain"),
             },
         }));
 
@@ -2513,10 +2465,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(all.Any(file => ReadLog(file).Contains("again-6", StringComparison.Ordinal)), "the second log has its output");
 
         await app.OpenSavedInNewTabAsync("plain");
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the plain tab connects");
+        await WaitConnectedAsync(app, "the plain tab connects", pills: 2);
         Assert.IsFalse(app.Text("StatusLine").Contains(" · logging", StringComparison.Ordinal), "a session without log does not log");
         Assert.IsFalse(Directory.GetFiles(logs, "plain-*.log").Length > 0, "no file for the plain session");
 

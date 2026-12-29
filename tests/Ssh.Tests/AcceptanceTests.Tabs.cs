@@ -46,10 +46,7 @@ public sealed partial class AcceptanceTests
                 await WaitHostKeyAsync(app, first);
                 await first.TypeAsync("yes");
                 await first.EnterAsync();
-                await AppDriver.WaitAsync(
-                    () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                    Short,
-                    "the first tab connects after the host key");
+                await WaitConnectedAsync(app, "the first tab connects after the host key");
             }
             else
             {
@@ -155,7 +152,7 @@ public sealed partial class AcceptanceTests
         await pages[0].WaitForAsync("Password:", Short);
         await pages[0].TypeAsync(Password);
         await pages[0].EnterAsync();
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
+        await WaitConnectedAsync(app, "the reconnect");
         Assert.IsTrue(await pages[0].ContainsAsync("load average"), "the old output is still there");
         // The others are as they were: a typed password (tabs 2 and 4) still
         // waits for r, and a key tab (1 and 3) retries on its own, so with the
@@ -275,19 +272,19 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("a"),
+                KeySession("b"),
+                KeySession("c"),
             },
         }));
 
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a opens");
+        await WaitConnectedAsync(app, "a opens", pills: 1);
         await app.OpenSavedInNewTabAsync("b");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b opens");
+        await WaitConnectedAsync(app, "b opens", pills: 2);
         await app.OpenSavedInNewTabAsync("c");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens");
+        await WaitConnectedAsync(app, "c opens", pills: 3);
 
         // c has the keyboard; Ctrl+Alt+Shift+Right moves it into a group of its own on the right.
         await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
@@ -502,7 +499,7 @@ public sealed partial class AcceptanceTests
         // Arrange Tabs… (PLAN.md 7): four tabs; the keyboard tab takes the first
         // slot of the shape, and a shape with more slots than tabs is not made.
         await app.OpenSavedInNewTabAsync("c");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c opens again");
+        await WaitConnectedAsync(app, "c opens again", pills: 3);
         await app.OpenContextMenuAsync(app.Pills()[0]);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == 4, Short, "a fourth tab");
@@ -742,9 +739,9 @@ public sealed partial class AcceptanceTests
             version = 4,
             sessions = new object[]
             {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
-                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                KeySession("a", startup: true),
+                KeySession("b", startup: true),
+                KeySession("c", startup: true),
             },
         }));
 
@@ -818,10 +815,10 @@ public sealed partial class AcceptanceTests
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("fixture");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab");
+        await WaitConnectedAsync(app, "the first tab");
         Term first = await app.ActiveTerminalAsync();
         await app.OpenSavedInNewTabAsync("fixture");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab");
+        await WaitConnectedAsync(app, "the second tab", pills: 2);
         Term second = await app.ActiveTerminalAsync();
         AppDriver.Click(app.Pills()[0]);
         await AppDriver.WaitAsync(() => app.Pills()[0].Current.ItemStatus == "on", Short, "the first tab is active");
@@ -885,9 +882,9 @@ public sealed partial class AcceptanceTests
             """{ "keys": { "sendCommand": "Ctrl+Alt+Shift+F11" } }""");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab connects");
+        await WaitConnectedAsync(app, "the first tab connects", pills: 1);
         await app.OpenSavedInNewTabAsync("b");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the second tab connects");
+        await WaitConnectedAsync(app, "the second tab connects", pills: 2);
 
         (IntPtr menu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Duplicate Tab", Short));
@@ -896,10 +893,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes before its action");
         // The keyboard part below asks for Duplicate Tab on the active tab; a
         // duplicate that is still connecting has no such item. Wait for it.
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the duplicated tab connects");
+        await WaitConnectedAsync(app, "the duplicated tab connects");
 
         Term page = await app.ActiveTerminalAsync();
         IntPtr[] beforeMenu = app.TopLevelWindows();
@@ -916,7 +910,7 @@ public sealed partial class AcceptanceTests
 
         // Activate a, then close it from the menu: a is gone and b's tabs remain.
         AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a active");
+        await WaitConnectedAsync(app, "a active");
         (menu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Close Tab", Short));
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmYesButton"), Short, "closing a connected tab asks");
@@ -953,17 +947,14 @@ public sealed partial class AcceptanceTests
             sessions = new object[]
             {
                 new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", forwards = $"L {port}:127.0.0.1:2222" },
-                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("b"),
             },
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await WaitConnectedAsync(app, "a connects");
         await app.OpenSavedInNewTabAsync("b");
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "b connects and is the active tab");
+        await WaitConnectedAsync(app, "b connects and is the active tab", pills: 2);
 
         // a is the first pill and is not active; the menu key on it opens the tab menu.
         IntPtr[] before = app.TopLevelWindows();
@@ -989,7 +980,7 @@ public sealed partial class AcceptanceTests
             AppDriver.PillText(app.Pills()[1]).StartsWith('a'),
             $"the pill after a's is the duplicate: {AppDriver.PillText(app.Pills()[1])}");
         await AppDriver.WaitAsync(() => !app.TopLevelWindows().Contains(menu), Short, "the menu closes");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the duplicate connects");
+        await WaitConnectedAsync(app, "the duplicate connects");
 
         // Forwards… makes a's tab active first, so the card shows a's set.
         before = app.TopLevelWindows();
@@ -1003,17 +994,15 @@ public sealed partial class AcceptanceTests
         // Part 2: The_tab_menu_selects_all
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the forwards card closed");
-        { string closing = app.PillTitle(2); await app.ClosePillAsync(2); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 2);
+        await CloseAskedAsync(app, 1);
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         await page.RunAsync("seq 1 2000; echo end-$((6*7))");
         await page.WaitForAsync("end-42");
@@ -1081,15 +1070,13 @@ public sealed partial class AcceptanceTests
         }
 
         // Part 3: Reset_screen_and_scrollback_repairs_the_terminal
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term resetPage = await app.ActiveTerminalAsync();
 
         await resetPage.RunAsync("seq 1 3000; echo flood-$((3+3))");
@@ -1129,7 +1116,7 @@ public sealed partial class AcceptanceTests
         string rdpTrace = Path.Combine(_directory, "rdp-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = rdpTrace });
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
 
         (IntPtr menu, AutomationElement root, string[] items) = await TabMenuAsync(app);
         Assert.AreEqual("Copy|Paste|Select All|Mark Text|Find…|Files (SFTP)|Forwards…|Send Command|Install Public Key…|Duplicate Tab|Reconnect|Edit Session…|Close Tab|Terminal|All Tabs|Layouts|Sessions|Search Commands…|Go to Tab…|New Window|Reopen Closed|Settings…|About|Exit", string.Join('|', items), "an SSH tab's items are the same in the same places");
@@ -1262,7 +1249,7 @@ public sealed partial class AcceptanceTests
         await using (AppDriver app = await StartAsync())
         {
             await app.OpenSavedAsync("a");
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+            await WaitConnectedAsync(app, "a connects");
             Term first = await app.ActiveTerminalAsync();
             await app.ChordAsync(0x57, ctrl: true, shift: true);
             _ = await app.WaitConfirmAsync();
@@ -1276,7 +1263,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(1, app.Pills().Length, "Escape on the close question keeps the tab open");
 
             await app.OpenSavedInNewTabAsync("b");
-            await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+            await WaitConnectedAsync(app, "b connects", pills: 2);
             await app.ChordAsync(0x57, ctrl: true, shift: true);
             _ = await app.WaitConfirmAsync();
             await app.KeyAsync(0x0D);
@@ -1424,25 +1411,25 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "a", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "c", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("a"),
+                KeySession("b"),
+                KeySession("c"),
                 new { name = "d", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = string.Empty, terminal = "xterm-256color" },
             },
         }));
 
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "a connects");
+        await WaitConnectedAsync(app, "a connects");
         await app.OpenSavedInNewTabAsync("b");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 2 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "b connects");
+        await WaitConnectedAsync(app, "b connects", pills: 2);
         await app.OpenSavedInNewTabAsync("c");
-        await AppDriver.WaitAsync(() => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c connects");
+        await WaitConnectedAsync(app, "c connects", pills: 3);
 
         for (int index = 0; index < 3; index++)
         {
             Term prompt = await ShowTabAsync(app, index);
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, $"tab {index} connects");
+            await WaitConnectedAsync(app, $"tab {index} connects");
             await prompt.RunAsync("PS1='$ '; clear");
         }
 
@@ -1545,7 +1532,7 @@ public sealed partial class AcceptanceTests
         await login.WaitForAsync("Password:", Short);
         await login.TypeAsync(Password);
         await login.EnterAsync();
-        await AppDriver.WaitAsync(() => app.Pills().Length == 4 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "d connects");
+        await WaitConnectedAsync(app, "d connects", pills: 4);
         for (int index = 0; index < 3; index++)
         {
             Term other = await ShowTabAsync(app, index);
@@ -1620,15 +1607,12 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                KeySession("a", startup: true),
             },
         }));
 
         await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the startup session");
+        await WaitConnectedAsync(app, "the startup session", pills: 1);
 
         Term original = await app.ActiveTerminalAsync();
         await app.OpenContextMenuAsync(app.Pills()[0]);
@@ -1694,15 +1678,12 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                KeySession("a", startup: true),
             },
         }));
 
         await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_MAX_SHARED_SHELLS"] = "1" });
-        await AppDriver.WaitAsync(
-            () => app.Pills().Length == 1 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the startup session");
+        await WaitConnectedAsync(app, "the startup session", pills: 1);
 
         Term original = await app.ActiveTerminalAsync();
         await app.OpenContextMenuAsync(app.Pills()[0]);
@@ -1722,17 +1703,15 @@ public sealed partial class AcceptanceTests
         await copy.WaitForAsync("fallback-42", Short);
 
         // Part 2: A_duplicated_tab_keeps_its_unsaved_note
-        { string closing = app.PillTitle(1); await app.ClosePillAsync(1); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 1);
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
         // A copy on the shared connection has no Forwards card: this one connects anew.
         await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         await OpenForwardsCardAsync(app);
         int port = FreePort();
         using (new FileStream(app.SessionsPath, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -1839,7 +1818,7 @@ public sealed partial class AcceptanceTests
             version = 4,
             sessions = new object[]
             {
-                new { name = "nas", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("nas"),
             },
         }));
         await using AppDriver app = await StartAsync();
@@ -1855,9 +1834,9 @@ public sealed partial class AcceptanceTests
             version = 4,
             sessions = new object[]
             {
-                new { name = "a", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                KeySession("a", startup: true),
                 new { name = "b", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "password", keyPath = "", terminal = "xterm-256color", startup = true },
-                new { name = "c", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = true },
+                KeySession("c", startup: true),
                 new { name = "d", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", startup = false },
             },
         }));
@@ -2058,7 +2037,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual(ask.Hwnd, app.FocusedHwnd(), "the asking tab's terminal has the keyboard");
             await ask.TypeAsync(Password);
             await ask.EnterAsync();
-            await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "c-ask connects");
+            await WaitConnectedAsync(app, "c-ask connects");
             await AppDriver.WaitAsync(
                 () => !app.Pills()[2].Current.ItemStatus.Contains("asks", StringComparison.Ordinal),
                 Short,

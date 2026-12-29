@@ -30,7 +30,7 @@ public sealed partial class AcceptanceTests
             version = 4,
             sessions = new object[]
             {
-                new { name = "near", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("near"),
                 new { name = "mid", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "near" },
                 new { name = "far", folder = "", host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color", jump = "mid" },
             },
@@ -64,11 +64,9 @@ public sealed partial class AcceptanceTests
 
         // Part 2: Every_hop_of_a_jump_chain_asks_its_own_login
         await app.ClosePillAsync(1);
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine(2222) + KnownHostLine(2223));
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), $$"""
             { "version": 4, "sessions": [
@@ -84,17 +82,14 @@ public sealed partial class AcceptanceTests
         await chainTerm.WaitForAsync("Password:"); // outer, the nearest hop, has no saved password
         await chainTerm.TypeAsync(Password);
         await chainTerm.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the connection through the chain");
+        await WaitConnectedAsync(app, "the connection through the chain");
         StringAssert.Contains(app.Text("StatusLine"), " · via jump outer → mid");
         Assert.AreEqual(1, Occurrences(chainTerm.Text(), "Password:"), "only outer asked");
 
         // Part 3: A_jump_that_is_not_saved_says_so_on_open
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), KnownHostLine());
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
@@ -216,7 +211,7 @@ public sealed partial class AcceptanceTests
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         StringAssert.Contains(app.Text("StatusLine"), "fwd failed", "the second cannot listen");
 
         try
@@ -245,15 +240,13 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
 
         // Part 2: an Add is saved at once, and only that forward
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), ForwardSessionsJson("KEEP=1"));
         await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         await OpenForwardsCardAsync(app);
 
         // Another tab edits the same session on disk meanwhile.
@@ -337,7 +330,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), ReconnectSessionJson(first));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("s");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Assert.IsTrue(app.Text("StatusLine").Contains($"fwd L {first}", StringComparison.Ordinal), "the saved forward started");
 
         await OpenForwardsCardAsync(app);
@@ -353,7 +346,7 @@ public sealed partial class AcceptanceTests
         await page.RunAsync("exit");
         await AppDriver.WaitAsync(() => app.IsShown("StatusReconnect"), Short, "the ended tab Reconnect");
         app.Invoke("StatusReconnect");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reconnect");
+        await WaitConnectedAsync(app, "the reconnect");
         string status = app.Text("StatusLine");
         StringAssert.Contains(status, $"fwd L {second}", "the tab's set restarted");
         Assert.IsFalse(status.Contains($"fwd L {first}", StringComparison.Ordinal), "the saved forward is not restarted");
@@ -375,7 +368,7 @@ public sealed partial class AcceptanceTests
         string editedLine = $"L {edited}:127.0.0.1:2222";
         await app.SetFormForwardsAsync(editedLine);
         app.Invoke("ConnectButton");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the edited set connects");
+        await WaitConnectedAsync(app, "the edited set connects");
         status = app.Text("StatusLine");
         StringAssert.Contains(status, $"fwd L {edited}", "the form's edit is used");
         Assert.IsFalse(status.Contains($"fwd L {second}", StringComparison.Ordinal), "the tab's old set was replaced");
@@ -452,13 +445,9 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(status.Contains("exposed beyond this machine", StringComparison.Ordinal), "a loopback bind is not exposed");
 
         // Part 2: A_forward_whose_target_refuses_says_so
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         int refusedPort = FreePort();
         app.Invoke("AdvancedButton");
@@ -560,20 +549,18 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
 
         // Part 3: The_forwards_card_closes_when_the_tab_changes
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        ForgetLogins(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await app.OpenSavedAsync("a");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         await app.OpenNewConnectionAsync();
         await app.ConnectAsync(Modern, keyPath: Out("client_ed25519"));
         await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the second tab connects");
         AppDriver.Click(app.Pills()[0]);
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the first tab is active again");
+        await WaitConnectedAsync(app, "the first tab is active again");
 
         await OpenForwardsCardAsync(app);
         await app.ChordAsync(0x09, ctrl: true);
@@ -629,10 +616,7 @@ public sealed partial class AcceptanceTests
         StringAssert.Contains(term.Text(), $"The authenticity of host '[{FixtureHost.Address}]:2223'", "the target's key asks second");
         await term.TypeAsync("yes");
         await term.EnterAsync();
-        await AppDriver.WaitAsync(
-            () => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-            Short,
-            "the tunnel and target connect");
+        await WaitConnectedAsync(app, "the tunnel and target connect");
         Assert.IsNull(app.Dialog(), "both questions were in the terminal");
         Assert.AreEqual(2, File.ReadAllLines(app.KnownHostsPath).Length, "one question per host");
         StringAssert.Contains(app.Text("StatusLine"), " · via jump hop");
