@@ -912,6 +912,14 @@ its own `out/`, since its pid files may be stale after a takeover; and
 The fixture runs in WSL or the container: four sshd instances (2222–2225), an
 xrdp server (3390) and a Kerberos realm.
 
+WSL needs its usual network mode (NAT). With `networkingMode=mirrored` in
+`.wslconfig` a closed port on `127.0.0.1` hangs instead of refusing, and Windows
+and WSL share one set of ports: the tests of refused connections and of forwards
+on the same port number then fail.
+It must also stay up by itself: with nothing using it WSL stops within a minute, and
+the fixture with it. `instanceIdleTimeout=-1` under `[general]` and
+`vmIdleTimeout=-1` under `[wsl2]` prevent that; `wsl --shutdown` applies a change.
+
 | Instance | Port | Auth |
 |---|---|---|
 | modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on; SFTP on (`Subsystem sftp internal-sftp`, for the file browser) |
