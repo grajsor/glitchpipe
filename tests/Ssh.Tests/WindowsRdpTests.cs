@@ -234,9 +234,16 @@ public sealed class WindowsRdpTests
 
             AppDriver.Click(app.Pills()[0]);
             var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < TimeSpan.FromSeconds(5) && FocusedClass(app) != InputWindowClass)
+            try
             {
-                await Task.Delay(100);
+                await AppDriver.WaitAsync(
+                    () => FocusedClass(app) == InputWindowClass,
+                    TimeSpan.FromSeconds(5),
+                    $"round {round}: the remote desktop to take the keyboard back");
+            }
+            catch (TimeoutException)
+            {
+                // The log line and the assertion below say where the keyboard is.
             }
 
             Log($"round {round}, rdp tab: focus in {FocusedClass(app)} after {watch.ElapsedMilliseconds} ms");

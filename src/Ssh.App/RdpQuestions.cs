@@ -35,26 +35,43 @@ internal sealed class RdpQuestions
 {
     private readonly SessionView _tab;
     private readonly OwnerWait _loginWait;
-    private readonly OwnerWait _hostKeyWait;
-    private readonly OwnerWait _jumpLoginWait;
+    private readonly JumpPrompt<HostKeyRequest, bool> _hostKeyPrompt;
+    private readonly JumpPrompt<RdpJumpLoginRequest, string?> _jumpLoginPrompt;
     private RdpLoginPage? _loginPage;
     private ModalDialog? _loginDialog;
     private RdpLoginRequest? _pendingLogin;
 
     /// <summary>The login page that is open, kept so it can wait again (PLAN.md 7, tab groups).</summary>
     private RdpLoginRequest? _shownLogin;
-    private ModalDialog? _hostKeyDialog;
-    private HostKeyRequest? _hostKey;
-    private ModalDialog? _jumpLoginDialog;
-    private RdpJumpLoginRequest? _jumpLogin;
     private bool _jumpMayAsk;
 
     public RdpQuestions(SessionView tab)
     {
         _tab = tab;
         _loginWait = new OwnerWait(ShowPendingLogin);
-        _hostKeyWait = new OwnerWait(ShowPendingHostKey);
-        _jumpLoginWait = new OwnerWait(ShowPendingJumpLogin);
+        _hostKeyPrompt = new JumpPrompt<HostKeyRequest, bool>(
+            this,
+            request => request.Done,
+            request => request.Question.Accept,
+            (request, accepted) => request.Question.Accept = accepted,
+            declined: false,
+            buildDialog: ShowHostKey);
+        _jumpLoginPrompt = new JumpPrompt<RdpJumpLoginRequest, string?>(
+            this,
+            request => request.Done,
+            request => request.Answer,
+            (request, answer) => request.Answer = answer,
+            declined: null,
+            buildDialog: ShowJumpLogin,
+            onArrival: () =>
+            {
+                _tab.NoteAsked();
+                EndObsoleteJumpLogin();
+            },
+            onDeclined: () =>
+            {
+                _jumpMayAsk = false; // a cancel ends the login: its server may have more to ask
+            });
     }
 
     private sealed record HostKeyRequest(HostKeyQuestion Question, ManualResetEventSlim Done);
@@ -68,8 +85,8 @@ internal sealed class RdpQuestions
     public void ShowWaiting()
     {
         ShowPendingLogin();
-        ShowPendingHostKey();
-        ShowPendingJumpLogin();
+        _hostKeyPrompt.ShowPending();
+        _jumpLoginPrompt.ShowPending();
     }
 
     /// <summary>A connect through a jump host begins: its questions are asked from here on.</summary>
@@ -88,22 +105,15 @@ internal sealed class RdpQuestions
         _pendingLogin = null;
         AnswerWhatIsOpen();
         _loginWait.Stop();
-        _hostKeyWait.Stop();
-        _jumpLoginWait.Stop();
+        _hostKeyPrompt.StopWaiting();
+        _jumpLoginPrompt.StopWaiting();
         CloseLogin();
     }
 
     private void AnswerWhatIsOpen()
     {
-        if (_jumpLogin is { } login)
-        {
-            AnswerJumpLogin(login, null);
-        }
-
-        if (_hostKey is { } key)
-        {
-            AnswerHostKey(key, accepted: false);
-        }
+        _jumpLoginPrompt.DeclineCurrent();
+        _hostKeyPrompt.DeclineCurrent();
     }
 
     public void AskLogin(RdpLoginRequest request)
@@ -247,68 +257,11 @@ internal sealed class RdpQuestions
         }
 
         using var done = new ManualResetEventSlim(false);
-        var request = new HostKeyRequest(question, done);
-        _ = _tab.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowHostKeyWhenReady(request, cancel));
-        done.Wait(CancellationToken.None); // a cancel answers it too
-        return !_tab.IsClosed && question.Accept;
+        return _hostKeyPrompt.Ask(new HostKeyRequest(question, done), cancel);
     }
 
-    /// <summary>The request reached the UI thread: wait for the tab, then open the page.</summary>
-    private void ShowHostKeyWhenReady(HostKeyRequest request, CancellationToken cancel)
+    private ModalDialog ShowHostKey(Window owner, HostKeyRequest request, Action<bool> answer)
     {
-        // A cancelled connect may still reach its question, even after the next one started.
-        if (_tab.IsClosed || !_jumpMayAsk || cancel.IsCancellationRequested)
-        {
-            AnswerHostKey(request, accepted: false);
-            return;
-        }
-
-        _hostKey = request;
-        if (!_tab.MayAsk)
-        {
-            _tab.StepOwnFormAsideFor(Owner!); // it holds the window, which could not come forward to ask
-            _tab.SetBadge("asks", _tab.WarnBrush);
-            return;
-        }
-
-        ShowHostKey(request);
-    }
-
-    private void ShowPendingHostKey()
-    {
-        if (_tab.IsClosed || !_tab.MayAsk || _hostKey is not { } request || _hostKeyDialog is not null)
-        {
-            return;
-        }
-
-        ShowHostKey(request);
-    }
-
-    private void ShowHostKey(HostKeyRequest request)
-    {
-        if (_tab.IsClosed || _hostKeyDialog is not null)
-        {
-            return;
-        }
-
-        Window? owner = Owner;
-        if (owner is null)
-        {
-            AnswerHostKey(request, accepted: false);
-            return;
-        }
-
-        // This tab's own connection form steps aside, as for a terminal question. Another modal (Settings) owns the
-        // window: open the page when it closes, rather than stack a second ModalDialog and re-enable the owner early.
-        _tab.StepOwnFormAsideFor(owner);
-        if (!owner.IsEnabled)
-        {
-            _tab.SetBadge("asks", _tab.WarnBrush);
-            _hostKeyWait.For(owner);
-            return;
-        }
-
-        _hostKeyWait.Stop();
         // The SSH tab's terminal words; Cancel is the default (PLAN.md 3.13).
         HostKeyQuestion question = request.Question;
         string display = Session.DisplayHost(question.Host, question.Port);
@@ -324,39 +277,11 @@ internal sealed class RdpQuestions
         var page = new MessagePage("RdpHostKey", MessageIcon.None, string.Empty, text,
             [accept, new MessageButton("Cancel", "RdpHostKeyCancel", IsDefault: true, IsCancel: true)]);
         var dialog = new ModalDialog(owner, page, "rdp host key", "RdpHostKeyDialog");
-        _hostKeyDialog = dialog;
-        _tab.SetBadge("asks", _tab.WarnBrush);
 
         // Accept, Cancel, Escape and the caption × all close the page; only Accept trusts the key.
-        dialog.Cancelled += () => AnswerHostKey(request, accepted: false);
-        page.Chosen += choice => AnswerHostKey(request, ReferenceEquals(choice, accept));
-        dialog.ShowOver();
-    }
-
-    private void AnswerHostKey(HostKeyRequest request, bool accepted)
-    {
-        // A page event can arrive after the tab closed and declined: the first answer is the only one.
-        if (request.Done.IsSet && !ReferenceEquals(_hostKey, request))
-        {
-            return;
-        }
-
-        request.Question.Accept = accepted;
-        if (ReferenceEquals(_hostKey, request))
-        {
-            _hostKey = null;
-            _hostKeyWait.Stop();
-            ModalDialog? dialog = _hostKeyDialog;
-            _hostKeyDialog = null;
-            dialog?.CloseForm();
-            _tab.ResumeDialogAfterPrompt();
-            if (accepted && !_tab.IsClosed)
-            {
-                _tab.SetBadge("connecting", _tab.AccBrush);
-            }
-        }
-
-        request.Done.Set();
+        dialog.Cancelled += () => answer(false);
+        page.Chosen += choice => answer(ReferenceEquals(choice, accept));
+        return dialog;
     }
 
     /// <summary>
@@ -374,66 +299,11 @@ internal sealed class RdpQuestions
         }
 
         using var done = new ManualResetEventSlim(false);
-        RdpJumpLoginRequest request = ask(done);
-        _ = _tab.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => ShowJumpLoginWhenReady(request, cancel));
-        done.Wait(CancellationToken.None);
-        return _tab.IsClosed ? null : request.Answer;
+        return _jumpLoginPrompt.Ask(ask(done), cancel);
     }
 
-    private void ShowJumpLoginWhenReady(RdpJumpLoginRequest request, CancellationToken cancel)
+    private ModalDialog ShowJumpLogin(Window owner, RdpJumpLoginRequest request, Action<string?> answer)
     {
-        if (_tab.IsClosed || !_jumpMayAsk || cancel.IsCancellationRequested)
-        {
-            AnswerJumpLogin(request, null);
-            return;
-        }
-
-        _tab.NoteAsked();
-        EndObsoleteJumpLogin();
-        _jumpLogin = request;
-        if (!_tab.MayAsk)
-        {
-            _tab.StepOwnFormAsideFor(Owner!); // it holds the window, which could not come forward to ask
-            _tab.SetBadge("asks", _tab.WarnBrush);
-            return;
-        }
-
-        ShowJumpLogin(request);
-    }
-
-    private void ShowPendingJumpLogin()
-    {
-        if (_tab.IsClosed || !_tab.MayAsk || _jumpLogin is not { } request || _jumpLoginDialog is not null)
-        {
-            return;
-        }
-
-        ShowJumpLogin(request);
-    }
-
-    private void ShowJumpLogin(RdpJumpLoginRequest request)
-    {
-        if (_tab.IsClosed || _jumpLoginDialog is not null)
-        {
-            return;
-        }
-
-        Window? owner = Owner;
-        if (owner is null)
-        {
-            AnswerJumpLogin(request, null);
-            return;
-        }
-
-        _tab.StepOwnFormAsideFor(owner);
-        if (!owner.IsEnabled)
-        {
-            _tab.SetBadge("asks", _tab.WarnBrush);
-            _jumpLoginWait.For(owner);
-            return;
-        }
-
-        _jumpLoginWait.Stop();
         (string jumpUser, _, _) = Session.ParseTarget(request.Jump.Target);
         string? message = request.Key is { } key
             ? (request.Attempt == 0 ? $"the key {key} is encrypted" : $"wrong passphrase for the key {key}")
@@ -450,59 +320,183 @@ internal sealed class RdpQuestions
             echoed: request.Echoed,
             instruction: request.Instruction);
         var dialog = new ModalDialog(owner, page, "rdp login", "RdpLoginDialog");
-        _jumpLoginDialog = dialog;
-        _tab.SetBadge("asks", _tab.WarnBrush);
 
-        dialog.Cancelled += () => AnswerJumpLogin(request, null);
+        dialog.Cancelled += () => answer(null);
         dialog.Closed += (_, _) => page.ClearSecret(); // half typed, when the connection took the question with it
         page.Answered += answered =>
         {
             string? password = answered ? page.Password : null;
             page.ClearSecret();
-            AnswerJumpLogin(request, password);
+            answer(password);
         };
-        dialog.ShowOver();
+        return dialog;
     }
 
     /// <summary>The login went on without the open page's answer: it ends, as a terminal's question does.</summary>
     public void EndObsoleteJumpLogin()
     {
-        if (_jumpLogin is { } obsolete)
+        if (_jumpLoginPrompt.DeclineCurrent())
         {
-            AnswerJumpLogin(obsolete, null);
             _jumpMayAsk = true;
             _tab.SetBadgeOnUi("connecting", _tab.AccBrush);
         }
     }
 
-    private void AnswerJumpLogin(RdpJumpLoginRequest request, string? answer)
+    /// <summary>
+    /// One jump host's question in the tab's dialog: holds the request, waits for the tab and for the window, shows the
+    /// page once, takes the first answer only, closes the dialog, sets the badge and releases the connect's thread.
+    /// </summary>
+    private sealed class JumpPrompt<TRequest, TAnswer>
+        where TRequest : class
     {
-        if (request.Done.IsSet && !ReferenceEquals(_jumpLogin, request))
+        private readonly RdpQuestions _questions;
+        private readonly Func<TRequest, ManualResetEventSlim> _done;
+        private readonly Func<TRequest, TAnswer> _readAnswer;
+        private readonly Action<TRequest, TAnswer> _writeAnswer;
+        private readonly TAnswer _declined;
+        private readonly Func<Window, TRequest, Action<TAnswer>, ModalDialog> _buildDialog;
+        private readonly Action? _onArrival;
+        private readonly Action? _onDeclined;
+        private readonly OwnerWait _wait;
+        private TRequest? _current;
+        private ModalDialog? _dialog;
+
+        public JumpPrompt(
+            RdpQuestions questions,
+            Func<TRequest, ManualResetEventSlim> done,
+            Func<TRequest, TAnswer> readAnswer,
+            Action<TRequest, TAnswer> writeAnswer,
+            TAnswer declined,
+            Func<Window, TRequest, Action<TAnswer>, ModalDialog> buildDialog,
+            Action? onArrival = null,
+            Action? onDeclined = null)
         {
-            return;
+            _questions = questions;
+            _done = done;
+            _readAnswer = readAnswer;
+            _writeAnswer = writeAnswer;
+            _declined = declined;
+            _buildDialog = buildDialog;
+            _onArrival = onArrival;
+            _onDeclined = onDeclined;
+            _wait = new OwnerWait(ShowPending);
         }
 
-        request.Answer = answer;
-        if (ReferenceEquals(_jumpLogin, request))
-        {
-            if (answer is null)
-            {
-                _jumpMayAsk = false; // a cancel ends the login: its server may have more to ask
-            }
+        private SessionView Tab => _questions._tab;
 
-            _jumpLogin = null;
-            _jumpLoginWait.Stop();
-            ModalDialog? dialog = _jumpLoginDialog;
-            _jumpLoginDialog = null;
-            dialog?.CloseForm();
-            _tab.ResumeDialogAfterPrompt();
-            if (answer is not null && !_tab.IsClosed)
-            {
-                _tab.SetBadge("connecting", _tab.AccBrush);
-            }
+        public TAnswer Ask(TRequest request, CancellationToken cancel)
+        {
+            _ = Tab.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => WhenReady(request, cancel));
+            _done(request).Wait(CancellationToken.None); // a cancel answers it too
+            return Tab.IsClosed ? _declined : _readAnswer(request);
         }
 
-        request.Done.Set();
+        public void ShowPending()
+        {
+            if (Tab.IsClosed || !Tab.MayAsk || _current is not { } request || _dialog is not null)
+            {
+                return;
+            }
+
+            Show(request);
+        }
+
+        public void StopWaiting() => _wait.Stop();
+
+        public bool DeclineCurrent()
+        {
+            if (_current is not { } current)
+            {
+                return false;
+            }
+
+            Answer(current, _declined);
+            return true;
+        }
+
+        private void WhenReady(TRequest request, CancellationToken cancel)
+        {
+            // A cancelled connect may still reach its question, even after the next one started.
+            if (Tab.IsClosed || !_questions._jumpMayAsk || cancel.IsCancellationRequested)
+            {
+                Answer(request, _declined);
+                return;
+            }
+
+            _onArrival?.Invoke();
+            _current = request;
+            if (!Tab.MayAsk)
+            {
+                Tab.StepOwnFormAsideFor(_questions.Owner!); // it holds the window, which could not come forward to ask
+                Tab.SetBadge("asks", Tab.WarnBrush);
+                return;
+            }
+
+            Show(request);
+        }
+
+        private void Show(TRequest request)
+        {
+            if (Tab.IsClosed || _dialog is not null)
+            {
+                return;
+            }
+
+            Window? owner = _questions.Owner;
+            if (owner is null)
+            {
+                Answer(request, _declined);
+                return;
+            }
+
+            // This tab's own connection form steps aside, as for a terminal question. Another modal (Settings) owns the
+            // window: open the page when it closes, rather than stack a second ModalDialog and re-enable the owner early.
+            Tab.StepOwnFormAsideFor(owner);
+            if (!owner.IsEnabled)
+            {
+                Tab.SetBadge("asks", Tab.WarnBrush);
+                _wait.For(owner);
+                return;
+            }
+
+            _wait.Stop();
+            ModalDialog dialog = _buildDialog(owner, request, answer => Answer(request, answer));
+            _dialog = dialog;
+            Tab.SetBadge("asks", Tab.WarnBrush);
+            dialog.ShowOver();
+        }
+
+        private void Answer(TRequest request, TAnswer answer)
+        {
+            // A page event can arrive after the tab closed and declined: the first answer is the only one.
+            if (_done(request).IsSet && !ReferenceEquals(_current, request))
+            {
+                return;
+            }
+
+            _writeAnswer(request, answer);
+            if (ReferenceEquals(_current, request))
+            {
+                bool declined = EqualityComparer<TAnswer>.Default.Equals(answer, _declined);
+                if (declined)
+                {
+                    _onDeclined?.Invoke();
+                }
+
+                _current = default;
+                _wait.Stop();
+                ModalDialog? dialog = _dialog;
+                _dialog = null;
+                dialog?.CloseForm();
+                Tab.ResumeDialogAfterPrompt();
+                if (!declined && !Tab.IsClosed)
+                {
+                    Tab.SetBadge("connecting", Tab.AccBrush);
+                }
+            }
+
+            _done(request).Set();
+        }
     }
 
     /// <summary>Waits while another dialog holds the window (it is disabled), then shows what waits.</summary>

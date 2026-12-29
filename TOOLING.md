@@ -698,7 +698,10 @@ dotnet test tests\Ssh.Tests\Ssh.Tests.csproj -c Release --no-build --filter "Nam
 ```
 
 `AppDriver.WaitAsync` checks at once, then polls at 15, 25, 40, 60, 100, 150,
-then 250 ms against one `Stopwatch` deadline. `AppDriver.StartAsync` waits once
+then 250 ms against one `Stopwatch` deadline. Both overloads share this loop, and
+`Term.WaitForAsync` takes its delays from the same table. `ActiveTerminalAsync`
+and `PostedMessagesTakenAsync` wait through it too, so their waits are `wait`
+lines. `AppDriver.StartAsync` waits once
 for the process's window that holds a tab strip with a pill. The window must be
 a real one (`ControlType.Window` with a window handle): early in startup UI
 Automation can list a pane inside it (the tab strip's scroller) as a top-level
@@ -909,6 +912,14 @@ its own `out/`, since its pid files may be stale after a takeover; and
 The fixture runs in WSL or the container: four sshd instances (2222–2225), an
 xrdp server (3390) and a Kerberos realm.
 
+WSL needs its usual network mode (NAT). With `networkingMode=mirrored` in
+`.wslconfig` a closed port on `127.0.0.1` hangs instead of refusing, and Windows
+and WSL share one set of ports: the tests of refused connections and of forwards
+on the same port number then fail.
+It must also stay up by itself: with nothing using it WSL stops within a minute, and
+the fixture with it. `instanceIdleTimeout=-1` under `[general]` and
+`vmIdleTimeout=-1` under `[wsl2]` prevent that; `wsl --shutdown` applies a change.
+
 | Instance | Port | Auth |
 |---|---|---|
 | modern | 2222 | key, certificate (it trusts the fixture's user CA) or password, allow-list algorithms only; X11 forwarding on; SFTP on (`Subsystem sftp internal-sftp`, for the file browser) |
@@ -1082,10 +1093,13 @@ instead of the test folder, `n` the first number with no file of that name yet
 (every launch gets its own file), so a failed gate keeps it; the driver sets it
 only when the test process has it. The same folder's `driver-waits.txt` carries
 the driver's own waits, one line each: `<time> <test> <kind> <ms> <what>`, where
-`kind` is `start` (the app launch), `wait` (`AppDriver.WaitAsync`), `connect`
+`kind` is `start` (the app launch), `wait` (`AppDriver.WaitAsync`, including
+`ActiveTerminalAsync` and `PostedMessagesTakenAsync`), `connect`
 (`PressConnectAsync`), `terminal` (`Term.WaitForAsync`), `chord`
-(`WaitForChordMarker`, `what` = `marker <n>`), `pause` (a test's fixed pause,
-`AppDriver.PauseAsync`, `what` = the pause's `file:line`) or `dispose` (the
+(`WaitForChordMarker`, `what` = `marker <n>`), `pause` (a test's fixed pause or
+the driver's own pause of 100 ms or more in `AppDriver.Input.cs` or
+`AppDriver.Dialogs.cs`, through `AppDriver.PauseAsync`, `what` = the pause's
+`file:line`, or `the drag's release` for the drag's own sleep) or `dispose` (the
 whole of `AppDriver.DisposeAsync`: the close and the wait for the process), and
 a timed-out `wait`, `terminal` or `chord` ends its line with ` (timed out)`.
 The `start` line is written when the launch has finished, so it follows the
@@ -1094,7 +1108,9 @@ waits that launch made; `<test>` is the name the last launch in the process set
 apps' waits named by the later one. A test's own pauses are in it as `pause`
 lines where they go through `AppDriver.PauseAsync` (the `AcceptanceTests` files);
 `Task.Delay` calls in other test files are not, and the file is read against
-them as the time a test has that no wait explains. It is written only when the
+them as the time a test has that no wait explains. The driver's own pauses of
+100 ms or more in `AppDriver.Input.cs` and `AppDriver.Dialogs.cs` are `pause`
+lines too. It is written only when the
 variable is set, and a line that cannot be written is dropped, never a test
 failure.
 
@@ -1903,18 +1919,19 @@ set -as terminal-features 'xterm*:RGB'
 
 1. `dotnet build ssh.slnx -c Release`: 0 warnings, 0 errors.
 2. `dotnet test ssh.slnx -c Release`: no failures.
-3. The release's text: every change since the last release, in the `YYMMDD.N`
-   tag ([CI](#ci), "To publish a release"). Push the tag last, after step 7:
+3. `pwsh -NoProfile -File tools/print-keys.ps1`; `git diff` must be empty.
+4. The release's text: every change since the last release, in the `YYMMDD.N`
+   tag ([CI](#ci), "To publish a release"). Push the tag last, after step 8:
    its CI run gates it (the release set; the nightly runs the rest) and
    publishes when green.
-4. When the RDP code changed: the Windows host tests against a real host.
-5. By hand: all of [At every release](ACCEPTANCE.md#at-every-release) in
+5. When the RDP code changed: the Windows host tests against a real host.
+6. By hand: all of [At every release](ACCEPTANCE.md#at-every-release) in
    ACCEPTANCE.md, whose last item waits until the release is signed, and the
    parts of [When that part changes](ACCEPTANCE.md#when-that-part-changes) that
    changed since the last release.
-6. Update the exe size under [Publish](#publish). The version comes from
+7. Update the exe size under [Publish](#publish). The version comes from
    the tag; `Directory.Build.props` keeps `0.1.0` for untagged builds.
-7. Stage files by name; commit; push. Rebuild after committing.
+8. Stage files by name; commit; push. Rebuild after committing.
 
 ### Taking a release back
 

@@ -58,7 +58,7 @@ public partial class FileView
 
             CloseRenames();
         };
-        dialog.ShowOver();
+        ShowDialog(dialog, () => CloseRenames(focus: false));
     }
 
     /// <summary>Stops after the current name. Not Cancel, because the work would go on on this thread.</summary>
@@ -73,20 +73,12 @@ public partial class FileView
 
         StopRenames();
         _renames = null;
-        _closingKeyHeld = true;
         window.Page.StopWorking();
-        window.Dialog.CloseForm();
+        TakeDialog(window.Dialog);
         if (focus)
         {
             RefreshFocus();
         }
-    }
-
-    /// <summary>The tab is closing, so the window closes and the renaming stops.</summary>
-    private void DropRenames()
-    {
-        CloseRenames(focus: false);
-        StopRenames();
     }
 
     /// <summary>Gives the files the names in the window, or gives back the names they had before the last time.</summary>

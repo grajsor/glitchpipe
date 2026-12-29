@@ -5,8 +5,9 @@ held to. The look is [DESIGNGUIDE.md](DESIGNGUIDE.md) (the design system) and
 [SCREENS.md](SCREENS.md) (this app's screens), the tests that prove
 each item are in [ACCEPTANCE.md](ACCEPTANCE.md), how it is built and tested is
 [TOOLING.md](TOOLING.md), and ideas not planned yet are in
-[FUTURE.md](FUTURE.md). Changing what the app does means changing this file
-first. (`fkshh` is the name the patches and their exports still carry.)
+[FUTURE.md](FUTURE.md). PLAN.md has the behaviour and the words, SCREENS.md has
+pixels, tokens and automation ids. Changing what the app does means changing
+this file first. (`fkshh` is the name the patches and their exports still carry.)
 
 ## 1. Scope
 
@@ -320,7 +321,7 @@ A new connection's form opens on `key` when one of the default key files (below)
 2. if none does, the agent signs with any of them it holds; else the first
    encrypted one asks for its passphrase;
 3. if there are none, the login goes on to the password, by the password method or the
-   server's own questions (the user, 2026-12-24): the tab asks in its terminal, and the
+   server's own questions (the user): the tab asks in its terminal, and the
    form switches to password and says `no default key in ~/.ssh (id_rsa, id_ecdsa,
    id_ed25519) · enter the password`. If the server takes no password either, the
    message says both, and `to use your SSH agent's keys, set the session to agent`;
@@ -472,7 +473,7 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   their user names.
 - **Enter** in the form does what `Connect` does, while that is enabled. A form
   opened with the drawer's `Edit…` does what `Save` does instead, until its
-  `Connect` has been pressed (the user, 2026-12-24). An open list, a box of
+  `Connect` has been pressed (the user). An open list, a box of
   several lines and a focused button keep their own Enter.
 - **From the command line:** up to 16 positional targets, one tab each. A
   saved session's name wins, ignoring case; otherwise
@@ -782,7 +783,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   `not connected` and Add and Remove are disabled. Switching tabs closes the
   card. The tab's set is what a reconnect restarts, including Duplicate Tab's
   copy. In a tab opened from a saved session, Add and Remove are saved in that
-  session at once (the user, 2026-12-24): only that one forward is added to or
+  session at once (the user): only that one forward is added to or
   taken out of its `forwards` in `sessions.json`, every other forward, field and
   session stays as on disk. While the tab's set still differs from the saved
   one (it could not be saved, or it was started from an edit in the form that
@@ -857,7 +858,7 @@ sessions exist or cannot be read (else the connection dialog over the empty stat
 positional targets on the command line, the startup sessions are skipped**
 (3.1), as with `--new` and `--drawer` (7) and a link (3.17).
 
-**At most eight logins at a time at one server** (host and port; the user, 2026-12-26). OpenSSH drops connections at random
+**At most eight logins at a time at one server** (host and port; the user). OpenSSH drops connections at random
 once ten have not logged in yet (`MaxStartups 10:30:100`), so with more tabs some ended as failed. It holds for every
 SSH login the app makes: a connect, a reconnect, Reconnect All, a layout, the last tabs, startup sessions, and an RDP
 tab's jump host; tabs that share a connection log in only once. The rest follow as each one ends (0.1 s later, as the server
@@ -1543,38 +1544,19 @@ without reconnecting the jump); cancelling the target's login closes it.
   for …`). Below it is Windows' text, cut after its numbered list, each item on
   a line of its own, with each number in white and its `)` in light blue. The app's own
   reasons (a jump host's, a certificate's) stand as they are.
-- **Measured against the fixture (xrdp 0.10.1, 2026-11-25):** the control
-  reports `can-auto-reconnect false` and never fires `LoginComplete`; a
-  dropped connection ends at once with reason 2308, with no retry sequence. A
-  remote log-off gives disconnect reason 2 and extended reason 0, so it ends
-  `closed`.
-- **Measured against Windows 11 Enterprise (a VM, 2026-11-26):** `connected`
-  comes about a second before `login-complete`; in-place resizes work; a
-  dropped connection fires `auto-reconnecting` and, while the network is back,
-  `auto-reconnected` after about 10 s; with the network gone it retries to the
-  3-attempt limit (about 70 s), with no
-  `disconnected` between attempts, and ends with reason 516; a jumped
-  connection whose SSH tunnel is cut ends at once as `jump host {name}:
-  {reason}` (see Connection and events), so the long retry is measured on the
-  direct drop. A log-off gives reason 2 / extended 12, `tsdiscon` reason 2 /
-  extended 11, another connection that takes over 3 / 5, and an account that may
-  not log on remotely 3 / 9, before any `connected` (2026-12-26).
-  With `SSH_RDP_RESIZE=reconnect` a resize reconnects at the new
-  size in about 10 s; the control runs it as an auto-reconnect (what the tab
-  shows then: Connection and events).
-  `CanAutoReconnect` can still be false at `login-complete` and turn true a few
-  seconds later. With the control's default, a wrong password opened Windows'
-  own credential prompt, and the app did not answer while it was up; the app
-  therefore sets `AllowPromptingForCredentials` false, so a wrong password or
-  an unknown user ends the tab `failed` and the dialog asks again. That is
-  reason 2055, for which Windows has no description: the app says `login
-  failed`. It has none either for four other refused logons in Microsoft's list,
-  and calls a fifth an internal error (mstscax 10.0.26100, 2026-12-26). The app
-  says what to do: 5639 (a policy of this PC forbids sending the password), 5895
-  (it allows that only to a server that proved its identity), 6151 (no domain
-  controller reached), 7175 (wrong smart card PIN), and 8455 or extended reason 10
-  (the server takes no password from an app: Microsoft says a saved one, and the control
-  calls every password it is handed that, a typed one too).
+  With the control's default, a wrong password opened Windows' own credential
+  prompt, and the app did not answer while it was up; the app therefore sets
+  `AllowPromptingForCredentials` false, so a wrong password or an unknown user
+  ends the tab `failed` and the dialog asks again. That is reason 2055, for
+  which Windows has no description: the app says `login failed`. It has none
+  either for four other refused logons in Microsoft's list, and calls a fifth
+  an internal error (mstscax 10.0.26100, 2026-12-26). The app says what to do:
+  5639 (a policy of this PC forbids sending the password), 5895 (it allows
+  that only to a server that proved its identity), 6151 (no domain controller
+  reached), 7175 (wrong smart card PIN), and 8455 or extended reason 10 (the
+  server takes no password from an app: Microsoft says a saved one, and the
+  control calls every password it is handed that, a typed one too). The
+  measurements are in [documentation/MEASUREMENTS.md](documentation/MEASUREMENTS.md#rdp-reconnect-resize-and-logon-reasons-against-windows-11-enterprise-a-vm-2026-11-26).
 
 #### 3.13.5 Keyboard and diagnostics
 
@@ -1636,21 +1618,6 @@ without reconnecting the jump); cancelling the target's login closes it.
   `SSH_RDP_RESIZE=reconnect` is a test hook: it makes every resize take the
   reconnect path, as a server with no display-control channel would; it is not
   for normal use.
-- **Measured against the fixture (2026-12-09, xrdp 0.10.1):** with Ctrl+Alt
-  held, a posted Ctrl+Alt+Break (VK_CANCEL, scan 0x46, extended) to
-  `IHWindowClass`: **A** the defaults entered the control's own full screen
-  (`enter-full-screen`, new `BBarWindowClass` and `UIMainClass`); **B**
-  `ContainerHandledFullScreen=1`, `DisplayConnectionBar=false` raised
-  `request-go-full-screen` (the key is reachable), with
-  a `BBarWindowClass` still made; **C** in B, `FullScreen=true` for two
-  seconds then false raised `request-leave-full-screen` and a `fit` line but
-  **not** `enter-full-screen`/`leave-full-screen`, made no new window class,
-  changed no size and threw nothing.
-- **Measured against Windows 11 (2026-12-09):** the trace shows
-  `request-go-full-screen` on the first Ctrl+Alt+Break and
-  `request-leave-full-screen` on the second, with the window covering the
-  monitor and the remote desktop resized in place to the monitor's size
-  (rounded to 4) and back; `ContainerHandledFullScreen` carries the request.
 
 #### 3.13.6 Full screen
 
@@ -1658,11 +1625,11 @@ without reconnecting the jump); cancelling the target's login closes it.
 tab or the `fullScreen` key (no default), which closes an open drawer first, as opening the menu does; the window covers the whole monitor
 it is mostly on, taskbar included, without the header, the pills, the status
 line or the resize grip; the remote size follows through the fit; not topmost.
-The strip is 28 px high and 520 wide at the top centre, with the tab's title,
-its status text, a pin and `Exit Full Screen`; it shows 3 s on entering, again
-after the pointer rests 300 ms on the middle third of the top edge, hides 1 s
-after it leaves, stays while pinned (`rdpStripPinned` in `window.json`) and
-hides while the window is not the active one. Full screen ends by itself when
+The strip shows the tab's title, its status text, a pin (`Pin`, then `Unpin`)
+and `Exit Full Screen`; it shows 3 s on entering, again after the pointer rests
+300 ms on the middle third of the top edge, hides 1 s after it leaves, stays
+while pinned (`rdpStripPinned` in `window.json`) and hides while the window is
+not the active one. Full screen ends by itself when
 the tab ends, another tab is selected, a question or a dialog needs the user,
 or the window is minimised; it stays while the control reconnects. After
 leaving, the window is where it was, maximised if it was, and inside the monitors there are by then. A minimised
@@ -1798,12 +1765,6 @@ combinations to the remote desktop itself while its tab is full screen (above).
     `the gateway refused the login` in the dialog.
   - The status line says `connecting to pc-07.example.com via gateway gw.example.com` and, connected,
     ` · via gateway gw.example.com`.
-  - **Measured** against listeners on 127.0.0.1 (mstscax 10.0.26100.8875, 2026-12-27): a closed port ends with reason 50331656
-    after 2.6 s, an unknown name after 0.5 s, a gateway that never answers after 32 s; an untrusted certificate with
-    50331653 after 0.6 s, with nothing sent; a refused login (401 after the NTLM login, or 403) opens the login window, and its
-    Cancel is 50331677, for which Windows has no words (the refusals and the silence were seen in a trial program that took the
-    listener's own certificate for a good one). In none of them was the computer dialled. Not yet
-    tried with a real gateway: a login that succeeds, a second factor, reconnects and resizes through it.
 - **A server that sends its users on** to another computer (a farm with a
   connection broker) gives the control that computer's address, and the control
   dials it from this PC: a jump host's tunnel leads to one computer only.
@@ -1932,7 +1893,7 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   offers only ssh-rsa · too old for this app`) and leads nowhere.
 - **An account without a shell** (one that may only transfer files): when the login
   went through and the server refuses the terminal or the shell, or closes their channel
-  in place of an answer, the tab stays connected (the user, 2026-12-24). Its terminal
+  in place of an answer, the tab stays connected (the user). Its terminal
   says `[the server gives this account no shell · Files (SFTP) in the tab's menu may work]`,
   its status line `connected · no shell · …`, without agent or X11 forwarding, which need
   a shell, and what is typed goes nowhere. `Files (SFTP)` and the forwards work as in any
@@ -1942,8 +1903,8 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
   either. It ends with its connection, and Reconnect and the automatic reconnect make it
   anew. A server that opens no channel at all, or that ends the connection as it
   refuses, still ends the connect with its reason.
-- **A shell that the server gives and ends at once** is no shell either (the user,
-  2026-12-24): OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
+- **A shell that the server gives and ends at once** is no shell either (the user):
+  OpenSSH's `ForceCommand internal-sftp` and a `nologin` account do that.
   It counts when the shell ends by itself within 5 s of its start, with an exit status
   other than 0 or by a signal, before anything was sent to it (what the terminal answers
   by itself is not sent by anyone), and the connection is still up half a second later.
@@ -1959,7 +1920,7 @@ says `failed`, and Restart, `r` and Edit Session… (the program's box) are ther
 
 ### 3.17 `ssh://` links
 
-A click on `ssh://alice@web-01.example.com:2222` in a browser or a wiki opens the app (the user, 2026-12-27). Off by
+A click on `ssh://alice@web-01.example.com:2222` in a browser or a wiki opens the app (the user). Off by
 default: `open ssh:// links with GlitchPipe` in Settings, Connections. Any web page can offer such a link, so nothing in one is trusted.
 
 - **What a link may hold:** a user, a host and a port, the user and the port may be missing. The user is at most 64 and the
@@ -2197,10 +2158,9 @@ is About's mark, the glitched prompt on a navy tile, and the exe's, the
 taskbar's and Alt+Tab's icon too. The version is in About. The window's title, which
 the taskbar and Alt+Tab show, is the name of the tab in front (with groups, of the one with the keyboard) and `GLPi` (for GlitchPipe): `nas · GLPi`;
 with no tab, or a new one that has no name yet, only `GLPi`. A title that a server set (5) is never in it. The button slides the saved sessions out over the content
-area, from the left: 300 px wide and as tall as the content area, a popup (a
-window of its own) so it can sit over the native terminal and the remote
-desktop without resizing either. It slides in over 150 ms, ease-out, and slides
-back out the same way when it closes from inside the app (a click outside,
+area as a popup (a window of its own) so it can sit over the native terminal
+and the remote desktop without resizing either. It slides in over 150 ms, ease-out, and slides
+back out over 150 ms, ease-in, when it closes from inside the app (a click outside,
 Escape, the corner, opening a session); it appears and goes at once with
 Windows' animations off, and goes at once when the window moves, resizes,
 minimizes or loses activation. While it slides out it is already closed and
@@ -2332,7 +2292,7 @@ HelpText, where a test's timeout names it.
   - **Duplicate** saves `NAME (2)`, sharing the target's saved password, and
     selects it.
   - **Delete** asks in the drawer's message line: `delete nas?` over the whole width, with `Delete`
-    and `Cancel` in a row under it, at the right (2026-12-26; drawn and picked), Cancel the default (Escape too). The session after it is
+    and `Cancel` in a row under it, at the right, Cancel the default (Escape too). The session after it is
     selected then, or the one before when it was the last. A session another one uses
     as its jump host says `delete hop? inner uses it as jump host`
     (`N sessions use it` for more), and deleting it leaves those sessions'
@@ -2870,13 +2830,9 @@ anyone: nothing in one is opened or started, and its signature is neither checke
 
 ### 4.4 Export
 
-`Export…` in the drawer closes it and opens a **sheet** like the import's over
-the content area, on the same grid, its rows in one `export` section card: the
-table, the include row (everything, sessions, passwords, settings, keys,
-commands, layouts), the `in the file` row, the passphrase row (the two boxes with again between them,
-always) and the notes at the value edge; the message and the two actions are
-under the card, `Cancel` last, and Escape and Enter do what they do in the
-import sheet. It lists every saved session with a checkbox, all ticked.
+`Export…` in the drawer closes it and opens a **sheet** like the import's;
+Escape and Enter do what they do in the import sheet. It lists every saved
+session with a checkbox, all ticked.
 The box in the table's header ticks all, or unticks all when all are ticked, and
 Space on a row does the selected rows, all as the one with the keyboard becomes.
 A session's second line says, when it is ticked and its jump host is not,
@@ -2908,13 +2864,9 @@ those sessions out. A part is unavailable (unticked and disabled, whatever
 while `AppSettings.LoadNotice` is not null; `layouts` when
 `SavedLayouts.TryRead()` is null. `sessions` unticked or unavailable disables
 the session table; an unreadable sessions.json still refuses the whole export.
-A profile part ticked shows what a profile never holds. The passphrase is
+A profile part ticked shows what a profile never holds: `never in a profile: known_hosts, rdp_known_hosts, key files, agent keys, the local program, editor, viewer, wake program and log folder, the save offer's never list, window, tabs, recent lists and update downloads`. The passphrase is
 always required (at least 8 characters, typed twice); the action is enabled
-when the file would hold something and the passphrase rule holds. The note says the file is encrypted with the
-passphrase, and that no saved passwords are in it while `sessions` is ticked
-and `passwords` is not, that settings, keys and commands are left out when
-settings.json was not read whole, and that layouts are left out when
-layouts.json could not be read. The action reads `Export Profile…` while a
+when the file would hold something and the passphrase rule holds. The note always says `the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself`; while `sessions` is ticked and `passwords` is not it appends ` · no saved passwords in it: password sessions ask for theirs on the first connect`; when settings.json was not read whole it appends ` · settings.json was not read whole: settings, keys and commands are left out`; and when layouts.json could not be read it appends ` · layouts.json could not be read: layouts are left out`. The action reads `Export Profile…` while a
 profile part is ticked, else `Export N Sessions…` / `Export 1 Session…`; the
 Save dialog names a profile `glitchpipe-profile-YYYY-MM-DD.json`, else
 `glitchpipe-sessions-YYYY-MM-DD.json`. The result's
@@ -2925,9 +2877,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces, `keys` a
 **In the file.** The row under `include` says what the file will hold for the
 ticks as they are, before the action is pressed: `4 sessions · 2 saved passwords
 · environment and after-login lines of 1 session, as they are · 3 saved commands
-· your settings and keys · 2 layouts (home, work)`. What can hold a secret or
-other people's names is in the warning colour: passwords, those lines, commands
-and layouts. Saved passwords are the sessions' and their proxies' and gateways', each once.
+· your settings and keys · 2 layouts (home, work)`. Saved passwords are the sessions' and their proxies' and gateways', each once.
 Saved commands are the app's, with that part ticked, and the ticked sessions' own.
 What the file has none of is not named: keys nobody changed, for example. With
 nothing at all in it the row says `nothing`. At most three layouts are named, then
@@ -2984,7 +2934,7 @@ typed tab's jump host as well.
 `Arrange Tabs…` and is greyed while no open tab of any window could be recorded (only file
 tabs or an empty form). On `≡` it is there in every window, also one with no tab or with a file tab in front. It opens the drawer with a name field at the top of the
 drawer's `layouts` section, filled with `layout <n>` — the lowest n ≥ 1 not
-taken, case ignored — and selected, with `Save` and `Cancel` beside it
+taken, case ignored — selected and focused, with `Save` and `Cancel` beside it
 (`Rename` and `Cancel` while renaming). Enter or `Save` saves; `Cancel`, Escape
 or leaving the field cancels. A name is 1 to 40 characters with no control characters, trimmed; a
 bad name keeps the field open and shows the rule (`a layout name is 1 to 40
@@ -3151,13 +3101,18 @@ have none by default, under `everywhere` (the window's
 keys: they work in a terminal, the file tab and the drawer, and win over a
 place's own key), `sessions drawer`, `file tab`, `find bar` and `paste box`:
 
+<!-- keys: tools/print-keys.ps1 -->
 | Place | Commands (setting name, default) |
 |---|---|
-| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), go to tab (list) (`tabList`, Ctrl+Shift+A), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), reopen closed (`reopenClosed`, Ctrl+Shift+Z), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt), move tab left / right (`moveTabLeft`, `moveTabRight`, Ctrl+Shift+PageUp / PageDown), find (`find`, Ctrl+Shift+F), scroll page up / down (`scrollPageUp`, `scrollPageDown`, Shift+PageUp / PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus; Shift may be added), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0; with Ctrl+0 the numpad's 0 too), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
+| everywhere | sessions (`sessions`, Shift+Tab), search commands (`searchCommands`, Ctrl+Shift+P), go to tab (list) (`tabList`, Ctrl+Shift+A), new tab (`newTab`, Ctrl+Shift+T), new window (`newWindow`, Ctrl+Shift+N), close tab (`closeTab`, Ctrl+Shift+W), reopen closed (`reopenClosed`, Ctrl+Shift+Z), duplicate tab (`duplicateTab`, Ctrl+Shift+D), next tab (`nextTab`, Ctrl+Tab), previous tab (`previousTab`, Ctrl+Shift+Tab), go to tab 1–9 (`goToTab`, Alt with a digit), move tab left (`moveTabLeft`, Ctrl+Shift+PageUp), move tab right (`moveTabRight`, Ctrl+Shift+PageDown), focus group (arrows) (`focusGroup`, Ctrl+Alt with the arrows), move tab to group (arrows) (`moveTabToGroup`, Ctrl+Alt+Shift with the arrows), find (`find`, Ctrl+Shift+F), scroll page up (`scrollPageUp`, Shift+PageUp), scroll page down (`scrollPageDown`, Shift+PageDown), copy (`copy`, Ctrl+Shift+C), paste (`paste`, Ctrl+Shift+V), second paste (`pasteAlso`, Shift+Insert), zoom in (`zoomIn`, Ctrl+Plus), zoom in, numpad (`zoomInNumpad`, Ctrl+Add), zoom out (`zoomOut`, Ctrl+Minus), zoom out, numpad (`zoomOutNumpad`, Ctrl+Subtract), zoom back (`zoomReset`, Ctrl+0), select all (`selectAll`, no key), mark text (`markText`, Ctrl+Shift+M), forwards (`forwards`, no key), files (sftp) (`files`, no key), log to file (`logToFile`, no key), reset screen (`resetTerminal`, no key), edit session (`editSession`, no key), send to all tabs (`inputToAllTabs`, no key), join all tabs (`joinAllTabs`, no key), arrange tabs (`arrangeTabs`, no key), settings (`settings`, no key), full screen (`fullScreen`, no key), send command (`sendCommand`, no key) |
 | sessions drawer | filter (`drawerFilter`, Ctrl+F), edit or rename (`drawerEdit`, F2), delete (`drawerDelete`, Delete) |
-| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the sides (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back / forward (`fileBack`, `fileForward`, Alt+Left / Right), mark / unmark by pattern (`fileMarkPattern`, `fileUnmarkPattern`, Add / Subtract: the number pad's + and -), turn the marks around (`fileInvertMarks`, Multiply: the number pad's *), mark, count a folder (`fileFolderSize`, Space), copy name / path (`fileCopyName`, `fileCopyPath`, Alt+C / P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key), open terminal here (`fileOpenTerminal`, Alt+T) |
+| file tab | rename (`fileRename`, F2), view (`fileView`, F3), edit (`fileEdit`, F4), copy (`fileCopy`, F5), move (`fileMove`, F6), new folder (`fileNewFolder`, F7), delete (`fileDelete`, F8), read again (`fileReload`, Ctrl+R), mark a row (`fileMark`, Insert), other pane (`fileOtherPane`, Tab), to the panes (`filePanes`, Ctrl+Up), to command line (`fileCommandLine`, Ctrl+Down), left pane's drives (`fileLeftSide`, Alt+F1), right pane's drives (`fileRightSide`, Alt+F2), swap the sides (`fileSwapSides`, Ctrl+U), same folder in both (`fileSameFolder`, Alt+I), folder back (`fileBack`, Alt+Left), folder forward (`fileForward`, Alt+Right), mark by pattern (`fileMarkPattern`, Add), unmark by pattern (`fileUnmarkPattern`, Subtract), turn the marks around (`fileInvertMarks`, Multiply), mark, count a folder (`fileFolderSize`, Space), copy name (`fileCopyName`, Alt+C), copy path (`fileCopyPath`, Alt+P), name to command line (`fileNameToLine`, Ctrl+Enter), new file (`fileNewFile`, Shift+F4), filter the list (`fileFilter`, Ctrl+S), favourite folders (`fileFavourites`, Ctrl+D), compare the panes (`fileCompare`, Shift+F2), permissions (`filePermissions`, Alt+Enter), search for files (`fileSearch`, Alt+F7), synchronise the panes (`fileSynchronise`, no key), open terminal here (`fileOpenTerminal`, Alt+T) |
 | find bar | find next (`findNext`, Enter), find previous (`findPrevious`, Shift+Enter) |
 | paste box | paste it (`pasteBoxPaste`, Ctrl+Enter) |
+<!-- /keys -->
+
+Shift may be added to `zoomIn`; with Ctrl+0 the number pad's 0 resets too;
+Add, Subtract and Multiply are the number pad's `+`, `-` and `*`.
 
 Each row is on the form grid: the label, then the key in a box across the
 value column and, inside the box on a changed row, `↺` (tooltip
@@ -3249,7 +3204,7 @@ copy from PC to PC. They are never in both for one copy of the app (what belongs
   message line says why, and the box stays as it was set, to try again.
 - When the other folder holds settings already, Settings steps aside and the question card asks: `There are settings in
   both places · which ones do you want?`, with a row for each place: when they were changed last, how many sessions they
-  hold (or `sessions cannot be read`), `nothing saved yet` for a place in use that has no file yet, and `newer` at the newer ones (at the ones in use when both are as old). `Use the Newer Ones` and `Use the Older
+  hold (or `sessions cannot be read`), `nothing saved yet` for a place in use that has no file yet, the year in a change when it is not this one, and `newer` at the newer ones (at the ones in use when both are as old). `Use the Newer Ones` and `Use the Older
   Ones` go on with the Apply or OK; the others are kept in the folder `GlitchPipe before <date>` beside theirs. `Cancel`, the default, and Escape bring Settings back with the
   box as it was and the page's other changes still there. While it is asked, `Settings…` brings the card's window forward.
 - When the other folder's settings are taken, they are in force at once in every window, as those of an imported profile are
@@ -3265,7 +3220,7 @@ The settings are written to `settings.json` in the settings folder (4.7):
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT), `host` or `nameShellTitle` (combo `name, shell title`: the name, then the title the shell sets, `web-01 · ~/app`; 7, Tab pills); a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
-| `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer, with no mark (the user): `group` (combo `in the tab group`) at the group's content rectangle — under its strip, to its bottom edge, at its left edge, 300 wide, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`: its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user), no slide, a 1 px `Line` border all round; `window` (combo `full height, marked`) at the content area's left edge, full height, and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must); with one group `group` and `window` fill the content area (and `window` draws no mark) and `plus` still hangs under the `+`; measured from the keyboard group at the moment the launcher opens; an unknown value reads as `group` and the rest of the file is kept |
+| `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer, with no mark (the user): `group` (combo `in the tab group`) at the group's content rectangle, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`, sized to its list with its list scrolling inside so the launch card, filter and buttons stay in view, no slide; `window` (combo `full height, marked`): the full-height drawer, and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep it on screen, over a neighbour group if it must); with one group `group` and `window` fill the content area (and `window` draws no mark) and `plus` still hangs under the `+`; measured from the keyboard group at the moment the launcher opens; an unknown value reads as `group` and the rest of the file is kept |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user). A font is a family name of at most 100 characters: `\`, `/`, `:` (so URI schemes too) and `,` are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) or full reset (ESC c, as `reset` sends) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
@@ -3868,25 +3823,22 @@ the defaults; a bad one, as above.
     `GroupScrollLeft` and `GroupScrollRight`; dividers are `GroupDivider`. The
     tab menu's `Join All Tabs` is `TabMenuJoin`, the title bar's button
     `JoinTabsButton`. With one group the title bar has no segments.
-  - **Arrange Tabs…** (`arrangeTabs`, no key; the tab menu's `Arrange Tabs…`,
-    `TabMenuArrange`) opens the layout picker under `≡`: six 44 × 30 buttons
-    drawing their shape in 1 px `Dim` lines — one strip, two columns, three
-    columns, two rows, 2 × 2, one big and two small (`ArrangeOneStrip`,
-    `ArrangeTwoColumns`, `ArrangeThreeColumns`, `ArrangeTwoRows`,
-    `ArrangeGrid`, `ArrangeBigAndTwo`, each with its tooltip and accessible
-    name). Escape closes it. Picking arranges every open tab in reading order:
-    the keyboard tab takes the first slot, the rest follow, extras go into the
-    last slot as tabs, a slot with no tab is not made, and the picker closes.
-    The keyboard stays with the same tab.
+  - **Arrange Tabs…** (`arrangeTabs`, no key; the tab menu's `Arrange Tabs…`)
+    opens the layout picker: six buttons — one strip, two columns, three
+    columns, two rows, 2 × 2, one big, two small — each with its tooltip and
+    accessible name equal to its shape's. Escape, a click outside or a pick
+    closes it. Picking arranges every open tab in reading order: the keyboard
+    tab takes the first slot, the rest follow, extras go into the last slot as
+    tabs, a slot with no tab is not made, and the picker closes. The keyboard
+    stays with the same tab.
 
 #### 7.0.2 Tab pills
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
-  with a 2 × 14 vertical colour mark before everything else in the pill
-  when its session has a colour on screen, active or not (a file tab shows
-  its session's),
+  with a colour mark when its session has a colour on screen, active or not
+  (a file tab shows its session's),
   and a state word (`connecting`, `retrying`, `closed`, `failed`; a tab that
-  asks shows the `Warn` `!` mark instead of a word); a
+  asks shows the `!` mark instead of a word); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. With `name, shell title` (5) a connected SSH
   tab shows its name, ` · ` and the window title the program on the server set
@@ -3943,7 +3895,8 @@ the defaults; a bad one, as above.
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). A right-click on the title bar's free space
   opens it as `≡` does, at the pointer, and so does one on the build-age
-  badge; Windows' window menu opens from a right-click on the logo, under it
+  badge; a double-click on the title bar outside a button maximizes the window;
+  Windows' window menu opens from a right-click on the logo, under it
   (and with Alt+Space, unless another program has taken that key). The menu is in scope order (the user): this terminal, this
   connection, this tab, then four submenus one level deep, then the app. An
   SSH tab's menu lists Copy, Paste, Select All, Mark Text, Find…; Files (SFTP),
@@ -3983,6 +3936,7 @@ the defaults; a bad one, as above.
   The items about what a tab shows (Copy, Paste, Select All, Mark Text, Find…, Forwards…,
   Files, Save Password, Log to File, Scroll Page Up and Down, Reset Screen and Scrollback, Reconnect, Edit Session…) make that tab
   active first; Duplicate Tab and Close Tab act on it without switching.
+  `Log to File` is ticked while a log runs.
   `Send Input to All Tabs` is checkable, shows a checkmark while on, and turns relay on for the window:
   while it is on, what the user types or pastes into a connected SSH tab that
   is not left out also goes to every other connected SSH tab not left out —
@@ -4065,10 +4019,10 @@ the defaults; a bad one, as above.
   drag does not select the tab; a press that moves less than Windows' drag
   distance is a click; losing the mouse mid-drag, or a tab opening or closing
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
-  Pills shrink before the strip clips: a title is at most 120 px (200 with `name, shell title`) and shrinks
-  evenly with the space available, down to 40 px. Below that the strip scrolls
-  sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
-  brought into view, no scroll bar drawn. The arrows show only while the tabs
+  Pills shrink before the strip clips: a title is widest with `name, shell
+  title` and shrinks evenly with the space available, to its smallest. Below
+  that the strip scrolls sideways — the wheel over it, the `‹` `›` arrows, the
+  selected tab's pill brought into view, no scroll bar drawn. The arrows show only while the tabs
   overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they and `+` follow the pills in that order
   (while the pills fit, `+` sits right after the last one), so they stay
   reachable however many tabs are open; the `≡` tab menu is fixed at the
@@ -4136,14 +4090,21 @@ the defaults; a bad one, as above.
 - **Questions are asked in the app:** closing a connected tab, closing the
   window with connected tabs, a huge paste, a key on a network share, a changed
   host key or certificate (2.1, 3.13) and the notices ask in a **question card** (deleting a saved session asks inside the
-  drawer, on its own line): a small window of its own under the header, never over the tab
-  strip, with the question in `Warn`, an action (`Close`, `Close
+  drawer, on its own line): a small window of its own, never over the tab
+  strip, holding the question, an action (`Close`, `Close
   All`, `Paste`, `OK`) and `Cancel`, the default (Escape too), except when closing a
   connected tab, a window (its `×`, Alt+F4, the taskbar) or the app (Exit): there the action (`Close`, `Close All`, `Close Window`, `Exit`, `Save and Close`, …) is the default, so Enter
-  closes and Escape keeps all as it is. A tab's
-  question hangs under that tab's pill, in whichever strip it is, and names it (`close db-2?`), so every
+  closes and Escape keeps all as it is. A notice has only its action and, where
+  `Cancel` would stand when its action does more than close it, a second button
+  that does what Escape does, the action staying the default: `OK` (`Open Folder`),
+  `Not Now` (`Import…`), or `Cancel` (`Reopen 6 Tabs`); extra choices (`Only
+  Startup Tabs`, when there are startup sessions, and `Open Folder`) stand between them. No app question has an
+  answer field; a login prompt is asked in its tab's terminal. A tab's
+  question belongs to that tab, in whichever strip it is, and names it (`close db-2?`,
+  `paste 1.2 MB (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open it?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
-  system double-click time after the card appears, it ignores mouse presses.
+  system double-click time after the card appears, it ignores mouse presses (its
+  buttons see nothing).
   A question the app asks by itself (a copy that meets a file, a signature, a
   changed key) is not answered by what is being typed: for the first second it has
   the keyboard, and on until half a second passes without a key, it ignores every
@@ -4156,26 +4117,31 @@ the defaults; a bad one, as above.
   app's window, which asks its own question first when it has one, or asks it again. Held on,
   it does nothing further. A close that reaches the window of the paste box, the drawer, a
   card or the layout picker does what Escape does there.
-  The window's own questions hang at the right,
-  under the caption buttons, so the answer to the window's × is a short move
-  away. The card stays until answered (a click elsewhere does not cancel it),
+  The window's own questions (`2 sessions open · close all?`; while other
+  windows are open `2 sessions open in this window · close it?`, with `Close
+  Window`, `Close All 2 Windows` and `Cancel` in the row under it; Exit's with
+  more windows, `2 sessions open in 2 windows · exit?`) sit near the window's ×,
+  so the answer is a short move away. The card stays until answered (a click elsewhere does not cancel it),
   except a connected tab's close question: a press anywhere else in the app (another
   tab, the terminal, another window of the app) or switching to another program
   cancels it, after the double-click time; a press on its own pill does not, so
-  the pill can still be dragged with it open (the user, 2026-12-21). The card
+  the pill can still be dragged with it open (the user). The card
   follows the window when it moves or resizes, and hides while the window is
   minimized; closing a minimized window from the taskbar brings it back first when there is something to ask. Questions are asked one at a time: a new one never replaces the one on
   screen. One the user just caused (a close, a paste) opens at once, in the place of the
   same one that still waits, and the one it covers waits first in line; the
   app's own questions wait at the back; while a question waits, its tab's pill shows
-  a small `?` in `Warn`, and the pill whose question is on the card has its
-  border in `Warn`. Behind a modal dialog (the connection form, Settings, an
-  RDP tab's login or host-key page) the card hides and questions wait, and an app's
-  question also waits while one of the app's own overlays (the drawer, the
-  Forwards card, the update card, an import/export sheet) has the keyboard, but for one about a link (3.17); the card sits above
-  those overlays. Not over the terminal: WPF cannot
-  draw on the native window, but the card is a `Popup` window of its own; the
-  terminal never resizes for a question.
+  a small `?`, and the pill whose question is on the card has its border
+  marked. Behind a modal dialog (the connection form, Settings, an
+  RDP tab's login or host-key page) the card hides and questions wait until it
+  closes; for its own question Settings steps aside, and comes back unless the
+  answer closes it. An app's question also waits while one of the app's own
+  overlays (the drawer, the Forwards card, the update card, the command list, an
+  import/export sheet) has the keyboard, but for one about a link (3.17); the
+  card sits above those overlays, but never above another app in front of
+  GlitchPipe. Not over the terminal: WPF cannot draw on the native window, but
+  the card is a `Popup` window of its own; the terminal never resizes for a
+  question.
 
 The tab strip relayouts on add, remove, move, resize, a title change and a
 tab-font setting, coalesced to one loaded-priority pass; it does not use
@@ -4240,7 +4206,7 @@ begins as this PC (left) or the server (right) and the server's pane has the
 keyboard. Each has a 31 px heading on the card's top line: a drop-down button
 (`this PC ▾` or `<host> ▾`, on `Button.Bar` at 12 px, at most 160 wide, 4 px
 before the path, not a tab stop, the name ellipsized while ` ▾` never clips)
-and its path. A click opens the menu under it (2026-12-23): this PC's drives,
+and its path. A click opens the menu under it: this PC's drives,
 each with its letter (`C:`), its name and its free space (`212 GB free`), then a
 line and the host. The drive or host the pane shows is ticked, a drive's letter
 picks it, and Escape closes the menu and gives the list the keyboard. Alt+F1 (`left pane's drives`) and Alt+F2 (`right
@@ -4286,7 +4252,7 @@ another folder clears them, a new folder starts fresh), the right mouse button m
 Insert does (below) (these and the F keys are the Keyboard page's
 defaults, 5), typing jumps to a name (searching as Windows does, a capital like a small letter; it
 goes there as an arrow would: marks stay, rows picked with Ctrl or Shift do not), Ctrl and Shift select
-as in Explorer, PgUp and PgDn go what the list shows, less a row, with files marked too, and a heading sorts the rows that are shown, also with the connection lost (again reverses). The heading the rows are sorted by has an arrow after its word: `↑` with the smallest, oldest or a first, `↓` the other way (2026-12-26; drawn and picked); a screen reader hears it as `sorted ascending` or `sorted descending`. The mouse's
+as in Explorer, PgUp and PgDn go what the list shows, less a row, with files marked too, and a heading sorts the rows that are shown, also with the connection lost (again reverses). The heading the rows are sorted by has an arrow after its word: `↑` with the smallest, oldest or a first, `↓` the other way; a screen reader hears it as `sorted ascending` or `sorted descending`. The mouse's
 back and forward buttons over a pane go back and forward in it (below). A name, owner or group that is cut shows whole in a tooltip. A
 column that is made wider or narrower keeps that width while the tab is open (a double-click on its edge fits it to what the rows need), and `name` takes what
 the others leave, at least 180 px, and has no edge of its own to drag; Ctrl+U takes the widths along. A path field's Enter goes
@@ -4310,7 +4276,7 @@ command says meanwhile stays until the next command, selection or change, as it 
 
 #### 7.1.2 Marking, and Total Commander's keys
 
-**The right mouse button marks,** as in Total Commander (2026-12-23). A right
+**The right mouse button marks,** as in Total Commander. A right
 click on a row marks it, or unmarks it when it was selected, and gives it the
 keyboard without moving down. Dragging with the right button does to every row
 from the pressed one to the pointer what the click would do to the first: all are
@@ -4334,9 +4300,9 @@ the left pane. On such a button Enter and Space press it, Shift+Tab goes back, t
 pane in use the keyboard and stops no copy. The `×` that stops running work is not among them: Escape in a list does that, and a Tab and
 an Enter typed on between a copy's questions must not. For the same reason the `×` of a copy that has ended is among them only while the names under `Show` are open. A row that has only its `×`, as after a copy that went well, is passed over. In a list Shift+Tab stays the drawer's (4.2); when the Keyboard page gives the drawer another key it goes
 the other way round from there too. The path field is not on the way: `cd` and `lcd` do the same.
-**More of Total Commander's keys** (2026-12-23), each the Keyboard page's (5):
+**More of Total Commander's keys**, each the Keyboard page's (5):
 - **Mark by pattern:** `+` and `-` on the number pad open a small window over the
-  pane in use (2026-12-23, drawn and picked): `mark by pattern` or `unmark by pattern`, a field with the last pattern used,
+  pane in use: `mark by pattern` or `unmark by pattern`, a field with the last pattern used,
   else `*`, all of it selected, a `FieldNote` with how patterns are written, and
   under it the last five patterns used, newest first, in every file tab since the app started; Up and
   Down in the field step through them, a click puts one in the field. Enter or
@@ -4344,7 +4310,7 @@ the other way round from there too. The path field is not on the way: `cd` and `
   are and closes the window; Escape, `Cancel` and `×` change nothing. The keyboard is back in
   the list after both. The patterns are read as the pane's filter is (below): a word without `*` or `?` fits anywhere in a name,
   so `log` marks `log`, `syslog` and `old.log`; one with them is for the whole name, several stand with `;` between, all ignoring
-  case. Each fits files and folders (2026-12-23: `*ive` has to mark `archive`), and one that ends in `/` or
+  case. Each fits files and folders (`*ive` has to mark `archive`), and one that ends in `/` or
   `\` folders alone, so `*` is everything and `-` with `*/` then leaves the files.
   When none fits the
   status says `nothing fits <pattern>` in `Warn`. `*` on the number pad turns the
@@ -4404,10 +4370,9 @@ the other way round from there too. The path field is not on the way: `cd` and `
 
 #### 7.1.3 The menu, the filter and favourite folders
 
-**Filter, favourites, compare and permissions** (2026-12-23; drawn first and picked by the
-user; the keys are the Keyboard page's, 5).
+**Filter, favourites, compare and permissions** (the keys are the Keyboard page's, 5).
 
-**The `≡` menu** (2026-12-23, drawn and picked: a key nothing on the screen shows does not exist for the
+**The `≡` menu** (a key nothing on the screen shows does not exist for the
 user): at the right end of each pane's heading, `≡` opens a menu of what has a key and stands nowhere else, each
 with its key as the Keyboard page has it (the number pad's signs as `Num +`): `Filter…`, `Search…`, `Compare With the Other Side`, `Synchronise…`; `Mark by Pattern…`, `Unmark by
 Pattern…`, `Turn the Marks Around`; `Back`, `Forward`, `Same Folder on Both Sides`, `Swap the Sides`, `Read
@@ -4417,7 +4382,7 @@ Path`. A new command of the file tab gets a button or a place in one of the two 
 menus is open the tab's keys do nothing, so Escape closes it and stops no copy. It opens with the keyboard on its pane's
 row, from the command line too, and gives it back there.
 
-**Open Terminal Here** (2026-12-27): Alt+T, or the item in a server pane's `≡` menu, goes to the terminal tab the files belong to and types
+**Open Terminal Here**: Alt+T, or the item in a server pane's `≡` menu, goes to the terminal tab the files belong to and types
 `cd "<the pane's folder>"` there. Enter is left to the user: a line that was begun there, or a program that reads what is typed,
 would get it too, and nobody but the user sees that. The text goes in as a paste of one line does, and to this tab alone, also while input goes to all tabs. Nobody knows which
 shell reads it, so the line is one that sh, bash, zsh, fish, csh, PowerShell and cmd read alike: double quotes, and a folder with a character in its path that any of them acts on inside those
@@ -4526,7 +4491,7 @@ then `as a number`, a field that follows the boxes and they it, and after it
 
 #### 7.1.5 Search
 
-**Search** (2026-12-23; drawn and picked): Alt+F7, or `Search…` in the `≡` menu, opens the window `search`:
+**Search**: Alt+F7, or `Search…` in the `≡` menu, opens the window `search`:
 `in`, the folder of that side; `name`; `with this text`; the box `also in the folders inside`, on; a list of what was found
 with `name`, `folder`, `size` and `changed`; a line `4 found · looked at 1,240 files`; and `Go There`, `F3 View`, `Close`. The
 keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is `Stop` meanwhile.
@@ -4547,7 +4512,7 @@ keyboard starts in `name`. Enter in a field, or `Search`, starts; the button is 
 
 #### 7.1.6 Rename many
 
-**Rename many** (2026-12-23; drawn and picked, everything on one screen as in Total Commander): F2, `F2 Rename…` or the row menu's `Rename…`
+**Rename many**: F2, `F2 Rename…` or the row menu's `Rename…`
 with more than one marked opens a window `rename 4 files in <folder>` (`3 files and 2 folders`), on this PC and on the server. It has `new name`, `ending`,
 `number [C]` (`start at` 1, `step` 1, `digits` 3), `search and replace`, `letters` and `saved`; a list with `old name`, `new name`,
 `size` and `changed` in the pane's order; a line that counts; and `Undo`, `Rename`, `Close`. The keyboard starts in `new name`, all of it selected.
@@ -4576,7 +4541,7 @@ with more than one marked opens a window `rename 4 files in <folder>` (`3 files 
 
 #### 7.1.7 Synchronise
 
-**Synchronise** (2026-12-23; drawn and picked): `Synchronise…` in the `≡` menu, and in the row a compare shows, opens a window
+**Synchronise**: `Synchronise…` in the `≡` menu, and in the row a compare shows, opens a window
 for the two folders shown: `synchronise <folder> and <folder>`, a server's with its host before it; `which way`; the box `also the folders inside`, on; `skip`; one list of what differs, the left
 pane's file, the arrow and the right pane's, each with size and time; a line that counts; `Start` and `Cancel`.
 - **Which way:** `both ways, the newest wins` (at first), `only to <right>`, `only to <left>`, `make <right> exactly like <left>` and
@@ -4599,7 +4564,7 @@ pane's file, the arrow and the right pane's, each with size and time; a line tha
   `which way`, the box or `skip` changes. The line counts `→ 3 to web-01`, `← 1 to this PC`, `× 2 to delete on web-01`, `? 1 to choose` and `212 the same`, each left out when none; behind the files that go to a side stands in `Warn` how many go over a newer one, `, 1 older than what it replaces` (`2 older than what they replace`). Every number is of files, those in whole folders too; a folder with no file in it counts as one.
 - Both folders are read in the background, `reading · 120 folders`; `Start` is off until then and when there is nothing to do. What is still `?` is left alone. A
   folder that could not be read is said, and nothing in it is copied or deleted, on either side.
-- **Start** closes the window. With files to delete, or a newer file to be replaced by an older one, it asks first, in the window (2026-12-25; drawn and picked): the list shows only those lines, their arrows
+- **Start** closes the window. With files to delete, or a newer file to be replaced by an older one, it asks first, in the window: the list shows only those lines, their arrows
   off like the fields above, and the line under it asks in `Warn` `copy 13, replace 1 newer file with an older one and delete 1 on web-01? it cannot be undone` (each part left out when there is none; on this PC
   `… move 2 to the Recycle Bin?`, and `it cannot be undone` only when something is replaced so or deleted on a server), with `Copy and Delete`, `Copy` or `Delete`, whichever it does, and `Back`, which has the
   keyboard. `Back` or Escape shows the whole list as it was, every arrow turned by hand too; `×` closes the window. Then it is a copy like any other: its row, its stopping, its list of failures. Copies come first; the deletes only when every copy is done
@@ -4619,7 +4584,7 @@ A re-read of the same folder keeps the selection (by name, on this PC too with i
 `Notes.txt` from `notes.txt`), the keyboard row and
 the scroll; when the keyboard's row is gone (deleted, moved, or removed by another program) the next
 row still there takes its place, or the nearest one above, and when everything selected is gone the
-keyboard's row is selected (2026-12-23); the rows are built in one go and the selection put back in one
+keyboard's row is selected; the rows are built in one go and the selection put back in one
 change, so a folder of 20,000 entries with every row selected re-reads without
 the window stalling. A re-read that finds the folder as it was (the same names,
 sizes, times and kinds, the same sort) leaves the rows, selection and keyboard
@@ -4707,7 +4672,7 @@ that meets one already there steps aside: when the small files in flight are
 done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered
 `Cancel` may already be copied, also a few in the next folders. A copy, move or delete
-shows in a row of its own between the panes and the keys (2026-12-23): on the
+shows in a row of its own between the panes and the keys: on the
 left `<name> → <folder>`, on the right `61 % · 1.9 of 3.2 GB · 11.0 MB/s · 2 min
 left`, along the bottom edge an `Acc` line as long as the share done, and a `×`
 that stops it, as its tooltip says (Escape in a list also stops it). Where the tab is too narrow for
@@ -4721,7 +4686,7 @@ or the next copy. The skipped, the failed and then the grown names are in its
 tooltip, at most 20, and under the row after `Show` (`Hide` closes the list
 again): one inside a copied, moved or deleted folder with the folders from the marked one on before it, as its
 side writes them (`site/a/index.html`, `site\a\index.html`). After a copy or a move in which something failed,
-`Try Again` stands before `Show` (2026-12-26): it copies or moves only what failed, to the same place, with the same `only`, `skip` and `if it exists`. Files dropped
+`Try Again` stands before `Show`: it copies or moves only what failed, to the same place, with the same `only`, `skip` and `if it exists`. Files dropped
 from a mail or a zip folder have none: what they were copied from is gone when the copy ends.
 Of a folder that is what did not come from it, at every depth: its other files, and new ones, are left alone, and a moved
 folder goes once nothing is left in it. What was not reached when the server was gone, a copy that waited behind it too, counts as failed; a copy whose question still stood open when it was
@@ -4734,7 +4699,7 @@ row stays.
 
 #### 7.1.11 A copy the connection cut, replacing, moves and links
 
-**A copy or a move that the connection cut goes on by itself (2026-12-27)** once the files are open again on a new connection: what `Try Again` would copy or move, in the
+**A copy or a move that the connection cut goes on by itself** once the files are open again on a new connection: what `Try Again` would copy or move, in the
 same way, with the batches that waited behind it, and a question where `Try Again` would ask. Until then the row says ` · goes on when <tab> is connected again` after its result, not in
 `Bad` but for the `!`, and has no `Try Again`; its `×` means that it does not go on. Once it goes on, `went on after a lost connection` stands before the
 percentage (the first part to go in a narrow tab) and at the end of the result, whose count is then of the rest only. It goes on by itself once more only when the time before brought a
@@ -4803,7 +4768,7 @@ So does one whose part has the access rules of an old file here that is gone by 
 Windows keeps and no program puts back, must be the same too, the part must have the owner, length, changed and access time it was left with, and it goes on 1 MiB before the last byte the server confirmed (up to 4 MiB on a
 line that lets so much be on the way; with less confirmed it starts again); over a file already there the part must
 also have that file's owner, group and permissions as they are now, and the drive here must keep a change time. A move starts over, in both directions, as its original is deleted after it; so do an edit's save and a file reached through a
-link on the server. A download of a file over 1 MiB that is stopped keeps its part in the same way (2026-12-27), whatever stops it: `×`, Escape, `Cancel` in a question, a reconnect, its tab's
+link on the server. A download of a file over 1 MiB that is stopped keeps its part in the same way, whatever stops it: `×`, Escape, `Cancel` in a question, a reconnect, its tab's
 or the app's end. The result then says `stopped · the part is kept`. It is the file `<name>.shh-part` beside where the whole one goes, and stays until the file is copied to that place again (which goes on with it, or
 begins anew and replaces it) or somebody deletes it like any file: nothing else removes it, however old, as only the user knows whether it is still wanted. A stopped upload, move, edit or smaller file, and a
 failure on this PC's side (a full disk), still remove the part. The end of the app (the last window, Exit, `Restart Now`, a sign-out) stops
@@ -4977,7 +4942,7 @@ app for the type when that is empty, Notepad when Windows has none; a type
 Windows would run instead (a program, a script, a shortcut, an installer: the
 types in `PATHEXT`, the ones Windows lists as dangerous to open, and those that
 connect, install or set something: `.rdp`, `.searchconnector-ms`, `.diagcab`, app
-packages, themes, …; decided 2026-12-24) is never opened that way, here or in the local pane: its `edit` action is used, or
+packages, themes, …) is never opened that way, here or in the local pane: its `edit` action is used, or
 Notepad when it has none. A name without an extension as Windows sees it (none,
 or one with a space in it: `README`, `release 1.2 notes`) opens in Notepad, since
 Windows would run a `README.cmd` beside it; so does a web page, a drawing or an `.xml` (`.html`, `.htm`, `.xhtml`, `.shtml`, `.mht`, `.mhtml`, `.svg`, `.xml`) that Windows would open in a browser — and says
@@ -5006,7 +4971,7 @@ cancelled`, and the next change to the copy (or a Save and Close) asks
 again; the watcher does not ask again about the same bytes. After an upload the
 line says `<name> saved to <host> · HH:mm:ss`; a failed one
 shows in a row of its own between the panes and the keys (above a copy's, when
-both are there; 2026-12-23), with a `Bad` border and a `!`: `<name> was not saved
+both are there), with a `Bad` border and a `!`: `<name> was not saved
 to <host> · <reason>`, `Try Again`, `Open Folder` (Explorer on the copy) and `×`.
 It stays until that file is saved or the `×`, whatever is selected and whatever
 the connection does; `×` only hides it, the copy stays and closing the tab still
@@ -5141,7 +5106,7 @@ kept.
 
 **Renaming, moving and deleting:** the key row is `F2 Rename…`, `F3 View`, `F4 Edit`,
 `F5 Copy…`, `F6 Move…`, `F7 New Folder…`, `F8 Delete`, each naming its command's
-current key. The buttons fill the tab's width and follow it (2026-12-23), equally
+current key. The buttons fill the tab's width and follow it, equally
 wide while every text fits. F2 and F7 replace it with a name
 field (`rename <name> to`, `new folder in <folder>`): Enter does it, Escape or
 losing the keyboard cancels (not to the field's own menu, another program or a question of the app's: the name stays, and the keyboard comes back to it), and the pane reloads with the keyboard on the new name, which is selected;
@@ -5176,7 +5141,7 @@ its own question when the Recycle Bin cannot take it).
 
 #### 7.1.15 Dropping what is nowhere on a disk
 
-**Dropping what is nowhere on a disk** (2026-12-27): attachments and whole mails dragged out of Outlook, and files and
+**Dropping what is nowhere on a disk**: attachments and whole mails dragged out of Outlook, and files and
 folders dragged out of a zip folder in Explorer, can be dropped on the server's pane too, on a folder's row as well: all
 that a program offers as Windows' virtual files. Where it offers real files as well, those are taken. The pointer shows
 `copy` only where the drop works: not on this PC's pane, and not while the app still reads such a drop, as it takes one at a time.
@@ -5278,7 +5243,7 @@ no more channels on this connection`; a refusal opens no tab and shows
 
 **The command line:** under the panes and the progress row, in the app's terminal
 control, black with a `Line` border on top, 12 px inside at the sides and 8 above and below: a row of `1*`, at
-least 108 px. That border drags (2026-12-23): the panes and the line share the
+least 108 px. That border drags: the panes and the line share the
 height as it is put, neither under its smallest (150 and 108 px), and a window
 that grows or shrinks keeps the shares. A double-click puts it back to `3*` and
 `1*`. The share is kept in `window.json` (`FilesLineShare`) when it is let go,
@@ -5518,7 +5483,7 @@ newer than the running build (compared as date, then number) and that has both
 `GlitchPipe-<tag>.exe` and `GlitchPipe-<tag>.exe.sig` is offered; without that pair, one with both
 `Ssh.App-<tag>.exe` and `Ssh.App-<tag>.exe.sig`, the name before (never an exe of one name with the
 signature of the other). A release without such a pair is never offered (`<tag> is not signed`). Releases since 261227.2 have the exe only as
-`GlitchPipe-<tag>.exe`, with its `.sha256` and `.sig` (the user, 2026-12-27). A copy of 261226.2 or older looks for `Ssh.App-` only, and only
+`GlitchPipe-<tag>.exe`, with its `.sha256` and `.sig` (the user). A copy of 261226.2 or older looks for `Ssh.App-` only, and only
 at the latest release: it says `(update <tag> not signed yet)` and needs one download by hand. Beside them stands `GlitchPipe-<tag>.build.txt`, for people: what the exe was built from (its commit, the
 .NET SDK and runtimes, the packages, the SSH.NET patch and the terminal control's Microsoft commit). The app does not read it, and a release can be
 without it. The exe is downloaded into
@@ -5560,11 +5525,11 @@ or any other variable that the app reads for its tests (`SSH_KEY_TRACE` writes d
 `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`. `SSH_AUTH_SOCK` is not one of them (2.3).
 
 A ready update shows a pill `update <tag>` in every window's title bar before
-its menu button. Clicking a window's pill opens the update card in that window,
-under the pill, their right edges lined up: title
+its menu button; the pill shows only while a newer signed release is ready.
+Clicking a window's pill opens the update card in that window: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
 have <current> · your tabs reconnect after the restart`, with file copies running in any window
-also ` · 2 copies are running: the restart stops them` (counted as the card opens), and `Restart Now`
+also ` · 1 copy is running: the restart stops it` for one or ` · <n> copies are running: the restart stops them` for more (counted as the card opens), and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
 Escape, a click outside or `Later` closes the card; `Later` hides the pill in
 every window until the next start. An update once ready stays offered when a later
@@ -5610,21 +5575,21 @@ any check does. The pill comes, and the note becomes `click to update`, once tha
 was ready before stays offered. About has no `updates` row; the
 note after the version, right after it, is:
 
-| State | Note after `v261214.2` | Colour | Tooltip |
-|---|---|---|---|
-| checking | `(checking…)` | `Dim` | none |
-| up to date | `(up to date)` | `Acc` | none |
-| a newer signed release is ready | `click to update` (the link) | `Ok` | none |
-| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | `Ok` | none |
-| that click's download | `(downloading <tag>…)` | `Dim` | none |
-| that download failed | `(download failed)` | `Dim` | the failure's message |
-| the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
-| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
-| the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | `Warn` | the `not offered` reason above |
-| dev build, no key built in, no `YYMMDD.N` release | nothing | | |
+| State | Note after `v261214.2` | Tooltip |
+|---|---|---|
+| checking | `(checking…)` | none |
+| up to date | `(up to date)` | none |
+| a newer signed release is ready | `click to update` (the link) | none |
+| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | none |
+| that click's download | `(downloading <tag>…)` | none |
+| that download failed | `(download failed)` | the failure's message |
+| the check failed (network, disk) | `(couldn't check for updates)` | the failure's message |
+| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | none |
+| the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | the `not offered` reason above |
+| dev build, no key built in, no `YYMMDD.N` release | nothing | |
 
 The link closes About and opens the update card, the same as the pill, also
-after Later hid the pill. A long note wraps before the dialog's edge.
+after Later hid the pill; `click to download` leaves About open.
 
 About's row `contains` names the parts others made (`SSH.NET, Windows Terminal, BouncyCastle, .NET`) with the link `licences`, which shows their notices
 in the same window (`THIRD-PARTY-NOTICES.txt`, built into the exe so that it goes along with every copy); Escape or `Back` goes back to About.

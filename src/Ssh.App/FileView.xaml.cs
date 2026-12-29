@@ -943,12 +943,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     public void DisposeSession()
     {
         DetachTerminal();
-        CloseCopyDialog(focus: false);
-        ClosePattern(focus: false);
-        StopPermissions();
-        DropSearch();
-        StopSynchronise();
-        DropRenames();
+        DropDialog();
+
+        // Not Cancel, because the work would go on, and close its channel, on this thread.
+        _ = _permissionsStop?.CancelAsync();
+        StopSearch("stopped");
+        _searchAfterViewer = false;
+        _searchPage = null;
+        _ = _comparing?.CancelAsync();
+        StopRenames();
         AskLink(_activePane, null);
         if (_viewerOpen)
         {
@@ -1332,7 +1335,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         page.StartRequested += text => _ = StartCopyFromDialogAsync(text);
         page.CancelRequested += () => CloseCopyDialog();
         dialog.Cancelled += () => CloseCopyDialog();
-        dialog.ShowOver();
+        ShowDialog(dialog, () => CloseCopyDialog(focus: false));
     }
 
     private async Task StartCopyFromDialogAsync(string text)
@@ -1419,8 +1422,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _copyDialog = null;
         _copyDialogPage = null;
         _copyRequest = null;
-        _closingKeyHeld = true;
-        dialog.CloseForm();
+        TakeDialog(dialog);
         if (focus)
         {
             RefreshFocus();

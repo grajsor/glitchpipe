@@ -18,8 +18,6 @@ public partial class FilePane
     /// <summary>The widths from FilePane.xaml, by heading, without the name column.</summary>
     private readonly Dictionary<string, double> _usualWidths = [];
 
-    private Dictionary<string, double> _draggedWidths = [];
-
     /// <summary>The held column and its width at the press.</summary>
     private (GridViewColumn Column, double Width)? _heldEdge;
 
@@ -61,15 +59,15 @@ public partial class FilePane
     {
         foreach (GridViewColumn column in new[] { NameColumn, SizeColumn, PermissionsColumn, OwnerColumn, GroupColumn, ChangedColumn })
         {
-            column.HeaderTemplate = SortOf(column) == _builtSort
-                ? (DataTemplate)FindResource(_builtDescending ? "FileHeadingDown" : "FileHeadingUp")
+            column.HeaderTemplate = SortOf(column) == _now.BuiltSort
+                ? (DataTemplate)FindResource(_now.BuiltDescending ? "FileHeadingDown" : "FileHeadingUp")
                 : null;
         }
     }
 
     /// <summary>The width that was dragged, else the usual one.</summary>
     private double Wanted(GridViewColumn column) =>
-        _draggedWidths.TryGetValue(HeadingOf(column), out double dragged) ? dragged : _usualWidths[HeadingOf(column)];
+        _now.Widths.TryGetValue(HeadingOf(column), out double dragged) ? dragged : _usualWidths[HeadingOf(column)];
 
     /// <summary>
     /// A double-click on an edge fits the column to the rows in sight. The heading's own handling would leave the other
@@ -121,7 +119,7 @@ public partial class FilePane
         if (e.Canceled)
         {
             // Another program took the mouse: restore the old width, as the heading does.
-            _draggedWidths[HeadingOf(held.Column)] = held.Width;
+            _now.Widths[HeadingOf(held.Column)] = held.Width;
         }
 
         UpdateNameWidth();
@@ -134,7 +132,7 @@ public partial class FilePane
     private void Resize(GridViewColumn column, double width, double had)
     {
         double most = RoomForColumns - LeastName - Beside().Where(other => other != column).Sum(other => other.Width);
-        _draggedWidths[HeadingOf(column)] = Math.Round(Math.Clamp(width, LeastColumn, Math.Max(LeastColumn, Math.Max(Math.Floor(most), had))));
+        _now.Widths[HeadingOf(column)] = Math.Round(Math.Clamp(width, LeastColumn, Math.Max(LeastColumn, Math.Max(Math.Floor(most), had))));
         UpdateNameWidth();
     }
 

@@ -149,7 +149,9 @@ internal sealed partial class AppDriver
 
             _ = PostMessage(hwnd, WmLButtonUp, 0, Point(end.X, end.Y));
             released = true;
+            long pauseBegan = Stopwatch.GetTimestamp();
             Thread.Sleep(400); // the pills' 150 ms slide and the reorder
+            WaitTrace.Add("pause", (long)Stopwatch.GetElapsedTime(pauseBegan).TotalMilliseconds, "the drag's release");
         }
         finally
         {
@@ -181,9 +183,9 @@ internal sealed partial class AppDriver
         _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(start.X, start.Y));
         await Task.Delay(15);
         _ = PostMessage(hwnd, WmLButtonUp, 0, Point(start.X, start.Y));
-        await Task.Delay(100);
+        await PauseAsync(100);
         await MoveAsync(hwnd, start, end, 0);
-        await Task.Delay(400); // as long as a drop would take
+        await PauseAsync(400); // as long as a drop would take
     }
 
     /// <summary>An element's centre and that point moved by (dx, dy), in the window's client pixels.</summary>
@@ -295,7 +297,7 @@ internal sealed partial class AppDriver
         _ = PostMessage(hwnd, WmLButtonDown, MkLButton, Point(point.X, point.Y));
         await Task.Delay(30);
         _ = PostMessage(hwnd, WmLButtonUp, 0, Point(point.X, point.Y));
-        await Task.Delay(400);
+        await PauseAsync(400);
     }
 
     /// <summary>
@@ -306,7 +308,7 @@ internal sealed partial class AppDriver
     /// (MainWindow.TraceKeys); one thread's posted messages are taken in the
     /// order they were posted, whichever of its windows they are for, so the
     /// marker's line proves that the overlay's filter saw the earlier press,
-    /// whether or not WPF acted on it (vetting L-8).
+    /// whether or not WPF acted on it.
     /// </summary>
     public async Task<bool> PostedMessagesTakenAsync(TimeSpan timeout)
     {
@@ -317,18 +319,18 @@ internal sealed partial class AppDriver
         }
 
         string needle = $"chord-marker {marker}";
-        var watch = Stopwatch.StartNew();
-        while (!TraceContains(needle))
+        try
         {
-            if (watch.Elapsed >= timeout)
-            {
-                return false;
-            }
-
-            await Task.Delay(20);
+            await WaitAsync(
+                () => TraceContains(needle) ? needle : null,
+                timeout,
+                $"the app to take the posted messages (marker {marker})");
+            return true;
         }
-
-        return true;
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -369,7 +371,7 @@ internal sealed partial class AppDriver
             _ = PostMessage(hwnd, 0x101, 0x0D, unchecked((nint)0xC01C0001));
         }
 
-        await Task.Delay(150);
+        await PauseAsync(150);
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -20,33 +20,16 @@ namespace Ssh.App;
     Justification = "A stopped list's token has no timer to free; StopWatching ends the last one.")]
 public partial class FilePane : UserControl
 {
-    // Replaced whole on each read: one reset for the list, not a notice per row (50,000 entries, PLAN.md 7.1).
-    private FileRowList _every = new([]);
-
-    /// <summary>The rows shown: <see cref="_every"/> itself, or what fits the filter.</summary>
-    private FileRowList _rows;
-    private FileSort _sort = FileSort.Name;
-    private bool _descending;
-    private FileSort _builtSort = FileSort.Name;
-    private bool _builtDescending;
+    private PaneContent _now = new();
     private int _generation;
 
     /// <summary>A newer folder and closing the tab cancel the listing instead of waiting for it.</summary>
     private CancellationTokenSource? _listStop;
     private string? _selectAfter;
-    private FileRow? _cursor;
-
-    /// <summary>Kept so that marking need not search <see cref="_rows"/>.</summary>
-    private int _cursorIndex = -1;
     private bool _syncing;
     private bool _focusing;
-    private bool _marking;
-
-    /// <summary>The last selection change came with Ctrl or Shift, so even one selected row is a mark (PLAN.md 7.1).</summary>
-    private bool _picked;
     private bool _opening;
     private bool _reloadAfter;
-    private IFileSide? _builtSide;
     private Point? _dragStart;
     private FileRow? _dragRow;
     private FileRow[] _dragSelected = [];
@@ -57,15 +40,12 @@ public partial class FilePane : UserControl
 
     // This PC's folder is watched; a change rereads it, at most every 500 ms (PLAN.md 7.1).
     private readonly DispatcherTimer _changed = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private FolderWatcher? _watcher;
 
     private DateTime _listedFrom;
 
     /// <summary>Set to the shown folder when Windows says it cannot watch it.</summary>
     private string? _unwatched;
 
-    /// <summary>The pane the watcher reports to: it changes when the panes swap.</summary>
-    private StrongBox<FilePane>? _watchedBy;
     private bool _changedWhileHidden;
 
     // The tab has closed: no listing and no watcher may start again.
@@ -96,7 +76,7 @@ public partial class FilePane : UserControl
 
     public FilePane()
     {
-        _rows = _every;
+        _now.Rows = _now.Every;
         InitializeComponent();
         InitMarking();
         InitPattern();
@@ -109,7 +89,11 @@ public partial class FilePane : UserControl
         AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(Heading_Click));
     }
 
-    public IFileSide Side { get; private set; } = null!;
+    public IFileSide Side
+    {
+        get => _now.Side;
+        private set => _now.Side = value;
+    }
 
     public string RemoteName { get; set; } = "server";
 
@@ -118,7 +102,11 @@ public partial class FilePane : UserControl
     private StringComparison NameComparison =>
         Side is LocalFiles ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    public string Folder { get; private set; } = string.Empty;
+    public string Folder
+    {
+        get => _now.Folder;
+        private set => _now.Folder = value;
+    }
 
     public IReadOnlyList<FileEntry> Selected => List.SelectedItems
         .OfType<FileRow>()
@@ -152,7 +140,7 @@ public partial class FilePane : UserControl
     public event Action<FilePane>? StarClicked;
 
     /// <summary>All the folder's rows, including <c>..</c> and those the filter hides.</summary>
-    internal IReadOnlyList<FileRow> EveryRow => _every;
+    internal IReadOnlyList<FileRow> EveryRow => _now.Every;
 
     /// <summary>The row menu asked for a key; the tab runs it as if it were pressed.</summary>
     public event Action<KeyCommand>? KeyRequested;
@@ -194,7 +182,7 @@ public partial class FilePane : UserControl
     public void Reattach(IFileSide side)
     {
         Side = side;
-        _folderSizes.Stop();
+        _now.Sizes.Stop();
         UpdateSideHeading();
     }
 
@@ -259,8 +247,8 @@ public partial class FilePane : UserControl
             _reloadAfter = false;
             EndOpening(opening);
             LastFailure = null;
-            _watcher?.Dispose();
-            _watcher = null;
+            _now.Watcher?.Dispose();
+            _now.Watcher = null;
             LeavePlace();
             othersRows = true;
             Side = side;
@@ -361,7 +349,7 @@ public partial class FilePane : UserControl
             EndOpening(opening);
             LastFailure = null;
             shown = true;
-            bool same = string.Equals(Folder, folder, StringComparison.Ordinal) && SameSide(_builtSide, Side);
+            bool same = string.Equals(Folder, folder, StringComparison.Ordinal) && SameSide(_now.BuiltSide, Side);
             if (!same)
             {
                 LeavePlace();
@@ -377,7 +365,7 @@ public partial class FilePane : UserControl
                 PathField.Text = folder;
             }
 
-            if (same && _selectAfter is null && _builtSort == _sort && _builtDescending == _descending && SameEntries(entries))
+            if (same && _selectAfter is null && _now.BuiltSort == _now.Sort && _now.BuiltDescending == _now.Descending && SameEntries(entries))
             {
                 // Unchanged (a false alarm, a tab shown again): rows, selection and keyboard stay. A watcher an error
                 // ended is made again.
@@ -463,15 +451,14 @@ public partial class FilePane : UserControl
         _syncing = true;
         try
         {
-            _every = _rows = new FileRowList([]);
-            _resting = [];
-            _cursor = null;
-            _hiddenCursor = null;
-            _cursorIndex = -1;
-            _marking = false;
-            _picked = false;
-            _builtSide = null; // the next listing builds the folder as a new one
-            List.ItemsSource = _rows;
+            _now.Every = _now.Rows = new FileRowList([]);
+            _now.Resting = [];
+            _now.Cursor = null;
+            _now.HiddenCursor = null;
+            _now.Marking = false;
+            _now.Picked = false;
+            _now.BuiltSide = null; // the next listing builds the folder as a new one
+            List.ItemsSource = _now.Rows;
         }
         finally
         {
@@ -556,10 +543,10 @@ public partial class FilePane : UserControl
         _stopped = true;
         EndListing();
         EndMark();
-        _folderSizes.Stop();
+        _now.Sizes.Stop();
         _changed.Stop();
-        _watcher?.Dispose();
-        _watcher = null;
+        _now.Watcher?.Dispose();
+        _now.Watcher = null;
     }
 
     /// <summary>
@@ -575,13 +562,13 @@ public partial class FilePane : UserControl
         }
 
         if (_stopped || Side is not LocalFiles || _unwatched is not null ||
-            (_watcher is not null && string.Equals(_watcher.Path, Folder, StringComparison.OrdinalIgnoreCase)))
+            (_now.Watcher is not null && string.Equals(_now.Watcher.Path, Folder, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
 
-        _watcher?.Dispose();
-        _watcher = null;
+        _now.Watcher?.Dispose();
+        _now.Watcher = null;
         if (Folder.Length == 0)
         {
             return;
@@ -590,7 +577,7 @@ public partial class FilePane : UserControl
         var watchedBy = new StrongBox<FilePane>(this);
         string folder = Folder;
         DateTime listedFrom = _listedFrom;
-        _watchedBy = watchedBy;
+        _now.WatchedBy = watchedBy;
         _ = Task.Run(() => StartWatching(folder, listedFrom, watchedBy));
     }
 
@@ -613,14 +600,14 @@ public partial class FilePane : UserControl
         {
             // The panes may have swapped meanwhile, or the pane may show another folder.
             FilePane pane = watchedBy.Value!;
-            if (pane._stopped || !ReferenceEquals(pane._watchedBy, watchedBy) || pane.Side is not LocalFiles ||
+            if (pane._stopped || !ReferenceEquals(pane._now.WatchedBy, watchedBy) || pane.Side is not LocalFiles ||
                 !string.Equals(pane.Folder, folder, StringComparison.OrdinalIgnoreCase))
             {
                 watcher.Dispose();
                 return;
             }
 
-            pane._watcher = watcher;
+            pane._now.Watcher = watcher;
         });
 
         try
@@ -655,10 +642,10 @@ public partial class FilePane : UserControl
     private static void EndWatching(FolderWatcher ended, StrongBox<FilePane> watchedBy)
     {
         FilePane pane = watchedBy.Value!;
-        if (ReferenceEquals(pane._watchedBy, watchedBy))
+        if (ReferenceEquals(pane._now.WatchedBy, watchedBy))
         {
-            pane._watcher = null;
-            pane._watchedBy = null;
+            pane._now.Watcher = null;
+            pane._now.WatchedBy = null;
             ended.Dispose();
             if (ended.Refused)
             {
@@ -728,7 +715,7 @@ public partial class FilePane : UserControl
     /// <summary>A new day: the rows stay and reword their times.</summary>
     internal void SayChangedTimes(DateTime now)
     {
-        foreach (FileRow row in _every)
+        foreach (FileRow row in _now.Every)
         {
             row.SayChanged(now);
         }
@@ -769,8 +756,8 @@ public partial class FilePane : UserControl
     /// <summary>True when the listing holds exactly the current rows.</summary>
     private bool SameEntries(IReadOnlyList<FileEntry> entries)
     {
-        var shown = new Dictionary<string, FileEntry>(_every.Count, StringComparer.Ordinal);
-        foreach (FileRow row in _every)
+        var shown = new Dictionary<string, FileEntry>(_now.Every.Count, StringComparer.Ordinal);
+        foreach (FileRow row in _now.Every)
         {
             if (!row.IsUp)
             {
@@ -786,29 +773,29 @@ public partial class FilePane : UserControl
     {
         EndMark();
         HasOldRows = false;
-        _builtSide = Side;
-        _builtSort = _sort;
-        _builtDescending = _descending;
+        _now.BuiltSide = Side;
+        _now.BuiltSort = _now.Sort;
+        _now.BuiltDescending = _now.Descending;
         ShowSort();
 
         // The filter strip goes with its folder, and the keyboard moves to the list.
         bool hadFocus = List.IsKeyboardFocusWithin || (!sameFolder && FilterHasKeyboard);
         bool navigated = _selectAfter is not null;
-        FileRowList before = _every;
-        FileRow? cursorWas = sameFolder ? _cursor : null;
-        FileRow? hiddenWas = sameFolder ? _hiddenCursor : null;
+        FileRowList before = _now.Every;
+        FileRow? cursorWas = sameFolder ? _now.Cursor : null;
+        FileRow? hiddenWas = sameFolder ? _now.HiddenCursor : null;
         HashSet<string> selected = sameFolder ? SelectedNames() : [];
         HashSet<string> marked = sameFolder && !_filter.IsEmpty
-            ? new(Marks().Concat(_resting).Select(row => row.Entry.Name), StringComparer.Ordinal)
+            ? new(Marks().Concat(_now.Resting).Select(row => row.Entry.Name), StringComparer.Ordinal)
             : [];
         ScrollViewer? scroller = sameFolder ? FindScroller(List) : null;
         double offset = scroller?.VerticalOffset ?? 0;
 
         if (!sameFolder)
         {
-            _marking = false;
-            _picked = false;
-            _folderSizes.Clear();
+            _now.Marking = false;
+            _now.Picked = false;
+            _now.Sizes.Clear();
             PutStrip(string.Empty);
         }
 
@@ -837,7 +824,7 @@ public partial class FilePane : UserControl
                 }
             }
 
-            foreach (FileEntry entry in FileEntry.Sorted(entries, _sort, _descending))
+            foreach (FileEntry entry in FileEntry.Sorted(entries, _now.Sort, _now.Descending))
             {
                 rows.Add(was.TryGetValue(entry.Name, out FileRow? kept) && kept.Entry == entry
                     ? kept
@@ -845,17 +832,17 @@ public partial class FilePane : UserControl
             }
 
             KeepFolderSizes(rows);
-            _every = new FileRowList(rows);
-            _rows = Fitting(_every);
-            List.ItemsSource = _rows;
-            _resting = [];
+            _now.Every = new FileRowList(rows);
+            _now.Rows = Fitting(_now.Every);
+            List.ItemsSource = _now.Rows;
+            _now.Resting = [];
             bool back = false;
-            foreach (FileRow row in _every)
+            foreach (FileRow row in _now.Every)
             {
                 if (marked.Contains(row.Entry.Name))
                 {
                     // A name can return as a folder, which the filter judges otherwise.
-                    back |= Fits(row) ? selected.Add(row.Entry.Name) : !_resting.Add(row);
+                    back |= Fits(row) ? selected.Add(row.Entry.Name) : !_now.Resting.Add(row);
                 }
             }
 
@@ -863,33 +850,33 @@ public partial class FilePane : UserControl
             {
                 // A resting mark is back: select the marks again, not a row only reached.
                 selected = marked;
-                _marking = true;
+                _now.Marking = true;
             }
 
-            _hiddenCursor = SameRow(hiddenWas, before, _every);
+            _now.HiddenCursor = SameRow(hiddenWas, before, _now.Every);
             FileRow? after = null;
             HiddenAfter = null;
             if (_selectAfter is { } afterName)
             {
                 _selectAfter = null;
-                after = Named(_rows, afterName);
+                after = Named(_now.Rows, afterName);
                 if (after is not null)
                 {
-                    _cursor = after;
+                    _now.Cursor = after;
                 }
-                else if (Named(_every, afterName) is not null)
+                else if (Named(_now.Every, afterName) is not null)
                 {
                     HiddenAfter = afterName;
                 }
             }
 
-            if (_cursor is null || !_rows.Contains(_cursor))
+            if (_now.Cursor is null || !_now.Rows.Contains(_now.Cursor))
             {
-                _cursor = SameRow(cursorWas, before, _rows);
+                _now.Cursor = SameRow(cursorWas, before, _now.Rows);
             }
 
-            FileRow[] marks = after is not null && (_marking || _picked)
-                ? [.. _rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name))]
+            FileRow[] marks = after is not null && (_now.Marking || _now.Picked)
+                ? [.. _now.Rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name))]
                 : [];
             if (marks.Length > 0)
             {
@@ -902,21 +889,20 @@ public partial class FilePane : UserControl
             }
             else if ((!navigated || !_filter.IsEmpty) && selected.Count > 0)
             {
-                List.SelectRows(_rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
+                List.SelectRows(_now.Rows.Where(row => !row.IsUp && selected.Contains(row.Entry.Name)));
                 if (List.SelectedItems.Count == 0)
                 {
                     // All selected rows are gone: select the cursor's row, as an arrow would (PLAN.md 7.1).
-                    _marking = false;
-                    _picked = false;
-                    if (_cursor is { IsUp: false } here)
+                    _now.Marking = false;
+                    _now.Picked = false;
+                    if (_now.Cursor is { IsUp: false } here)
                     {
                         List.SelectRows([here]);
                     }
                 }
             }
 
-            _cursor ??= _rows.FirstOrDefault();
-            _cursorIndex = _cursor is null ? -1 : _rows.IndexOf(_cursor);
+            _now.Cursor ??= _now.Rows.FirstOrDefault();
         }
         finally
         {
@@ -931,7 +917,7 @@ public partial class FilePane : UserControl
 
         if (hadFocus)
         {
-            if (_cursor is null)
+            if (_now.Cursor is null)
             {
                 List.Focus();
             }
@@ -1006,14 +992,14 @@ public partial class FilePane : UserControl
     /// <summary>The selection stays as it is.</summary>
     private void FocusCursor()
     {
-        if (_cursor is null)
+        if (_now.Cursor is null)
         {
             return;
         }
 
-        List.ScrollIntoView(_cursor);
+        List.ScrollIntoView(_now.Cursor);
         List.UpdateLayout();
-        if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is not ListViewItem item)
+        if (List.ItemContainerGenerator.ContainerFromItem(_now.Cursor) is not ListViewItem item)
         {
             return;
         }
@@ -1140,7 +1126,7 @@ public partial class FilePane : UserControl
             // The list has the keyboard but none of its rows does: WPF would move from the list's edge up to the path
             // field.
             FocusCursor();
-            if (_rows.Count == 0)
+            if (_now.Rows.Count == 0)
             {
                 // Nothing to go to: WPF would leave the list for the nearest field.
                 e.Handled = true;
@@ -1149,7 +1135,7 @@ public partial class FilePane : UserControl
         }
 
         // Our own paging even without marks: WPF's page is a row longer and keeps no row in sight.
-        if ((_marking || e.Key is Key.PageUp or Key.PageDown) && Keyboard.Modifiers == ModifierKeys.None &&
+        if ((_now.Marking || e.Key is Key.PageUp or Key.PageDown) && Keyboard.Modifiers == ModifierKeys.None &&
             e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
             e.Handled = true;
@@ -1212,7 +1198,7 @@ public partial class FilePane : UserControl
                 }
 
                 FileRow? row = Keyboard.FocusedElement is ListViewItem { DataContext: FileRow focused } ? focused
-                    : _marking || _picked ? _cursor // the list has the keyboard, not a row: the first mark is not the keyboard's row
+                    : _now.Marking || _now.Picked ? _now.Cursor // the list has the keyboard, not a row: the first mark is not the keyboard's row
                     : List.SelectedItem as FileRow;
                 if (row is not null)
                 {
@@ -1235,9 +1221,9 @@ public partial class FilePane : UserControl
     private void List_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         // The row that stood in for a hidden one is now the keyboard's own.
-        if (_rows.Count > 0)
+        if (_now.Rows.Count > 0)
         {
-            _hiddenCursor = null;
+            _now.HiddenCursor = null;
         }
 
         // A path typed but not entered is dropped here at the latest: a question or menu may have been in between.
@@ -1249,8 +1235,7 @@ public partial class FilePane : UserControl
 
         if (e.NewFocus is ListViewItem { DataContext: FileRow row })
         {
-            _cursor = row;
-            _cursorIndex = _rows.IndexOf(row);
+            _now.Cursor = row;
             Activated?.Invoke(this);
         }
     }
@@ -1283,7 +1268,7 @@ public partial class FilePane : UserControl
         // The left button clears the marks (PLAN.md 7.1); the right one marks.
         if (e.ChangedButton == MouseButton.Left && RowAt(e.OriginalSource) is not null)
         {
-            _marking = false;
+            _now.Marking = false;
         }
 
         Activated?.Invoke(this);
@@ -1579,7 +1564,7 @@ public partial class FilePane : UserControl
         string? words = selected.Count switch
         {
             0 => null,
-            1 => ReferenceEquals(selected[0], _cursor?.Entry) ? null : FileWords.Visible(selected[0].Name),
+            1 => ReferenceEquals(selected[0], _now.Cursor?.Entry) ? null : FileWords.Visible(selected[0].Name),
             _ => FileWords.Marked(selected),
         };
         RowMenuForText.Text = words is null ? string.Empty : $"for {words}";
@@ -1658,42 +1643,41 @@ public partial class FilePane : UserControl
 
     private void MoveCursor(Key key)
     {
-        if (_rows.Count == 0)
+        if (_now.Rows.Count == 0)
         {
             return;
         }
 
         // The viewport height is in rows, as the list scrolls by whole rows.
         int page = Math.Max(1, (int)(FindScroller(List)?.ViewportHeight ?? 0) - 1);
-        int index = _cursor is null ? 0 : IndexOfCursor();
+        int index = _now.Cursor is null ? 0 : CursorIndex;
         int target = key switch
         {
             Key.Up or Key.Left => Math.Max(0, index - 1),
-            Key.Down or Key.Right => Math.Min(_rows.Count - 1, index + 1),
+            Key.Down or Key.Right => Math.Min(_now.Rows.Count - 1, index + 1),
             Key.Home => 0,
-            Key.End => _rows.Count - 1,
+            Key.End => _now.Rows.Count - 1,
             Key.PageUp => Math.Max(0, index - page),
-            Key.PageDown => Math.Min(_rows.Count - 1, index + page),
+            Key.PageDown => Math.Min(_now.Rows.Count - 1, index + page),
             _ => index,
         };
-        _cursor = _rows[target];
-        _cursorIndex = target;
-        if (_marking)
+        _now.Cursor = _now.Rows[target];
+        if (_now.Marking)
         {
             FocusCursor();
             return;
         }
 
         // With no marks the reached row is selected, even `..`, which FocusCursor drops.
-        _picked = false;
-        SelectOnly(_cursor);
+        _now.Picked = false;
+        SelectOnly(_now.Cursor);
         FocusCursor();
-        if (_cursor.IsUp)
+        if (_now.Cursor.IsUp)
         {
-            SelectOnly(_cursor);
+            SelectOnly(_now.Cursor);
         }
 
-        List.StartRangeAt(_cursor);
+        List.StartRangeAt(_now.Cursor);
     }
 
     private void SelectOnly(FileRow row)
@@ -1709,10 +1693,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    private int IndexOfCursor() =>
-        _cursorIndex >= 0 && _cursorIndex < _rows.Count && ReferenceEquals(_rows[_cursorIndex], _cursor)
-            ? _cursorIndex
-            : _rows.IndexOf(_cursor!);
+    private int CursorIndex => _now.Cursor is null ? -1 : _now.Rows.IndexOf(_now.Cursor);
 
     private void SideLabel_Click(object sender, RoutedEventArgs e)
     {
@@ -1926,35 +1907,34 @@ public partial class FilePane : UserControl
 
     private void ToggleAndDown()
     {
-        if (_cursor is null)
+        if (_now.Cursor is null)
         {
             return;
         }
 
         // The arrows and a click select the row they reach, and Insert marks that row.
-        bool reached = !_marking && !_cursor.IsUp && List.SelectedItems.Count == 1;
+        bool reached = !_now.Marking && !_now.Cursor.IsUp && List.SelectedItems.Count == 1;
         _syncing = true;
         try
         {
-            if (_cursor.IsUp)
+            if (_now.Cursor.IsUp)
             {
                 // `..` is never marked; the cursor only moves down.
-                List.SelectedItems.Remove(_cursor);
+                List.SelectedItems.Remove(_now.Cursor);
             }
-            else if (!List.SelectedItems.Contains(_cursor))
+            else if (!List.SelectedItems.Contains(_now.Cursor))
             {
-                List.SelectedItems.Add(_cursor);
+                List.SelectedItems.Add(_now.Cursor);
             }
             else if (!reached)
             {
-                List.SelectedItems.Remove(_cursor);
+                List.SelectedItems.Remove(_now.Cursor);
             }
 
-            int index = IndexOfCursor();
-            if (index + 1 < _rows.Count)
+            int index = CursorIndex;
+            if (index + 1 < _now.Rows.Count)
             {
-                _cursor = _rows[index + 1];
-                _cursorIndex = index + 1;
+                _now.Cursor = _now.Rows[index + 1];
             }
         }
         finally
@@ -1962,8 +1942,8 @@ public partial class FilePane : UserControl
             _syncing = false;
         }
 
-        _marking = List.SelectedItems.Count > 0;
-        if (!_marking)
+        _now.Marking = List.SelectedItems.Count > 0;
+        if (!_now.Marking)
         {
             // No mark is left: the row is reached, as by an arrow.
             ReachCursor();
@@ -1976,8 +1956,8 @@ public partial class FilePane : UserControl
     {
         if (!_syncing && !_focusing)
         {
-            _marking = false;
-            _picked = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
+            _now.Marking = false;
+            _now.Picked = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
         }
 
         StopUnmarkedCounts();
@@ -2015,10 +1995,10 @@ public partial class FilePane : UserControl
         }
 
         FileSort sort = SortOf(column);
-        _descending = sort == _sort ? !_descending : false;
-        _sort = sort;
+        _now.Descending = sort == _now.Sort ? !_now.Descending : false;
+        _now.Sort = sort;
         bool lost = Side is RemoteFiles { IsConnected: false };
-        if (_builtSide is null || (!lost && (IsReading || HasOldRows || KeepsRows || _selectAfter is not null)))
+        if (_now.BuiltSide is null || (!lost && (IsReading || HasOldRows || KeepsRows || _selectAfter is not null)))
         {
             // The coming listing will be sorted this way.
             await ReloadAsync().ConfigureAwait(true);
@@ -2180,7 +2160,7 @@ public partial class FilePane : UserControl
 
         // `c:\` and `C:\` are the same folder: the rows stay, and so does a filter that shows the file.
         string holder = string.Equals(file.Folder, Folder, NameComparison) ? Folder : file.Folder;
-        if (!Shows(local, holder) || Named(_every, name) is null)
+        if (!Shows(local, holder) || Named(_now.Every, name) is null)
         {
             if (await GoAsync(holder, row: name).ConfigureAwait(true) is not null || !Shows(local, holder))
             {
@@ -2211,20 +2191,19 @@ public partial class FilePane : UserControl
     /// <summary>Selects the name alone, as a click does. A filter that hides it closes.</summary>
     private void GoToRow(string name)
     {
-        if (Named(_every, name) is not { } row)
+        if (Named(_now.Every, name) is not { } row)
         {
             FocusList();
             return;
         }
 
-        if (!_rows.Contains(row))
+        if (!_now.Rows.Contains(row))
         {
             PutAwayStrip();
         }
 
-        _cursor = row;
-        _cursorIndex = _rows.IndexOf(row);
-        _hiddenCursor = null;
+        _now.Cursor = row;
+        _now.HiddenCursor = null;
         ReachCursor();
         FocusKeyboardRow();
     }

@@ -437,12 +437,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     // The Shift+click messages the app makes. Only these pass through untouched.
     private readonly Queue<(int Message, IntPtr WParam, IntPtr LParam)> _pickMessages = new();
     private DispatcherTimer? _singleShiftClick;
-    private int _gestureClicks;
     private bool _gestureDragged;
-    private int _lastDownTime;
-    private IntPtr _firstDownPoint;
-    private IntPtr _lastDownPoint;
-    private bool _lastGestureWasClick;
     private IntPtr _gestureStart;
 
     public SessionView()

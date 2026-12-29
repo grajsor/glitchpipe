@@ -87,9 +87,8 @@ public partial class FilePane
             List.SelectedItems.Add(row);
         }
 
-        _cursor = row;
-        _cursorIndex = _rows.IndexOf(row);
-        _hiddenCursor = null;
+        _now.Cursor = row;
+        _now.HiddenCursor = null;
     }
 
     private bool StartMark(FileRow row, Point at)
@@ -102,7 +101,7 @@ public partial class FilePane
 
         // Set everything before the capture, because the capture sends a mouse move.
         _markRow = row;
-        _markFrom = _rows.IndexOf(row);
+        _markFrom = _now.Rows.IndexOf(row);
         _markLast = -1;
         _markAt = at;
         _markArea = rows.TransformToAncestor(List).TransformBounds(new Rect(rows.RenderSize));
@@ -121,18 +120,17 @@ public partial class FilePane
     /// <summary>The selection stays, and the list does not scroll, so a cut-off row stays under the pointer.</summary>
     private void FocusMark(int index)
     {
-        _cursor = _rows[index];
-        _cursorIndex = index;
-        if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocused: true })
+        _now.Cursor = _now.Rows[index];
+        if (List.ItemContainerGenerator.ContainerFromItem(_now.Cursor) is ListViewItem { IsKeyboardFocused: true })
         {
-            List.StartRangeAt(_cursor);
+            List.StartRangeAt(_now.Cursor);
             return;
         }
 
         ScrollViewer? scroller = FindScroller(List);
         double offset = scroller?.VerticalOffset ?? 0;
         FocusCursor();
-        List.StartRangeAt(_cursor);
+        List.StartRangeAt(_now.Cursor);
         List.UpdateLayout();
         if (scroller is not null && scroller.VerticalOffset != offset)
         {
@@ -206,12 +204,12 @@ public partial class FilePane
         int index;
         if (List.InputHitTest(new Point(x, y)) is { } hit && RowAt(hit) is { } row)
         {
-            index = _rows.IndexOf(row);
+            index = _now.Rows.IndexOf(row);
         }
-        else if (List.ItemContainerGenerator.ContainerFromIndex(_rows.Count - 1) is ListViewItem last &&
+        else if (List.ItemContainerGenerator.ContainerFromIndex(_now.Rows.Count - 1) is ListViewItem last &&
             last.TranslatePoint(default, List).Y < y)
         {
-            index = _rows.Count - 1;
+            index = _now.Rows.Count - 1;
         }
         else
         {
@@ -235,9 +233,9 @@ public partial class FilePane
             if (_markLast < 0)
             {
                 // A row only the arrows or a click reached is not a mark (PLAN.md 7.1).
-                bool selected = List.SelectedItems.Contains(_rows[_markFrom]);
-                bool up = _rows[_markFrom].IsUp;
-                if (!_marking && !_picked && List.SelectedItems.Count == 1 && (!selected || up))
+                bool selected = List.SelectedItems.Contains(_now.Rows[_markFrom]);
+                bool up = _now.Rows[_markFrom].IsUp;
+                if (!_now.Marking && !_now.Picked && List.SelectedItems.Count == 1 && (!selected || up))
                 {
                     List.SelectedItems.Clear();
                 }
@@ -248,7 +246,7 @@ public partial class FilePane
 
             for (int i = Math.Min(_markLast, index); i <= Math.Max(_markLast, index); i++)
             {
-                FileRow row = _rows[i];
+                FileRow row = _now.Rows[i];
                 if (row.IsUp || List.SelectedItems.Contains(row) == _markOn)
                 {
                     continue;
@@ -265,7 +263,7 @@ public partial class FilePane
             }
 
             _markLast = index;
-            _marking = List.SelectedItems.Count > 0;
+            _now.Marking = List.SelectedItems.Count > 0;
         }
         finally
         {

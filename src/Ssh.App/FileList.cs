@@ -41,7 +41,11 @@ public sealed class FileRowList : List<FilePane.FileRow>, IList
         }
     }
 
-    int IList.IndexOf(object? value) => value is FilePane.FileRow row && _at.TryGetValue(row, out int at) ? at : -1;
+    public new int IndexOf(FilePane.FileRow row) => _at.TryGetValue(row, out int at) ? at : -1;
 
-    bool IList.Contains(object? value) => value is FilePane.FileRow row && _at.ContainsKey(row);
+    public new bool Contains(FilePane.FileRow row) => _at.ContainsKey(row);
+
+    int IList.IndexOf(object? value) => value is FilePane.FileRow row ? IndexOf(row) : -1;
+
+    bool IList.Contains(object? value) => value is FilePane.FileRow row && Contains(row);
 }

@@ -41,7 +41,7 @@ public partial class FileView
         page.MarkRequested += MarkPattern;
         page.CancelRequested += () => ClosePattern();
         dialog.Cancelled += () => ClosePattern();
-        dialog.ShowOver();
+        ShowDialog(dialog, () => ClosePattern(focus: false));
     }
 
     /// <summary>A pattern that cannot be used keeps the window open.</summary>
@@ -96,8 +96,7 @@ public partial class FileView
         }
 
         _pattern = null;
-        _closingKeyHeld = true;
-        window.Dialog.CloseForm();
+        TakeDialog(window.Dialog);
         if (!focus || !IsActive)
         {
             return;

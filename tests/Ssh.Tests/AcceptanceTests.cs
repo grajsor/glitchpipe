@@ -1004,11 +1004,6 @@ public sealed partial class AcceptanceTests
         return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    /// <summary>A form forward row's sentence: the first of its two text lines.</summary>
-    private static string FormRowSentence(AutomationElement row) =>
-        row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
-            ?.Current.Name ?? string.Empty;
-
     private static async Task OpenForwardsCardAsync(AppDriver app)
     {
         (IntPtr menu, _, _) = await TabMenuAsync(app);
@@ -1069,6 +1064,34 @@ public sealed partial class AcceptanceTests
         Assert.Fail($"{what} never started: posted mouse input did not reach the app, on an unlocked desktop, or the app starts no drag");
     }
 
+    /// <summary>
+    /// Tries a posted drag up to three times: WPF sometimes drops mouse input
+    /// posted to a window. An attempt returns whether the drag started;
+    /// <paramref name="note"/> and <paramref name="failure"/> are asked for at a
+    /// miss, when where the pointer and the pills are is known.
+    /// </summary>
+    private async Task PostedDragAsync(
+        AppDriver app,
+        int pauseMs,
+        Func<string> note,
+        Func<string> failure,
+        Func<Task<bool>> attempt)
+    {
+        for (int attemptNumber = 1; attemptNumber <= 3; attemptNumber++)
+        {
+            app.BringToFront();
+            await AppDriver.PauseAsync(pauseMs);
+            if (await attempt())
+            {
+                return;
+            }
+
+            Note($"{note()} (attempt {attemptNumber} of 3)");
+        }
+
+        AssertPostedMouseLanded(false, failure());
+    }
+
     private static bool Selected(AutomationElement element) =>
         ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
 
@@ -1112,17 +1135,15 @@ public sealed partial class AcceptanceTests
 
     private async Task DragPillToAsync(AppDriver from, string pill, Point target, Func<bool> landed, string what, string dragTrace, Func<Task>? whileHeld = null)
     {
-        for (int attempt = 1; attempt <= 3; attempt++)
+        async Task<bool> AttemptAsync()
         {
             int begins = CountTraceLines(dragTrace, "tab begin");
-            from.BringToFront();
-            await AppDriver.PauseAsync(150);
             AutomationElement element = from.Pills().First(item => item.Current.Name == pill);
             Rect bounds = element.Current.BoundingRectangle;
             await from.DragAsync(element, target.X - (bounds.Left + (bounds.Width / 2)), target.Y - (bounds.Top + (bounds.Height / 2)), whileHeld, horizontalFirst: true);
             if (await SeenAsync(landed, TimeSpan.FromSeconds(5)))
             {
-                return;
+                return true;
             }
 
             if (CountTraceLines(dragTrace, "tab begin") > begins)
@@ -1130,10 +1151,15 @@ public sealed partial class AcceptanceTests
                 Assert.Fail($"{what}: the drag began but did not land; trace:\n{TraceTail(dragTrace, 20)}");
             }
 
-            Note($"{what}: the posted drag did not reach the app (attempt {attempt} of 3); {from.RealPointerReport()}");
+            return false;
         }
 
-        AssertPostedMouseLanded(false, what);
+        await PostedDragAsync(
+            from,
+            150,
+            () => $"{what}: the posted drag did not reach the app; {from.RealPointerReport()}",
+            () => what,
+            AttemptAsync);
     }
 
     private static async Task<bool> SeenAsync(Func<bool> condition, TimeSpan timeout)
@@ -1183,9 +1209,6 @@ public sealed partial class AcceptanceTests
 
     private static void Toggle(AutomationElement element) =>
         ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-
-    private static bool HasText(AutomationElement root, string text) =>
-        root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, text)) is not null;
 
     /// <summary>Opens a saved session the user's way: the drawer, the row menu, Open.</summary>
     private static Task OpenSavedSessionAsync(AppDriver app, string name) => app.OpenSavedAsync(name);
@@ -1264,71 +1287,6 @@ public sealed partial class AcceptanceTests
         return entry.TryGetProperty("duplicate", out JsonElement duplicate) && duplicate.GetBoolean() ? name + "*" : name;
     }));
 
-    /// <summary>The same count from the screen DC over the RDP surface's rectangle (the window in front).</summary>
-    private static int ScreenPixelsNear(AppDriver app, string rrggbb)
-    {
-        Rect bounds = app.Get("RdpSurface").Current.BoundingRectangle;
-        int left = (int)Math.Round(bounds.Left);
-        int top = (int)Math.Round(bounds.Top);
-        int width = (int)Math.Round(bounds.Width);
-        int height = (int)Math.Round(bounds.Height);
-        if (width < 1 || height < 1)
-        {
-            throw new InvalidOperationException($"RdpSurface has no pixels: {bounds}");
-        }
-
-        IntPtr screen = GetDC(IntPtr.Zero);
-        IntPtr memory = CreateCompatibleDC(screen);
-        IntPtr bitmap = CreateCompatibleBitmap(screen, width, height);
-        IntPtr old = SelectObject(memory, bitmap);
-        try
-        {
-            if (!BitBlt(memory, 0, 0, width, height, screen, left, top, SrcCopy))
-            {
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            }
-
-            _ = SelectObject(memory, old);
-            old = IntPtr.Zero;
-            var header = new ScreenBitmapInfo
-            {
-                Size = Marshal.SizeOf<ScreenBitmapInfo>(),
-                Width = width,
-                Height = -height,
-                Planes = 1,
-                BitCount = 32,
-            };
-            byte[] pixels = new byte[width * height * 4];
-            if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref header, 0) == 0)
-            {
-                throw new InvalidOperationException("GetDIBits failed for the screen capture");
-            }
-
-            (int red, int green, int blue) = Rgb(rrggbb);
-            int count = 0;
-            for (int i = 0; i + 2 < pixels.Length; i += 4)
-            {
-                if (Near(pixels[i + 2], pixels[i + 1], pixels[i], red, green, blue))
-                {
-                    count++;
-                }
-            }
-
-            return count;
-        }
-        finally
-        {
-            if (old != IntPtr.Zero)
-            {
-                _ = SelectObject(memory, old);
-            }
-
-            _ = DeleteObject(bitmap);
-            _ = DeleteDC(memory);
-            _ = ReleaseDC(IntPtr.Zero, screen);
-        }
-    }
-
     private static bool Near(int r, int g, int b, int red, int green, int blue) =>
         Math.Abs(r - red) <= 24 && Math.Abs(g - green) <= 24 && Math.Abs(b - blue) <= 24;
 
@@ -1339,54 +1297,6 @@ public sealed partial class AcceptanceTests
             int.Parse(hex.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
             int.Parse(hex.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ScreenBitmapInfo
-    {
-        public int Size;
-        public int Width;
-        public int Height;
-        public short Planes;
-        public short BitCount;
-        public int Compression;
-        public int SizeImage;
-        public int XPelsPerMeter;
-        public int YPelsPerMeter;
-        public int ClrUsed;
-        public int ClrImportant;
-    }
-
-    private const uint SrcCopy = 0x00CC0020;
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetDC(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateCompatibleDC(IntPtr dc);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int width, int height);
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeleteObject(IntPtr obj);
-
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeleteDC(IntPtr dc);
-
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool BitBlt(IntPtr dest, int x, int y, int width, int height, IntPtr source, int sourceX, int sourceY, uint rop);
-
-    [DllImport("gdi32.dll")]
-    private static extern int GetDIBits(IntPtr dc, IntPtr bitmap, uint start, uint lines, byte[] bits, ref ScreenBitmapInfo info, uint usage);
 
     private static async Task<(int Width, int Height, string Remote)> WaitForRdpSizeAsync(
         AppDriver app,

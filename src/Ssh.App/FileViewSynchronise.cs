@@ -80,7 +80,7 @@ public partial class FileView
             dialog.SkipsHeldKey = true;
             page.GoBack();
         };
-        dialog.ShowOver();
+        ShowDialog(dialog, () => CloseSynchronise(focus: false));
         page.Read();
 
         void Close()
@@ -163,19 +163,11 @@ public partial class FileView
 
         StopReadingToSynchronise();
         _synchroniseDialog = null;
-        _closingKeyHeld = true;
-        dialog.CloseForm();
+        TakeDialog(dialog);
         if (focus)
         {
             RefreshFocus();
         }
-    }
-
-    /// <summary>The tab is closing, so the dialog closes and the reading stops, also a compare's.</summary>
-    private void StopSynchronise()
-    {
-        _ = _comparing?.CancelAsync();
-        CloseSynchronise(focus: false);
     }
 
     /// <summary>Does what the list says. The window has already asked about what is lost.</summary>

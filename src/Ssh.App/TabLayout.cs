@@ -211,22 +211,7 @@ public sealed class TabLayout<TTab> where TTab : class
             return;
         }
 
-        if (ReferenceEquals(_root, leaf))
-        {
-            TabGroup<TTab> empty = new();
-            _root = new LeafNode(empty);
-        }
-        else
-        {
-            SplitNode? parent = FindParent(_root, leaf);
-            if (parent is not null)
-            {
-                int index = parent.Children.IndexOf(leaf);
-                parent.Children.RemoveAt(index);
-                parent.Sizes.RemoveAt(index);
-                Collapse(parent);
-            }
-        }
+        DropLeaf(leaf);
 
         Rebuild();
     }
@@ -260,23 +245,7 @@ public sealed class TabLayout<TTab> where TTab : class
         source.Group.Remove(tab);
         if (source.Group.Tabs.Count == 0 && !ReferenceEquals(source.Group, target))
         {
-            LeafNode leaf = source;
-            if (ReferenceEquals(_root, leaf))
-            {
-                TabGroup<TTab> empty = new();
-                _root = new LeafNode(empty);
-            }
-            else
-            {
-                SplitNode? parent = FindParent(_root, leaf);
-                if (parent is not null)
-                {
-                    int at = parent.Children.IndexOf(leaf);
-                    parent.Children.RemoveAt(at);
-                    parent.Sizes.RemoveAt(at);
-                    Collapse(parent);
-                }
-            }
+            DropLeaf(source);
         }
 
         target.Insert(tab, index);
@@ -308,22 +277,7 @@ public sealed class TabLayout<TTab> where TTab : class
             source.Group.Remove(tab);
             if (source.Group.Tabs.Count == 0)
             {
-                LeafNode emptied = source;
-                if (ReferenceEquals(_root, emptied))
-                {
-                    _root = new LeafNode(new TabGroup<TTab>());
-                }
-                else
-                {
-                    SplitNode? parent = FindParent(_root, emptied);
-                    if (parent is not null)
-                    {
-                        int at = parent.Children.IndexOf(emptied);
-                        parent.Children.RemoveAt(at);
-                        parent.Sizes.RemoveAt(at);
-                        Collapse(parent);
-                    }
-                }
+                DropLeaf(source);
             }
         }
         else
@@ -808,6 +762,25 @@ public sealed class TabLayout<TTab> where TTab : class
 
         int index = parent.Children.IndexOf(leaf);
         parent.Children[index] = replacement;
+    }
+
+    private void DropLeaf(LeafNode leaf)
+    {
+        if (ReferenceEquals(_root, leaf))
+        {
+            _root = new LeafNode(new TabGroup<TTab>());
+        }
+        else
+        {
+            SplitNode? parent = FindParent(_root, leaf);
+            if (parent is not null)
+            {
+                int index = parent.Children.IndexOf(leaf);
+                parent.Children.RemoveAt(index);
+                parent.Sizes.RemoveAt(index);
+                Collapse(parent);
+            }
+        }
     }
 
     /// <summary>A split left with one child is replaced by it; with none, by an empty group.</summary>

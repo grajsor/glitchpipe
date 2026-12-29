@@ -68,7 +68,7 @@ public partial class FileView
         };
         page.CancelRequested += () => ClosePermissionsDialog();
         dialog.Cancelled += () => ClosePermissionsDialog();
-        dialog.ShowOver();
+        ShowDialog(dialog, () => ClosePermissionsDialog(focus: false));
     }
 
     private void ClosePermissionsDialog(bool focus = true)
@@ -80,21 +80,11 @@ public partial class FileView
         }
 
         _permissionsDialog = null;
-        _closingKeyHeld = true;
-        dialog.CloseForm();
+        TakeDialog(dialog);
         if (focus)
         {
             RefreshFocus();
         }
-    }
-
-    /// <summary>The tab is closing, so the dialog closes and the change stops.</summary>
-    private void StopPermissions()
-    {
-        ClosePermissionsDialog(focus: false);
-
-        // Not Cancel, because the work would go on, and close its channel, on this thread.
-        _ = _permissionsStop?.CancelAsync();
     }
 
     /// <summary>Escape in a list stops the change after the current names.</summary>

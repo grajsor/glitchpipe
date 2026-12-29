@@ -7,7 +7,7 @@ namespace Ssh.App;
 public partial class FilePane
 {
     /// <summary>Also true during a reread, and before the first folder is read.</summary>
-    internal bool IsReading => _listing || _builtSide is null;
+    internal bool IsReading => _listing || _now.BuiltSide is null;
 
     /// <summary>The entries in row order, without <c>..</c> but with those a filter hides.</summary>
     internal List<FileEntry> Entries => [.. EveryRow.Where(row => !row.IsUp).Select(row => row.Entry)];
@@ -36,10 +36,10 @@ public partial class FilePane
     /// </summary>
     internal void MarkSigned()
     {
-        List<FileRow> now = [.. _rows.Where(row => row.SignText.Length > 0)];
-        _marking = now.Count > 0;
-        _picked = false;
-        _resting = [];
+        List<FileRow> now = [.. _now.Rows.Where(row => row.SignText.Length > 0)];
+        _now.Marking = now.Count > 0;
+        _now.Picked = false;
+        _now.Resting = [];
         ReplaceMarks(now);
     }
 }
