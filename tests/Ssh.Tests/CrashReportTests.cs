@@ -62,6 +62,8 @@ public sealed class CrashReportTests
         [
             "Faults.cs Quiet", "Faults.cs Watch", "MainWindow.xaml.cs OnFirstContentRendered", "MainWindow.Updates.cs UpdateRestart_Click",
             "MainWindow.Reopen.cs ReopenClosed", "MainWindow.Reopen.cs ReopenLastTime",
+            "MainWindow.Layouts.cs OpenEveryWindow", "MainWindow.Layouts.cs OpenEveryWindowWithSave",
+            "MainWindow.Layouts.cs OpenEveryWindowWithoutSaving",
         ];
         string[] files = Directory.GetFiles(Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App"), "*.cs");
         string[] found =
