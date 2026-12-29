@@ -4673,8 +4673,8 @@ the terminal stays quick. How much that is follows the server's answers: less wh
 already the least and they stay slow for 2 s, the line has become slower and their time is the new normal. A new run, and one after a
 reconnect, measures afresh. Reads from the server are 64 KiB each. From a server, a small file
 starts beside others only while what they ask for comes within 15 s at the line's present speed: on a line of a few KB/s they go one or two at a time (more when they are tiny: 64 KiB in all may always be asked for), or each
-would wait behind the others for longer than an answer is waited for. A bigger file has no more on the way either than comes within 15 s.
-Below some 1 KB/s one read alone takes longer than that wait, and the copy fails. A small file
+would wait behind the others for longer than an answer is waited for. A bigger file has no more on the way either than comes within 15 s, but always one read.
+Below some 1 KB/s one read alone takes longer than that wait, and a file of more than some 60 KB fails. A small file
 that meets one already there steps aside: when the small files in flight are
 done, those are asked about one at a time, in the order of the files, and an
 `… All` answer settles the rest; so a new small file after a question answered

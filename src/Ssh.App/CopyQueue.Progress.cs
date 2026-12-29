@@ -31,7 +31,7 @@ public sealed partial class CopyQueue
     {
         int beside = Math.Max(1, Volatile.Read(ref _atOnce));
         int inTime = (int)Math.Min(CopyPace.Most, ComesInTime) / ReadBlock;
-        return Math.Max(beside > 1 || inTime < 2 ? 1 : 2, Math.Min(inTime, _pace.Limit / ReadBlock / beside));
+        return Math.Max(beside > 1 || inTime < 2 ? 1 : 2, Math.Min(inTime, _pace.Limit / ReadBlock) / beside);
     }
 
     /// <param name="offset">Where in the file the first byte goes: what is before it counts as confirmed.</param>
