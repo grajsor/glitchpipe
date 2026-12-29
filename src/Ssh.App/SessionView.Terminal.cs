@@ -298,7 +298,7 @@ public partial class SessionView
     internal static bool IsTerminalFault(Exception ex) =>
         ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException;
 
-    /// <summary>Throws what <see cref="IsTerminalFault"/> names.</summary>
+    /// <summary>For a caller with more to undo than <see cref="TryPrepareAsync"/> does; as there, while the tab is selected.</summary>
     internal async Task PrepareTerminalAsync()
     {
         ShowTerminalSurface();
