@@ -464,8 +464,9 @@ public partial class MainWindow
     }
 
     /// <summary>Removes the passwords of deleted sessions that Windows refused to remove (PLAN.md 4.2).</summary>
-    private void ForgetLeftAtStart(WindowPlacement? placement)
+    private void ForgetLeftAtStart()
     {
+        WindowPlacement? placement = WindowPlacement.Load();
         if (placement?.PasswordsLeft is not { Count: > 0 } left || new SavedSessionStore().Load() is not { Error: null } stored)
         {
             return;
@@ -538,7 +539,6 @@ public partial class MainWindow
         // Read before any return: closing writes it back.
         WindowPlacement? placement = WindowPlacement.Load();
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
-        ForgetLeftAtStart(placement);
         FollowSessionsAtStart(placement);
 
         string? report = CrashReport.Newest();

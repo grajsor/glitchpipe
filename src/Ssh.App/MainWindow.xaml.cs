@@ -287,6 +287,7 @@ public partial class MainWindow : Window, ITabDragSink
             AskNotice(failed, "OK", () => { }); // unsaid, the old version would look like the new one
         }
 
+        ForgetLeftAtStart(); // its card is none the start waits for
         ShowOtherSettingsNotice();
         ShowUnsentEditsNotice();
         ShowSettingsNotice();
