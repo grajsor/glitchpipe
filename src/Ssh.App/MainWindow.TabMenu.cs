@@ -139,6 +139,7 @@ public partial class MainWindow
             OffersToSavePassword = view.OffersToSavePassword,
             CanReconnect = view.CanReconnectFromTabMenu,
             AsksRdpLogin = view.AsksRdpLogin,
+            AsksInTerminal = view.AsksInTerminal,
             FormShown = view.IsFormShown,
             Logging = view.IsLogging,
             LeftOut = view.LeftOut,
@@ -445,7 +446,11 @@ public partial class MainWindow
         [KeyCommand.InputToAllTabs] = (window, _) => window.SwitchSendToAll(),
         [KeyCommand.JoinAllTabs] = (window, _) => window.JoinAllTabs(),
         [KeyCommand.Settings] = (window, _) => window.OpenSettings(),
-        [KeyCommand.FullScreen] = (window, _) => window.EnterFullScreen(),
+        [KeyCommand.FullScreen] = (window, _) =>
+        {
+            window.CloseDrawer(); // as opening the menu does
+            window.EnterFullScreen();
+        },
         [KeyCommand.SendCommand] = (window, _) => window.OpenSendCommand(),
         [KeyCommand.ReopenClosed] = (window, _) => window.ReopenClosed(null),
         [KeyCommand.TabList] = (window, _) => window.OpenTabList(),

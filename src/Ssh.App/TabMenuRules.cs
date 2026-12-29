@@ -44,6 +44,8 @@ internal sealed record TabMenuState
 
     public bool AsksRdpLogin { get; init; }
 
+    public bool AsksInTerminal { get; init; }
+
     public bool FormShown { get; init; }
 
     public bool Logging { get; init; }
@@ -95,7 +97,7 @@ internal static class TabMenuRules
     public static readonly TabMenuRule[] All =
     [
         new("TabMenuCopy", s => s.Ssh) { Key = KeyCommand.Copy, Held = s => s.Selection ? null : "nothing selected" },
-        new("TabMenuPaste", s => s.Ssh) { Key = KeyCommand.Paste, Held = s => s.HasShell && s.Terminal ? null : s.WithoutShell ?? "not connected" },
+        new("TabMenuPaste", s => s.Ssh) { Key = KeyCommand.Paste, Held = s => (s.HasShell || s.AsksInTerminal) && s.Terminal ? null : s.WithoutShell ?? "not connected" },
         new("TabMenuSelectAll", s => s.Ssh && s.Terminal) { Key = KeyCommand.SelectAll },
         new("TabMenuMarkText", s => s.Ssh && s.Terminal) { Key = KeyCommand.MarkText },
         new("TabMenuFind", s => s.Ssh && s.Terminal) { Key = KeyCommand.Find },

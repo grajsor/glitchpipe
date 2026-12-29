@@ -1655,7 +1655,7 @@ without reconnecting the jump); cancelling the target's login closes it.
 #### 3.13.6 Full screen
 
 **Full screen:** entered from the tab menu's `Full Screen` on a connected RDP
-tab or the `fullScreen` key (no default); the window covers the whole monitor
+tab or the `fullScreen` key (no default), which closes an open drawer first, as opening the menu does; the window covers the whole monitor
 it is mostly on, taskbar included, without the header, the pills, the status
 line or the resize grip; the remote size follows through the fit; not topmost.
 The strip is 28 px high and 520 wide at the top centre, with the tab's title,
@@ -3185,7 +3185,8 @@ Ctrl and Shift selecting rows, Alt+Up/Down moving a drawer row; so are the
 mouse's (Ctrl+wheel, Shift+wheel, right-click paste). The tab menu's commands act on the
 active tab as its menu item does, and only when that item would be enabled;
 outside a form, and once per press. Their key is the app's even when the item
-would be greyed, so it never reaches the shell. The two scroll keys are the
+would be greyed, so it never reaches the shell. Find's and Copy's keys do nothing in an RDP tab, which has
+neither item, also when it was an SSH tab before and still has that terminal. The two scroll keys are the
 terminal's own: they act there and in its find bar, and go to the program while it
 has the alternate screen (6). In a pane and in a text field Shift with a Page key
 still marks.
@@ -3961,7 +3962,7 @@ the defaults; a bad one, as above.
   without a selection; Paste, Forwards…, Files, Install Public Key…, Log to
   File, Send Command and Send Input
   when the tab isn't connected, all of these but Forwards… and Files also when its
-  account has no shell (3.16); Scroll Page Up and Down on the alternate screen (6);
+  account has no shell (3.16), but Paste can be used while the terminal asks for a login, whose answer it then is; Scroll Page Up and Down on the alternate screen (6);
   Leave This Tab Out while sending is off; Edit
   Session… during the first connect; Search Commands… and Go to Tab… while a question is on the card, Go to Tab… also with no other tab open. A greyed item's
   tooltip holds the reason, for a screen reader and for the list of commands (below). An RDP tab lists only the tab items

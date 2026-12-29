@@ -215,6 +215,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>This tab's RDP login dialog is open or waiting for its turn.</summary>
     internal bool AsksRdpLogin => _rdpQuestions.AsksLogin;
 
+    /// <summary>A login question waits in the terminal; a paste answers it.</summary>
+    internal bool AsksInTerminal => _login.IsAsking;
+
     /// <summary>The form's <c>open in its own window</c> box (PLAN.md 7.2).</summary>
     internal bool WantsOwnWindow => OwnWindowCheck.IsChecked == true;
 
