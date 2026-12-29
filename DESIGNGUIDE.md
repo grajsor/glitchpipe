@@ -110,7 +110,8 @@ colours never leave that surface.)
 | `FieldLine` | `#626B7D` | `#7A8494` | an unfocused input, combo or checkbox border |
 | `RowHover` | `#1E2229` | `#E5E9EF` | a hovered table, list or tree row, a hovered tab, a brand under the pointer |
 | `RowSel` | `#263043` | `#D3E2F7` | a selected row or combo item, a drag ghost, a drop target |
-| `HotBg` | `#2A3140` | `#E1E6ED` | a highlighted menu, combo or key-list item |
+| `HotBg` | `#2A3140` | `#B4B8BE` | a highlighted menu, combo or key-list item |
+| `HotAcc` | `#6EA8FE` | `#1F2430` | accent text on a `HotBg` fill, where light's `Acc` would be too weak |
 | `SelFg` | `#D7DBE3` | `#1F2430` | text on a `RowSel` or `HotBg` fill |
 | `TextSel` | `#264F78` | `#B9D3F5` | the file viewer's selection |
 | `Bar` | `#202836` | `#E1E6ED` | a group header's fill in a list or tree, a section card's head |
@@ -170,7 +171,7 @@ shade and for light:
 | `Bright` on `BtnBg` | 13.03:1 | 15.40:1 |
 | `Fg` on `RowSel` | 9.54:1 | 11.82:1 |
 | `Acc` on `RowSel` | 5.48:1 | 4.90:1 |
-| `Acc` on `HotBg` | 5.39:1 | 5.13:1 |
+| `Acc` on `HotBg` (the check) | 5.39:1 | 3.23:1 |
 | `Fg` on `TextSel` | 6.12:1 | 10.12:1 |
 | `OnFill` on `Acc` (the check) | 2.42:1 | 6.44:1 |
 | `OnFill` on `CloseHover` | 5.66:1 | 5.66:1 |
@@ -190,7 +191,7 @@ dark's check (2.42); light's `Thumb` meets 3:1.
 Every body pair passes AA in all three shades; the lowest on `Bg` or `Panel` is
 `Dim` on the lightest shade's `Panel`, 5.39:1. **`Dim` is never drawn on `RowSel`
 or `HotBg`** (4.28:1 and 4.21:1 in dark): on a selected row, a drop target or a
-highlighted menu item, `Dim` text takes `SelFg` in every theme. Re-check any new
+highlighted menu item, `Dim` text takes `SelFg` in every theme. `Acc` text on `HotBg` takes `HotAcc`. Re-check any new
 pair before shipping.
 
 ### High contrast
@@ -204,7 +205,7 @@ of Windows' five system colours (`GetSysColor`):
 | `Line`, `Fg`, `Dim`, `Bright`, `BtnLine`, `FieldLine`, `Thumb`, `Ok`, `Warn`, `Bad`, `Violet` | WindowText |
 | `Acc`, `AccCore`, `ThumbHover`, `CloseHover`, `CloseDown` | HotTrack |
 | `RowSel`, `HotBg`, `TextSel` | Highlight |
-| `SelFg` | HighlightText |
+| `SelFg`, `HotAcc` | HighlightText |
 
 `AccFade` and `AccHalf` are derived from `Acc`, so they are HotTrack as well.
 
@@ -220,7 +221,7 @@ outline on its three sides instead, a group's front tab without the keyboard one
 in Windows' contrast themes (Aquatic 1.46:1 and 1.03:1, Desert 1.44:1 and
 1.05:1; HighlightText on Highlight 7.89 and 7.27), so every text or glyph
 drawn on a `RowSel`, `HotBg` or `TextSel` fill takes `SelFg` in high contrast.
-In dark and light only `Dim` text changes there (Contrast, above).
+In dark and light only `Dim` text changes there, and in light `Acc` text on `HotBg` (Contrast, above).
 
 **Known:** an `Acc` decoration beside a part's text may not read while the
 part is focused or pressed.
