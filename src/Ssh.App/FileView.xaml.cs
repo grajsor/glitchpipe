@@ -2921,6 +2921,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ReturnToSearch();
     }
 
+    /// <summary>Up to this size a file for a program is asked for all at once, which saves round trips on a far line.</summary>
+    private const long FetchedWhole = 1024 * 1024;
+
     /// <summary>The folder is SSH_VIEW_DIR, else <c>view</c> in this PC's folder (PLAN.md 4.7).</summary>
     public static string ViewRoot =>
         Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
@@ -3034,7 +3037,15 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
                 using (FileStream stream = File.Create(target))
                 {
-                    channel.DownloadFile(remotePath, stream);
+                    if (entry.Size <= FetchedWhole)
+                    {
+                        channel.DownloadFile(remotePath, stream);
+                    }
+                    else
+                    {
+                        using MeasuredReads file = MeasuredReads.Alone(channel.OpenRead(remotePath));
+                        file.CopyTo(stream);
+                    }
                 }
 
                 var info = new FileInfo(target);

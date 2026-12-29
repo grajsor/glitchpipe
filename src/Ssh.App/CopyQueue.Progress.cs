@@ -30,7 +30,7 @@ public sealed partial class CopyQueue
     private int ReadsAhead()
     {
         int beside = Math.Max(1, Volatile.Read(ref _atOnce));
-        int inTime = (int)Math.Min(CopyPace.Most, ComesInTime) / ReadBlock;
+        int inTime = (int)Math.Min(CopyPace.Most, _pace.ComesInTime) / ReadBlock;
         return Math.Max(beside > 1 || inTime < 2 ? 1 : 2, Math.Min(inTime, _pace.Limit / ReadBlock) / beside);
     }
 

@@ -174,6 +174,7 @@ public sealed class RemoteViewSource : IViewSource
     /// </summary>
     private bool _askAnew;
     private int _readsOn;
+    private readonly CopyPace _pace = new();
 
     private RemoteViewSource(RemoteFiles files, string path)
     {
@@ -235,8 +236,11 @@ public sealed class RemoteViewSource : IViewSource
             }
 
             // SSH.NET would fetch a hundred reads ahead on every seek; only a copy reads that far.
-            _stream.MaxReadAhead = ++_readsOn > 8 ? 16 : 4;
-            return await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            // On a slow line even sixteen take too long.
+            _stream.MaxReadAhead = ++_readsOn > 8 ? (int)Math.Clamp(_pace.ComesInTime / MeasuredReads.Block, 4, 16) : 4;
+            int read = await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            _pace.Came(read);
+            return read;
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -247,7 +251,7 @@ public sealed class RemoteViewSource : IViewSource
     }, cancellationToken);
 
     /// <summary>
-    /// Same channel, with full read-ahead. SFTP can only reopen the path, so a file now shorter than ours (rotated) is
+    /// Same channel, read as far ahead as the line's speed allows. SFTP can only reopen the path, so a file now shorter than ours (rotated) is
     /// not searched.
     /// </summary>
     public Stream OpenForFind()
@@ -259,7 +263,7 @@ public sealed class RemoteViewSource : IViewSource
             throw new IOException("another file is there now");
         }
 
-        return stream;
+        return MeasuredReads.Alone(stream);
     }
 
     public void Dispose()
