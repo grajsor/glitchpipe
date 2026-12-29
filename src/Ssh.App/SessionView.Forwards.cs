@@ -29,7 +29,16 @@ public partial class SessionView
     private sealed class ForwardsGroup
     {
         public SessionView? Owner { get; set; }
+
+        /// <summary>The open Duplicates, oldest first.</summary>
+        public List<SessionView> Copies { get; } = [];
+
+        /// <summary>What the last owner had when it closed.</summary>
+        public LeftForwards Left { get; set; } = new([], string.Empty, false, Task.CompletedTask);
     }
+
+    /// <summary>A closed tab's forwards, what they were compared with, and when their ports are free.</summary>
+    private sealed record LeftForwards(IReadOnlyList<PortForward> Forwards, string Baseline, bool BaselineSet, Task Stopped);
 
     internal bool CanEditForwards => IsConnected && TerminalShowing;
 
@@ -320,8 +329,56 @@ public partial class SessionView
     {
         if (_forwardsGroup is { } group && !ReferenceEquals(group.Owner, this))
         {
+            _ = group.Copies.Remove(this);
             _forwardsGroup = null;
             _groupForwards = [];
+        }
+    }
+
+    /// <summary>
+    /// A closed tab's forwards go to its oldest copy on a shared connection (PLAN.md 3.5), once their ports are free.
+    /// </summary>
+    private static async Task HandForwardsOnAsync(ForwardsGroup group)
+    {
+        // A closing window closes its other tabs first: none of them is to take anything.
+        await Dispatcher.Yield(DispatcherPriority.Normal);
+        LeftForwards left = group.Left;
+        await left.Stopped;
+        if (group.Owner is not null || group.Copies.Find(copy => copy.IsSharedShell && copy.CanShareShell) is not { } heir)
+        {
+            return;
+        }
+
+        group.Owner = heir;
+        heir._tabForwards = [.. left.Forwards];
+        heir._groupForwards = [];
+        (heir._forwardsBaseline, heir._forwardsBaselineSet) = (left.Baseline, left.BaselineSet);
+        await heir._session!.TakeForwardsAsync(left.Forwards);
+        if (heir.IsClosed)
+        {
+            return; // they went on to the next copy
+        }
+
+        // Only now does its Forwards… open: a forward added while the others started would be lost.
+        heir._sharedWith = string.Empty;
+        if (!heir.IsFormShown || heir.FormForwardsText == heir._formFilled.Forwards)
+        {
+            heir.SyncFormForwards(); // forwards that are being edited are kept
+        }
+
+        heir.RecordChanged?.Invoke();
+        heir.TabForwardsChanged?.Invoke();
+        foreach (SessionView copy in group.Copies)
+        {
+            if (copy.IsSharedShell)
+            {
+                copy._sharedWith = heir.TabTitle;
+            }
+
+            if (copy.IsConnected)
+            {
+                copy.UpdateConnectedStatus(keepPassingWord: true);
+            }
         }
     }
 

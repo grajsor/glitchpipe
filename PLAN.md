@@ -791,7 +791,11 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   only the first, and closing it loses the changes. A copy that shared the
   first tab's connection starts no forwards when it reconnects while that tab is
   open: they stay the first tab's, as while both were connected. Its form keeps
-  them, and once the first tab is closed the copy starts them. After a
+  them. **When the first tab is closed,** the oldest copy that still shares a connection takes its forwards over, as they were then:
+  they stop with the closed tab, which ends what runs through them, and start again in the copy. One that does not start stays in
+  the card with its reason, as after a login. The copy's `Forwards…` works from then on, and the other copies name it instead of
+  the closed tab. The closed tab opened again with `Reopen Closed` finds the ports taken, and says so. With no such copy, one that is connected
+  by itself starts those it was duplicated with at its next reconnect. After a
   disconnect, Connect and Edit Session… show the tab's set: a manual Connect
   starts what the form shows (an edit there wins), and so does the form's
   `Reconnect`; an automatic retry restarts the tab's set. The form's Save writes
@@ -914,7 +918,8 @@ tab closes, and the window recorded active is brought forward last. Each
 window's build phase finishes before the next starts, and only then do all the
 connections start, together (eight logins at a time at one server). A restored window shows no start notice of its
 own. A Duplicate looks back across all restored windows in reading order for
-the nearest earlier entry of its session, or of the same typed target; with none it opens as a plain
+the nearest earlier entry of its session, or of the same typed target; with none, but its original on its right in the same window, the two
+change places, and otherwise it opens as a plain
 tab on its own connection (a saved layout keeps today's rule: a saved session's lone
 Duplicate there opens no tab). A typed target connects again the way it was
 connected, and asks for what it needs; one that is not valid any more ends its
@@ -3910,7 +3915,7 @@ the defaults; a bad one, as above.
   the server for its own agent and X11 forwarding, and the connection answers
   every forwarded channel once, with the first shell's key and cookie; closing
   the first keeps the connection while any
-  tab on it lives, a lost connection ends every tab on it, and a server that
+  tab on it lives, and its forwards go to the oldest copy (3.5), a lost connection ends every tab on it, and a server that
   refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
   connect anew with `new connection: …`. An unconnected SSH tab and every RDP
   tab duplicate with a connection of their own, as above. **The tab menu** is one menu,

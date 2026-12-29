@@ -46,6 +46,7 @@ public partial class SessionView
             if (s_copied.TryGetValue(settings, out CopiedTab? from))
             {
                 _forwardsGroup = from.Group;
+                _forwardsGroup.Copies.Add(this);
                 _groupForwards = [.. _formForwards];
                 _tabForwards = [.. _formForwards];
             }
@@ -64,6 +65,7 @@ public partial class SessionView
         shared.AgentSignatureUsed += OnAgentSignatureUsed;
         shared.ChannelRefused += OnChannelRefused;
         shared.SharedLeft += OnSharedLeft;
+        shared.ForwardsChanged += OnForwardsChanged; // it may get the forwards of a closed tab
         _loginCommands = settings?.LoginCommands ?? string.Empty;
 
         // The copy takes from the form what a connect takes: font, colours, log and X11.
@@ -97,6 +99,11 @@ public partial class SessionView
         StartLogIfWanted();
         UpdateConnectedStatus();
         NoteMissingShell(shared);
+        if (_forwardsGroup is { Owner: null } group)
+        {
+            WatchAction(HandForwardsOnAsync(group), "taking over the forwards"); // the original closed meanwhile
+        }
+
         StartLoginCommands(shared, _loginCommands);
         // The view was just added. Showing the terminal before its first layout leaves the native control hidden.
         UpdateLayout();
