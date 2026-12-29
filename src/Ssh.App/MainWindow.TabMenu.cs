@@ -448,8 +448,12 @@ public partial class MainWindow
         [KeyCommand.Settings] = (window, _) => window.OpenSettings(),
         [KeyCommand.FullScreen] = (window, _) =>
         {
+            bool card = window.QuestionCardOpen;
             window.CloseDrawer(); // as opening the menu does
-            window.EnterFullScreen();
+            if (card || !window.QuestionCardOpen) // a notice that waited behind the drawer is read first
+            {
+                window.EnterFullScreen();
+            }
         },
         [KeyCommand.SendCommand] = (window, _) => window.OpenSendCommand(),
         [KeyCommand.ReopenClosed] = (window, _) => window.ReopenClosed(null),
