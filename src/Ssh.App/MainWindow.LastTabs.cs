@@ -74,7 +74,7 @@ public partial class MainWindow
             ? recorded.Windows[first]
             : new LastWindow(LastTabsFile.Empty, null);
         SavedSession? firstOwn = layout ? OnlyOwnSession(firstRecord) : null;
-        if (layout && firstOwn is not null)
+        if (firstOwn is not null)
         {
             if (!OnSessionPlace && AppWindows.All.Count(window => !window.OnSessionPlace) == 1)
             {

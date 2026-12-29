@@ -163,28 +163,9 @@ public partial class MainWindow
             return;
         }
 
-        _savingForWindow = true;
-        try
+        foreach (MainWindow window in AppWindows.All)
         {
-            foreach (MainWindow window in AppWindows.All)
-            {
-                window.SaveUnsentEdits();
-            }
-        }
-        finally
-        {
-            _savingForWindow = false;
-        }
-
-        if (!AppWindows.All.Contains(this))
-        {
-            return;
-        }
-
-        if (!s_restoring.IsCompleted || _updating)
-        {
-            OpenEveryWindow(layout);
-            return;
+            window.SaveUnsentEdits();
         }
 
         await OpenLayoutWindowsAsync(layout);

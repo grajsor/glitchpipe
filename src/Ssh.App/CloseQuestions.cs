@@ -56,7 +56,7 @@ public static class CloseQuestions
             return null;
         }
 
-        string text = What(sessions, copies, edits, editing, windows, countSingleWindow: true);
+        string text = What(sessions, copies, edits, editing, windows);
         return edits > 0 ? ($"{text} · save and exit?", "Save and Exit")
             : sessions > 0 || editing > 0 ? ($"{text} · exit?", "Exit")
             : ($"{text} · stop {(copies == 1 ? "it" : "them")} and exit?", "Exit");
@@ -98,14 +98,14 @@ public static class CloseQuestions
     public static string LaterSaves(string server) => $" · what the editor saves later no longer reaches {server}";
 
     /// <summary>What is open, in Exit's and a layout's words; <paramref name="thisWindow"/> names only this one.</summary>
-    private static string What(int sessions, int copies, int edits, int editing, int windows, bool thisWindow = false, bool countSingleWindow = false)
+    private static string What(int sessions, int copies, int edits, int editing, int windows, bool thisWindow = false)
     {
-        bool counted = windows > 1 || countSingleWindow;
+        bool counted = windows > 1 && !thisWindow;
         var parts = new List<string>();
         if (sessions > 0)
         {
             string open = sessions == 1 ? "1 session open" : $"{sessions} sessions open";
-            parts.Add(!thisWindow && counted ? $"{open} in {windows} windows" : open);
+            parts.Add(counted ? $"{open} in {windows} windows" : open);
         }
 
         if (copies > 0)
@@ -123,7 +123,7 @@ public static class CloseQuestions
             parts.Add(edits == 1 ? "1 edit not saved" : $"{edits} edits not saved");
         }
 
-        if (!thisWindow && sessions == 0 && counted)
+        if (counted && sessions == 0)
         {
             parts.Add($"{windows} windows open");
         }
