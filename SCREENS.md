@@ -440,7 +440,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   `GlitchPipe <tag> is ready: open the update card`. Clicking it opens the
   update card `UpdateCard` over the content area: title `GlitchPipe <tag> is
   ready` (15 px `Bright`), detail `downloaded and signature checked · you
-  have <current> · your tabs reconnect after the restart` (`Fg`), an error
+  have <current> · your tabs reconnect after the restart` (`Fg`), with file copies running also
+  ` · 1 copy is running: the restart stops it`, an error
   line in `Bad` when a step fails, and `What's New`, `Later` and `Restart Now`
   (the default, `UpdateRestartButton`). When the exe's folder is not writable,
   the detail reads `can't replace <exe path>: no write access · download it
@@ -791,7 +792,7 @@ find            [ Ctrl+Shift+F               press the new key     ]
                 [Put Back Every Key]
 ```
 `Apply` saves and stays, `OK` saves and closes, `Cancel`/Escape/`×` close
-without saving, `Defaults` fills the built-in values without writing them.
+without saving, `Defaults` fills the built-in values without writing them, and leaves the commands as they are.
 
 ### 7.6 The drawer
 

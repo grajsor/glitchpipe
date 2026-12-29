@@ -309,8 +309,15 @@ public partial class MainWindow
         string current = UpdateCheck.VersionSwitch() ?? AppVersion.Current();
         if (CanWriteBeside(currentExe))
         {
+            int copies = AppWindows.All.Sum(window => window.OpenFileViews().Count(view => view.IsCopying));
+            string stops = copies switch
+            {
+                0 => string.Empty,
+                1 => " · 1 copy is running: the restart stops it",
+                _ => $" · {copies} copies are running: the restart stops them",
+            };
             UpdateCardDetail.Text =
-                $"downloaded and signature checked · you have {current} · your tabs reconnect after the restart";
+                $"downloaded and signature checked · you have {current} · your tabs reconnect after the restart{stops}";
             UpdateRestartButton.Visibility = Visibility.Visible;
         }
         else

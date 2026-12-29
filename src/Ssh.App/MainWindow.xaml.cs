@@ -398,6 +398,11 @@ public partial class MainWindow : Window, ITabDragSink
                 RequestStripLayout();
             }
 
+            if (e.PropertyName is nameof(IAppTab.TabTitle) && ReferenceEquals(view, _active))
+            {
+                ShowWindowTitle();
+            }
+
             if (e.PropertyName is nameof(IAppTab.PillStatus) or nameof(IAppTab.ShowsAsksMark) or nameof(IAppTab.ShowsQuestionMark) or nameof(IAppTab.ShowsBellMark))
             {
                 ShowArrowsFor(view);
@@ -526,6 +531,10 @@ public partial class MainWindow : Window, ITabDragSink
         }
     }
 
+    /// <summary>For the taskbar and Alt+Tab (PLAN.md 4.2). Not the pill's title, as a server wrote part of that.</summary>
+    private void ShowWindowTitle() =>
+        Title = _active?.TabTitle is { } name and not SessionView.NoName ? $"{name} · GLPi" : "GLPi";
+
     private void SelectTab(IAppTab view)
     {
         if (_fullScreen)
@@ -552,6 +561,7 @@ public partial class MainWindow : Window, ITabDragSink
         }
 
         _active = view;
+        ShowWindowTitle();
         if (!AppWindows.AnotherInFront(this))
         {
             TabUse.Now(view);

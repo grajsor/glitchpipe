@@ -122,7 +122,7 @@ public partial class SessionView
         SetLinkedSession(session);
         if (_titleHost.Length == 0)
         {
-            TabTitle = "new";
+            TabTitle = NoName;
         }
 
         ProtocolCombo.SelectedIndex = (int)session.Protocol;

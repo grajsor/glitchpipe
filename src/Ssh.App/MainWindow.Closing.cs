@@ -198,6 +198,7 @@ public partial class MainWindow
         {
             // No key may act on the disposed tab once the last one closes.
             _active = null;
+            ShowWindowTitle();
             view.IsActive = false;
         }
 

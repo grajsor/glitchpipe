@@ -2188,8 +2188,9 @@ default; it opens the submenu on a connected terminal tab.
 
 The app's icon in the header's left corner is a button (`Saved sessions`); it
 is About's mark, the glitched prompt on a navy tile, and the exe's, the
-taskbar's and Alt+Tab's icon too. The version is in About. The window's title
-is `GLPi` (for GlitchPipe). It slides the saved sessions out over the content
+taskbar's and Alt+Tab's icon too. The version is in About. The window's title, which
+the taskbar and Alt+Tab show, is the name of the tab in front (with groups, of the one with the keyboard) and `GLPi` (for GlitchPipe): `nas · GLPi`;
+with no tab, or a new one that has no name yet, only `GLPi`. A title that a server set (5) is never in it. The button slides the saved sessions out over the content
 area, from the left: 300 px wide and as tall as the content area, a popup (a
 window of its own) so it can sit over the native terminal and the remote
 desktop without resizing either. It slides in over 150 ms, ease-out, and slides
@@ -3346,7 +3347,7 @@ the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
 paste to every tab, the keepalive and compression defaults to the
 next connection. `Apply` stays open; `OK` does the same and closes the dialog.
 `Defaults` fills the built-in values without writing them; Apply or OK then
-saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
+saves them. The saved commands stay as they stand in their box: they are the user's own work. `Cancel`, Escape and the dialog's × close it without saving, as does
 closing the main window; a click in the main window cannot, since the modal
 disables it. The keyboard starts on the first field of the page that shows (on the
 Keyboard page on the list itself, as a box there would take the next press) and
@@ -5528,7 +5529,8 @@ A ready update shows a pill `update <tag>` in every window's title bar before
 its menu button. Clicking a window's pill opens the update card in that window,
 under the pill, their right edges lined up: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
-have <current> · your tabs reconnect after the restart`, and `Restart Now`
+have <current> · your tabs reconnect after the restart`, with file copies running in any window
+also ` · 2 copies are running: the restart stops them` (counted as the card opens), and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
 Escape, a click outside or `Later` closes the card; `Later` hides the pill in
 every window until the next start. An update once ready stays offered when a later

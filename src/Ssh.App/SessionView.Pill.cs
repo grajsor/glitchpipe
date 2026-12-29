@@ -9,7 +9,10 @@ namespace Ssh.App;
 // What the tab's pill shows: titles, colour, badge and marks.
 public partial class SessionView
 {
-    private string _tabTitle = "new";
+    /// <summary>The title of a tab that has not been given a server yet.</summary>
+    internal const string NoName = "new";
+
+    private string _tabTitle = NoName;
     private string _shellTitle = string.Empty;
     private string _titleTaken = string.Empty;
     private string _announcedState = string.Empty;

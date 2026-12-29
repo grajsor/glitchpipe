@@ -765,10 +765,10 @@ public partial class SettingsPage : UserControl
         BellSignal.PlayTone(typed.BellToneHertz, typed.BellToneMilliseconds);
     }
 
-    /// <summary>Nothing is written until Apply or OK.</summary>
+    /// <summary>Nothing is written until Apply or OK. The commands stay: they are the user's own work.</summary>
     private void Defaults_Click(object sender, RoutedEventArgs e)
     {
-        FillForm(new AppSettings());
+        FillForm(new AppSettings { Commands = SettingsCommands.Text });
         LinksCheck.IsChecked = false;
         ShowLinks();
         ShowMessage("defaults filled · Apply or OK saves them", "Dim");
