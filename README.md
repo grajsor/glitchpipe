@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://scm.safehex.se/bmr/shh/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/grajsor/glitchpipe/releases/latest"><b>Download</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#speed">Speed</a> ·
   <a href="#security">Security</a> ·
@@ -201,7 +201,7 @@ Found a fault or a security hole? Write to `gryzor<at>safehex.se`.
 ## Get it
 
 Download `GlitchPipe-<version>.exe` from
-**[the releases page](https://scm.safehex.se/bmr/shh/releases/latest)** and run
+**[the releases page](https://github.com/grajsor/glitchpipe/releases/latest)** and run
 it. It needs Windows 10 or 11 (x64); it is tested on Windows 11 only. The exe has no Windows code signature, so
 SmartScreen may ask the first time. After that the app offers each new release
 itself.
@@ -235,8 +235,8 @@ You need git, PowerShell 7 and the
 SSH.NET from GitHub and patches it.
 
 ```powershell
-git clone https://scm.safehex.se/bmr/shh.git
-cd shh
+git clone https://github.com/grajsor/glitchpipe.git
+cd glitchpipe
 .\build.ps1 -NoTest
 .\GlitchPipe.exe
 ```
