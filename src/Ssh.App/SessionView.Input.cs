@@ -352,7 +352,7 @@ public partial class SessionView
                 return;
             }
         }
-        else if ((copy && _terminal is not null) ||
+        else if ((copy && _terminal is not null && !IsRdp) ||
             ((IsConnected || _login.IsAsking) && (keys.Matches(KeyCommand.Paste, e) || keys.Matches(KeyCommand.PasteAlso, e))))
         {
             e.Handled = true;

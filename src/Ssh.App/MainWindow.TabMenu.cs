@@ -10,14 +10,6 @@ namespace Ssh.App;
 // The tab menu: filling it, its items, and the commands sent from it.
 public partial class MainWindow
 {
-    private static void SetTabItemCheck(ContextMenu menu, string automationId, bool isChecked)
-    {
-        if (TabItem(menu, automationId) is MenuItem item)
-        {
-            item.IsChecked = isChecked;
-        }
-    }
-
     private void TabMenuJoin_Click(object sender, RoutedEventArgs e) => JoinAllTabs();
 
     private void TabMenuImport_Click(object sender, RoutedEventArgs e) => OpenImport();
@@ -76,7 +68,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Greyed items say why in their tooltip. The command list (PLAN.md 7) reads the menu without opening it.</summary>
+    /// <summary>The menu as <see cref="TabMenuRules"/> has it. The command list (PLAN.md 7) reads it without opening it.</summary>
     private void FillTabMenu(ContextMenu menu)
     {
         TabInfo? info = menu.PlacementTarget is FrameworkElement { DataContext: TabInfo fromPill }
@@ -84,165 +76,74 @@ public partial class MainWindow
             : _active is { } active && _infos.TryGetValue(active, out TabInfo? current) ? current : null;
         menu.DataContext = info;
         KeyMap keys = AppSettings.Current.KeyMap;
-        SetTabItemKey(menu, "TabMenuCopy", keys.Text(KeyCommand.Copy));
-        SetTabItemKey(menu, "TabMenuPaste", keys.Text(KeyCommand.Paste));
-        SetTabItemKey(menu, "TabMenuFind", keys.Text(KeyCommand.Find));
-        SetTabItemKey(menu, "TabMenuDuplicate", keys.Text(KeyCommand.DuplicateTab));
-        SetTabItemKey(menu, "TabMenuClose", keys.Text(KeyCommand.CloseTab));
-        SetTabItemKey(menu, "TabMenuSelectAll", keys.Text(KeyCommand.SelectAll));
-        SetTabItemKey(menu, "TabMenuMarkText", keys.Text(KeyCommand.MarkText));
-        SetTabItemKey(menu, "TabMenuForwards", keys.Text(KeyCommand.Forwards));
-        SetTabItemKey(menu, "TabMenuFiles", keys.Text(KeyCommand.Files));
-        SetTabItemKey(menu, "TabMenuLog", keys.Text(KeyCommand.LogToFile));
-        SetTabItemKey(menu, "TabMenuScrollUp", keys.Text(KeyCommand.ScrollPageUp));
-        SetTabItemKey(menu, "TabMenuScrollDown", keys.Text(KeyCommand.ScrollPageDown));
-        SetTabItemKey(menu, "TabMenuReset", keys.Text(KeyCommand.ResetTerminal));
-        SetTabItemKey(menu, "TabMenuEditSession", keys.Text(KeyCommand.EditSession));
-        SetTabItemKey(menu, "TabMenuSendInput", keys.Text(KeyCommand.InputToAllTabs));
-        SetTabItemKey(menu, "TabMenuJoin", keys.Text(KeyCommand.JoinAllTabs));
-        SetTabItemKey(menu, "TabMenuArrange", keys.Text(KeyCommand.ArrangeTabs));
-        SetTabItemKey(menu, "TabMenuSearchCommands", keys.Text(KeyCommand.SearchCommands));
-        SetTabItemKey(menu, "TabMenuGoToTab", keys.Text(KeyCommand.TabList));
-        SetTabItemKey(menu, "TabMenuNewWindow", keys.Text(KeyCommand.NewWindow));
-        SetTabItemKey(menu, "TabMenuSettings", keys.Text(KeyCommand.Settings));
-        SetTabItemKey(menu, "TabMenuFullScreen", keys.Text(KeyCommand.FullScreen));
-        SetTabItemKey(menu, "TabMenuSendCommand", keys.Text(KeyCommand.SendCommand));
-        SessionView? view = info?.View as SessionView;
-        bool copy = view?.TerminalHasSelection == true;
-        bool paste = view is { HasShell: true, TerminalShowing: true };
-        bool selectAll = view?.TerminalShowing == true;
-        bool find = view?.TerminalShowing == true;
-        bool forwards = view?.HasForwardsMenu == true;
-        bool sharedForwards = view?.IsSharedShell == true;
-        bool local = view?.IsLocal == true;
-        bool ssh = view is { IsRdp: false };
-        bool sshNoLocal = ssh && !local;
-        bool sendsInput = view is { HasShell: true };
-        bool canLog = sendsInput;
-        bool reset = view?.TerminalShowing == true;
-        bool files = view is { CanShareShell: true, TerminalShowing: true };
-        bool tab = view is not null;
-        bool fileTab = info?.View is FileView;
-        string noShell = local ? "the program has ended" : view?.IsConnected == true ? "this account has no shell" : "not connected";
-        BuildSendCommandMenu(menu, view);
-        bool menuButton = ReferenceEquals(menu.PlacementTarget, TabMenuButton);
-        bool anySaveable = AppWindows.All.Any(window => window.CurrentRecord().Tabs.Count > 0);
-        // One group has nothing to join.
-        SetTabItem(menu, "TabMenuJoin", Layout.Groups.Count > 1, "already together");
-        SetTabItem(menu, "TabMenuReconnectAll", ReconnectableTabs().Any(), "nothing to reconnect");
-        SetTabItem(menu, "TabMenuSearchCommands", !QuestionCardOpen, "answer the question first");
-        bool others = AppWindows.All.Sum(window => window.Tabs.Count) > (_active is null ? 0 : 1);
-        SetTabItem(menu, "TabMenuGoToTab", !QuestionCardOpen && others, others ? "answer the question first" : "no other tab is open");
-        if (fileTab)
+        TabMenuState state = MenuStateOf(info?.View, button: ReferenceEquals(menu.PlacementTarget, TabMenuButton));
+        foreach (TabMenuRule rule in TabMenuRules.All)
         {
-            // A file tab's own menu has only what applies to it; ≡ also has what acts on the window (PLAN.md 7.1).
-            ShowTabItem(menu, "TabMenuCopy", false);
-            ShowTabItem(menu, "TabMenuPaste", false);
-            ShowTabItem(menu, "TabMenuSelectAll", false);
-            ShowTabItem(menu, "TabMenuMarkText", false);
-            ShowTabItem(menu, "TabMenuFind", false);
-            ShowTabItem(menu, "TabMenuForwards", false);
-            ShowTabItem(menu, "TabMenuFiles", false);
-            ShowTabItem(menu, "TabMenuInstallKey", false);
-            ShowTabItem(menu, "TabMenuSavePassword", false);
-            ShowTabItem(menu, "TabMenuLog", false);
-            ShowTabItem(menu, "TabMenuScrollUp", false);
-            ShowTabItem(menu, "TabMenuScrollDown", false);
-            ShowTabItem(menu, "TabMenuReset", false);
-            ShowTabItem(menu, "TabMenuDuplicate", false);
-            ShowTabItem(menu, "TabMenuReconnect", false);
-            ShowTabItem(menu, "TabMenuEditSession", false);
-            ShowTabItem(menu, "TabMenuFullScreen", false);
-            ShowTabItem(menu, "TabMenuSendCommand", false);
-            ShowTabItem(menu, "TabMenuSendInput", false);
-            ShowTabItem(menu, "TabMenuJoin", menuButton);
-            ShowTabItem(menu, "TabMenuReconnectAll", menuButton);
-            ShowTabItem(menu, "TabMenuArrange", menuButton);
-            ShowTabItem(menu, "TabMenuSaveLayout", menuButton);
-            SetTabItem(menu, "TabMenuSaveLayout", anySaveable, "no tab can be saved");
-            ShowTabItem(menu, "TabMenuLeaveOut", false);
-            ShowTabItem(menu, "TabMenuClose", true);
-            ShowTabItem(menu, "TabMenuTerminal", false);
-            ShowTabItem(menu, "TabMenuAllTabs", menuButton);
-            ShowTabItem(menu, "TabMenuLayouts", menuButton);
-            ShowTabItem(menu, "TabMenuSessions", menuButton);
-            ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
-            ShowTabItem(menu, "TabMenuGoToTab", menuButton);
-            ShowTabItem(menu, "TabMenuNewWindow", menuButton);
-            ShowTabItem(menu, "TabMenuReopenClosed", menuButton);
-            ShowTabItem(menu, "TabMenuSettings", menuButton);
-            ShowTabItem(menu, "TabMenuAbout", menuButton);
-            ShowTabItem(menu, "TabMenuExit", menuButton);
-            FillLayoutItems(menu);
-            FillReopenItems(menu);
-            TidySeparators(menu);
-            return;
+            if (TabItem(menu, rule.Id) is not MenuItem item)
+            {
+                continue;
+            }
+
+            item.Visibility = rule.Shown(state) ? Visibility.Visible : Visibility.Collapsed;
+            if (rule.Key is { } key)
+            {
+                item.InputGestureText = keys.Text(key);
+            }
+
+            if (rule.Held is { } held)
+            {
+                SetTabItem(item, held(state));
+            }
+
+            if (rule.Ticked is { } ticked)
+            {
+                item.IsChecked = ticked(state);
+            }
         }
 
-        ShowTabItem(menu, "TabMenuCopy", ssh);
-        SetTabItem(menu, "TabMenuCopy", copy, "nothing selected");
-        ShowTabItem(menu, "TabMenuPaste", ssh);
-        SetTabItem(menu, "TabMenuPaste", paste, noShell);
-        ShowTabItem(menu, "TabMenuSelectAll", ssh && selectAll);
-        ShowTabItem(menu, "TabMenuMarkText", ssh && selectAll);
-        ShowTabItem(menu, "TabMenuFind", ssh && find);
-        ShowTabItem(menu, "TabMenuForwards", sshNoLocal);
-        SetTabItem(menu, "TabMenuForwards", forwards, sharedForwards ? view!.SharedForwardsOwner : "not connected");
-        ShowTabItem(menu, "TabMenuFiles", sshNoLocal);
-        SetTabItem(menu, "TabMenuFiles", files, "not connected");
-        ShowTabItem(menu, "TabMenuInstallKey", sshNoLocal);
-        SetTabItem(menu, "TabMenuInstallKey", view?.CanInstallPublicKey == true, noShell);
-        ShowTabItem(menu, "TabMenuSavePassword", view?.OffersToSavePassword == true);
-        ShowTabItem(menu, "TabMenuLog", ssh);
-        SetTabItem(menu, "TabMenuLog", canLog, noShell);
-        SetTabItemCheck(menu, "TabMenuLog", view?.IsLogging == true);
-        ShowTabItem(menu, "TabMenuScrollUp", ssh && reset);
-        SetTabItem(menu, "TabMenuScrollUp", view?.CanScrollHistory == true, "a program has the whole screen");
-        ShowTabItem(menu, "TabMenuScrollDown", ssh && reset);
-        SetTabItem(menu, "TabMenuScrollDown", view?.CanScrollHistory == true, "a program has the whole screen");
-        ShowTabItem(menu, "TabMenuReset", ssh && reset);
-        ShowTabItem(menu, "TabMenuDuplicate", tab);
-        ShowTabItem(menu, "TabMenuReconnect", tab && !local);
-        SetTabItem(menu, "TabMenuReconnect", view?.CanReconnectFromTabMenu == true, view switch
-        {
-            { IsConnecting: true } => "it is connecting",
-            { AsksRdpLogin: true } => "it asks for its login",
-            { IsFormShown: true } => "its form is open",
-            _ => "not now",
-        });
-        ShowTabItem(menu, "TabMenuEditSession", tab);
-        ShowTabItem(menu, "TabMenuFullScreen", view is { IsRdp: true, IsConnected: true });
-        ShowTabItem(menu, "TabMenuSendCommand", view is { IsRdp: false });
-        SetTabItem(menu, "TabMenuSendCommand", sendsInput, noShell);
-        SetTabItem(menu, "TabMenuEditSession", view is not null && !(view.IsConnecting && !view.HasConnected), "it is connecting");
-        ShowTabItem(menu, "TabMenuSendInput", sshNoLocal);
-        SetTabItem(menu, "TabMenuSendInput", sendsInput, noShell);
-        ShowTabItem(menu, "TabMenuJoin", tab);
-        ShowTabItem(menu, "TabMenuReconnectAll", tab);
-        ShowTabItem(menu, "TabMenuArrange", tab);
-        SetTabItem(menu, "TabMenuArrange", tab, null);
-        // Save Layout… needs a tab in some window that can be recorded (PLAN.md 4.5).
-        ShowTabItem(menu, "TabMenuSaveLayout", tab || menuButton);
-        SetTabItem(menu, "TabMenuSaveLayout", anySaveable, "no tab can be saved");
-        SetTabItemCheck(menu, "TabMenuSendInput", _sendToAll);
-        ShowTabItem(menu, "TabMenuLeaveOut", sshNoLocal);
-        SetTabItem(menu, "TabMenuLeaveOut", sendsInput && _sendToAll, sendsInput ? "not sending to all tabs" : noShell);
-        SetTabItemCheck(menu, "TabMenuLeaveOut", view?.LeftOut == true);
-        ShowTabItem(menu, "TabMenuClose", tab);
-        ShowTabItem(menu, "TabMenuTerminal", ssh);
-        ShowTabItem(menu, "TabMenuAllTabs", tab);
-        ShowTabItem(menu, "TabMenuLayouts", tab || menuButton);
-        ShowTabItem(menu, "TabMenuSessions", menuButton);
-        ShowTabItem(menu, "TabMenuSearchCommands", menuButton);
-        ShowTabItem(menu, "TabMenuGoToTab", menuButton);
-        ShowTabItem(menu, "TabMenuNewWindow", menuButton);
-        ShowTabItem(menu, "TabMenuReopenClosed", menuButton);
-        ShowTabItem(menu, "TabMenuSettings", menuButton);
-        ShowTabItem(menu, "TabMenuAbout", menuButton);
-        ShowTabItem(menu, "TabMenuExit", menuButton);
+        BuildSendCommandMenu(menu, info?.View as SessionView);
         FillLayoutItems(menu);
         FillReopenItems(menu);
         TidySeparators(menu);
+    }
+
+    private TabMenuState MenuStateOf(IAppTab? tab, bool button)
+    {
+        var state = new TabMenuState
+        {
+            Button = button,
+            FileTab = tab is FileView,
+            SendsToAll = _sendToAll,
+            SeveralGroups = Layout.Groups.Count > 1,
+            AnyToReconnect = ReconnectableTabs().Any(),
+            AnySaveable = AppWindows.All.Any(window => window.CurrentRecord().Tabs.Count > 0),
+            OtherTabs = AppWindows.All.Sum(window => window.Tabs.Count) > (_active is null ? 0 : 1),
+            QuestionOpen = QuestionCardOpen,
+        };
+        return tab is not SessionView view ? state : state with
+        {
+            Tab = true,
+            Rdp = view.IsRdp,
+            Local = view.IsLocal,
+            Connected = view.IsConnected,
+            Connecting = view.IsConnecting,
+            HasConnected = view.HasConnected,
+            HasShell = view.HasShell,
+            Terminal = view.TerminalShowing,
+            Selection = view.TerminalHasSelection,
+            CanScroll = view.CanScrollHistory,
+            CanShareShell = view.CanShareShell,
+            HasForwards = view.HasForwardsMenu,
+            ForwardsOwner = view.IsSharedShell ? view.SharedForwardsOwner : null,
+            CanInstallKey = view.CanInstallPublicKey,
+            OffersToSavePassword = view.OffersToSavePassword,
+            CanReconnect = view.CanReconnectFromTabMenu,
+            AsksRdpLogin = view.AsksRdpLogin,
+            AsksInTerminal = view.AsksInTerminal,
+            FormShown = view.IsFormShown,
+            Logging = view.IsLogging,
+            LeftOut = view.LeftOut,
+        };
     }
 
     /// <summary>Looks in submenus too.</summary>
@@ -299,31 +200,11 @@ public partial class MainWindow
         }
     }
 
-    private static void ShowTabItem(ContextMenu menu, string automationId, bool visible)
+    /// <summary><paramref name="why"/> greys the item and is its tooltip; null enables it.</summary>
+    private static void SetTabItem(MenuItem item, string? why)
     {
-        if (TabItem(menu, automationId) is { } element)
-        {
-            element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
-
-    /// <summary>One item's key text, from the Keyboard page (PLAN.md 5).</summary>
-    private static void SetTabItemKey(ContextMenu menu, string automationId, string key)
-    {
-        if (TabItem(menu, automationId) is MenuItem item)
-        {
-            item.InputGestureText = key;
-        }
-    }
-
-    /// <summary><paramref name="why"/> is the disabled item's tooltip.</summary>
-    private static void SetTabItem(ContextMenu menu, string automationId, bool enabled, string? why)
-    {
-        if (TabItem(menu, automationId) is MenuItem item)
-        {
-            item.IsEnabled = enabled;
-            item.ToolTip = enabled ? null : why;
-        }
+        item.IsEnabled = why is null;
+        item.ToolTip = why;
     }
 
     private void TabMenu_Closed(object sender, RoutedEventArgs e) =>
@@ -500,7 +381,7 @@ public partial class MainWindow
     /// <summary>Null when the press is no tab menu command's key.</summary>
     private static KeyCommand? MenuCommandOf(KeyMap keys, KeyEventArgs e)
     {
-        foreach (KeyCommand command in MenuCommands)
+        foreach (KeyCommand command in MenuCommands.Keys)
         {
             if (keys.Matches(command, e))
             {
@@ -548,71 +429,66 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Runs the command under the same condition that enables its menu item.</summary>
+    /// <summary>
+    /// What the keys of the menu's commands do, while their items can be used; those of a tab always get one. The other
+    /// items' keys are handled in HandleAppKey or by the tab.
+    /// </summary>
+    private static readonly Dictionary<KeyCommand, Action<MainWindow, SessionView?>> MenuCommands = new()
+    {
+        [KeyCommand.SelectAll] = (_, view) => view!.SelectAllFromMenu(),
+        [KeyCommand.MarkText] = (_, view) => view!.MarkText(),
+        [KeyCommand.ArrangeTabs] = (window, _) => window.OpenArrangePicker(),
+        [KeyCommand.Forwards] = (window, view) => window.OpenForwards(view!),
+        [KeyCommand.Files] = (_, view) => OpenFiles(view!),
+        [KeyCommand.LogToFile] = (_, view) => view!.ToggleLog(),
+        [KeyCommand.ResetTerminal] = (_, view) => view!.ResetScreen(),
+        [KeyCommand.EditSession] = (_, view) => view!.ShowForm(),
+        [KeyCommand.InputToAllTabs] = (window, _) => window.SwitchSendToAll(),
+        [KeyCommand.JoinAllTabs] = (window, _) => window.JoinAllTabs(),
+        [KeyCommand.Settings] = (window, _) => window.OpenSettings(),
+        [KeyCommand.FullScreen] = (window, _) =>
+        {
+            bool card = window.QuestionCardOpen;
+            window.CloseDrawer(); // as opening the menu does
+            if (card || !window.QuestionCardOpen) // a notice that waited behind the drawer is read first
+            {
+                window.EnterFullScreen();
+            }
+        },
+        [KeyCommand.SendCommand] = (window, _) => window.OpenSendCommand(),
+        [KeyCommand.ReopenClosed] = (window, _) => window.ReopenClosed(null),
+        [KeyCommand.TabList] = (window, _) => window.OpenTabList(),
+    };
+
     private void RunMenuCommand(KeyCommand command)
     {
-        switch (command)
+        if (command == KeyCommand.FullScreen && _fullScreen)
         {
-            case KeyCommand.TabList:
-                OpenTabList();
-                break;
-            case KeyCommand.ReopenClosed:
-                ReopenClosed(null);
-                break;
-            case KeyCommand.SelectAll when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
-                view.SelectAllFromMenu();
-                break;
-            case KeyCommand.MarkText when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
-                view.MarkText();
-                break;
-            case KeyCommand.ArrangeTabs when _active is not null:
-                OpenArrangePicker();
-                break;
-            case KeyCommand.Forwards when _active is SessionView { IsRdp: false, HasForwardsMenu: true } view:
-                OpenForwards(view);
-                break;
-            case KeyCommand.Files when _active is SessionView { IsRdp: false, CanShareShell: true, TerminalShowing: true } view:
-                OpenFiles(view);
-                break;
-            case KeyCommand.LogToFile when _active is SessionView { HasShell: true } view:
-                view.ToggleLog();
-                break;
-            case KeyCommand.ResetTerminal when _active is SessionView { IsRdp: false, TerminalShowing: true } view:
-                view.ResetScreen();
-                break;
-            case KeyCommand.EditSession when _active is SessionView view && !(view.IsConnecting && !view.HasConnected):
-                view.ShowForm();
-                break;
-            case KeyCommand.InputToAllTabs when _active is SessionView { IsLocal: false, HasShell: true }:
-                SwitchSendToAll();
-                break;
-            case KeyCommand.JoinAllTabs:
-                JoinAllTabs(); // does nothing with one group
-                break;
-            case KeyCommand.Settings:
-                OpenSettings();
-                break;
-            case KeyCommand.FullScreen:
-                ToggleFullScreen();
-                break;
-            case KeyCommand.SendCommand when _active is SessionView { HasShell: true }:
-                // The button has no ContextMenu of its own, so open the window's and its submenu.
-                if (FindResource("TabMenu") is ContextMenu sendMenu)
-                {
-                    sendMenu.PlacementTarget = TabMenuButton;
-                    sendMenu.Placement = PlacementMode.Bottom;
-                    _ = TabMenuButton.Focus(); // as a press on it does: see TabPill_ContextMenuOpening
-                    sendMenu.IsOpen = true;
-                    if (sendMenu.Items.OfType<MenuItem>()
-                        .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "TabMenuSendCommand") is { } send)
-                    {
-                        send.IsSubmenuOpen = true;
-                        send.UpdateLayout();
-                        _ = (send.Items[0] as MenuItem)?.Focus(); // the arrows and the letters are the submenu's
-                    }
-                }
+            LeaveFullScreen(); // the menu is not there then
+        }
+        else if (TabMenuRules.Of(command) is { } rule && rule.CanRun(MenuStateOf(_active, button: true)))
+        {
+            MenuCommands[command](this, _active as SessionView);
+        }
+    }
 
-                break;
+    /// <summary>Opens ≡ with Send Command ▸ open: the button has no ContextMenu of its own.</summary>
+    private void OpenSendCommand()
+    {
+        if (FindResource("TabMenu") is not ContextMenu menu)
+        {
+            return;
+        }
+
+        menu.PlacementTarget = TabMenuButton;
+        menu.Placement = PlacementMode.Bottom;
+        _ = TabMenuButton.Focus(); // as a press on it does: see TabPill_ContextMenuOpening
+        menu.IsOpen = true;
+        if (TabItem(menu, "TabMenuSendCommand") is MenuItem send)
+        {
+            send.IsSubmenuOpen = true;
+            send.UpdateLayout();
+            _ = (send.Items[0] as MenuItem)?.Focus(); // the arrows and the letters are the submenu's
         }
     }
 }

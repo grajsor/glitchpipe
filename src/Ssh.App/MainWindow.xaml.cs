@@ -577,25 +577,6 @@ public partial class MainWindow : Window, ITabDragSink
     private static readonly string? FocusTracePath =
         Environment.GetEnvironmentVariable("SSH_KEY_TRACE") is { Length: > 0 } keyTrace ? keyTrace : null;
 
-    private static readonly KeyCommand[] MenuCommands =
-    [
-        KeyCommand.SelectAll,
-        KeyCommand.MarkText,
-        KeyCommand.ArrangeTabs,
-        KeyCommand.Forwards,
-        KeyCommand.Files,
-        KeyCommand.LogToFile,
-        KeyCommand.ResetTerminal,
-        KeyCommand.EditSession,
-        KeyCommand.InputToAllTabs,
-        KeyCommand.JoinAllTabs,
-        KeyCommand.Settings,
-        KeyCommand.FullScreen,
-        KeyCommand.SendCommand,
-        KeyCommand.ReopenClosed,
-        KeyCommand.TabList,
-    ];
-
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && !IsInsideButton(e.OriginalSource))

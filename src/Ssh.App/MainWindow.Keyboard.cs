@@ -444,7 +444,11 @@ public partial class MainWindow
 
         if (_active is not null && keys.Matches(KeyCommand.Find, e))
         {
-            (_active as SessionView)?.OpenFind();
+            if (_active is SessionView { IsRdp: false } terminal) // an RDP tab can still have the terminal it had as an SSH tab
+            {
+                terminal.OpenFind();
+            }
+
             (_active as FileView)?.OpenFind();
             e.Handled = true;
             return true;
