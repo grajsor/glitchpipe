@@ -99,6 +99,11 @@ public partial class SessionView
         StartLogIfWanted();
         UpdateConnectedStatus();
         NoteMissingShell(shared);
+        if (_forwardsGroup is { Owner: null } group)
+        {
+            WatchAction(HandForwardsOnAsync(group), "taking over the forwards"); // the original closed meanwhile
+        }
+
         StartLoginCommands(shared, _loginCommands);
         // The view was just added. Showing the terminal before its first layout leaves the native control hidden.
         UpdateLayout();

@@ -810,7 +810,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         if (_forwardsGroup is { } group && ReferenceEquals(group.Owner, this))
         {
             group.Owner = null;
-            WatchAction(HandForwardsOnAsync(group, _tabForwards ?? [], gone), "taking over the forwards");
+            group.Left = new LeftForwards(_tabForwards ?? [], _forwardsBaseline, _forwardsBaselineSet, gone);
+            WatchAction(HandForwardsOnAsync(group), "taking over the forwards");
         }
     }
 

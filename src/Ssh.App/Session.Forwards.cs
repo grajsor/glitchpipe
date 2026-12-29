@@ -39,6 +39,9 @@ public sealed partial class Session
                 !PortForward.IsLoopback(forward.Forward.BindHost))
             .Select(forward => forward.Forward.Display)];
 
+    /// <summary>Closing waits for it: the next copy needs the ports.</summary>
+    private Task _takingForwards = Task.CompletedTask;
+
     /// <summary>
     /// Starts the forwards of a closed tab in this shared shell, which has none of its own, as a login starts them. Call
     /// it on the UI thread, while the tab is open.
@@ -51,7 +54,8 @@ public sealed partial class Session
         }
 
         CancellationToken token = monitor.Token;
-        await Task.Run(() => StartForwards(client, forwards), CancellationToken.None).ConfigureAwait(false);
+        _takingForwards = Task.Run(() => StartForwards(client, forwards), CancellationToken.None);
+        await _takingForwards.ConfigureAwait(false);
         _ = AskForForwardsAgainAsync(client, token);
     }
 

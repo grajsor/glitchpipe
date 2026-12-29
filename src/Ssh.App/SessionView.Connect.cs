@@ -1172,7 +1172,18 @@ public partial class SessionView
             _retryAttempt = 0;
         }
 
-        SetForwardsBaseline();
+        if (!_forwardsBaselineSet)
+        {
+            // A linked tab is compared with the saved session on disk. A Duplicate has a changed copy in memory, and
+            // its live changes must still show as unsaved.
+            string baselineText = _linkedSession is { Name.Length: > 0 } linked
+                ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
+                    ?? linked.Forwards
+                : CurrentForwardsText;
+            _forwardsBaseline = CanonicalForwards(baselineText);
+            _forwardsBaselineSet = true;
+        }
+
         SendSize(session);
         _life.Connected();
         HasConnected = true;

@@ -340,8 +340,9 @@ public partial class MainWindow
         // shared list, across all windows; this window's list finds the active startup session.
         List<(string Name, SessionView View)> ownReopened = [];
         int created = Tabs.Count;
-        foreach ((LastTab record, SavedSession? session) in opens)
+        for (int index = 0; index < opens.Count; index++)
         {
+            (LastTab record, SavedSession? session) = opens[index];
             if (build != _tabsBuild)
             {
                 return 0;
@@ -416,7 +417,13 @@ public partial class MainWindow
                     continue;
                 }
 
-                if (fromLayout && record.Session.Length > 0)
+                // With its original on its right, the two change places.
+                int later = opens.FindIndex(index + 1, open => !open.Record.Duplicate && open.Record.NamesSame(record));
+                if (later >= 0)
+                {
+                    opens[later] = (opens[later].Record with { Duplicate = true }, opens[later].Session);
+                }
+                else if (fromLayout && record.Session.Length > 0)
                 {
                     tabsByIndex.Add(null); // in a layout, a saved session's lone Duplicate gets no tab
                     continue;

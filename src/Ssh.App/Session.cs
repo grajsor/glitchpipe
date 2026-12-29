@@ -944,6 +944,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                 }
 
                 StopPorts(client, ports);
+                _ = Task.WaitAny([_takingForwards], CloseWait); // it stops what it started
 
                 try
                 {
