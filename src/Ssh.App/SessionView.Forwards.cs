@@ -29,6 +29,9 @@ public partial class SessionView
     private sealed class ForwardsGroup
     {
         public SessionView? Owner { get; set; }
+
+        /// <summary>The open Duplicates, oldest first.</summary>
+        public List<SessionView> Copies { get; } = [];
     }
 
     internal bool CanEditForwards => IsConnected && TerminalShowing;
@@ -320,9 +323,74 @@ public partial class SessionView
     {
         if (_forwardsGroup is { } group && !ReferenceEquals(group.Owner, this))
         {
+            _ = group.Copies.Remove(this);
             _forwardsGroup = null;
             _groupForwards = [];
         }
+    }
+
+    /// <summary>
+    /// A closed tab's forwards go to its oldest copy on a shared connection (PLAN.md 3.5), once
+    /// <paramref name="stopped"/> says that their ports are free.
+    /// </summary>
+    private static async Task HandForwardsOnAsync(ForwardsGroup group, IReadOnlyList<PortForward> forwards, Task stopped)
+    {
+        await stopped;
+        if (group.Owner is not null || group.Copies.Find(copy => copy.IsSharedShell && copy.CanShareShell) is not { } heir)
+        {
+            return;
+        }
+
+        group.Owner = heir;
+        heir._tabForwards = [.. forwards];
+        heir._groupForwards = [];
+        await heir._session!.TakeForwardsAsync(forwards);
+        if (heir.IsClosed)
+        {
+            return; // they went on to the next copy
+        }
+
+        // Only now does its Forwards… open: a forward added while the others started would be lost.
+        heir._sharedWith = string.Empty;
+        heir.SetForwardsBaseline();
+        if (!heir.IsFormShown || heir.FormForwardsText == heir._formFilled.Forwards)
+        {
+            heir.SyncFormForwards(); // forwards that are being edited are kept
+        }
+
+        heir.RecordChanged?.Invoke();
+        heir.TabForwardsChanged?.Invoke();
+        foreach (SessionView copy in group.Copies)
+        {
+            if (copy.IsSharedShell)
+            {
+                copy._sharedWith = heir.TabTitle;
+            }
+
+            if (copy.IsConnected)
+            {
+                copy.UpdateConnectedStatus(keepPassingWord: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What the tab's set is compared with, once: for a linked tab the saved session on disk, as a Duplicate has a changed
+    /// copy in memory, and its live changes must still show as unsaved.
+    /// </summary>
+    private void SetForwardsBaseline()
+    {
+        if (_forwardsBaselineSet)
+        {
+            return;
+        }
+
+        string text = _linkedSession is { Name.Length: > 0 } linked
+            ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
+                ?? linked.Forwards
+            : CurrentForwardsText;
+        _forwardsBaseline = CanonicalForwards(text);
+        _forwardsBaselineSet = true;
     }
 
     /// <summary>When a connection ends or starts, forwards saved in the form meanwhile become the tab's set.</summary>

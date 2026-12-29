@@ -531,7 +531,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
 
             // Off the UI thread: a remote forward waits for the server's answer.
-            await Task.Run(() => StartForwards(client), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => StartForwards(client, _options.Forwards), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             shell = OpenShell(client);
             cancellationToken.ThrowIfCancellationRequested();

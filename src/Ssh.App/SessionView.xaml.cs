@@ -712,10 +712,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     {
         _life.Closed();
         LeaveAgentQuestions();
-        if (_forwardsGroup is { } group && ReferenceEquals(group.Owner, this))
-        {
-            group.Owner = null; // its Duplicates may start the forwards now
-        }
+        _ = _forwardsGroup?.Copies.Remove(this);
 
         // The animation is stopped, as a Forever clock keeps the whole view alive and rendering.
         StopBusy();
@@ -809,9 +806,11 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // The network teardown may block on the channel-close timeout, so the tab does not wait for it.
-        if (session is not null)
+        Task gone = session is null ? Task.CompletedTask : DisposeSessionAsync(session);
+        if (_forwardsGroup is { } group && ReferenceEquals(group.Owner, this))
         {
-            _ = DisposeSessionAsync(session);
+            group.Owner = null;
+            WatchAction(HandForwardsOnAsync(group, _tabForwards ?? [], gone), "taking over the forwards");
         }
     }
 

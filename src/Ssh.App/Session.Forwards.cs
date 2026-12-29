@@ -39,10 +39,25 @@ public sealed partial class Session
                 !PortForward.IsLoopback(forward.Forward.BindHost))
             .Select(forward => forward.Forward.Display)];
 
-    private void StartForwards(SshClient client)
+    /// <summary>
+    /// Starts the forwards of a closed tab in this shared shell, which has none of its own, as a login starts them. Call
+    /// it on the UI thread, while the tab is open.
+    /// </summary>
+    public async Task TakeForwardsAsync(IReadOnlyList<PortForward> forwards)
     {
-        var runtimes = new List<ForwardRuntime>(_options.Forwards.Count);
-        runtimes.AddRange(_options.Forwards.Select(forward => new ForwardRuntime(forward)));
+        if (_client is not { } client || _monitor is not { } monitor || forwards.Count == 0)
+        {
+            return;
+        }
+
+        CancellationToken token = monitor.Token;
+        await Task.Run(() => StartForwards(client, forwards), CancellationToken.None).ConfigureAwait(false);
+        _ = AskForForwardsAgainAsync(client, token);
+    }
+
+    private void StartForwards(SshClient client, IReadOnlyList<PortForward> forwards)
+    {
+        List<ForwardRuntime> runtimes = [.. forwards.Select(forward => new ForwardRuntime(forward))];
 
         // Lines on localhost go last. They take both loopbacks, except one that another line of the same port names.
         foreach (ForwardRuntime runtime in runtimes.OrderBy(runtime => IsLocalhost(runtime.Forward)))
@@ -54,10 +69,22 @@ public sealed partial class Session
             }
         }
 
+        bool closed;
         lock (_forwardsGate)
         {
-            _forwardRuntimes.Clear();
-            _forwardRuntimes.AddRange(runtimes);
+            // The tab closed while they started, and a shared connection lives on.
+            closed = _disposed;
+            if (!closed)
+            {
+                _forwardRuntimes.Clear();
+                _forwardRuntimes.AddRange(runtimes);
+            }
+        }
+
+        if (closed)
+        {
+            StopPorts(client, runtimes.SelectMany(runtime => runtime.Ports));
+            return;
         }
 
         ForwardsChanged?.Invoke();

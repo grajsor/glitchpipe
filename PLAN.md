@@ -791,7 +791,10 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   only the first, and closing it loses the changes. A copy that shared the
   first tab's connection starts no forwards when it reconnects while that tab is
   open: they stay the first tab's, as while both were connected. Its form keeps
-  them, and once the first tab is closed the copy starts them. After a
+  them. **When the first tab is closed,** the oldest copy that still shares a connection takes its forwards over, as they were then:
+  they stop with the closed tab, which ends what runs through them, and start again in the copy. One that does not start stays in
+  the card with its reason, as after a login. The copy's `Forwards…` works from then on, and the other copies name it instead of
+  the closed tab. With no such copy, one that is connected by itself starts them at its next reconnect. After a
   disconnect, Connect and Edit Session… show the tab's set: a manual Connect
   starts what the form shows (an edit there wins), and so does the form's
   `Reconnect`; an automatic retry restarts the tab's set. The form's Save writes
@@ -3910,7 +3913,7 @@ the defaults; a bad one, as above.
   the server for its own agent and X11 forwarding, and the connection answers
   every forwarded channel once, with the first shell's key and cookie; closing
   the first keeps the connection while any
-  tab on it lives, a lost connection ends every tab on it, and a server that
+  tab on it lives, and its forwards go to the oldest copy (3.5), a lost connection ends every tab on it, and a server that
   refuses another shell (`SSH_MAX_SHARED_SHELLS` forces it) makes the copy
   connect anew with `new connection: …`. An unconnected SSH tab and every RDP
   tab duplicate with a connection of their own, as above. **The tab menu** is one menu,
