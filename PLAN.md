@@ -1060,7 +1060,8 @@ refusal should decide (7.1).
 - **A terminal or writer failure ends the tab:** if a `DataReceived` handler
   or the write loop throws, the tab ends `failed` with
   `terminal handler failed: …` or `cannot send to the server: …`, with the
-  reason and the links (no dialog). A handler failure is not a network loss and
+  reason and the links (no dialog), in `Bad`. An exit or logout is `closed`, in
+  `Dim`, whatever the server's words. A handler failure is not a network loss and
   is not retried automatically; a writer failure is retried only if the connection
   itself is gone.
 - **Typed secrets are not kept:** a session that needed a typed password or

@@ -89,8 +89,8 @@ public sealed partial class RdpView : UserControl, IDisposable
     /// <summary>The gateway refused its login and Windows asked for another in its own window (PLAN.md 3.13).</summary>
     public bool GatewayRefusedLogin { get; private set; }
 
-    /// <summary>Status-line text from the control.</summary>
-    public event Action<string>? StatusChanged;
+    /// <summary>Text for the status line, and what it is about: Connected, Reconnecting or ResizeReconnecting.</summary>
+    public event Action<string, RdpPhase>? StatusChanged;
 
     /// <summary>The control measured the round trip, in ms. It reports when it likes; it cannot be asked.</summary>
     public event Action<int>? RoundTripMeasured;
@@ -587,7 +587,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         {
             _currentFit = fit;
             RdpTrace.Write($"resize in-place {fit.Width}x{fit.Height}");
-            StatusChanged?.Invoke(ConnectedStatus());
+            StatusChanged?.Invoke(ConnectedStatus(), RdpPhase.Connected);
             return;
         }
 
@@ -605,7 +605,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         if (!_control.CanAutoReconnect)
         {
             RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
-            StatusChanged?.Invoke(BlockedStatus());
+            StatusChanged?.Invoke(BlockedStatus(), RdpPhase.Connected);
             return;
         }
 
@@ -614,7 +614,7 @@ public sealed partial class RdpView : UserControl, IDisposable
         if (!_control.Reconnect(fit))
         {
             RdpTrace.Write($"resize reconnect-blocked {fit.Width}x{fit.Height}");
-            StatusChanged?.Invoke(BlockedStatus());
+            StatusChanged?.Invoke(BlockedStatus(), RdpPhase.Connected);
             return;
         }
 
@@ -927,12 +927,12 @@ public sealed partial class RdpView : UserControl, IDisposable
         switch (phase)
         {
             case RdpPhase.Connected:
-                StatusChanged?.Invoke(ConnectedStatus());
+                StatusChanged?.Invoke(ConnectedStatus(), RdpPhase.Connected);
                 DesktopShown?.Invoke();
                 break;
             case RdpPhase.Reconnecting:
             case RdpPhase.ResizeReconnecting:
-                StatusChanged?.Invoke(ReconnectingText.Text);
+                StatusChanged?.Invoke(ReconnectingText.Text, phase);
                 break;
             default:
                 break;
