@@ -79,7 +79,7 @@ public partial class FileView
         var dialog = new ModalDialog(owner, page, "search", "SearchDialog") { SkipsHeldKey = true };
         _searchDialog = dialog;
         dialog.Cancelled += () => CloseSearch();
-        dialog.ShowOver();
+        ShowDialog(dialog, () => CloseSearch(focus: false));
     }
 
     /// <summary>True for the folder itself or any folder inside it.</summary>
@@ -177,13 +177,14 @@ public partial class FileView
 
     private void CloseSearch(bool focus = true)
     {
-        if (_searchDialog is null)
+        if (_searchDialog is not { } dialog)
         {
             return;
         }
 
         StopSearch("stopped");
-        HideSearch();
+        _searchDialog = null;
+        TakeDialog(dialog);
         if (focus)
         {
             RefreshFocus();
@@ -192,19 +193,11 @@ public partial class FileView
 
     private void HideSearch()
     {
-        ModalDialog? dialog = _searchDialog;
-        _searchDialog = null;
-        _closingKeyHeld = true;
-        dialog?.CloseForm();
-    }
-
-    /// <summary>The tab is closing, so the window closes, the search stops and nothing is kept.</summary>
-    private void DropSearch()
-    {
-        CloseSearch(focus: false);
-        StopSearch("stopped");
-        _searchAfterViewer = false;
-        _searchPage = null;
+        if (_searchDialog is { } dialog)
+        {
+            _searchDialog = null;
+            TakeDialog(dialog);
+        }
     }
 
     /// <summary>Closes the window and selects the file in its folder in the pane.</summary>
