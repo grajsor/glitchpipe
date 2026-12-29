@@ -82,6 +82,7 @@ public partial class ExportSheet : UserControl
         ExportCommandsPart.IsChecked = false;
         ExportLayoutsPart.IsChecked = false;
         _updatingParts = false;
+        Show(string.Empty, "Dim"); // a sheet that is opened again says its message again
         UpdateExportState();
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
