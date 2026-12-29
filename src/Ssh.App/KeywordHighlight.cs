@@ -317,9 +317,9 @@ public static class KeywordHighlight
     /// <summary>
     /// Settings refuses a regex that .NET reads but the terminal (Windows' icu.dll) does not: the terminal would
     /// silently leave it out. Null when none or highlighting is off. Not a file rule: the line's other words still
-    /// work.
+    /// work. With the setting's name, as in <see cref="AppSettings.FirstProblem"/>.
     /// </summary>
-    public static string? NotForTerminal(AppSettings settings)
+    public static (string Name, string Problem)? NotForTerminal(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (!settings.HighlightKeywords)
@@ -333,7 +333,7 @@ public static class KeywordHighlight
             {
                 if (regex && !TerminalReads(text))
                 {
-                    return $"highlight {name}: /{text}/ is not a regex the terminal can read";
+                    return ($"highlight{char.ToUpperInvariant(name[0])}{name[1..]}", $"highlight {name}: /{text}/ is not a regex the terminal can read");
                 }
             }
         }

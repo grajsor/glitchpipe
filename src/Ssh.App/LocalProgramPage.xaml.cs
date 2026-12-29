@@ -64,12 +64,10 @@ public partial class LocalProgramPage : UserControl
         // Empty is 0 (the default size); anything not a number is -1, which validation refuses.
         int size = FontSizeField.Text.Trim() is not { Length: > 0 } text ? 0 :
             int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? parsed : -1;
-        if (!AppSettings.TryValidate(AppSettings.Current with { LocalProgram = program, LocalFont = font, LocalFontSize = size }, out string error))
+        if (AppSettings.FirstProblem(AppSettings.Current with { LocalProgram = program, LocalFont = font, LocalFontSize = size }) is { } bad)
         {
-            ShowMessage(error, "Bad");
-            Control field = error.StartsWith("font size", StringComparison.Ordinal) ? FontSizeField
-                : error.StartsWith("font", StringComparison.Ordinal) ? FontCombo
-                : ProgramField;
+            ShowMessage(bad.Problem, "Bad");
+            Control field = bad.Name == "localFontSize" ? FontSizeField : bad.Name == "localFont" ? FontCombo : ProgramField;
             field.Focus();
             return;
         }
