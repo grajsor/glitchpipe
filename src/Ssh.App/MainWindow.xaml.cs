@@ -287,7 +287,7 @@ public partial class MainWindow : Window, ITabDragSink
             AskNotice(failed, "OK", () => { }); // unsaid, the old version would look like the new one
         }
 
-        ForgetLeftAtStart(); // its card is none the start waits for
+        ForgetLeftAtStart(); // after the crash card is noted: the startup tabs wait for that one only
         ShowOtherSettingsNotice();
         ShowUnsentEditsNotice();
         ShowSettingsNotice();
