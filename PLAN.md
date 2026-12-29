@@ -5,8 +5,9 @@ held to. The look is [DESIGNGUIDE.md](DESIGNGUIDE.md) (the design system) and
 [SCREENS.md](SCREENS.md) (this app's screens), the tests that prove
 each item are in [ACCEPTANCE.md](ACCEPTANCE.md), how it is built and tested is
 [TOOLING.md](TOOLING.md), and ideas not planned yet are in
-[FUTURE.md](FUTURE.md). Changing what the app does means changing this file
-first. (`fkshh` is the name the patches and their exports still carry.)
+[FUTURE.md](FUTURE.md). PLAN.md has the behaviour and the words, SCREENS.md has
+pixels, tokens and automation ids. Changing what the app does means changing
+this file first. (`fkshh` is the name the patches and their exports still carry.)
 
 ## 1. Scope
 
@@ -1624,11 +1625,11 @@ without reconnecting the jump); cancelling the target's login closes it.
 tab or the `fullScreen` key (no default), which closes an open drawer first, as opening the menu does; the window covers the whole monitor
 it is mostly on, taskbar included, without the header, the pills, the status
 line or the resize grip; the remote size follows through the fit; not topmost.
-The strip is 28 px high and 520 wide at the top centre, with the tab's title,
-its status text, a pin and `Exit Full Screen`; it shows 3 s on entering, again
-after the pointer rests 300 ms on the middle third of the top edge, hides 1 s
-after it leaves, stays while pinned (`rdpStripPinned` in `window.json`) and
-hides while the window is not the active one. Full screen ends by itself when
+The strip shows the tab's title, its status text, a pin (`Pin`, then `Unpin`)
+and `Exit Full Screen`; it shows 3 s on entering, again after the pointer rests
+300 ms on the middle third of the top edge, hides 1 s after it leaves, stays
+while pinned (`rdpStripPinned` in `window.json`) and hides while the window is
+not the active one. Full screen ends by itself when
 the tab ends, another tab is selected, a question or a dialog needs the user,
 or the window is minimised; it stays while the control reconnects. After
 leaving, the window is where it was, maximised if it was, and inside the monitors there are by then. A minimised
@@ -2157,10 +2158,9 @@ is About's mark, the glitched prompt on a navy tile, and the exe's, the
 taskbar's and Alt+Tab's icon too. The version is in About. The window's title, which
 the taskbar and Alt+Tab show, is the name of the tab in front (with groups, of the one with the keyboard) and `GLPi` (for GlitchPipe): `nas · GLPi`;
 with no tab, or a new one that has no name yet, only `GLPi`. A title that a server set (5) is never in it. The button slides the saved sessions out over the content
-area, from the left: 300 px wide and as tall as the content area, a popup (a
-window of its own) so it can sit over the native terminal and the remote
-desktop without resizing either. It slides in over 150 ms, ease-out, and slides
-back out the same way when it closes from inside the app (a click outside,
+area as a popup (a window of its own) so it can sit over the native terminal
+and the remote desktop without resizing either. It slides in over 150 ms, ease-out, and slides
+back out over 150 ms, ease-in, when it closes from inside the app (a click outside,
 Escape, the corner, opening a session); it appears and goes at once with
 Windows' animations off, and goes at once when the window moves, resizes,
 minimizes or loses activation. While it slides out it is already closed and
@@ -2830,13 +2830,9 @@ anyone: nothing in one is opened or started, and its signature is neither checke
 
 ### 4.4 Export
 
-`Export…` in the drawer closes it and opens a **sheet** like the import's over
-the content area, on the same grid, its rows in one `export` section card: the
-table, the include row (everything, sessions, passwords, settings, keys,
-commands, layouts), the `in the file` row, the passphrase row (the two boxes with again between them,
-always) and the notes at the value edge; the message and the two actions are
-under the card, `Cancel` last, and Escape and Enter do what they do in the
-import sheet. It lists every saved session with a checkbox, all ticked.
+`Export…` in the drawer closes it and opens a **sheet** like the import's;
+Escape and Enter do what they do in the import sheet. It lists every saved
+session with a checkbox, all ticked.
 The box in the table's header ticks all, or unticks all when all are ticked, and
 Space on a row does the selected rows, all as the one with the keyboard becomes.
 A session's second line says, when it is ticked and its jump host is not,
@@ -2868,13 +2864,9 @@ those sessions out. A part is unavailable (unticked and disabled, whatever
 while `AppSettings.LoadNotice` is not null; `layouts` when
 `SavedLayouts.TryRead()` is null. `sessions` unticked or unavailable disables
 the session table; an unreadable sessions.json still refuses the whole export.
-A profile part ticked shows what a profile never holds. The passphrase is
+A profile part ticked shows what a profile never holds: `never in a profile: known_hosts, rdp_known_hosts, key files, agent keys, the local program, editor, viewer, wake program and log folder, the save offer's never list, window, tabs, recent lists and update downloads`. The passphrase is
 always required (at least 8 characters, typed twice); the action is enabled
-when the file would hold something and the passphrase rule holds. The note says the file is encrypted with the
-passphrase, and that no saved passwords are in it while `sessions` is ticked
-and `passwords` is not, that settings, keys and commands are left out when
-settings.json was not read whole, and that layouts are left out when
-layouts.json could not be read. The action reads `Export Profile…` while a
+when the file would hold something and the passphrase rule holds. The note always says `the file is encrypted with the passphrase · tell it to whoever gets the file some other way than the file itself`; while `sessions` is ticked and `passwords` is not it appends ` · no saved passwords in it: password sessions ask for theirs on the first connect`; when settings.json was not read whole it appends ` · settings.json was not read whole: settings, keys and commands are left out`; and when layouts.json could not be read it appends ` · layouts.json could not be read: layouts are left out`. The action reads `Export Profile…` while a
 profile part is ticked, else `Export N Sessions…` / `Export 1 Session…`; the
 Save dialog names a profile `glitchpipe-profile-YYYY-MM-DD.json`, else
 `glitchpipe-sessions-YYYY-MM-DD.json`. The result's
@@ -2885,9 +2877,7 @@ password(s)]`; under it the file's name and, for a profile, its pieces, `keys` a
 **In the file.** The row under `include` says what the file will hold for the
 ticks as they are, before the action is pressed: `4 sessions · 2 saved passwords
 · environment and after-login lines of 1 session, as they are · 3 saved commands
-· your settings and keys · 2 layouts (home, work)`. What can hold a secret or
-other people's names is in the warning colour: passwords, those lines, commands
-and layouts. Saved passwords are the sessions' and their proxies' and gateways', each once.
+· your settings and keys · 2 layouts (home, work)`. Saved passwords are the sessions' and their proxies' and gateways', each once.
 Saved commands are the app's, with that part ticked, and the ticked sessions' own.
 What the file has none of is not named: keys nobody changed, for example. With
 nothing at all in it the row says `nothing`. At most three layouts are named, then
@@ -2944,7 +2934,7 @@ typed tab's jump host as well.
 `Arrange Tabs…` and is greyed while no open tab of any window could be recorded (only file
 tabs or an empty form). On `≡` it is there in every window, also one with no tab or with a file tab in front. It opens the drawer with a name field at the top of the
 drawer's `layouts` section, filled with `layout <n>` — the lowest n ≥ 1 not
-taken, case ignored — and selected, with `Save` and `Cancel` beside it
+taken, case ignored — selected and focused, with `Save` and `Cancel` beside it
 (`Rename` and `Cancel` while renaming). Enter or `Save` saves; `Cancel`, Escape
 or leaving the field cancels. A name is 1 to 40 characters with no control characters, trimmed; a
 bad name keeps the field open and shows the rule (`a layout name is 1 to 40
@@ -3214,7 +3204,7 @@ copy from PC to PC. They are never in both for one copy of the app (what belongs
   message line says why, and the box stays as it was set, to try again.
 - When the other folder holds settings already, Settings steps aside and the question card asks: `There are settings in
   both places · which ones do you want?`, with a row for each place: when they were changed last, how many sessions they
-  hold (or `sessions cannot be read`), `nothing saved yet` for a place in use that has no file yet, and `newer` at the newer ones (at the ones in use when both are as old). `Use the Newer Ones` and `Use the Older
+  hold (or `sessions cannot be read`), `nothing saved yet` for a place in use that has no file yet, the year in a change when it is not this one, and `newer` at the newer ones (at the ones in use when both are as old). `Use the Newer Ones` and `Use the Older
   Ones` go on with the Apply or OK; the others are kept in the folder `GlitchPipe before <date>` beside theirs. `Cancel`, the default, and Escape bring Settings back with the
   box as it was and the page's other changes still there. While it is asked, `Settings…` brings the card's window forward.
 - When the other folder's settings are taken, they are in force at once in every window, as those of an imported profile are
@@ -3230,7 +3220,7 @@ The settings are written to `settings.json` in the settings folder (4.7):
 | `interfaceFont` | Cascadia Mono | one installed monospace family; Theme.xaml's fallbacks stay behind it |
 | `terminalFont`, `terminalFontSize` | Cascadia Mono, 10 | a monospace family; 6–36 pt |
 | `tabTitle` | `name` | what a tab pill says: `userAtHost`, `userAtName`, `name` (the saved session's name, as SecureCRT), `host` or `nameShellTitle` (combo `name, shell title`: the name, then the title the shell sets, `web-01 · ~/app`; 7, Tab pills); a tab with no saved session (a target typed into the form) shows the host in the name modes; a local tab always shows its program's name (3.15) |
-| `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer, with no mark (the user): `group` (combo `in the tab group`) at the group's content rectangle — under its strip, to its bottom edge, at its left edge, 300 wide, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`: its left at the `+`'s left, top at the group's content top, 300 wide, as tall as its list and at most to the content area's bottom, over the groups below it (the user), no slide, a 1 px `Line` border all round; `window` (combo `full height, marked`) at the content area's left edge, full height, and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep 300 on screen, over a neighbour group if it must); with one group `group` and `window` fill the content area (and `window` draws no mark) and `plus` still hangs under the `+`; measured from the keyboard group at the moment the launcher opens; an unknown value reads as `group` and the rest of the file is kept |
+| `drawerPlacement` | `group` | where a new tab's launcher drawer (`+`, `Ctrl+Shift+T`) opens relative to the keyboard tab group; every other opening, the drawer button's among them, is the full-height drawer, with no mark (the user): `group` (combo `in the tab group`) at the group's content rectangle, sliding in from the group's left edge; `plus` (combo `under the +`) under the keyboard group's `+`, sized to its list with its list scrolling inside so the launch card, filter and buttons stay in view, no slide; `window` (combo `full height, marked`): the full-height drawer, and while it is open the keyboard group's content rectangle is marked with the drop-landing look; in every mode the drawer is never past the content area's right edge (its left moves left to keep it on screen, over a neighbour group if it must); with one group `group` and `window` fill the content area (and `window` draws no mark) and `plus` still hangs under the `+`; measured from the keyboard group at the moment the launcher opens; an unknown value reads as `group` and the rest of the file is kept |
 | `tabFont`, `tabFontWidth` | Segoe UI, `normal` (Windows Terminal's tab font) | the tab titles' font: any installed family, not only monospace, so a narrow one fits more of each title; width `normal`, `semiCondensed` or `condensed`, where the family has it: in Settings the width choice is greyed, keeping its value, with the note `this font has one width` when the chosen family has only one (most do; Bahnschrift has three), since WPF does not narrow a font that has no narrow face (the user). A font is a family name of at most 100 characters: `\`, `/`, `:` (so URI schemes too) and `,` are refused as `font must be a font family name` |
 | `cursorShape` | `block` | the terminal cursor: `block`, `underline` or `bar`; an unknown value reads as `block` and the rest of the file is kept; a program's cursor reset (DECSCUSR 0, ESC [ 0 q or ESC [ q) or full reset (ESC c, as `reset` sends) brings back this cursor and its blink, not the terminal's built-in default |
 | `cursorBlink` | true | whether the cursor blinks; Windows' animation effects off always means steady |
@@ -3833,25 +3823,22 @@ the defaults; a bad one, as above.
     `GroupScrollLeft` and `GroupScrollRight`; dividers are `GroupDivider`. The
     tab menu's `Join All Tabs` is `TabMenuJoin`, the title bar's button
     `JoinTabsButton`. With one group the title bar has no segments.
-  - **Arrange Tabs…** (`arrangeTabs`, no key; the tab menu's `Arrange Tabs…`,
-    `TabMenuArrange`) opens the layout picker under `≡`: six 44 × 30 buttons
-    drawing their shape in 1 px `Dim` lines — one strip, two columns, three
-    columns, two rows, 2 × 2, one big and two small (`ArrangeOneStrip`,
-    `ArrangeTwoColumns`, `ArrangeThreeColumns`, `ArrangeTwoRows`,
-    `ArrangeGrid`, `ArrangeBigAndTwo`, each with its tooltip and accessible
-    name). Escape closes it. Picking arranges every open tab in reading order:
-    the keyboard tab takes the first slot, the rest follow, extras go into the
-    last slot as tabs, a slot with no tab is not made, and the picker closes.
-    The keyboard stays with the same tab.
+  - **Arrange Tabs…** (`arrangeTabs`, no key; the tab menu's `Arrange Tabs…`)
+    opens the layout picker: six buttons — one strip, two columns, three
+    columns, two rows, 2 × 2, one big, two small — each with its tooltip and
+    accessible name equal to its shape's. Escape, a click outside or a pick
+    closes it. Picking arranges every open tab in reading order: the keyboard
+    tab takes the first slot, the rest follow, extras go into the last slot as
+    tabs, a slot with no tab is not made, and the picker closes. The keyboard
+    stays with the same tab.
 
 #### 7.0.2 Tab pills
 
 - **Tab pills** show the tab title (5: the saved session's name by default),
-  with a 2 × 14 vertical colour mark before everything else in the pill
-  when its session has a colour on screen, active or not (a file tab shows
-  its session's),
+  with a colour mark when its session has a colour on screen, active or not
+  (a file tab shows its session's),
   and a state word (`connecting`, `retrying`, `closed`, `failed`; a tab that
-  asks shows the `Warn` `!` mark instead of a word); a
+  asks shows the `!` mark instead of a word); a
   tab linked to a saved session shows its name before it connects, and `new`
   is only for a truly empty tab. With `name, shell title` (5) a connected SSH
   tab shows its name, ` · ` and the window title the program on the server set
@@ -3908,7 +3895,8 @@ the defaults; a bad one, as above.
   and a pill's right-click or menu key opens the same menu for that pill's tab
   (whether or not it is active). A right-click on the title bar's free space
   opens it as `≡` does, at the pointer, and so does one on the build-age
-  badge; Windows' window menu opens from a right-click on the logo, under it
+  badge; a double-click on the title bar outside a button maximizes the window;
+  Windows' window menu opens from a right-click on the logo, under it
   (and with Alt+Space, unless another program has taken that key). The menu is in scope order (the user): this terminal, this
   connection, this tab, then four submenus one level deep, then the app. An
   SSH tab's menu lists Copy, Paste, Select All, Mark Text, Find…; Files (SFTP),
@@ -3948,6 +3936,7 @@ the defaults; a bad one, as above.
   The items about what a tab shows (Copy, Paste, Select All, Mark Text, Find…, Forwards…,
   Files, Save Password, Log to File, Scroll Page Up and Down, Reset Screen and Scrollback, Reconnect, Edit Session…) make that tab
   active first; Duplicate Tab and Close Tab act on it without switching.
+  `Log to File` is ticked while a log runs.
   `Send Input to All Tabs` is checkable, shows a checkmark while on, and turns relay on for the window:
   while it is on, what the user types or pastes into a connected SSH tab that
   is not left out also goes to every other connected SSH tab not left out —
@@ -4030,10 +4019,10 @@ the defaults; a bad one, as above.
   drag does not select the tab; a press that moves less than Windows' drag
   distance is a click; losing the mouse mid-drag, or a tab opening or closing
   meanwhile (`Ctrl+Shift+T/W`), puts everything back. The order is not saved.
-  Pills shrink before the strip clips: a title is at most 120 px (200 with `name, shell title`) and shrinks
-  evenly with the space available, down to 40 px. Below that the strip scrolls
-  sideways — the wheel over it, the `‹` `›` arrows, the selected tab's pill
-  brought into view, no scroll bar drawn. The arrows show only while the tabs
+  Pills shrink before the strip clips: a title is widest with `name, shell
+  title` and shrinks evenly with the space available, to its smallest. Below
+  that the strip scrolls sideways — the wheel over it, the `‹` `›` arrows, the
+  selected tab's pill brought into view, no scroll bar drawn. The arrows show only while the tabs
   overflow, each dimmed (never disabled, so a double-click on it never reaches the title bar) at its end; they and `+` follow the pills in that order
   (while the pills fit, `+` sits right after the last one), so they stay
   reachable however many tabs are open; the `≡` tab menu is fixed at the
@@ -4101,14 +4090,21 @@ the defaults; a bad one, as above.
 - **Questions are asked in the app:** closing a connected tab, closing the
   window with connected tabs, a huge paste, a key on a network share, a changed
   host key or certificate (2.1, 3.13) and the notices ask in a **question card** (deleting a saved session asks inside the
-  drawer, on its own line): a small window of its own under the header, never over the tab
-  strip, with the question in `Warn`, an action (`Close`, `Close
+  drawer, on its own line): a small window of its own, never over the tab
+  strip, holding the question, an action (`Close`, `Close
   All`, `Paste`, `OK`) and `Cancel`, the default (Escape too), except when closing a
   connected tab, a window (its `×`, Alt+F4, the taskbar) or the app (Exit): there the action (`Close`, `Close All`, `Close Window`, `Exit`, `Save and Close`, …) is the default, so Enter
-  closes and Escape keeps all as it is. A tab's
-  question hangs under that tab's pill, in whichever strip it is, and names it (`close db-2?`), so every
+  closes and Escape keeps all as it is. A notice has only its action and, where
+  `Cancel` would stand when its action does more than close it, a second button
+  that does what Escape does, the action staying the default: `OK` (`Open Folder`),
+  `Not Now` (`Import…`), or `Cancel` (`Reopen 6 Tabs`); extra choices (`Only
+  Startup Tabs`, when there are startup sessions, and `Open Folder`) stand between them. No app question has an
+  answer field; a login prompt is asked in its tab's terminal. A tab's
+  question belongs to that tab, in whichever strip it is, and names it (`close db-2?`,
+  `paste 1.2 MB (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open it?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
-  system double-click time after the card appears, it ignores mouse presses.
+  system double-click time after the card appears, it ignores mouse presses (its
+  buttons see nothing).
   A question the app asks by itself (a copy that meets a file, a signature, a
   changed key) is not answered by what is being typed: for the first second it has
   the keyboard, and on until half a second passes without a key, it ignores every
@@ -4121,9 +4117,11 @@ the defaults; a bad one, as above.
   app's window, which asks its own question first when it has one, or asks it again. Held on,
   it does nothing further. A close that reaches the window of the paste box, the drawer, a
   card or the layout picker does what Escape does there.
-  The window's own questions hang at the right,
-  under the caption buttons, so the answer to the window's × is a short move
-  away. The card stays until answered (a click elsewhere does not cancel it),
+  The window's own questions (`2 sessions open · close all?`; while other
+  windows are open `2 sessions open in this window · close it?`, with `Close
+  Window`, `Close All 2 Windows` and `Cancel` in the row under it; Exit's with
+  more windows, `2 sessions open in 2 windows · exit?`) sit near the window's ×,
+  so the answer is a short move away. The card stays until answered (a click elsewhere does not cancel it),
   except a connected tab's close question: a press anywhere else in the app (another
   tab, the terminal, another window of the app) or switching to another program
   cancels it, after the double-click time; a press on its own pill does not, so
@@ -4133,14 +4131,17 @@ the defaults; a bad one, as above.
   screen. One the user just caused (a close, a paste) opens at once, in the place of the
   same one that still waits, and the one it covers waits first in line; the
   app's own questions wait at the back; while a question waits, its tab's pill shows
-  a small `?` in `Warn`, and the pill whose question is on the card has its
-  border in `Warn`. Behind a modal dialog (the connection form, Settings, an
-  RDP tab's login or host-key page) the card hides and questions wait, and an app's
-  question also waits while one of the app's own overlays (the drawer, the
-  Forwards card, the update card, an import/export sheet) has the keyboard, but for one about a link (3.17); the card sits above
-  those overlays. Not over the terminal: WPF cannot
-  draw on the native window, but the card is a `Popup` window of its own; the
-  terminal never resizes for a question.
+  a small `?`, and the pill whose question is on the card has its border
+  marked. Behind a modal dialog (the connection form, Settings, an
+  RDP tab's login or host-key page) the card hides and questions wait until it
+  closes; for its own question Settings steps aside, and comes back unless the
+  answer closes it. An app's question also waits while one of the app's own
+  overlays (the drawer, the Forwards card, the update card, the command list, an
+  import/export sheet) has the keyboard, but for one about a link (3.17); the
+  card sits above those overlays, but never above another app in front of
+  GlitchPipe. Not over the terminal: WPF cannot draw on the native window, but
+  the card is a `Popup` window of its own; the terminal never resizes for a
+  question.
 
 The tab strip relayouts on add, remove, move, resize, a title change and a
 tab-font setting, coalesced to one loaded-priority pass; it does not use
@@ -5524,11 +5525,11 @@ or any other variable that the app reads for its tests (`SSH_KEY_TRACE` writes d
 `SSH_KNOWN_HOSTS · set outside the app, meant for its tests`. `SSH_AUTH_SOCK` is not one of them (2.3).
 
 A ready update shows a pill `update <tag>` in every window's title bar before
-its menu button. Clicking a window's pill opens the update card in that window,
-under the pill, their right edges lined up: title
+its menu button; the pill shows only while a newer signed release is ready.
+Clicking a window's pill opens the update card in that window: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
 have <current> · your tabs reconnect after the restart`, with file copies running in any window
-also ` · 2 copies are running: the restart stops them` (counted as the card opens), and `Restart Now`
+also ` · 1 copy is running: the restart stops it` for one or ` · <n> copies are running: the restart stops them` for more (counted as the card opens), and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
 Escape, a click outside or `Later` closes the card; `Later` hides the pill in
 every window until the next start. An update once ready stays offered when a later
@@ -5574,21 +5575,21 @@ any check does. The pill comes, and the note becomes `click to update`, once tha
 was ready before stays offered. About has no `updates` row; the
 note after the version, right after it, is:
 
-| State | Note after `v261214.2` | Colour | Tooltip |
-|---|---|---|---|
-| checking | `(checking…)` | `Dim` | none |
-| up to date | `(up to date)` | `Acc` | none |
-| a newer signed release is ready | `click to update` (the link) | `Ok` | none |
-| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | `Ok` | none |
-| that click's download | `(downloading <tag>…)` | `Dim` | none |
-| that download failed | `(download failed)` | `Dim` | the failure's message |
-| the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
-| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
-| the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | `Warn` | the `not offered` reason above |
-| dev build, no key built in, no `YYMMDD.N` release | nothing | | |
+| State | Note after `v261214.2` | Tooltip |
+|---|---|---|
+| checking | `(checking…)` | none |
+| up to date | `(up to date)` | none |
+| a newer signed release is ready | `click to update` (the link) | none |
+| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | none |
+| that click's download | `(downloading <tag>…)` | none |
+| that download failed | `(download failed)` | the failure's message |
+| the check failed (network, disk) | `(couldn't check for updates)` | the failure's message |
+| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | none |
+| the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | the `not offered` reason above |
+| dev build, no key built in, no `YYMMDD.N` release | nothing | |
 
 The link closes About and opens the update card, the same as the pill, also
-after Later hid the pill. A long note wraps before the dialog's edge.
+after Later hid the pill; `click to download` leaves About open.
 
 About's row `contains` names the parts others made (`SSH.NET, Windows Terminal, BouncyCastle, .NET`) with the link `licences`, which shows their notices
 in the same window (`THIRD-PARTY-NOTICES.txt`, built into the exe so that it goes along with every copy); Escape or `Back` goes back to About.

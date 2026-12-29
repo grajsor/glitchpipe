@@ -1,12 +1,13 @@
 # SCREENS.md
 
 GlitchPipe's screens and the design facts only this app has: its window and
-chrome, its own components, the words it uses, and every screen. The design
-system they are built from (the rules, colour, type, metrics, grid and
-components any app can use) is [DESIGNGUIDE.md](DESIGNGUIDE.md); what the app
-does is [PLAN.md](PLAN.md). It describes what is built and approved. Sections
-are numbered after the guide's (section 3 here is this app's side of the
-guide's section 3); section 7 is the screens.
+chrome, its own components, and every screen. The design system they are
+built from (the rules, colour, type, metrics, grid and components any app can
+use) is [DESIGNGUIDE.md](DESIGNGUIDE.md); what the app does is
+[PLAN.md](PLAN.md). PLAN.md has the behaviour and the words, SCREENS.md has
+pixels, tokens and automation ids. It describes what is built and approved.
+Sections are numbered after the guide's (section 3 here is this app's side of
+the guide's section 3); section 7 is the screens.
 
 **Sources.** [`src/Ssh.App/Theme.xaml`](src/Ssh.App/Theme.xaml) (every colour,
 font, metric and control template), the views' XAML, and the geometry tests in
@@ -282,25 +283,25 @@ the exe; it has no `updates` row. Under `running` stands `contains` (`AboutParts
 (`AboutSwitches`, `Warn`; PLAN.md, Updates). Last, and only while there are fault reports, `reports` (`AboutFaults`): `2 fault reports ·` and the link `Open Folder` (`AboutFaultsFolder`, in `Acc`); the
 row comes once the folder has been read. The link `licences` shows `NoticesPage` in the same window, 680 wide meanwhile, title `licences`: a read-only text (`NoticesText`), 12 px, at most 420 high, that scrolls,
 and `Back` (`NoticesBack`) under it. On the version row, 8 px after
-`AboutVersion`, same font and size, `AboutVersionNote` says:
+`AboutVersion`, same font and size, `AboutVersionNote` takes its colour from
+its state (PLAN.md Updates has its words and tooltips):
 
-| State | Note after `v261214.2` | Colour | Tooltip |
-|---|---|---|---|
-| checking | `(checking…)` | `Dim` | none |
-| up to date | `(up to date)` | `Acc` | none |
-| a newer signed release is ready | `click to update` (the link) | `Ok` | none |
-| a newer signed release is out, both settings are off | `click to download <tag>` (the link) | `Ok` | none |
-| that click's download | `(downloading <tag>…)` | `Dim` | none |
-| that download failed | `(download failed)` | `Dim` | the failure's message |
-| the check failed (network, disk) | `(couldn't check for updates)` | `Dim` | the failure's message |
-| the newest release has no `.sig` yet | `(update <tag> not signed yet)` | `Dim` | none |
-| the `.sig` does not verify, or the signed file is another version | `(update <tag> refused: bad signature)` | `Warn` | `<tag> not offered: its signature does not verify`, or `… the signed file is another version` |
-| dev build, no key built in, no `YYMMDD.N` release | nothing | | |
+| State | Colour |
+|---|---|
+| checking | `Dim` |
+| up to date | `Acc` |
+| a newer signed release is ready | `Ok` |
+| a newer signed release is out, both settings are off | `Ok` |
+| that click's download | `Dim` |
+| that download failed | `Dim` |
+| the check failed (network, disk) | `Dim` |
+| the newest release has no `.sig` yet | `Dim` |
+| the `.sig` does not verify, or the signed file is another version | `Warn` |
+| dev build, no key built in, no `YYMMDD.N` release | none |
 
 The note's tooltip is also its automation `HelpText`; a long note wraps before
 the dialog's edge. The link is a `Hyperlink` (`AboutUpdateLink`), underlined on
-hover only, Enter and Space work, and clicking closes About and opens the
-update card; `click to download` leaves About open. The dialogs' automation ids are `ConnectDialog`, `SettingsDialog`
+hover only, Enter and Space work. The dialogs' automation ids are `ConnectDialog`, `SettingsDialog`
 and `AboutDialog`; their title and close ids are the caller's.
 
 ### Menus
@@ -409,61 +410,34 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   keyboard is the active pill's shape in `Fg` instead of `Bright`; the group
   with the keyboard is `Bright`.
 - Pills: a title (at most 120 px, 200 with `name, shell title`, shrinking to 40 with the strip), an optional
-  activity mark (a `Warn` `!` in its place while the tab asks), a badge, and
-  on the active pill only a `×`; active `Bg`/`Bright` (joined to the
-  content), others transparent/`Dim`; the pill whose question is on the card
-  has a `Warn` border, and a waiting question shows a small `?` in `Warn`
-  before the title. The strip scrolls sideways once the titles are at
-  40 px: the wheel, `‹` `›` (120 px a press, each dimmed to 0.45 at its end but still enabled, so its clicks never fall through to the header's double-click maximize) and a
-  selection.
-- A truncated title scrolls on hover: 0.7 s delay, 60 px/s, a 1 s pause at each
-  end, stopping when the pointer leaves or the pill is pressed.
-- With `tab title` at `name, shell title` a connected SSH pill reads
-  `web-01 · ~/app` (PLAN.md 7), and its tooltip has two lines:
-  `web-01 · alice@web-01.example.com`, then the shell's whole title.
-- Right: the caption buttons (minimize, maximize, close). Double-clicking the
-  header, outside a button, maximizes; right-clicking it opens the tab menu at
-  the pointer, the build-age badge included; a right-click on the logo opens
-  Windows' window menu under it (as does Alt+Space).
-- **Arrange Tabs…** (the tab menu's item, or its key): a `Card` strip of six
+  activity mark (a `Warn` `!`), a badge, and a `×` on the active pill; active
+  `Bg`/`Bright` (joined to the content), others transparent/`Dim`; the pill
+  whose question is on the card has a `Warn` border, and a waiting question
+  has a `Warn` mark before the title. The strip scrolls sideways
+  once the titles are at 40 px: `‹` `›` 120 px a press, each dimmed to 0.45
+  at its end.
+- Right: the caption buttons (minimize, maximize, close).
+- **Arrange Tabs…** (the tab menu's `TabMenuArrange`): a `Card` strip of six
   44 × 30 `Button.Small` buttons under `≡`, 4 px apart, each drawing its shape
-  in 1 px `Dim` lines (one strip, two columns, three columns, two rows, 2 × 2,
-  one big and two small), tooltip and accessible name equal to the shape's.
-  Escape, a pick or a click outside closes it.
-- **Save Layout…** (the tab menu's `Layouts ▸`, first): opens the
-  drawer with its `layouts` name field filled, selected and focused (7.6), and
-  is greyed while no open tab of any window could be recorded, and on `≡` it
-  is there with no tab or a file tab in front too.
+  in 1 px `Dim` lines: `ArrangeOneStrip`, `ArrangeTwoColumns`,
+  `ArrangeThreeColumns`, `ArrangeTwoRows`, `ArrangeGrid`, `ArrangeBigAndTwo`.
 - **The update pill** (`UpdatePill`): right before `≡` and 8 px from it, a
   `Button` 22 high, `Acc` text at 11.5 px on a `RowSel` fill with a 1 px `Acc`
-  border, corner radius 10, padding `10,2`; hidden until a newer signed
-  release is ready. It reads `update <tag>` and its accessible name is
-  `GlitchPipe <tag> is ready: open the update card`. Clicking it opens the
-  update card `UpdateCard` over the content area: title `GlitchPipe <tag> is
-  ready` (15 px `Bright`), detail `downloaded and signature checked · you
-  have <current> · your tabs reconnect after the restart` (`Fg`), with file copies running also
-  ` · 1 copy is running: the restart stops it`, an error
-  line in `Bad` when a step fails, and `What's New`, `Later` and `Restart Now`
-  (the default, `UpdateRestartButton`). When the exe's folder is not writable,
-  the detail reads `can't replace <exe path>: no write access · download it
-  from the releases page` and `Restart Now` is hidden. Escape, a click outside
-  or `Later` closes it; `Later` hides the pill until the next start.
-- Questions hang in a card below this row, under the pill they are about; the
-  window's hangs at the right, under the caption buttons (7.10).
-
-The `≡` and a pill's right-click open the same tab menu (section 6); `≡` acts
-on the active tab, a pill's menu on that pill's tab. `Log to File` is ticked
-while a log runs.
+  border, corner radius 10, padding `10,2`; its accessible name is
+  `GlitchPipe <tag> is ready: open the update card` (`… is starting: …` while
+  it starts). The update card `UpdateCard` over the content area, under the
+  pill with their right edges lined up: title `UpdateCardTitle` (15 px
+  `Bright`), detail `UpdateCardDetail` (`Fg`), an error line `UpdateCardBad` in
+  `Bad` when a step fails, and `UpdateNewsButton`, `UpdateLaterButton` and
+  `UpdateRestartButton` in a row at the bottom right.
 
 ### 7.1a The full-screen strip
 
 A `Popup` at the monitor's top centre, 520 × 28 DIPs on `Panel` with a 1 px
 `Line` border on its left, right and bottom: the tab's title (`Fg`, trimmed)
-in the `*` column, its status (`Dim`, at most 220 wide), `Pin`/`Unpin` as a
-`Button.Bar` and `Exit Full Screen` as a `Button.Small`, 8–12 px apart, all
-vertically centred. It shows 3 s after entering, after 300 ms on the middle
-third of the top edge, and for 1 s after the pointer leaves; pinned it stays;
-it hides when the window is not active.
+in the `*` column, its status (`Dim`, at most 220 wide), the pin as a
+`Button.Bar` and the exit button as a `Button.Small`, 8–12 px apart, all
+vertically centred.
 
 ### 7.2 The empty state
 
@@ -819,24 +793,13 @@ Catalogue: `07-drawer.png`.
 └────────────────────────────┘
 ```
 
-- A popup **300 px** wide, `Panel`. The drawer button (and every opening but
-  a new tab's) puts it at the content area's left edge over its full height.
-  A new tab's launcher (`+`, `Ctrl+Shift+T`) opens at the keyboard
-  tab group (PLAN.md 7, `drawerPlacement`): by default `group` (`in the tab group`) fills the
-  group's content rectangle — under its strip, to its bottom edge, at its left
-  edge — sliding in from the group's left edge; `plus` (`under the +`) hangs
-  under that group's `+`, its left at the `+`'s left, its top at the group's
-  content top, sizes to its list and is capped at the content area's bottom
-  (over the groups below it) with the
-  list scrolling inside (the launch card, filter and buttons stay in view),
-  no slide, a 1 px `Line` border all round; `window` (`full height, marked`)
-  is the content area's left edge over its full height, and
-  while it is open the keyboard group's content rectangle is marked with the
-  drop-landing look. In every mode the drawer is never past the content area's
-  right edge (its left moves left to keep 300 on screen); it has a 1 px `Line`
-  on its right edge (outside `plus`), slides in over 150 ms (at once with
-  animations off) and puts the keyboard in its filter. With one group `group`
-  and `window` draw no mark.
+- A popup **300 px** wide, `Panel`, with a 1 px `Line` border on its right edge
+  (all round under the `+`). Its place follows `drawerPlacement` (PLAN.md 5):
+  the content area's left edge over its full height, or for a new tab's
+  launcher at the keyboard tab group's content rectangle — under its strip,
+  to its bottom edge, at its left edge — or under that group's `+`, its left
+  at the `+`'s left and its top at the group's content top, as tall as its
+  list and at most to the content area's bottom (over the groups below it).
 - No heading: the filter is a
   full-width text box at `6,4,6,8`, its sides on the launch card's and 10 px
   above the tree's first row; a folder header is a 28 px `Bar` strip,
@@ -989,37 +952,21 @@ message                                 [Export Profile…] [Cancel]
 - Tab stops at the header's box (`ExportAllCheck`, `all sessions`), at one row and
   at that row's box; the arrow keys go from row to row.
 - `ExportPartsRow` is a `FormRow` with the `include` label and a
-  `WrapPanel` of `FormCheck`s: `everything`, `sessions`, `passwords`,
-  `settings`, `keys`, `commands`, `layouts`. `everything` starts ticked,
-  ticks every available part and greys every box; unticking it frees the
-  available parts and keeps their ticks; ticking a part by hand never ticks
-  `everything`. A part is unavailable (unticked and greyed) when: `sessions`
-  or `passwords` has no saved session, `passwords` has `sessions` unticked,
-  `settings`/`keys`/`commands` when `AppSettings.LoadNotice` is not null, or
-  `layouts` when `SavedLayouts.TryRead()` is null. `sessions` unticked or
-  unavailable disables the table. Unticking a session under `everything` leaves
-  only `sessions` and `passwords` ticked.
+  `WrapPanel` of `FormCheck`s for the parts PLAN.md 4.4 names; which boxes are
+  ticked, enabled or greyed follows it.
 - `in the file` is a `FormRow` whose value (`ExportHolds`) takes the rest of the
   width, 13 px, and wraps: at 900 wide it is two lines. The number of sessions and
   `your settings and keys` are `Fg`; saved passwords, environment and after-login
-  lines, saved commands and layouts are `Warn`. It is a polite live region,
+  lines, saved commands and layouts are `Warn` — what can hold a secret or other
+  people's names. It is a polite live region,
   announced when unticking a session takes `everything` off.
 - The `passphrase` row is always shown: two choice password boxes with the
-  inline `again` 12 after the first. Every export requires 8 or more
-  characters typed twice; the action stays off until the rule holds.
-- `ExportNote` is a `FieldNote` at the value edge: the file-is-encrypted line
-  always, then `no saved passwords in it …` while `sessions` is ticked and
-  `passwords` is not, and the settings/layouts left-out notes when those files
-  could not be read.
-- `ExportLeftOutNote` is a `FieldNote` at the value edge, shown while a profile
-  part (`settings`, `keys`, `commands` or `layouts`) is ticked: `never in a
-  profile: known_hosts, rdp_known_hosts, key files, agent keys, the local program,
-  editor, viewer, wake program and log folder, the save offer's never list, window,
-  tabs, recent lists and update downloads`.
-- The action reads `Export Profile…` while a profile part is ticked, else
-  `Export N Sessions…` / `Export 1 Session…`; the Save dialog names a profile
-  `glitchpipe-profile-YYYY-MM-DD.json`, else `glitchpipe-sessions-YYYY-MM-DD.json`. The
-  message and the two buttons are under the card.
+  inline `again` 12 after the first.
+- `ExportNote` is a `FieldNote` at the value edge; its words and when it says
+  what are PLAN.md 4.4's.
+- `ExportLeftOutNote` is a `FieldNote` at the value edge; its words and when it
+  shows are PLAN.md 4.4's.
+- The message and the two buttons are under the card.
 
 ### 7.9 The status line
 
@@ -1131,20 +1078,17 @@ Catalogue: the header shots (`08-tab-menu.png`, `14-ended-tab.png`); the
 login question in a tab's terminal is `17-terminal-question.png`; the
 question state itself is not in the catalogue (it needs a connected tab).
 
-A question hangs in a card, its own `Popup` window 4 px below the header: the
-question in `Warn`, the action (`Close`, `Close All`, `Close Window`, `Paste`, `OK`, …) and
-`Cancel` (the default; Escape too; when a connected tab, a window or the app closes, the action is the default),
-all `Button.Small`, 8 px apart. A notice whose action does more than close it has a second button in `Cancel`'s place that does what
-Escape does, the action staying the default: `OK` beside `Open Folder`, `Not Now` beside `Import…`, and `Cancel` with `Reopen 6 Tabs` (between them `Only Startup Tabs`, when there are any, and `Open Folder`). With extra
-choices (`Question.More`) the action, the extra buttons and `Cancel` share one
-row 8 px under the text, left-aligned and 8 px apart, in that order
-(`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand
-beside the text, but for the two cards about links, whose buttons are under it too: `Choose in Windows…` and `Cancel` for
-`Windows does not open ssh:// links with GlitchPipe yet`, when OK closed Settings (PLAN.md 3.17), and `Connect` and `Cancel` for `a link wants to connect to {user}@{host}, port {port}` and
-`a link wants to open {session} ({user}@{host})`, `OK` for `the link holds a password · not opened` and
-`the link holds more than user, host and port · not opened` when a link was clicked. The card
-is the `Card` border (padded 10 px), its text wrapping at 560 px. The question about two settings folders (PLAN.md 5) has a table 8 px under
-its text, a row for each place, 24 px between the columns, the place in `Fg` and the rest in `Dim`, and 8 px under it a `FieldNote`, then the row of buttons:
+A question hangs in a `Card` border (padded 10 px) in its own `Popup` window
+4 px below the header or the tab's pill; its text wraps at 560 px and is in
+`Warn`. The action and `Cancel` (or a notice's second button) are
+`Button.Small`, 8 px apart. With extra choices (`Question.More`) the action,
+the extra buttons and `Cancel` share one row 8 px under the text, left-aligned
+and 8 px apart, in that order (`ConfirmMore1`…`ConfirmMore3`); without them the
+action and `Cancel` stand beside the text, except for the link cards
+(PLAN.md 3.17), whose buttons are under it too. The question about two
+settings folders (PLAN.md 5) has a table 8 px under its text, a row for each
+place, 24 px between the columns, the place in `Fg` and the rest in `Dim`, and
+8 px under it a `FieldNote`, then the row of buttons:
 
 ```
 There are settings in both places · which ones do you want?
@@ -1154,27 +1098,11 @@ the others are kept as a backup, in the folder “GlitchPipe before 2026-12-27�
 [Use the Newer Ones] [Use the Older Ones] [Cancel]
 ```
 
-The year is there when it is not this one. A screen reader reads the rows and the note with the question. A tab's
+A screen reader reads the rows and the note with the question. A tab's
 question hangs under that tab's pill, its left edge at the pill's left edge
-(clamped inside the window), and names the tab: `close db-2?`, `paste 1.2 MB
-(34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
-it?`. No app question has an answer field; a login prompt is asked in its
-tab's terminal. The window's own question (`2 sessions open ·
-close all?`; while other windows are open `2 sessions open in this window · close it?`, with `Close Window`, `Close All 2 Windows` and `Cancel` in the row under it; Exit's with more windows, `2 sessions open in 2 windows · exit?`) and questions with no tab hang at the right, 10 px inside the
-window's right edge, under the caption buttons. The card follows the window
-when it moves or resizes and hides while the window is minimized. It stays
-until answered: a click elsewhere does not cancel it (a tab's `close {tab}?`
-is cancelled by a press anywhere but its card and its own pill, or by switching
-to another program), and only one question is
-on screen, the next waiting its turn. Behind a modal dialog (the connection
-form, Settings, an RDP tab's login or host-key page) the card hides and questions wait
-until it closes (for its own question Settings steps aside, and comes back unless the answer closes it); an app's question, but for a link's, waits while an overlay is being typed in,
-and the card sits above the overlays, but never above another app in front of
-GlitchPipe. For the system double-click time after
-the card appears it ignores mouse presses (its buttons see nothing), and a question
-the app asks by itself is not answered by what is being typed (PLAN.md 7). Never over the terminal: WPF cannot draw on the
-native window, but the card is a `Popup`; the terminal never resizes for a
-question.
+(clamped inside the window); the window's own question and questions with no
+tab hang at the right, 10 px inside the window's right edge, under the
+caption buttons.
 
 ### 7.11 The paste box
 
