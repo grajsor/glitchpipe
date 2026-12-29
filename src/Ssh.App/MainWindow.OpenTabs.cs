@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -49,8 +48,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            bool expected = ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException;
-            await copy.GiveBackSharedShellAsync(shared, expected ? ex.Message : Faults.Words(Faults.Report(ex)));
+            await copy.GiveBackSharedShellAsync(shared, SessionView.IsTerminalFault(ex) ? ex.Message : Faults.Words(Faults.Report(ex)));
         }
 
         original.RefreshSharedStatus();
@@ -415,13 +413,9 @@ public partial class MainWindow
         }
 
         added?.Invoke(view);
-        try
+        if (await view.TryPrepareAsync(session.Protocol) is { } problem)
         {
-            await view.PrepareAsync(session.Protocol);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
-        {
-            view.ShowStartupError($"terminal could not start: {ex.Message}");
+            view.ShowStartupError(problem);
             return (view, null);
         }
 

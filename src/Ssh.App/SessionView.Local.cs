@@ -1,5 +1,3 @@
-using System.IO;
-using System.Runtime.InteropServices;
 using System.Windows.Threading;
 
 namespace Ssh.App;
@@ -86,17 +84,12 @@ public partial class SessionView
         ShowMessage(string.Empty, "Dim");
         SetStatus($"starting {LocalShell.ProgramNameOf(commandLine)}", DimBrush);
         StartBusy();
-        try
-        {
-            await PrepareTerminalAsync();
-            ApplyTerminalFont();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
+        if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
         {
             _life.Ended();
             StopBusy();
             SetBadge("failed", BadBrush);
-            ShowMessage($"terminal could not start: {ex.Message}", "Bad");
+            ShowMessage(problem, "Bad");
             ShowConnectScreen();
             return false;
         }

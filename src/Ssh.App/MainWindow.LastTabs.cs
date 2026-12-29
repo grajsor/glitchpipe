@@ -404,14 +404,13 @@ public partial class MainWindow
                 {
                     localView.MakeLocal();
                     tabsByIndex.Add(localView);
-                    try
+                    if (await localView.TryPrepareAsync(SessionProtocol.Ssh) is { } why)
                     {
-                        await localView.PrepareTerminalAsync();
-                        locals.Add(localView);
+                        localView.ShowStartupError(why);
                     }
-                    catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+                    else
                     {
-                        localView.ShowStartupError($"terminal could not start: {ex.Message}");
+                        locals.Add(localView);
                     }
                 }
                 else
@@ -448,15 +447,10 @@ public partial class MainWindow
                         copy.WaitsAs = record;
                         tabsByIndex.Add(copy);
                         duplicates.Add((copy, original));
-                        try
-                        {
-                            // A terminal made in the background never loads, so prepare it while selected.
-                            await copy.PrepareAsync(session?.Protocol ?? (record.Protocol == "rdp" ? SessionProtocol.Rdp : SessionProtocol.Ssh));
-                        }
-                        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
-                        {
-                            // It is tried once more when the original is connected, and says so then.
-                        }
+
+                        // A terminal made in the background never loads, so prepare it while selected. If it fails, it
+                        // is tried once more when the original is connected, and says so then.
+                        _ = await copy.TryPrepareAsync(session?.Protocol ?? (record.Protocol == "rdp" ? SessionProtocol.Rdp : SessionProtocol.Ssh));
                     }
                     else
                     {
@@ -508,14 +502,13 @@ public partial class MainWindow
                 continue;
             }
 
-            try
+            if (await view.TryPrepareAsync(opening.Protocol) is { } problem)
             {
-                await view.PrepareAsync(opening.Protocol);
-                pending.Add((view, opening));
+                view.ShowStartupError(problem);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or TimeoutException)
+            else
             {
-                view.ShowStartupError($"terminal could not start: {ex.Message}");
+                pending.Add((view, opening));
             }
         }
 

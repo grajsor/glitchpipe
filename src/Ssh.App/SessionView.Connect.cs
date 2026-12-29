@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -619,17 +618,12 @@ public partial class SessionView
         SetStatus($"connecting to {(target.StartsWith('@') ? target[1..] : target)}", DimBrush);
         StartBusy();
 
-        try
-        {
-            await PrepareTerminalAsync();
-            ApplyTerminalFont();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException)
+        if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
         {
             _life.Ended();
             StopBusy();
             SetBadge("failed", BadBrush);
-            ShowMessage($"terminal could not start: {ex.Message}", "Bad");
+            ShowMessage(problem, "Bad");
             ShowConnectScreen();
             AfterFailure();
             return false;
@@ -1267,21 +1261,6 @@ public partial class SessionView
         }
 
         return true;
-    }
-
-    /// <summary>
-    /// Makes a tab ready that connects later, maybe in the background. Call it while the tab is selected. A remote
-    /// desktop needs its view laid out once, or it cannot take the keyboard.
-    /// </summary>
-    internal async Task PrepareAsync(SessionProtocol protocol)
-    {
-        if (protocol == SessionProtocol.Rdp)
-        {
-            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            return;
-        }
-
-        await PrepareTerminalAsync();
     }
 
     private static string KnownHostsPath =>
