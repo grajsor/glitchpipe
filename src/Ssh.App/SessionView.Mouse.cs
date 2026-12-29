@@ -12,13 +12,11 @@ namespace Ssh.App;
 public partial class SessionView
 {
     // Mouse state, UI thread only.
-    private int _buttonsDown; // the program saw these go down
-    private int _ownButtons; // these went down for the app or the control
+    private readonly MouseOwner _mouse = new();
     private int _wheelTurned; // the part of a notch turned so far, up above 0
     private int _wheelTurnedSideways; // the same sideways, right above 0
     private bool _rightPressShift;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
-    private bool _selectionGesture;
     private bool _rightPressTookSelection;
     private (int Width, int Height)? _cellPixels;
 
@@ -125,8 +123,7 @@ public partial class SessionView
         // message is sent, not posted, so the filter below does not see it.
         if (msg == WmCaptureChanged && lParam != _terminalHwnd)
         {
-            _selectionGesture = false;
-            _ownButtons &= ~1; // the right one never has the mouse
+            _mouse.CaptureLost();
             ReleaseProgramsButtons();
         }
 
@@ -421,7 +418,7 @@ public partial class SessionView
         // A new press ends what an earlier one left open: its release went elsewhere.
         if (msg.message is WmLButtonDown or WmLButtonDblClk)
         {
-            _selectionGesture = false;
+            _ = _mouse.EndSelection();
             _linkPressSwallowed = false;
         }
 
@@ -450,70 +447,43 @@ public partial class SessionView
             }
         }
 
-        // Shift keeps the mouse from a program, to select, as in xterm. But whoever got a button's press also gets its
-        // release, whatever Shift and the program's modes are by then, and the moves while it is down.
-        int button = msg.message is >= WmLButtonDown and <= WmMButtonDblClk ? 1 << ButtonOf(msg.message) : 0;
-        bool release = msg.message is WmLButtonUp or WmMButtonUp or WmRButtonUp;
-        bool pressedHere = release && (_ownButtons & button) != 0;
-        // Shift makes the wheel fast (PLAN.md 6). Not in a selection, and not where a program takes the mouse on the
-        // normal screen: there Shift scrolls the history.
-        int turns = msg.message == WmMouseWheel && shift && (keys & MkControl) == 0 &&
-            !_selectionGesture && (_ownButtons & 1) == 0 &&
-            (tracking == MouseTracking.None || _bridge.Modes.AlternateScreen)
-            ? FastWheelTurns
-            : 1;
-        bool programs = (!shift || turns > 1) && !_selectionGesture && !confirms;
-        if (release)
+        // A move with no button down while the program holds one is let go before Decide: ReleaseCapture sends
+        // WM_CAPTURECHANGED before it returns, and the hook takes the selection and the own left button, so Decide reads
+        // what is really left.
+        if (msg.message == WmMouseMove && (keys & MkAnyButton) == 0 && _mouse.ProgramButtons != 0)
         {
-            _ownButtons &= ~button;
-            programs = (_buttonsDown & button) != 0;
-            if (programs && (tracking == MouseTracking.None || !HasShell))
-            {
-                // The program stopped taking the mouse meanwhile: the release is nobody's.
-                _buttonsDown &= ~button;
-                if (_buttonsDown == 0)
-                {
-                    _ = ReleaseCapture();
-                }
-
-                handled = true;
-                return;
-            }
+            // No button is down any more: the release never came here.
+            ReleaseProgramsButtons();
+            _ = ReleaseCapture();
         }
-        else if (msg.message == WmMouseMove)
+
+        MouseTurn turn = _mouse.Decide(msg.message, keys, tracking, _bridge.Modes.AlternateScreen, HasShell, confirms);
+        if (turn.Target == MouseTarget.Nobody)
         {
-            if (_buttonsDown != 0 && (keys & MkAnyButton) == 0)
+            if (turn.ReleaseCapture)
             {
-                // No button is down any more: the release never came here.
-                ReleaseProgramsButtons();
                 _ = ReleaseCapture();
             }
 
-            programs = !_selectionGesture && (_ownButtons & 1) == 0 && (!shift || _buttonsDown != 0);
+            handled = true;
+            return;
         }
 
-        if (tracking != MouseTracking.None && HasShell && programs)
+        if (turn.Target == MouseTarget.Program)
         {
-            if (button != 0 && !release)
+            if (msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk)
             {
-                _ownButtons &= ~button;
                 _singleShiftClick?.Stop(); // its pick would take the mouse in the middle of this press
             }
 
             handled = true;
-            int reports = msg.message == WmMouseWheel ? Math.Abs(WheelNotches(msg)) * turns : 1;
+            int reports = msg.message == WmMouseWheel ? Math.Abs(WheelNotches(msg)) * turn.Turns : 1;
             for (int sent = 0; sent < reports; sent++)
             {
                 ReportMouse(msg, keys, tracking);
             }
 
             return;
-        }
-
-        if (button != 0 && !release)
-        {
-            _ownButtons |= button;
-            _buttonsDown &= ~button; // an earlier press whose release went elsewhere
         }
 
         bool doubleClick = msg.message == WmLButtonDblClk;
@@ -536,12 +506,12 @@ public partial class SessionView
                 return;
 
             case WmMouseWheel:
-                if (_selectionGesture)
+                if (_mouse.SelectionGesture)
                 {
                     GestureShift(ref msg, tracking);
                 }
 
-                DispatchWheel(ref msg, ref handled, turns);
+                DispatchWheel(ref msg, ref handled, turn.Turns);
                 return;
 
             case WmRButtonDown or WmRButtonDblClk:
@@ -556,7 +526,7 @@ public partial class SessionView
                 // Shift+right-click pastes, a plain one only if the settings say so (PLAN.md 6), and never the click
                 // that cleared a mark.
                 handled = true;
-                bool paste = pressedHere && !_rightPressTookSelection &&
+                bool paste = turn.PressedHere && !_rightPressTookSelection &&
                     (shift || _rightPressShift || AppSettings.Current.RightClickPastes);
                 _rightPressTookSelection = false;
                 if (paste)
@@ -574,57 +544,57 @@ public partial class SessionView
             case WmLButtonDown:
                 FocusTerminal();
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
-                _gestureClicks = CountClicks(msg, doubleClick);
+                _ = _mouse.CountClicks(msg.time, msg.lParam, doubleClick, GetDoubleClickTime(), AppSettings.Current.ClickDriftPixels);
                 _gestureStart = msg.lParam;
                 _gestureDragged = false;
-                if (_gestureClicks >= 2)
+                if (_mouse.Clicks >= 2)
                 {
                     // The control selects the word, by the settings' delimiters, and drags word by word. It counts only
                     // presses on the same pixel, so each gets the first one's place.
-                    msg.lParam = _firstDownPoint;
-                    _selectionGesture = true;
+                    msg.lParam = _mouse.FirstDownPoint;
+                    _mouse.BeginSelection();
                     GestureShift(ref msg, tracking);
                     return;
                 }
 
                 if (shift)
                 {
-                    _selectionGesture = true;
+                    _mouse.BeginSelection();
                     GestureShift(ref msg, tracking);
                 }
 
                 return;
 
             case WmMouseMove:
-                if (_selectionGesture || (_ownButtons & 1) != 0)
+                if (_mouse.SelectionGesture || _mouse.OwnLeft)
                 {
                     GestureShift(ref msg, tracking);
 
                     // A click marks nothing; the control would mark a letter from a quarter of its width on.
                     _gestureDragged |= Distance(msg.lParam, _gestureStart) > AppSettings.Current.ClickDriftPixels;
-                    handled = _gestureClicks == 1 && !_gestureDragged;
+                    handled = _mouse.Clicks == 1 && !_gestureDragged;
                 }
 
                 return;
 
             case WmLButtonUp:
-                if (!pressedHere)
+                if (!turn.PressedHere)
                 {
                     // Pressed somewhere else: nothing is copied, and the control must not report the release either.
                     handled = tracking != MouseTracking.None;
                     return;
                 }
 
-                bool shiftGesture = _selectionGesture;
+                bool shiftGesture = _mouse.EndSelection();
                 GestureShift(ref msg, tracking);
-                _selectionGesture = false;
 
                 IntPtr point = msg.lParam;
                 int drift = AppSettings.Current.ClickDriftPixels;
-                bool copy = _gestureClicks >= 2 || Distance(point, _gestureStart) > drift;
+                int clicks = _mouse.Clicks;
+                bool copy = clicks >= 2 || Distance(point, _gestureStart) > drift;
                 if (copy)
                 {
-                    string why = $"mouse-up copy=True clicks={_gestureClicks} drift={drift} distance={Distance(point, _gestureStart)}";
+                    string why = $"mouse-up copy=True clicks={clicks} drift={drift} distance={Distance(point, _gestureStart)}";
                     _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection(why));
                 }
                 else if (_gestureDragged && _terminal is not null)
@@ -633,10 +603,10 @@ public partial class SessionView
                 }
 
                 TraceGesture(
-                    $"mouse-up copy={copy} clicks={_gestureClicks} drift={drift} " +
+                    $"mouse-up copy={copy} clicks={clicks} drift={drift} " +
                     $"distance={Distance(point, _gestureStart)} shift={shiftGesture}");
 
-                if (shiftGesture && _gestureClicks == 1 && Distance(point, _gestureStart) <= drift)
+                if (shiftGesture && clicks == 1 && Distance(point, _gestureStart) <= drift)
                 {
                     // The word is picked once no second click can follow. A double-click has picked its word already: a
                     // second pick would mark it again later and copy over the clipboard.
@@ -653,7 +623,7 @@ public partial class SessionView
                         Dispatcher);
                 }
 
-                _lastGestureWasClick = Distance(point, _gestureStart) <= drift;
+                _mouse.GestureEnded(Distance(point, _gestureStart) <= drift);
                 return;
         }
     }
@@ -746,25 +716,6 @@ public partial class SessionView
         }
     }
 
-    private int CountClicks(MSG msg, bool doubleClick)
-    {
-        // The press before must have been a click: after a drag that ended where it began, this is no double-click.
-        int clicks = doubleClick ||
-            (_lastGestureWasClick &&
-             unchecked(msg.time - _lastDownTime) <= GetDoubleClickTime() &&
-             Distance(msg.lParam, _lastDownPoint) <= AppSettings.Current.ClickDriftPixels)
-            ? _gestureClicks + 1
-            : 1;
-        _lastDownTime = msg.time;
-        _lastDownPoint = msg.lParam;
-        if (clicks == 1)
-        {
-            _firstDownPoint = msg.lParam;
-        }
-
-        return clicks;
-    }
-
     private void ReportMouse(MSG msg, int keys, MouseTracking tracking)
     {
         bool control = (keys & MkControl) != 0;
@@ -776,17 +727,16 @@ public partial class SessionView
         switch (msg.message)
         {
             case WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk:
-                int pressed = ButtonOf(msg.message);
-                _buttonsDown |= 1 << pressed;
+                int pressed = MouseOwner.ButtonOf(msg.message);
+                _mouse.ProgramPressed(pressed);
                 _ = SetCapture(_terminalHwnd);
                 FocusTerminal();
                 report = MouseReport.Encode(pressed, false, false, column, row, alt && tracking != MouseTracking.X10, control && tracking != MouseTracking.X10, sgr);
                 break;
 
             case WmLButtonUp or WmMButtonUp or WmRButtonUp:
-                int released = ButtonOf(msg.message);
-                _buttonsDown &= ~(1 << released);
-                if (_buttonsDown == 0)
+                int released = MouseOwner.ButtonOf(msg.message);
+                if (_mouse.ProgramReleased(released))
                 {
                     _ = ReleaseCapture();
                 }
@@ -799,11 +749,12 @@ public partial class SessionView
                 break;
 
             case WmMouseMove:
-                bool held = _buttonsDown != 0;
+                int buttons = _mouse.ProgramButtons;
+                bool held = buttons != 0;
                 if ((tracking == MouseTracking.AnyEvent || (tracking == MouseTracking.ButtonEvent && held)) &&
                     (column, row) != _lastMotionCell)
                 {
-                    int button = (_buttonsDown & 1) != 0 ? MouseReport.Left : (_buttonsDown & 2) != 0 ? MouseReport.Middle : held ? MouseReport.Right : -1;
+                    int button = (buttons & 1) != 0 ? MouseReport.Left : (buttons & 2) != 0 ? MouseReport.Middle : held ? MouseReport.Right : -1;
                     report = MouseReport.Encode(button, false, true, column, row, alt, control, sgr);
                 }
 
@@ -835,8 +786,7 @@ public partial class SessionView
     /// <summary>Another window took the mouse: the real release may never come, so the program is told now.</summary>
     private void ReleaseProgramsButtons()
     {
-        int buttons = _buttonsDown;
-        _buttonsDown = 0;
+        int buttons = _mouse.TakeProgramButtons();
         if (buttons == 0 || !HasShell || _bridge.Modes.Mouse is MouseTracking.None or MouseTracking.X10)
         {
             return;
@@ -852,13 +802,6 @@ public partial class SessionView
             }
         }
     }
-
-    private static int ButtonOf(int message) => message switch
-    {
-        WmLButtonDown or WmLButtonUp or WmLButtonDblClk => MouseReport.Left,
-        WmMButtonDown or WmMButtonUp or WmMButtonDblClk => MouseReport.Middle,
-        _ => MouseReport.Right,
-    };
 
     /// <summary>The zero-based cell under the pointer, clamped to the grid; <paramref name="inGrid"/> is false beside it.</summary>
     private (int Column, int Row) CellAt(MSG msg, out bool inGrid)
