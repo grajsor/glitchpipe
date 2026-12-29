@@ -75,7 +75,7 @@ public sealed class ThemeTests
     [
         ("Fg", "Bg", 4.5), ("Fg", "Panel", 4.5), ("Fg", "Input", 4.5), ("Fg", "RowSel", 4.5), ("Fg", "TextSel", 4.5),
         ("Dim", "Bg", 4.5), ("Dim", "Panel", 4.5), ("Dim", "Input", 4.5), ("Dim", "RowSel", 4.5),
-        ("Acc", "Bg", 4.5), ("Acc", "Panel", 4.5), ("Acc", "Input", 4.5), ("Acc", "RowSel", 4.5), ("Acc", "HotBg", 4.5),
+        ("Acc", "Bg", 4.5), ("Acc", "Panel", 4.5), ("Acc", "Input", 4.5), ("Acc", "RowSel", 4.5), ("HotAcc", "HotBg", 4.5), ("Acc", "HotBg", 3.0),
         ("Ok", "Bg", 4.5), ("Ok", "Panel", 4.5), ("Warn", "Bg", 4.5), ("Warn", "Panel", 4.5),
         ("Bad", "Bg", 4.5), ("Bad", "Panel", 4.5), ("Violet", "Bg", 4.5), ("Violet", "Panel", 4.5),
         ("Bright", "BtnBg", 4.5), ("Bright", "Panel", 4.5), ("SelFg", "RowSel", 4.5), ("SelFg", "HotBg", 4.5),

@@ -25,6 +25,7 @@
     <SolidColorBrush x:Key="RowHover" Color="{Binding [RowHover], Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="RowSel" Color="{Binding [RowSel], Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="HotBg" Color="{Binding [HotBg], Source={x:Static local:Palette.Current}}" />
+    <SolidColorBrush x:Key="HotAcc" Color="{Binding [HotAcc], Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="SelFg" Color="{Binding [SelFg], Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="TextSel" Color="{Binding [TextSel], Source={x:Static local:Palette.Current}}" />
     <SolidColorBrush x:Key="Bar" Color="{Binding [Bar], Source={x:Static local:Palette.Current}}" />
@@ -1248,14 +1249,14 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
                             <Setter Property="Foreground" Value="{StaticResource SelFg}" />
                         </Trigger>
-                        <!-- High contrast: the text on a highlighted or selected item takes SelFg, over New Key…'s Acc. -->
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding}" Value="{x:Static local:KeyChoices.NewKey}" />
                                 <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
-                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
                             </MultiDataTrigger.Conditions>
-                            <Setter TargetName="Text" Property="TextElement.Foreground" Value="{StaticResource SelFg}" />
+                            <Setter TargetName="Text" Property="TextElement.Foreground" Value="{StaticResource HotAcc}" />
                         </MultiDataTrigger>
+                        <!-- High contrast: the text on a selected item takes SelFg, over New Key…'s Acc. -->
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />

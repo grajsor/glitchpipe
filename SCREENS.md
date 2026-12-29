@@ -55,7 +55,7 @@ a card is a popup of its own).
 | `Warn` | warnings, the mark of a tab whose server does not answer, the finds' marks at the viewer's scroll bar, the question card's questions and the border of the pill one is about, a forward target that refused, the version row's `(update <tag> refused: bad signature)` |
 | `Bad` | errors, a failed pill, a failed forward, a refused saved password |
 
-`AccCore`, `OnFill`, `FieldLine`, `HotBg`, `SelFg`, `TextSel`, `Thumb`,
+`AccCore`, `OnFill`, `FieldLine`, `HotBg`, `HotAcc`, `SelFg`, `TextSel`, `Thumb`,
 `ThumbHover`, `CloseHover` and `CloseDown` paint what DESIGNGUIDE 2 lists.
 
 The saved sessions' colours (7.15) add `Violet` (`#B58CFF`).
@@ -575,7 +575,7 @@ Catalogue: `01-new-form.png`, `02-new-advanced-a/b.png`, `03-ssh-edit-a/b.png`,
 Catalogue: `19-new-key.png`. PLAN.md 2.3.
 
 - The key list (the form's `key`, the install box's `key`) ends with
-  `New Key…` under a 1 px `Line` rule, in `Acc` (`KeyListItem` in Theme.xaml).
+  `New Key…` under a 1 px `Line` rule, in `Acc`, and in `HotAcc` while it is highlighted (`KeyListItem` in Theme.xaml).
 - `new key` is a page of the dialog it was opened from (title
   `new key · <form title>`): `name`, `passphrase`, `again` on the form's
   144 + 500 grid, the message line above them (`Bad`), `Make Key` (wider) and
