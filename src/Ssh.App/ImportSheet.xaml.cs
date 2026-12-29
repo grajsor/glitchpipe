@@ -626,7 +626,7 @@ public partial class ImportSheet : UserControl
         HashSet<string> coming = new([.. layouts.Added, .. layouts.Replaced], StringComparer.OrdinalIgnoreCase);
         LastTab[] typed = [.. opened.Layouts
             .Where(layout => coming.Contains(layout.Name))
-            .SelectMany(layout => layout.Tabs.Tabs)
+            .SelectMany(layout => layout.AllTabs)
             .Where(tab => tab.Session.Length == 0 && tab.Target.Length > 0)];
         return new ProfilePreview(settingsNote, settingsNames, keysNote, commandsNote, layouts, typed);
     }
@@ -1244,20 +1244,7 @@ public partial class ImportSheet : UserControl
                 // A layout follows its sessions' renames, as a jump host does: `db` imported as `db (2)` is opened as
                 // `db (2)`.
                 IReadOnlyDictionary<string, string> renames = outcome.Names;
-                SavedLayout[] layouts = [.. opened!.Layouts.Select(layout => layout with
-                {
-                    Tabs = layout.Tabs with
-                    {
-                        Tabs =
-                        [
-                            .. layout.Tabs.Tabs.Select(tab => tab with
-                            {
-                                Session = renames.GetValueOrDefault(tab.Session, tab.Session),
-                                Jump = renames.GetValueOrDefault(tab.Jump, tab.Jump),
-                            }),
-                        ],
-                    },
-                })];
+                SavedLayout[] layouts = [.. opened!.Layouts.Select(layout => layout.WithNames(name => renames.GetValueOrDefault(name, name)))];
                 _importBegun = true;
                 LayoutImportPlan plan = new SavedLayouts().Import(layouts);
                 if (plan.Added.Count > 0 || plan.Replaced.Count > 0)

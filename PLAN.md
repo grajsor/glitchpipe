@@ -2636,7 +2636,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   `passwords` without `sessions` is refused), `settings` (only the names of the
   ticked `settings`, `keys` and `commands` parts: `AppSettings.ProfileSettingNames`,
   `keys` and `commands`), and `layouts` (the `layouts` array of
-  `layouts.json`). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 2 files (passwords encrypted under `secrets`
+  `layouts.json`, without the windows' places). Version 3 files (the same, AAD `shh-sessions/3`, the key from PBKDF2-SHA256) and version 2 files (passwords encrypted under `secrets`
   with PBKDF2-SHA256, or none) are still read; another format, a version 1 file or one above 4, a file over
   4 MiB or over 2,000 sessions, or an inner object that breaks a rule below is
   refused whole; an invalid session is a refused row, and one with a value this
@@ -2707,7 +2707,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   one saved here: `kept your saved password for …`), settings
   (`AppSettings.WithProfile` name by name through settings.json's own
   read-and-repair path, then `MainWindow.SettingsChanged`), and layouts
-  (`SavedLayouts.Import`: a same-named layout replaced, a new one added up to
+  (`SavedLayouts.Import`: a same-named layout replaced, but one that differs only in its windows' places kept as it is, a new one added up to
   50, over 50 skipped as `layouts: at most 50 · {n} not imported`, which the result says too, over
   256 KiB refused as `layouts: too large · yours kept`). Programs, local paths
   and `neverOfferSave` never travel. The result is `imported the profile` when
@@ -2948,7 +2948,7 @@ others: a password saved while the sheet is open does not go along.
 | settings | `AppSettings.ProfileSettingNames` (41 settings.json names) | behaviour and look choices |
 | keys | the settings.json name `keys` | key bindings |
 | commands | the settings.json name `commands` | saved commands; none are written when there are none, as with `keys` and `renames` |
-| layouts | every layout in `layouts.json`, in its entries' shape | a layout is the portable form of tabs |
+| layouts | every layout in `layouts.json`, in its entries' shape but without its windows' places | a layout is the portable form of tabs; a place is about this PC's screens. A window without one opens at its session's own place when it has one (7.2), else beside the first |
 | never | `known_hosts`, `rdp_known_hosts` | a host key is checked on the PC that connects (PLAN.md 2.1) |
 | never | key files and the agent's keys | key material (PLAN.md 2.4) |
 | never | `localProgram`, `editor`, `viewer`, `wakeProgram` | programs the app runs: paths on this PC, and a file from elsewhere must never choose what the app runs |
@@ -2965,19 +2965,23 @@ A new setting travels when it is a look or behaviour choice and goes in
 
 ### 4.5 Saved layouts
 
-A **layout** is a named copy of what `tabs.json` records at that moment (3.6):
-every terminal tab (saved sessions, Duplicates marked, typed targets), the
-groups and their sizes, and the keyboard tab. File tabs are left out, so a
+A **layout** is a named copy of what `tabs.json` records at that moment (3.6),
+of **every window** of the app, whichever one it is saved from: a session in its
+own window (7.2) is part of it. Each window has its place, every terminal tab
+(saved sessions, Duplicates marked, typed targets), the groups and their sizes,
+and the keyboard tab; the window it is saved from is the one in front. File tabs
+are left out, and so is a window with nothing else in it. A
 layout opens through the restart's own restore, with its rules: a session
 deleted since leaves its place empty (a renamed one keeps it), a Duplicate
-shares its original's connection once that is connected, a saved session's lone Duplicate still
-opens no tab, a typed target's opens on its own (the across-windows restore rule does not apply to a layout), and
+shares its original's connection once that is connected, also one in an earlier window; with its original on its right
+in the same window the two change places, and with it in a later window it opens as a plain tab on a connection of its own. A saved session's Duplicate
+whose original is nowhere in the layout opens no tab, a typed target's opens on its own, and
 a typed target connects again too. A renamed session's new name follows into a
 typed tab's jump host as well.
 
 **Saving.** The tab menu's `Save Layout…` (`TabMenuSaveLayout`) sits after
-`Arrange Tabs…` and is greyed while no open tab could be recorded (only file
-tabs or an empty form). It opens the drawer with a name field at the top of the
+`Arrange Tabs…` and is greyed while no open tab of any window could be recorded (only file
+tabs or an empty form). On `≡` it is there in every window, also one with no tab or with a file tab in front. It opens the drawer with a name field at the top of the
 drawer's `layouts` section, filled with `layout <n>` — the lowest n ≥ 1 not
 taken, case ignored — and selected, with `Save` and `Cancel` beside it
 (`Rename` and `Cancel` while renaming). Enter or `Save` saves; `Cancel`, Escape
@@ -2998,14 +3002,14 @@ sessions tree, in a list of its own (not part of the tree: no drag, no
 folders). It shows only while at least one layout exists — and, while the
 filter has text, only when a layout's name contains it — or while the name
 field is open. Rows are in name order; each shows the name and, dimmed, its tab
-count, and its tooltip lists the tabs in reading order (`name`, a typed target
-as typed, a Duplicate as `name (duplicate)`). Clicking a row, Enter on it or its
+count, with more than one window that too (`7 in 2 windows`), and its tooltip lists the tabs in reading order (`name`, a typed target
+as typed, a Duplicate as `name (duplicate)`), each window on a line of its own. Clicking a row, Enter on it or its
 menu's `Open` opens it. Enter in the filter still opens the first matching
 session; it opens the first matching layout only when no session matches and
 the text is not a typed target.
 
-**Opening.** A layout replaces what is open (the user: opening one beside
-the startup tabs "looks very strange"). The open tabs close first; when
+**Opening.** A layout replaces what is open, in every window (the user: opening one beside
+the startup tabs "looks very strange"). The open tabs close first, and every window but the one it is opened in; when
 any of them would ask before closing (a connected session, a running copy, a file open for editing) one
 question asks for all of them, as the window's close does, with `Open`:
 `1 session open · close it and open <name>?`, `<n> sessions open · close them
@@ -3013,20 +3017,34 @@ and open <name>?`, `1 copy running · stop it and open <name>?`, `<n> copies
 running · stop them and open <name>?`, or `<sessions>, <copies> · close all and
 open <name>?`. With files open for editing it names them as in 7.1 and ends `· close all and open <name>?`. With unsaved file edits it adds `1 edit not saved` (`<n> edits not
 saved`), ends `· save and open <name>?` and its action is `Save and Open`.
-Cancel keeps everything. Then the layout becomes the window's
-arrangement, exactly as a restart's restore does, and its keyboard tab takes the
-keyboard. The drawer closes. Each tab connects as a restored tab does. A layout
+With more than one window open the question counts them all and says so, as Exit's does (7.2):
+`7 sessions open in 2 windows · close them and open <name>?`, and with no session
+open `1 copy running, 2 windows open · stop it and open <name>?`. A window with nothing to ask about closes with the rest.
+Cancel keeps everything, and so does an edit in any window that could not be saved. Then the layout's
+windows open exactly as a restart's restore does: the first one that has a tab to open takes the window
+the layout is opened in, which moves to its place, the others open at theirs (one
+whose monitor is gone as in 3.6), and a window whose only tab is
+a session with `open in its own window` is that session's own again. All windows are built
+before the first tab connects, the window it was saved from comes to the front and its keyboard tab takes the
+keyboard. A layout opened while a start or another restore is still building its windows waits for that,
+and none opens while an update's restart keeps the windows from closing (7.2). A start's notice that stands unanswered in a window that closes goes with it, and the next start asks again, as after its ×. The drawer closes. Each tab connects as a restored tab does. A layout
 none of whose tabs can open leaves the empty window and says `nothing in <name>
 could open` in the drawer's message line. A layout opened while full screen
 ends full screen first.
+
+**A layout from before** layouts had windows, which holds one window's tabs and no place, opens as it always did:
+it replaces the tabs of the window it is opened in, that window stays where it is, the question counts that window
+only, and the other windows are left alone. Saving over it makes it one of every window.
 
 **The row menu.** `Open`, `Rename…` (the name in the same inline field and under
 the same rules as saving, refusing a name another layout has) and `Delete`
 (asks `delete the layout <name>?` with `Delete`).
 
 **Storage.** `layouts.json` beside `settings.json`:
-`{ "version": 1, "layouts": [ { "name", "tabs", "layout", "keyboard" } ] }`,
-with `tabs`/`layout`/`keyboard` in `tabs.json`'s shape (3.6). At most 50
+`{ "version": 1, "layouts": [ { "name", "tabs", "layout", "keyboard", "windows", "active" } ] }`,
+with all but the name in `tabs.json`'s shape (3.6): `windows` has each window's place, tabs, layout and keyboard tab, `active`
+is the one in front, and the outer `tabs`/`layout`/`keyboard` are a copy of `windows[0]`, which is what an older version of the app opens. An entry without
+`windows` is a layout from before. A renamed session is followed in every window. At most 50
 layouts — a 51st save says `at most 50 layouts: delete one first` — and the
 file is capped at 256 KB. An unreadable or over-size file reads as no layouts
 and is kept as `layouts.json.bad` before the next save replaces it. While another program holds the file, the menu and the drawer
@@ -3988,7 +4006,7 @@ the defaults; a bad one, as above.
   window as `window with 6 tabs · mail, nas, pi…`, each but the top one, which shows the key, with the time (the day too when it was not today), and last, behind a line, the tabs from last time
   (3.6). `Ctrl+Shift+Z` brings back the top one, and pressed again the next, but never the tabs from last time: one press too many would start
   all their logins. With nothing to bring back the item is greyed (`nothing was closed`).
-  Counted are a tab the user closes and a window closed while another stays, but no tab that a saved layout or a session from the drawer replaces, none
+  Counted are a tab the user closes and a window closed while another stays, but no tab or window that a saved layout closes, no tab that a session from the drawer replaces, none
   moved to another window and no file tab. The last ten are kept, in memory only, until the app ends, as the record of 3.6 has them: never a password.
   A tab comes back at the end of the strip that has the keyboard, in the window that asks, and logs in again; a Duplicate shares its original's
   connection while that tab is connected. A window comes back at its place with its tabs arranged as they were, and so does a tab
@@ -4119,7 +4137,7 @@ the defaults; a bad one, as above.
   drawer, on its own line): a small window of its own under the header, never over the tab
   strip, with the question in `Warn`, an action (`Close`, `Close
   All`, `Paste`, `OK`) and `Cancel`, the default (Escape too), except when closing a
-  connected tab, a window (its `×`, Alt+F4, the taskbar) or the app (Exit): there the action (`Close`, `Close All`, `Exit`, `Save and Close`, …) is the default, so Enter
+  connected tab, a window (its `×`, Alt+F4, the taskbar) or the app (Exit): there the action (`Close`, `Close All`, `Close Window`, `Exit`, `Save and Close`, …) is the default, so Enter
   closes and Escape keeps all as it is. A tab's
   question hangs under that tab's pill, in whichever strip it is, and names it (`close db-2?`), so every
   pill stays visible and a fast double click on the × hits no button: for the
@@ -5374,6 +5392,15 @@ place it stands on still counts as the session's.
 them, with the app's usual close question (`CloseQuestions.ForWindow`)
 when any is connected, has files open for editing or has unsent edits; the question counts that window's
 tabs only, and Cancel leaves an open Settings and a half filled connection form as they were.
+While other windows are open the question says which it means, and has a way to close them all: `6 sessions open in this
+window · close it?` with `Close Window`, the default, `Close All 2 Windows` (the number is
+that of all open windows) and `Cancel`. What else there is to ask about
+stands in it as ever (`6 sessions open, 1 copy running in this window · close it?`; with unsent edits ` · save and close it?` and `Save and Close`).
+`Close All 2 Windows` is `Exit`: it quits the app with every window on record, so that
+`reopenTabs` brings them all back. It asks nothing more when the other windows have only
+sessions open; with a copy running, a file open for editing or an unsent edit in any of
+them, or an unsent edit in this one, `Exit`'s own question follows, since this one did not name those. A window with nothing to ask
+about closes at once, as before, and has no such choice. With one window open the question is the usual one.
 Closing the last window quits the app. `Exit` in the tab
 menu `≡` (`TabMenuExit`, after a separator below `About`, on `≡` only, no key)
 quits the app: with one window it is that window's close; with more it asks
@@ -5440,9 +5467,9 @@ no tab.
 tabs), the update check, card and pill, first-start notices (crash, unsent
 edits, settings, import offer: shown once, in the first window), the jump
 list, the single-instance handoff (a second `ssh` start, `--new`, `--drawer`
-or a jump-list click goes to the window activated last), `tabs.json`, logoff,
+or a jump-list click goes to the window activated last), `tabs.json`, saved layouts (4.5), logoff,
 and the update restart (`_updating` blocks every window's close). **Per
-window:** its groups and layout, Send to All (its own tabs), saved layouts,
+window:** its groups and layout, Send to All (its own tabs),
 full screen, its drawer and overlays, its question bar and its title-bar
 segments.
 

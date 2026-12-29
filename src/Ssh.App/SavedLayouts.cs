@@ -4,8 +4,86 @@ using System.Text.Json.Serialization;
 
 namespace Ssh.App;
 
-/// <summary>A layout's name and what the window's restore reads, as <c>layouts.json</c> keeps it.</summary>
-public sealed record SavedLayout(string Name, LastTabsFile Tabs);
+/// <summary>A layout's name and what the restore reads, as <c>layouts.json</c> keeps it.</summary>
+public sealed record SavedLayout(string Name, LastTabsFile Tabs)
+{
+    /// <summary>Every window; null for a layout from before layouts had them. Tabs is then the only window's.</summary>
+    public LastWindowsFile? Windows { get; init; }
+
+    /// <summary>The tabs of every window, in reading order.</summary>
+    public IEnumerable<LastTab> AllTabs =>
+        Windows is { } windows ? windows.Windows.SelectMany(window => window.Tabs.Tabs) : Tabs.Tabs;
+
+    /// <summary>Tabs is the first window's copy, for older versions.</summary>
+    public static SavedLayout OfWindows(string name, LastWindowsFile windows)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        LastTabsFile first = windows.Windows.Count > 0 ? windows.Windows[0].Tabs : LastTabsFile.Empty;
+        return new SavedLayout(name, first) { Windows = windows };
+    }
+
+    /// <summary>As a profile holds it: places are about this PC's screens (PLAN.md 4.4).</summary>
+    public SavedLayout WithoutPlaces() =>
+        Windows is { } windows
+            ? this with
+            {
+                Windows = windows with
+                {
+                    Windows = [.. windows.Windows.Select(window => window with { Placement = null })],
+                },
+            }
+            : this;
+
+    /// <summary>Every tab's session and jump host, in every window, by its new name.</summary>
+    public SavedLayout WithNames(Func<string, string> follow)
+    {
+        ArgumentNullException.ThrowIfNull(follow);
+        return Windows is { } windows
+            ? this with
+            {
+                Tabs = Followed(Tabs),
+                Windows = windows with
+                {
+                    Windows = [.. windows.Windows.Select(window => window with { Tabs = Followed(window.Tabs) })],
+                },
+            }
+            : this with { Tabs = Followed(Tabs) };
+
+        LastTabsFile Followed(LastTabsFile tabs) => tabs with
+        {
+            Tabs = [.. tabs.Tabs.Select(tab => tab with
+            {
+                Session = follow(tab.Session),
+                Jump = follow(tab.Jump),
+            })],
+        };
+    }
+
+    /// <summary>The windows as the restore takes them, or null (PLAN.md 4.5).</summary>
+    public LastWindowsFile? ToOpen()
+    {
+        if (Windows is not { } windows)
+        {
+            return null;
+        }
+
+        List<LastWindow> opened = [];
+        foreach (LastWindow window in windows.Windows)
+        {
+            List<LastTab> tabs = [];
+            foreach (LastTab tab in window.Tabs.Tabs)
+            {
+                bool orphan = tab.Duplicate && tab.Session.Length > 0 &&
+                    !windows.Windows.Any(other => other.Tabs.Tabs.Any(original => !original.Duplicate && original.NamesSame(tab)));
+                tabs.Add(orphan ? LastTab.Missing : tab);
+            }
+
+            opened.Add(window with { Tabs = window.Tabs with { Tabs = tabs } });
+        }
+
+        return windows with { Windows = opened };
+    }
+}
 
 /// <summary>What a profile import adds, replaces and skips, and whether the file would be too large.</summary>
 public sealed record LayoutImportPlan(IReadOnlyList<string> Added, IReadOnlyList<string> Replaced, IReadOnlyList<string> Skipped, bool TooLarge);
@@ -176,17 +254,10 @@ public sealed class SavedLayouts
         List<SavedLayout> updated = [];
         foreach (SavedLayout layout in layouts)
         {
-            bool layoutChanged = false;
-            List<LastTab> tabs = [];
-            foreach (LastTab tab in layout.Tabs.Tabs)
-            {
-                LastTab followed = tab with { Session = Follow(tab.Session), Jump = Follow(tab.Jump) };
-                layoutChanged |= followed != tab;
-                tabs.Add(followed);
-            }
-
+            SavedLayout followed = layout.WithNames(Follow);
+            bool layoutChanged = !string.Equals(ToText([layout]), ToText([followed]), StringComparison.Ordinal);
             changed |= layoutChanged;
-            updated.Add(layoutChanged ? layout with { Tabs = layout.Tabs with { Tabs = tabs } } : layout);
+            updated.Add(layoutChanged ? followed : layout);
         }
 
         if (changed)
@@ -225,6 +296,8 @@ public sealed class SavedLayouts
                     Tabs = LastTabs.ToEntries(layout.Tabs.Tabs),
                     Layout = layout.Tabs.Layout,
                     Keyboard = layout.Tabs.Keyboard,
+                    Windows = layout.Windows is { } windows ? LastTabs.ToWindowEntries(windows.Windows) : null,
+                    Active = layout.Windows?.Active,
                 }),
             ],
         };
@@ -250,7 +323,15 @@ public sealed class SavedLayouts
                     continue;
                 }
 
-                layouts.Add(new SavedLayout(name, LastTabs.FromEntries(entry.Tabs, entry.Layout, entry.Keyboard)));
+                SavedLayout layout = new(name, LastTabs.FromEntries(entry.Tabs, entry.Layout, entry.Keyboard));
+                List<LastWindow> windows = LastTabs.FromWindowEntries(entry.Windows ?? []);
+                if (windows.Count > 0)
+                {
+                    int active = entry.Active is int index && index >= 0 && index < windows.Count ? index : 0;
+                    layout = layout with { Windows = new LastWindowsFile(windows, active) };
+                }
+
+                layouts.Add(layout);
             }
 
             return layouts;
@@ -314,7 +395,7 @@ public sealed class SavedLayouts
             int found = layouts.FindIndex(saved => Same(saved.Name, name));
             if (found >= 0)
             {
-                if (!string.Equals(ToText([candidate]), ToText([layouts[found]]), StringComparison.Ordinal))
+                if (!string.Equals(ToText([candidate.WithoutPlaces()]), ToText([layouts[found].WithoutPlaces()]), StringComparison.Ordinal))
                 {
                     layouts[found] = candidate;
                     replaced.Add(name);
@@ -385,5 +466,9 @@ public sealed class SavedLayouts
         public LayoutRecord? Layout { get; init; }
 
         public int? Keyboard { get; init; }
+
+        public List<LastTabs.WindowFile>? Windows { get; init; }
+
+        public int? Active { get; init; }
     }
 }
