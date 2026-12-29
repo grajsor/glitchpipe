@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -267,7 +269,36 @@ public partial class SessionView
         ApplyTerminalFont();
     }
 
-    /// <summary>Call while the tab is selected, so a background startup tab can load it.</summary>
+    /// <summary>
+    /// Makes the tab's terminal, in the font it has now; a desktop only needs its view laid out once, or it cannot take
+    /// the keyboard. Call while the tab is selected, so a background startup tab can load it. Null, or why the terminal
+    /// could not start.
+    /// </summary>
+    internal async Task<string?> TryPrepareAsync(SessionProtocol protocol)
+    {
+        if (protocol == SessionProtocol.Rdp)
+        {
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+            return null;
+        }
+
+        try
+        {
+            await PrepareTerminalAsync();
+            ApplyTerminalFont();
+            return null;
+        }
+        catch (Exception ex) when (IsTerminalFault(ex))
+        {
+            return $"terminal could not start: {ex.Message}";
+        }
+    }
+
+    /// <summary>What making a terminal can throw, and is told as it is; anything else is a fault of the app.</summary>
+    internal static bool IsTerminalFault(Exception ex) =>
+        ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException or TimeoutException;
+
+    /// <summary>Throws what <see cref="IsTerminalFault"/> names.</summary>
     internal async Task PrepareTerminalAsync()
     {
         ShowTerminalSurface();
