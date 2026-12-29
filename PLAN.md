@@ -3346,7 +3346,7 @@ the tab title and tab font to every tab (`TabFont`, `TabFontStretch`), copy and
 paste to every tab, the keepalive and compression defaults to the
 next connection. `Apply` stays open; `OK` does the same and closes the dialog.
 `Defaults` fills the built-in values without writing them; Apply or OK then
-saves them. `Cancel`, Escape and the dialog's × close it without saving, as does
+saves them. The commands stay as they are, on their page or not: they are the user's own work. `Cancel`, Escape and the dialog's × close it without saving, as does
 closing the main window; a click in the main window cannot, since the modal
 disables it. The keyboard starts on the first field of the page that shows (on the
 Keyboard page on the list itself, as a box there would take the next press) and
@@ -5528,7 +5528,8 @@ A ready update shows a pill `update <tag>` in every window's title bar before
 its menu button. Clicking a window's pill opens the update card in that window,
 under the pill, their right edges lined up: title
 `GlitchPipe <tag> is ready`, detail `downloaded and signature checked · you
-have <current> · your tabs reconnect after the restart`, and `Restart Now`
+have <current> · your tabs reconnect after the restart`, with file copies running in any window
+also ` · 2 copies are running: the restart stops them` (counted as the card opens), and `Restart Now`
 (the default), `Later` and `What's New` (the release page in the browser).
 Escape, a click outside or `Later` closes the card; `Later` hides the pill in
 every window until the next start. An update once ready stays offered when a later
