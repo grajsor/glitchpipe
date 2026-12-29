@@ -128,8 +128,8 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     public bool ConnectionLost { get; private set; }
 
     /// <summary>
-    /// True when the end came from this side: the terminal failed, or nothing could be sent any more. Set before
-    /// <see cref="Closed"/>.
+    /// True when the end came from this side: the terminal failed, or nothing could be sent and the server had not
+    /// closed the connection. Set before <see cref="Closed"/>.
     /// </summary>
     public bool FailedHere { get; private set; }
 
@@ -475,6 +475,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         DisposeSecrets();
         _handlerFailed = false;
         _writerFailed = false;
+        FailedHere = false;
         ColorTermAdvertised = false;
         _agentSignatures = 0;
         _agentHasKey = false;
@@ -855,13 +856,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             // Nothing can be sent any more: end the session and say why, instead of ignoring keys.
             _writerFailed = true;
-            if (_lastError is null)
+            string? closed = ServerClosed(ex);
+            if (closed is null)
             {
-                string? closed = ServerClosed(ex);
-                FailedHere = closed is null;
-                _lastError = closed ?? $"cannot send to the server: {OneLine(ex.Message)}";
+                FailedHere = true;
             }
 
+            _lastError ??= closed ?? $"cannot send to the server: {OneLine(ex.Message)}";
             RaiseClosed(_lastError);
         }
     }
