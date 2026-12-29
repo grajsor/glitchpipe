@@ -13,6 +13,12 @@ public partial class MainWindow
     {
         CloseDrawer();
         LeaveFullScreen();
+        if (layout.Windows is not null)
+        {
+            OpenEveryWindow(layout);
+            return;
+        }
+
         int connected = Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null);
         int copies = OpenFileViews().Count(view => view.IsCopying);
         int edits = OpenFileViews().Sum(view => view.UnsentEditCount);
@@ -33,6 +39,203 @@ public partial class MainWindow
         }
 
         _ = OpenLayoutAsync(layout);
+    }
+
+    /// <summary>Opens a layout of every window, asking once for everything it replaces (PLAN.md 4.5).</summary>
+    // A fault here ends the app: going on half way could lose the rest of the tabs (PLAN.md, When the app fails).
+    private async void OpenEveryWindow(SavedLayout layout)
+    {
+        while (!s_restoring.IsCompleted)
+        {
+            await s_restoring;
+        }
+
+        if (!AppWindows.All.Contains(this))
+        {
+            return;
+        }
+
+        if (_updating)
+        {
+            _ = Dispatcher.BeginInvoke(() => OpenUpdateCard(focus: false));
+            return;
+        }
+
+        int connected = AppWindows.All.Sum(window => window.Tabs.OfType<SessionView>().Count(tab => tab.CloseQuestion is not null));
+        int copies = AppWindows.All.Sum(window => window.OpenFileViews().Count(view => view.IsCopying));
+        int edits = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.UnsentEditCount));
+        int editing = AppWindows.All.Sum(window => window.OpenFileViews().Sum(view => view.OpenEditCount));
+        if (CloseQuestions.ForLayout(connected, copies, layout.Name, edits, editing, AppWindows.All.Count) is { } question)
+        {
+            Ask(new Question
+            {
+                Text = question.Text,
+                Action = question.Action,
+                // An editor may have saved meanwhile.
+                OnYes = () => OpenEveryWindowWithSave(layout),
+                Source = QuestionSource.User,
+                More = edits > 0 && AppWindows.All.Any(window => window.OpenFileViews().Any(view => view.OffersCloseWithoutSaving))
+                    ? [new QuestionChoice("Open Without Saving", () => OpenEveryWindowWithoutSaving(layout))]
+                    : [],
+            });
+            return;
+        }
+
+        OpenEveryWindowWithSave(layout);
+    }
+
+    // A fault here ends the app: going on half way could lose the rest of the tabs (PLAN.md, When the app fails).
+    private async void OpenEveryWindowWithSave(SavedLayout layout)
+    {
+        if (!AppWindows.All.Contains(this))
+        {
+            return;
+        }
+
+        if (!s_restoring.IsCompleted || _updating)
+        {
+            OpenEveryWindow(layout);
+            return;
+        }
+
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        _savingForWindow = true;
+        try
+        {
+            // A copy: a window opened or closed while an upload or its question waits must not end the loop, or the app.
+            foreach (MainWindow window in AppWindows.All.ToList())
+            {
+                if (!AppWindows.All.Contains(window))
+                {
+                    continue;
+                }
+
+                if (!await window.SaveFileEditsAsync())
+                {
+                    return;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashOnDispatcher(ex);
+            return;
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+
+        if (!AppWindows.All.Contains(this))
+        {
+            return;
+        }
+
+        if (!s_restoring.IsCompleted || _updating)
+        {
+            OpenEveryWindow(layout);
+            return;
+        }
+
+        await OpenLayoutWindowsAsync(layout);
+    }
+
+    // A fault here ends the app: going on half way could lose the rest of the tabs (PLAN.md, When the app fails).
+    private async void OpenEveryWindowWithoutSaving(SavedLayout layout)
+    {
+        if (!AppWindows.All.Contains(this))
+        {
+            return;
+        }
+
+        if (!s_restoring.IsCompleted || _updating)
+        {
+            OpenEveryWindow(layout);
+            return;
+        }
+
+        if (_savingForWindow)
+        {
+            return;
+        }
+
+        _savingForWindow = true;
+        try
+        {
+            foreach (MainWindow window in AppWindows.All)
+            {
+                window.SaveUnsentEdits();
+            }
+        }
+        finally
+        {
+            _savingForWindow = false;
+        }
+
+        if (!AppWindows.All.Contains(this))
+        {
+            return;
+        }
+
+        if (!s_restoring.IsCompleted || _updating)
+        {
+            OpenEveryWindow(layout);
+            return;
+        }
+
+        await OpenLayoutWindowsAsync(layout);
+    }
+
+    /// <summary>Closes every window's tabs, then restores the layout's windows without an await between the two.</summary>
+    private async Task OpenLayoutWindowsAsync(SavedLayout layout)
+    {
+        SavedSessionLoadResult saved = SavedSessionStore.Shared.Read();
+        if (saved.Error is not null && layout.AllTabs.Any(tab => tab.Session.Length > 0))
+        {
+            OpenLauncherOrDialog(); // the drawer says why
+            return;
+        }
+
+        int build = ++_tabsBuild;
+        foreach (IAppTab tab in Tabs.ToArray())
+        {
+            RemoveTab(tab);
+        }
+
+        foreach (MainWindow window in AppWindows.All.ToList())
+        {
+            if (ReferenceEquals(window, this))
+            {
+                continue;
+            }
+
+            foreach (IAppTab tab in window.Tabs.ToArray())
+            {
+                window.RemoveTab(tab);
+            }
+
+            window._closeConfirmed = true;
+            window.Close();
+        }
+
+        CloseDrawer();
+        var built = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task restored = RestoreWindowsAsync(layout.ToOpen()!, saved.Sessions, [], built: built, layout: true);
+        _ = await Task.WhenAny(restored, built.Task);
+        if (AppWindows.All.Contains(this) && Tabs.Count == 0 && build == _tabsBuild)
+        {
+            _drawerContent.Reload();
+            OpenDrawer();
+            SetDrawerOpen(true);
+            _drawerContent.ShowStatus($"nothing in {layout.Name} could open");
+            _drawerContent.FocusFilter();
+        }
+
+        await restored;
     }
 
     /// <summary>The file tabs, in the order they came to this window.</summary>
@@ -125,15 +328,39 @@ public partial class MainWindow
     /// <summary>Arrange Tabs…: the layout picker under ≡ (PLAN.md 7).</summary>
     private void TabMenuArrange_Click(object sender, RoutedEventArgs e) => OpenArrangePicker();
 
-    /// <summary>Save Layout… opens the drawer's name field with what tabs.json would record now.</summary>
+    /// <summary>Save Layout… opens the drawer's name field with every window's record.</summary>
     private void TabMenuSaveLayout_Click(object sender, RoutedEventArgs e)
     {
-        LastTabsFile record = CurrentRecord();
+        LastWindowsFile record = OpenWindowsRecord();
         LeaveFullScreen();
         _drawerContent.Reload();
         OpenDrawer();
         SetDrawerOpen(true);
         _drawerContent.StartSaveLayout(record);
+    }
+
+    /// <summary>Every window with a tab to record, in open order; this window's index in it is the active one.</summary>
+    private LastWindowsFile OpenWindowsRecord()
+    {
+        List<LastWindow> windows = [];
+        int active = 0;
+        foreach (MainWindow window in AppWindows.All)
+        {
+            LastTabsFile record = window.CurrentRecord();
+            if (record.Tabs.Count == 0)
+            {
+                continue;
+            }
+
+            if (ReferenceEquals(window, this))
+            {
+                active = windows.Count;
+            }
+
+            windows.Add(new LastWindow(record, window.NormalPlacement));
+        }
+
+        return new LastWindowsFile(windows, active);
     }
 
     internal void OpenArrangePicker()

@@ -432,7 +432,8 @@ Catalogue: `08-tab-menu.png`, `09-pill-menu.png`, `14-ended-tab.png`.
   Escape, a pick or a click outside closes it.
 - **Save Layout…** (the tab menu's `Layouts ▸`, first): opens the
   drawer with its `layouts` name field filled, selected and focused (7.6), and
-  is greyed while no open tab could be recorded.
+  is greyed while no open tab of any window could be recorded, and on `≡` it
+  is there with no tab or a file tab in front too.
 - **The update pill** (`UpdatePill`): right before `≡` and 8 px from it, a
   `Button` 22 high, `Acc` text at 11.5 px on a `RowSel` fill with a 1 px `Acc`
   border, corner radius 10, padding `10,2`; hidden until a newer signed
@@ -880,7 +881,7 @@ Catalogue: `07-drawer.png`.
   and `Cancel`, `Button.Small`, 6 px apart), the section's own message line under it (margin `8,0,8,6`: the
   text wraps, `Warn` for a question with its `Button.Small` answers 6 px under it at the right,
   `Bad` for an error, `Dim` otherwise), then the list: 28 px rows, `RowHover`/`RowSel`, the name in `Fg`
-  trimmed, its tab count in `Dim` (`SelFg` while selected) at 11 px at the row's right; `MaxHeight` 140
+  trimmed, its tab count (`7 in 2 windows` with more than one) in `Dim` (`SelFg` while selected) at 11 px at the row's right; `MaxHeight` 140
   (five rows, then it scrolls), and a 1 px `Line` under it. The section shows
   only while a layout shows, the name field is open or its line has text.
 - A dragged row shows a `RowSel` ghost; the drop target is lit `RowSel`. A
