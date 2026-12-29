@@ -67,10 +67,45 @@ public sealed class SessionMergeTests
         PropertyInfo Field(string name) => fields.Single(field => field.Name == name);
     }
 
-    /// <summary><paramref name="session"/> with another value in one field; a type not known here fails the test.</summary>
-    private static SavedSession Changed(SavedSession session, PropertyInfo field)
+    /// <summary>What an import leaves as it is here: the user's own, and what says which session it is (PLAN.md 4.3).</summary>
+    private static readonly string[] NotFromAnImport =
+    [
+        nameof(SavedSession.Name), nameof(SavedSession.Folder), nameof(SavedSession.Colour), nameof(SavedSession.Startup), nameof(SavedSession.StartupOrder),
+        nameof(SavedSession.StartupActive), nameof(SavedSession.Favorite), nameof(SavedSession.OwnWindow), nameof(SavedSession.Unknown),
+        nameof(SavedSession.Host), nameof(SavedSession.Port), nameof(SavedSession.User), nameof(SavedSession.AskUser), nameof(SavedSession.Protocol),
+    ];
+
+    /// <summary>A new field is forgotten easily there, and nothing else would say so.</summary>
+    [TestMethod]
+    public void An_import_over_a_saved_session_takes_every_setting()
     {
-        SavedSession changed = session with { };
+        var mine = new SavedSession { Name = "nas", Host = "nas.lan", ForwardAgent = true };
+        foreach (PropertyInfo field in typeof(SavedSession).GetProperties().Where(property => property.CanWrite))
+        {
+            Check(field.Name, Changed(mine, field), NotFromAnImport.Contains(field.Name));
+        }
+
+        foreach (PropertyInfo field in typeof(RdpSettings).GetProperties().Where(property => property.CanWrite))
+        {
+            Check($"rdp {field.Name}", mine with { Rdp = Changed(mine.Rdp, field) }, field.Name == nameof(RdpSettings.Unknown));
+        }
+
+        void Check(string name, SavedSession file, bool stays)
+        {
+            Assert.AreNotEqual(mine, file, $"{name}: the test changes it");
+            SavedSession result = SessionImport.WithSettingsOf(mine, file, whole: true, out IReadOnlyList<string> differs);
+            Assert.AreEqual(stays ? mine : file, result, $"{name}: {(stays ? "stays as it is here" : "is taken from the file")}");
+            Assert.AreEqual(stays ? 0 : 1, differs.Count, $"{name}: what differs is {(stays ? "not said" : "said")}");
+        }
+    }
+
+    /// <summary><paramref name="session"/> with another value in one field; a type not known here fails the test.</summary>
+    private static SavedSession Changed(SavedSession session, PropertyInfo field) => Change(session, session with { }, field);
+
+    private static RdpSettings Changed(RdpSettings settings, PropertyInfo field) => Change(settings, settings with { }, field);
+
+    private static T Change<T>(T session, T changed, PropertyInfo field)
+    {
         object? value = field.GetValue(session);
         field.SetValue(changed, field.PropertyType switch
         {
