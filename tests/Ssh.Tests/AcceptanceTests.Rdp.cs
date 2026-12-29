@@ -902,8 +902,8 @@ public sealed partial class AcceptanceTests
     }
 
     /// <summary>
-    /// A window resized while the tab is still connecting (here: while the
-    /// certificate question is up) is fitted once the desktop is connected,
+    /// A window resized while the tab is still connecting (here: as the
+    /// control starts connecting) is fitted once the desktop is connected,
     /// instead of keeping the size the connect started with.
     /// </summary>
     [TestMethod]
@@ -919,18 +919,51 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_RDP_TRACE"] = tracePath });
 
         await OpenSavedSessionAsync(app, "xrdp");
-        await AppDriver.WaitAsync(() => app.Dialog() is not null, Short, "the rdp certificate dialog");
+        await AppDriver.WaitAsync(
+            () => Regex.IsMatch(TraceText(tracePath), @" connect \d+x\d+[^\n]*\n"),
+            Short,
+            "the trace's connect line");
         string before = TraceText(tracePath);
         Match started = Regex.Match(before, @"connect (\d+)x(\d+)");
         Assert.IsTrue(started.Success, $"the trace records the size the connect started with:\n{before}");
-        if (TraceLineCount(before, "connected") > 0)
-        {
-            Assert.Inconclusive($"the control connected before its certificate question, so this resize is not one made while connecting:\n{before}");
-        }
+        Match fitLine = Regex.Match(before, @"fit \d+x\d+ dip=([\d.,]+)x");
+        Assert.IsTrue(fitLine.Success, $"the trace records the fit's dip width before connect:\n{before}");
 
         // UI Automation refuses to resize a window under a modal dialog, so
         // this resizes it the way a window manager does.
         app.ResizeWhileModal(1000, 700);
+
+        // A layout change of its own can write size-changed too; the resize is
+        // the one whose width differs from the connect's dip width.
+        string dipWidth = fitLine.Groups[1].Value;
+        bool Changed(string row)
+        {
+            Match changed = Regex.Match(row, @"size-changed ([\d.,]+)x");
+            return changed.Success && changed.Groups[1].Value != dipWidth;
+        }
+
+        bool Resized(string trace)
+        {
+            string[] rows = trace.Split('\n');
+            int connectAt = Array.FindIndex(rows, row => Regex.IsMatch(row, @"\bconnect \d+x\d+"));
+            return connectAt >= 0 && rows.Skip(connectAt + 1).Any(Changed);
+        }
+
+        await AppDriver.WaitAsync(
+            () => Resized(TraceText(tracePath)),
+            Short,
+            "a size-changed line at the new width");
+        string resizedTrace = TraceText(tracePath);
+        string[] traceRows = resizedTrace.Split('\n').Select(row => row.TrimEnd('\r')).ToArray();
+        int connectAt = Array.FindIndex(traceRows, row => Regex.IsMatch(row, @"\bconnect \d+x\d+"));
+        int resizedAt = Array.FindIndex(traceRows, connectAt + 1, Changed);
+        int connectedAt = Array.FindIndex(traceRows, row => row.EndsWith(" connected", StringComparison.Ordinal));
+        if (connectedAt >= 0 && connectedAt < resizedAt)
+        {
+            Assert.Fail($"the control connected before the resize reached the tab:\n{resizedTrace}");
+        }
+
+        await AppDriver.WaitAsync(() => app.Dialog() is not null, Short, "the rdp certificate dialog");
         await app.AnswerRdpCertificateAsync(Short);
 
         // Without the refit the status keeps the connect size, and this times out.
