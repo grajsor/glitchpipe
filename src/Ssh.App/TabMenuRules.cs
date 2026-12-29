@@ -75,7 +75,7 @@ internal sealed record TabMenuState
 /// <summary>One item of the tab menu, by its automation id.</summary>
 internal sealed record TabMenuRule(string Id, Func<TabMenuState, bool> Shown)
 {
-    /// <summary>The command whose key the item shows. A key of the menu's runs only while the item would (PLAN.md 5).</summary>
+    /// <summary>The command whose key the item shows. Those in MainWindow's MenuCommands run only while the item would (PLAN.md 5).</summary>
     public KeyCommand? Key { get; init; }
 
     /// <summary>Why the item is greyed, for its tooltip; null when it can be used.</summary>
@@ -86,7 +86,7 @@ internal sealed record TabMenuRule(string Id, Func<TabMenuState, bool> Shown)
     public bool CanRun(TabMenuState state) => Shown(state) && Held?.Invoke(state) is null;
 }
 
-/// <summary>When each item of the tab menu shows and can be used, for the menu, its keys and the list of commands (PLAN.md 7).</summary>
+/// <summary>When each item of the tab menu shows and can be used, for the menu, the keys of its own commands and the list of commands (PLAN.md 7).</summary>
 internal static class TabMenuRules
 {
     private const string AnswerFirst = "answer the question first";
@@ -114,7 +114,7 @@ internal static class TabMenuRules
                 : "not now",
         },
         new("TabMenuEditSession", s => s.Tab) { Key = KeyCommand.EditSession, Held = s => s.Connecting && !s.HasConnected ? "it is connecting" : null },
-        new("TabMenuFullScreen", s => s.Tab && s.Rdp && s.Connected) { Key = KeyCommand.FullScreen },
+        new("TabMenuFullScreen", s => s.Rdp && s.Connected) { Key = KeyCommand.FullScreen },
         new("TabMenuClose", s => s.Tab || s.FileTab) { Key = KeyCommand.CloseTab },
         new("TabMenuTerminal", s => s.Ssh),
         new("TabMenuLog", s => s.Ssh) { Key = KeyCommand.LogToFile, Held = s => s.WithoutShell, Ticked = s => s.Logging },
@@ -141,7 +141,7 @@ internal static class TabMenuRules
             Held = s => !s.OtherTabs ? "no other tab is open" : s.QuestionOpen ? AnswerFirst : null,
         },
         new("TabMenuNewWindow", s => s.Button) { Key = KeyCommand.NewWindow },
-        new("TabMenuReopenClosed", s => s.Button) { Key = KeyCommand.ReopenClosed }, // greyed by what it lists
+        new("TabMenuReopenClosed", s => s.Button) { Key = KeyCommand.ReopenClosed }, // greyed in FillReopenItems, by what it lists
         new("TabMenuSettings", s => s.Button) { Key = KeyCommand.Settings },
         new("TabMenuAbout", s => s.Button),
         new("TabMenuExit", s => s.Button),

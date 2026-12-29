@@ -428,17 +428,20 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>What the keys of the menu's commands do, if their items could be clicked now. Those not here have their own place in HandleAppKey or the terminal.</summary>
+    /// <summary>
+    /// What the keys of the menu's commands do, while their items can be used; those of a tab always get one. The other
+    /// items' keys are handled in HandleAppKey or by the tab.
+    /// </summary>
     private static readonly Dictionary<KeyCommand, Action<MainWindow, SessionView?>> MenuCommands = new()
     {
-        [KeyCommand.SelectAll] = (_, view) => view?.SelectAllFromMenu(),
-        [KeyCommand.MarkText] = (_, view) => view?.MarkText(),
+        [KeyCommand.SelectAll] = (_, view) => view!.SelectAllFromMenu(),
+        [KeyCommand.MarkText] = (_, view) => view!.MarkText(),
         [KeyCommand.ArrangeTabs] = (window, _) => window.OpenArrangePicker(),
         [KeyCommand.Forwards] = (window, view) => window.OpenForwards(view!),
         [KeyCommand.Files] = (_, view) => OpenFiles(view!),
-        [KeyCommand.LogToFile] = (_, view) => view?.ToggleLog(),
-        [KeyCommand.ResetTerminal] = (_, view) => view?.ResetScreen(),
-        [KeyCommand.EditSession] = (_, view) => view?.ShowForm(),
+        [KeyCommand.LogToFile] = (_, view) => view!.ToggleLog(),
+        [KeyCommand.ResetTerminal] = (_, view) => view!.ResetScreen(),
+        [KeyCommand.EditSession] = (_, view) => view!.ShowForm(),
         [KeyCommand.InputToAllTabs] = (window, _) => window.SwitchSendToAll(),
         [KeyCommand.JoinAllTabs] = (window, _) => window.JoinAllTabs(),
         [KeyCommand.Settings] = (window, _) => window.OpenSettings(),
