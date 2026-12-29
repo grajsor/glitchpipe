@@ -128,7 +128,7 @@ internal sealed partial class AppDriver
     public async Task AssertDialogOnTopAsync(AutomationElement dialog)
     {
         ArgumentNullException.ThrowIfNull(dialog);
-        await Task.Delay(150); // the dialog's title bar and owner settle after it appears
+        await PauseAsync(150); // the dialog's title bar and owner settle after it appears
         IntPtr hwnd = new(dialog.Current.NativeWindowHandle);
         uint mine = (uint)_process.Id;
         var above = new List<string>();
@@ -368,7 +368,7 @@ internal sealed partial class AppDriver
             try
             {
                 await WaitAsync(() => value.Current.Value == path, TimeSpan.FromMilliseconds(600), "the typed file name");
-                await Task.Delay(200);
+                await PauseAsync(200);
                 if (value.Current.Value == path)
                 {
                     return;
