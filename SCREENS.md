@@ -1131,7 +1131,7 @@ login question in a tab's terminal is `17-terminal-question.png`; the
 question state itself is not in the catalogue (it needs a connected tab).
 
 A question hangs in a card, its own `Popup` window 4 px below the header: the
-question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`, …) and
+question in `Warn`, the action (`Close`, `Close All`, `Close Window`, `Paste`, `OK`, …) and
 `Cancel` (the default; Escape too; when a connected tab, a window or the app closes, the action is the default),
 all `Button.Small`, 8 px apart. A notice whose action does more than close it has a second button in `Cancel`'s place that does what
 Escape does, the action staying the default: `OK` beside `Open Folder`, `Not Now` beside `Import…`, and `Cancel` with `Reopen 6 Tabs` (between them `Only Startup Tabs`, when there are any, and `Open Folder`). With extra
@@ -1159,7 +1159,7 @@ question hangs under that tab's pill, its left edge at the pill's left edge
 (34,000 lines) into db-2?`, `db-2: the key is on a network share (…) · open
 it?`. No app question has an answer field; a login prompt is asked in its
 tab's terminal. The window's own question (`2 sessions open ·
-close all?`; Exit's with more windows, `2 sessions open in 2 windows · exit?`) and questions with no tab hang at the right, 10 px inside the
+close all?`; while other windows are open `2 sessions open in this window · close it?`, with `Close Window`, `Close All 2 Windows` and `Cancel` in the row under it; Exit's with more windows, `2 sessions open in 2 windows · exit?`) and questions with no tab hang at the right, 10 px inside the
 window's right edge, under the caption buttons. The card follows the window
 when it moves or resizes and hides while the window is minimized. It stays
 until answered: a click elsewhere does not cancel it (a tab's `close {tab}?`

@@ -2044,7 +2044,8 @@ public sealed partial class AcceptanceTests
             Short, "b and c connect in the second window");
         await AppDriver.WaitAsync(() => app.LocalPortsTo(2222).Length == 3, Short, "three connections");
         second.PostClose();
-        Assert.AreEqual("2 sessions open · close all?", await second.WaitConfirmAsync(step: "closing the second window"), "closing a window asks about its own tabs");
+        Assert.AreEqual("2 sessions open in this window · close it?", await second.WaitConfirmAsync(step: "closing the second window"), "closing a window asks about its own tabs, and says so while another is open");
+        Assert.AreEqual("Close Window|Close All 2 Windows", $"{second.Text("ConfirmYesButton")}|{second.Text("ConfirmMore1")}", "it can close them all too");
         Assert.IsFalse(app.IsShown("ConfirmText"), "the first window asks nothing");
         second.ConfirmYes();
         await AppDriver.WaitAsync(() => app.AppWindowHandles().Length == 1, Short, "the closed window goes");
