@@ -120,6 +120,9 @@ public partial class SessionDrawer : UserControl
     /// <summary>Carries the picked row's folder, or <c>""</c>.</summary>
     public event Action<string>? NewSessionRequested;
 
+    /// <summary>Something the drawer's own line cannot say, as it has moved on or is closed.</summary>
+    public event Action<string>? NoticeRequested;
+
     public event Action? SettingsRequested;
 
     public event Action? ImportRequested;
@@ -1612,7 +1615,11 @@ public partial class SessionDrawer : UserControl
         _undoPassword = password;
         _undoName = select;
         _undoOffered = true;
-        RememberForget(password is null ? null : SavedSessionStore.ToJson(password));
+        if (password is not null)
+        {
+            RememberForget(SavedSessionStore.ToJson(password));
+        }
+
         DrawerUndo.Visibility = Visibility.Visible;
         DrawerUseBackup.Visibility = Visibility.Collapsed;
         _keepingUndoMessage = true;
@@ -1636,13 +1643,10 @@ public partial class SessionDrawer : UserControl
         _undoColours = null;
         _undoPassword = null;
         _undoName = null;
-        RememberForget(null);
-        if (!forget)
+        if (forget)
         {
-            return;
+            ForgetPassword(password, before);
         }
-
-        ForgetPassword(password, before);
     }
 
     private void ForgetPassword(SavedSession? session, IReadOnlyList<SavedSession> before)
@@ -1658,10 +1662,12 @@ public partial class SessionDrawer : UserControl
             SavedPasswords.FollowJumpHosts(before, _sessions);
             SavedPasswords.ForgetLeft(session, before, _sessions);
             SavedPasswords.ForgetUnusedProxy(session, _sessions);
+            RememberForget(null);
         }
         catch (Win32Exception ex)
         {
-            Live.Say(DrawerMessage, ex.Message, "Warn");
+            // Still remembered for the next start.
+            NoticeRequested?.Invoke($"deleted {session.Name} · {ex.Message} · the next start tries again");
         }
     }
 
@@ -1723,7 +1729,11 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
-        RememberForget(null);
+        if (password is not null)
+        {
+            RememberForget(null);
+        }
+
         Reload(selectFirst: name is not null);
         if (name is not null)
         {
