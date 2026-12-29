@@ -24,22 +24,12 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string folder = $"/tmp/acc-files-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{folder}/sub' && printf a > '{folder}/one.txt' && printf b > '{folder}/two.txt' && printf c > '{folder}/sub/back.txt'");
@@ -103,14 +93,14 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new { name = "modern", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
-                new { name = "b", folder = string.Empty, host = FixtureHost.Address, port = 2222, user = "sshtest", auth = "key", keyPath = Out("client_ed25519"), terminal = "xterm-256color" },
+                KeySession("modern"),
+                KeySession("b"),
             },
         }));
         string dragTrace = Path.Combine(_directory, "drag-trace.txt");
         await using AppDriver app = await StartAsync(new Dictionary<string, string> { ["SSH_DRAG_TRACE"] = dragTrace });
         await app.OpenSavedAsync("modern");  // wait connected
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "modern connects");
+        await WaitConnectedAsync(app, "modern connects");
         Term page = await app.ActiveTerminalAsync();
         string folder = $"/tmp/acc-files-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{folder}' && printf a > '{folder}/one.txt'");
@@ -122,9 +112,7 @@ public sealed partial class AcceptanceTests
             app.BringToFront();
             await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
             await app.OpenSavedInNewTabAsync("b");  // wait 3 pills, connected
-            await AppDriver.WaitAsync(
-                () => app.Pills().Length == 3 && app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal),
-                Short, "b connects in the first window");
+            await WaitConnectedAsync(app, "b connects in the first window", pills: 3);
             IntPtr[] before = app.AppWindowHandles();
             await app.ChordAsync(0x4E, ctrl: true, shift: true);
             AppDriver second = await app.WaitNewAppWindowAsync(before, "a second window");
@@ -173,22 +161,12 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         await OpenFilesTabAsync(app);
         await AppDriver.WaitAsync(() => app.Get("RemoteFiles").Current.HasKeyboardFocus, Short, "the server's pane has the keyboard");
 
@@ -219,37 +197,23 @@ public sealed partial class AcceptanceTests
 
         // Part 2: The_command_lines_keys
         await app.ClosePillAsync(1);
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 4,
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         string local2 = Path.Combine(_directory, "files", "target");
         Directory.CreateDirectory(local2);
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page2 = await app.ActiveTerminalAsync();
         string remote2 = $"/tmp/acc-keys-{Guid.NewGuid():N}";
         await page2.RunAsync($"mkdir -p '{remote2}/sub' && printf up > '{remote2}/up.txt'");
@@ -308,31 +272,17 @@ public sealed partial class AcceptanceTests
 
         // Part 3: The_arrows_go_on_from_the_row
         await app.ClosePillAsync(1);
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 4,
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         // Every part of this test types its own local folder, so no list holds
@@ -360,7 +310,7 @@ public sealed partial class AcceptanceTests
         Write(Path.Combine(freshFolder, "sub"), "sub", "x");
         Write(Path.Combine(freshFolder, "sub"), "other.txt", "y");
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-arrows-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}' && printf up-copy > '{remote}/up.txt'");
@@ -469,14 +419,10 @@ public sealed partial class AcceptanceTests
 
         // Part 4: A_server_without_sftp_gets_a_notice
         await app.ClosePillAsync(1);
-        { string closing = app.PillTitle(0); await app.ClosePillAsync(0); Assert.AreEqual($"close {closing}?", await app.WaitConfirmAsync()); app.ConfirmYes(); }
+        await CloseAskedAsync(app, 0);
         await AppDriver.WaitAsync(() => app.PillCount() == 0, Short, "the last part's tabs closed");
         if (Directory.Exists(Path.Combine(_directory, "files"))) Directory.Delete(Path.Combine(_directory, "files"), recursive: true);
-        File.WriteAllText(Path.Combine(_directory, "known_hosts"), string.Concat(FixturePorts.Select(port => KnownHostLine(port))));
-        DeleteSessions();
-        File.Delete(Path.Combine(_directory, "rdp_known_hosts"));
-        TryDelete(Path.Combine(_directory, "keys"));
-        AppDriver.DeleteCredentials(app.CredentialPrefix);
+        CleanForNextPart(app);
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), JsonSerializer.Serialize(new
         {
             version = 4,
@@ -497,7 +443,7 @@ public sealed partial class AcceptanceTests
             },
         }));
         await app.OpenSavedAsync("kbd");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         (IntPtr menu, _, _) = await TabMenuAsync(app);
         AppDriver.Click(await app.WaitMenuItemAsync("Files (SFTP)", Short));
         await AppDriver.WaitAsync(() => app.IsShown("ConfirmText"), Short, "the refusal notice");
@@ -516,17 +462,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         string local = Path.Combine(_directory, "files", "target");
@@ -534,7 +470,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(local, "down.txt"), "down");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-console-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}/sub' && printf up > '{remote}/up.txt' && printf case > '{remote}/case.txt' && printf CASE > '{remote}/CASE.txt'");
@@ -645,22 +581,12 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-big-{Guid.NewGuid():N}";
         using var key = new PrivateKeyFile(Out("client_ed25519"));
@@ -798,17 +724,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         // Three long keys (the Keyboard page's): the key row wraps inside the window.
@@ -817,7 +733,7 @@ public sealed partial class AcceptanceTests
             """);
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         await OpenFilesTabAsync(app);
         double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
         app.Resize(900 * scale, 520 * scale);
@@ -942,7 +858,7 @@ public sealed partial class AcceptanceTests
             ["SSH_EDIT_DIR"] = Path.Combine(_directory, "edit"),
         });
         await app.OpenSavedAsync("relay");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
 
         // A file being edited here survives the reconnect: its next save goes to the new connection.
@@ -995,17 +911,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         string local = Path.Combine(_directory, "files", "target");
@@ -1027,7 +933,7 @@ public sealed partial class AcceptanceTests
 
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-f5-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}' && printf up-copy > '{remote}/up.txt' && mkdir -p '{remote}/sync' && printf old > '{remote}/sync/old.txt' && printf new > '{remote}/sync/new.txt' && touch -d '2020-01-01' '{remote}/sync/old.txt' && touch -d '2030-01-01' '{remote}/sync/new.txt'");
@@ -1167,17 +1073,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         string local = Path.Combine(_directory, "files", "target");
@@ -1192,7 +1088,7 @@ public sealed partial class AcceptanceTests
             ["SSH_EDIT_DIR"] = edits,
         });
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-keys-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}' && printf move > '{remote}/move.txt' && printf keep > '{remote}/keep.txt'");
@@ -1490,7 +1386,7 @@ public sealed partial class AcceptanceTests
             // own upload is cancelled first, so only the window's save can have
             // sent it (F6-3).
             await reopened.OpenSavedAsync("modern");
-            await AppDriver.WaitAsync(() => reopened.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the reopened tab connects");
+            await WaitConnectedAsync(reopened, "the reopened tab connects");
             Term reopenedPage = await reopened.ActiveTerminalAsync();
             await OpenFilesTabAsync(reopened);
             await NavigateAsync(reopened, "LocalPath", local, "Note.txt");
@@ -1556,17 +1452,7 @@ public sealed partial class AcceptanceTests
             folders = Array.Empty<string>(),
             sessions = new object[]
             {
-                new
-                {
-                    name = "modern",
-                    folder = string.Empty,
-                    host = FixtureHost.Address,
-                    port = 2222,
-                    user = "sshtest",
-                    auth = "key",
-                    keyPath = Out("client_ed25519"),
-                    terminal = "xterm-256color",
-                },
+                KeySession("modern"),
             },
         }));
         string local = Path.Combine(_directory, "files", "drag");
@@ -1574,7 +1460,7 @@ public sealed partial class AcceptanceTests
         File.WriteAllText(Path.Combine(local, "down.txt"), "down");
         await using AppDriver app = await StartAsync();
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         HashSet<int> othersCopies = [.. CopyWindows().Select(window => window.Current.NativeWindowHandle)];
         string remote = $"/tmp/acc-drag-{Guid.NewGuid():N}";
@@ -1937,7 +1823,7 @@ public sealed partial class AcceptanceTests
         Directory.CreateDirectory(local);
         await using AppDriver app = await StartAsync(env: new Dictionary<string, string> { ["SSH_RECONNECT_INTERVAL"] = "1" });
         await app.OpenSavedAsync("modern");
-        await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("connected", StringComparison.Ordinal), Short, "the tab connects");
+        await WaitConnectedAsync(app, "the tab connects");
         Term page = await app.ActiveTerminalAsync();
         string remote = $"/tmp/acc-f5-{Guid.NewGuid():N}";
         await page.RunAsync($"mkdir -p '{remote}' && head -c 50000000 /dev/zero > '{remote}/big.bin'");

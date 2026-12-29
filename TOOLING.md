@@ -1092,7 +1092,7 @@ The `start` line is written when the launch has finished, so it follows the
 waits that launch made; `<test>` is the name the last launch in the process set
 (cleared to `?` after a dispose), so a test that starts two apps has both its
 apps' waits named by the later one. A test's own pauses are in it as `pause`
-lines where they go through `AppDriver.PauseAsync` (the two acceptance files);
+lines where they go through `AppDriver.PauseAsync` (the `AcceptanceTests` files);
 `Task.Delay` calls in other test files are not, and the file is read against
 them as the time a test has that no wait explains. It is written only when the
 variable is set, and a line that cannot be written is dropped, never a test
