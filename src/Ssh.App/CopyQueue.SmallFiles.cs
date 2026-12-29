@@ -16,9 +16,12 @@ public sealed partial class CopyQueue
 
     /// <summary>
     /// A small file waits behind what the others asked for. On a slow line that exceeds the answer timeout and all
-    /// would fail, so only one or two go there.
+    /// would fail, so only one or two go there. Without a known speed one block is asked for: at 2 KB/s it takes 32 s.
     /// </summary>
-    private bool HasRoomFor(long asks) => Interlocked.Read(ref _asked) + asks <= Math.Max(2 * ReadBlock, 15 * _pace.PerSecond);
+    private bool HasRoomFor(long asks) => Interlocked.Read(ref _asked) + asks <= Math.Max(ReadBlock, ComesInTime);
+
+    /// <summary>The bytes that come within 15 s at the present speed, well inside the answer timeout.</summary>
+    private long ComesInTime => (long)(15 * _pace.PerSecond);
 
     /// <summary>
     /// A send the server does not take blocks for ever and stalls the channel, so it is closed after the answer timeout
@@ -55,7 +58,7 @@ public sealed partial class CopyQueue
     private bool RunsOn(CopyItem item, LaneSet lanes, Batch batch) =>
         item is { Work: FileWork.Copy, Entry.Kind: FileKind.Folder, Direction: CopyDirection.ToHere or CopyDirection.ToServer, Seen: null } &&
         !lanes.HasAside && !_laneFailed && !_unanswered &&
-        Interlocked.Read(ref _asked) <= 15 * _pace.PerSecond &&
+        Interlocked.Read(ref _asked) <= ComesInTime &&
 
         // A file that came first keeps its name: a server's "x" and "X" are one here, and marked items can share one.
         !ClaimsAt(item, batch).Claims.Has(ClaimsAt(item, batch).Place);
