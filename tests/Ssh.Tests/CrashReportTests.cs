@@ -51,4 +51,27 @@ public sealed class CrashReportTests
         }
     }
 
+    /// <summary>
+    /// A fault in an async void method or handler ends the app with every tab. Faults watches an action's task instead
+    /// (PLAN.md, When the app fails).
+    /// </summary>
+    [TestMethod]
+    public void Only_what_must_end_the_app_is_async_void()
+    {
+        HashSet<string> allowed =
+        [
+            "Faults.cs Quiet", "Faults.cs Watch", "MainWindow.xaml.cs OnFirstContentRendered", "MainWindow.Updates.cs UpdateRestart_Click",
+            "MainWindow.Reopen.cs ReopenClosed", "MainWindow.Reopen.cs ReopenLastTime",
+        ];
+        string[] files = Directory.GetFiles(Path.Combine(FixtureHost.RepoRoot, "src", "Ssh.App"), "*.cs");
+        string[] found =
+        [
+            .. files.SelectMany(file => System.Text.RegularExpressions.Regex
+                .Matches(
+                    string.Join('\n', File.ReadLines(file).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))),
+                    @"\basync void (\w+)\(|\+=\s*async\b")
+                .Select(match => $"{Path.GetFileName(file)} {match.Groups[1].Value}")),
+        ];
+        CollectionAssert.AreEquivalent(allowed.ToArray(), found, string.Join(", ", found));
+    }
 }

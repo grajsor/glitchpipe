@@ -369,7 +369,10 @@ public partial class SessionView
         FocusTerminal();
     }
 
-    private async void SaveOfferNever_Click(object sender, RoutedEventArgs e)
+    private void SaveOfferNever_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(SaveOfferNever_ClickAsync(sender, e), "saving the answer");
+
+    private async Task SaveOfferNever_ClickAsync(object sender, RoutedEventArgs e)
     {
         string? target = _saveOfferTarget is { Length: > 0 } offered ? offered : null;
         if (target is null)
@@ -572,7 +575,10 @@ public partial class SessionView
         private bool _saved;
         private int _look;
 
-        public async void Look()
+        public void Look() =>
+            Faults.Quiet(LookAsync(), "the look for a saved password");
+
+        private async Task LookAsync()
         {
             int look = ++_look;
             _saved = false; // what was found before no longer applies

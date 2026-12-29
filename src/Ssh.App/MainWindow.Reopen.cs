@@ -59,6 +59,7 @@ public partial class MainWindow
             .Select(pair => (pair.Record!, pair.View))];
 
     /// <summary>Brings back <paramref name="item"/>, or the latest: a tab here, a window at its place.</summary>
+    // A fault here ends the app: going on half way could lose the rest of the tabs (PLAN.md, When the app fails).
     private async void ReopenClosed(ClosedItem? item)
     {
         while (!s_restoring.IsCompleted)
@@ -131,6 +132,7 @@ public partial class MainWindow
         }
     }
 
+    // A fault here ends the app: going on half way could lose the rest of the tabs (PLAN.md, When the app fails).
     private async void ReopenLastTime()
     {
         while (!s_restoring.IsCompleted)

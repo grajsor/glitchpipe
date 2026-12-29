@@ -102,6 +102,20 @@ public partial class MainWindow
             OnShown = onShown,
         });
 
+    /// <summary>Says that <paramref name="what"/> failed by a fault of the app's own (PLAN.md, When the app fails).</summary>
+    internal void ShowFault(string what, string? report, IAppTab? near = null) =>
+        AskNotice(
+            $"{what} did not work, because of {Faults.Words(report)}",
+            report is null ? "OK" : "Open Folder",
+            () =>
+            {
+                if (report is not null)
+                {
+                    ExplorerOpener.SelectFile(report);
+                }
+            },
+            near: near);
+
     /// <summary>Remembers the keyboard when the line was empty, to give it back after the last answer.</summary>
     private bool Enqueue(Question question)
     {

@@ -50,7 +50,13 @@ public partial class FileConsole : UserControl
     public FileConsole()
     {
         InitializeComponent();
-        Loaded += async (_, _) => await PrepareAsync().ConfigureAwait(true);
+        Loaded += (_, _) => Faults.Watch(PrepareAsync(), report =>
+        {
+            if (SessionDrawer.FindAncestor<FileView>(this) is { } tab)
+            {
+                AppWindows.Holding(tab)?.ShowFault($"{tab.TabTitle}: opening the file terminal", report, tab);
+            }
+        });
     }
 
     public event Action? Focused;

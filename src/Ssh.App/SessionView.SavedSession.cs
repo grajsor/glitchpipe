@@ -341,7 +341,10 @@ public partial class SessionView
         }
     }
 
-    private async void FormSaveConnect_Click(object sender, RoutedEventArgs e)
+    private void FormSaveConnect_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(FormSaveConnect_ClickAsync(sender, e), "connecting");
+
+    private async Task FormSaveConnect_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (!SaveForm(keepPassword: true))
         {
@@ -759,7 +762,10 @@ public partial class SessionView
     }
 
     /// <summary>Saved off the UI thread, which would otherwise wait for the disk at every connect.</summary>
-    private async void AddRecent(string target)
+    private void AddRecent(string target) =>
+        Faults.Quiet(AddRecentAsync(target), "the recent targets");
+
+    private async Task AddRecentAsync(string target)
     {
         RecordSavedSessionConnected();
         List<string> shown = [.. _recent];

@@ -18,7 +18,10 @@ internal static class NetworkBack
     private static bool s_woke;
 
     /// <summary>Called once, on the UI thread. All but reading the addresses runs there.</summary>
-    public static async void Listen()
+    public static void Listen() =>
+        Faults.Quiet(ListenAsync(), "the look at the network");
+
+    private static async Task ListenAsync()
     {
         var quiet = new DispatcherTimer { Interval = Quiet };
         quiet.Tick += (_, _) =>
@@ -46,7 +49,10 @@ internal static class NetworkBack
     }
 
     /// <summary>The event is also raised when an address goes, so only a new address or a wake counts.</summary>
-    private static async void Look()
+    private static void Look() =>
+        Faults.Quiet(LookAsync(), "the look at the network");
+
+    private static async Task LookAsync()
     {
         HashSet<IPAddress> now = await Task.Run(Addresses);
         bool came = !now.IsSubsetOf(s_had);

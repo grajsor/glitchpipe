@@ -38,7 +38,10 @@ public partial class NewKeyPage : UserControl
     /// <summary>Cancel was pressed; the owner goes back.</summary>
     public event Action? CancelRequested;
 
-    private async void Make_Click(object sender, RoutedEventArgs e)
+    private void Make_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(Make_ClickAsync(sender, e), why => Show($"the key was not made, {why}", NameField));
+
+    private async Task Make_ClickAsync(object sender, RoutedEventArgs e)
     {
         // Every Make Key empties both boxes, whatever the result.
         string first = PassphraseField.Password;

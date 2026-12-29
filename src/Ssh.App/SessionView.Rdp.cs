@@ -93,7 +93,10 @@ public partial class SessionView
     /// Checks the port after a direct RDP connect failed, to fill the card's cause line. A late result never lands on
     /// another attempt's card.
     /// </summary>
-    private async void StartRdpCauseCheck(string host, int port)
+    private void StartRdpCauseCheck(string host, int port) =>
+        Faults.Quiet(StartRdpCauseCheckAsync(host, port), "the check of a remote desktop's port");
+
+    private async Task StartRdpCauseCheckAsync(string host, int port)
     {
         CancelRdpCauseCheck();
         var check = new CancellationTokenSource();
@@ -280,7 +283,7 @@ public partial class SessionView
         }
         catch (Exception ex)
         {
-            ReportFault(ex);
+            _ = Faults.Report(ex);
             if (IsConnected)
             {
                 return false;

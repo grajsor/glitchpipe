@@ -559,10 +559,10 @@ public partial class ImportSheet : UserControl
         UpdateImportState();
     }
 
-    private async void ImportDecrypt_Click(object sender, RoutedEventArgs e)
-    {
-        _ = await DecryptProfileAsync(_generation).ConfigureAwait(true);
-    }
+    private void ImportDecrypt_Click(object sender, RoutedEventArgs e) => DecryptProfile();
+
+    private void DecryptProfile() =>
+        Faults.WatchHere(DecryptProfileAsync(_generation), why => Say($"the file could not be opened, {why}", "Bad"));
 
     private void ImportFilePassphraseField_KeyDown(object sender, KeyEventArgs e)
     {
@@ -574,7 +574,7 @@ public partial class ImportSheet : UserControl
         e.Handled = true;
         if (ImportDecryptButton.IsEnabled)
         {
-            _ = DecryptProfileAsync(_generation);
+            DecryptProfile();
         }
     }
 
@@ -1051,8 +1051,17 @@ public partial class ImportSheet : UserControl
     /// <summary>True when the sheet had the keyboard and lost it, but not when the user is in another window by now.</summary>
     private bool LostKeyboard() => !IsKeyboardFocusWithin && Window.GetWindow(this) is { IsActive: true };
 
-    private async void ImportSessions_Click(object sender, RoutedEventArgs e)
+    /// <summary>A write has begun, so what fails from here on may leave a part behind.</summary>
+    private bool _importBegun;
+
+    private void ImportSessions_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(
+            ImportSessions_ClickAsync(sender, e),
+            why => Say($"the import {(_importBegun ? "stopped part way" : "did not work")}, {why}", "Bad"));
+
+    private async Task ImportSessions_ClickAsync(object sender, RoutedEventArgs e)
     {
+        _importBegun = false;
         bool openedProfile = _profilePreview is not null && _exchange is not null;
         SessionExchangeFile? opened = openedProfile ? _exchange : null;
         bool sessionsTicked = !openedProfile ||
@@ -1117,6 +1126,7 @@ public partial class ImportSheet : UserControl
                 : null;
             try
             {
+                _importBegun = true;
                 _store.Save(sessions, colours);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -1143,6 +1153,7 @@ public partial class ImportSheet : UserControl
             try
             {
                 (IReadOnlyDictionary<string, string> taken, int unused, int leftOut) = SessionImport.PasswordsFor(outcome, planned, passwords);
+                _importBegun = true;
                 (int written, List<string> kept, List<string> failed) = WritePasswords(taken);
                 if (onlyPasswords && written > 0)
                 {
@@ -1200,6 +1211,7 @@ public partial class ImportSheet : UserControl
                 bool failed = false;
                 try
                 {
+                    _importBegun = true;
                     written = AppSettings.Update(latest =>
                     {
                         after = AppSettings.WithProfile(
@@ -1252,6 +1264,7 @@ public partial class ImportSheet : UserControl
                         ],
                     },
                 })];
+                _importBegun = true;
                 LayoutImportPlan plan = new SavedLayouts().Import(layouts);
                 if (plan.Added.Count > 0 || plan.Replaced.Count > 0)
                 {

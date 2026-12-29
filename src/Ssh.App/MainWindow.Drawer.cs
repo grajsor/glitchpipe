@@ -49,7 +49,10 @@ public partial class MainWindow
         _drawerContent.FocusFilter();
     }
 
-    private async void OpenSaved(SavedSession session)
+    private void OpenSaved(SavedSession session) =>
+        Faults.Watch(OpenSavedAsync(session), $"opening {session.Name}", this);
+
+    private async Task OpenSavedAsync(SavedSession session)
     {
         CloseDrawer();
         await OpenSavedWhereItBelongsAsync(session, pending: null);
@@ -72,7 +75,10 @@ public partial class MainWindow
     }
 
     /// <summary>The drawer's local entry: a new tab runs the local program (PLAN.md 3.15).</summary>
-    private async void OpenLocal()
+    private void OpenLocal() =>
+        Faults.Watch(OpenLocalAsync(), "opening a local tab", this);
+
+    private async Task OpenLocalAsync()
     {
         CloseDrawer();
         if (AddTab() is { } view)

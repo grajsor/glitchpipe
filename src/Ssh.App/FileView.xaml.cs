@@ -274,35 +274,37 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
 
         _activePane = RightPane;
-        _watch.Tick += async (_, _) => await WatchAsync().ConfigureAwait(true);
+        _watch.Tick += (_, _) => Faults.Quiet(WatchAsync(), "a file tab's watch");
         _watch.Start();
-        Loaded += async (_, _) =>
+        Loaded += (_, _) => Faults.Watch(FirstShownAsync(), "reading the folders", this);
+    }
+
+    private async Task FirstShownAsync()
+    {
+        if (!_loadedOnce)
         {
-            if (!_loadedOnce)
+            _loadedOnce = true;
+
+            // Both panes are already home. They are read again so one pane's error still shows after the other has
+            // loaded.
+            await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
+            ActivatePane(RightPane);
+            UpdatePrompt();
+            if (SelectionShown && !LeftPane.HasShown && LeftPane.LastFailure is { } reason)
             {
-                _loadedOnce = true;
-
-                // Both panes are already home. They are read again so one pane's error still shows after the other has
-                // loaded.
-                await Task.WhenAll(LeftPane.ReloadAsync(), RightPane.ReloadAsync()).ConfigureAwait(true);
-                ActivatePane(RightPane);
-                UpdatePrompt();
-                if (SelectionShown && !LeftPane.HasShown && LeftPane.LastFailure is { } reason)
-                {
-                    // The right pane was slow, and `opening …` replaced the error.
-                    ShowFailed($"{LeftPane.Folder}: {reason}");
-                }
-
-                // Loading may have been slow, so the keyboard is not taken from the drawer or from a path being typed.
-                if (Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false } &&
-                    !(Keyboard.FocusedElement is TextBox field && IsAncestorOf(field)))
-                {
-                    RightPane.FocusList();
-                }
+                // The right pane was slow, and `opening …` replaced the error.
+                ShowFailed($"{LeftPane.Folder}: {reason}");
             }
 
-            DragTrace.Write("files loaded");
-        };
+            // Loading may have been slow, so the keyboard is not taken from the drawer or from a path being typed.
+            if (Window.GetWindow(this) is not MainWindow { TabMayTakeKeyboard: false } &&
+                !(Keyboard.FocusedElement is TextBox field && IsAncestorOf(field)))
+            {
+                RightPane.FocusList();
+            }
+        }
+
+        DragTrace.Write("files loaded");
     }
 
     public SessionView Terminal { get; }
@@ -2433,6 +2435,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private async Task ReopenAsync()
     {
         _reopening = true;
+        RemoteFiles before = _files;
         try
         {
             string? refusal = null;
@@ -2511,6 +2514,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _editStatus = null;
                 UpdateStatus();
             }
+        }
+        catch (Exception) when (!ReferenceEquals(_files, before))
+        {
+            // Half on the new channel: without it the tab counts as lost, and the next look opens another.
+            RemoteFiles half = _files;
+            ShowLost($"connection lost · {Faults.Words(null)}", "Warn");
+            _ = Task.Run(async () =>
+            {
+                await half.DisposeAsync().ConfigureAwait(false);
+                await before.DisposeAsync().ConfigureAwait(false);
+            });
+            throw;
         }
         finally
         {

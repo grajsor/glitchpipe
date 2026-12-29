@@ -218,7 +218,10 @@ public partial class SessionView
     /// <summary>A log is being opened for this tab, and no stop came since.</summary>
     private bool LogOpening => _logOpening != 0 && _logOpening == _logGeneration;
 
-    private async void StartLog()
+    private void StartLog() =>
+        WatchAction(StartLogAsync(), "the log");
+
+    private async Task StartLogAsync()
     {
         if (_log is not null || LogOpening || IsRdp)
         {
@@ -279,11 +282,13 @@ public partial class SessionView
             _logFailure = string.Empty;
             _bridge.Log = log;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            bool expected = ex is IOException or UnauthorizedAccessException or ArgumentException;
+            string reason = expected ? ex.Message : Faults.Words(Faults.Report(ex));
             if (generation == _logGeneration)
             {
-                _logFailure = $"log not written: {ex.Message}";
+                _logFailure = $"log not written: {reason}";
                 _bridge.HoldForLog(false); // a log turned on later starts there
             }
         }

@@ -109,7 +109,7 @@ public partial class SessionView
         window.Ask(
             $"{TabTitle}: {what} · expected only if the server's keys were changed on purpose, else someone may be in between · {(newType ? "trust the new key too?" : "replace the stored key?")}",
             newType ? "Add" : "Replace",
-            () => ReplaceChangedHostKeyAsync(changed),
+            () => ReplaceChangedHostKey(changed),
             onCancel: () =>
             {
                 if (!IsFormShown)
@@ -123,7 +123,10 @@ public partial class SessionView
             source: QuestionSource.App);
     }
 
-    private async void ReplaceChangedHostKeyAsync(ChangedHostKey changed)
+    private void ReplaceChangedHostKey(ChangedHostKey changed) =>
+        WatchAction(ReplaceChangedHostKeyAsync(changed), "saving the host key");
+
+    private async Task ReplaceChangedHostKeyAsync(ChangedHostKey changed)
     {
         string path = KnownHostsPath;
         NewHostKeys.Note(Session.HostKeyIdOf(changed.Host, changed.Port, changed.Offered)); // noted before the file has it, as another tab may connect at once

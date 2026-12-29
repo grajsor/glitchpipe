@@ -293,7 +293,8 @@ public partial class ForwardsCard : UserControl
         ForwardPreview.Visibility = Visibility.Visible;
     }
 
-    private async void Add_Click(object sender, RoutedEventArgs e) => _ = await AddTypedAsync();
+    private void Add_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(AddTypedAsync(), why => ShowError($"not added, {why}"));
 
     /// <summary>Returns false when the input is refused; the card then says why.</summary>
     private async Task<bool> AddTypedAsync()
@@ -380,7 +381,10 @@ public partial class ForwardsCard : UserControl
         ForwardPortField.Text.Trim().Length > 0 ||
         (_targetEdited && ForwardKindCombo.SelectedIndex != 2 && ForwardTargetField.Text.Trim().Length > 0);
 
-    private async void Remove_Click(object sender, RoutedEventArgs e)
+    private void Remove_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(Remove_ClickAsync(sender, e), why => ShowError($"not removed, {why}"));
+
+    private async Task Remove_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: ForwardRow row })
         {
@@ -388,14 +392,25 @@ public partial class ForwardsCard : UserControl
         }
 
         row.SetRemoving(true);
-        if (!await _target.RemoveAsync(row.Forward))
+        bool removed = false;
+        try
         {
-            row.SetRemoving(false);
-            ShowError("not removed");
+            removed = await _target.RemoveAsync(row.Forward);
+        }
+        finally
+        {
+            if (!removed)
+            {
+                row.SetRemoving(false);
+                ShowError("not removed");
+            }
         }
     }
 
-    private async void Open_Click(object sender, RoutedEventArgs e)
+    private void Open_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(Open_ClickAsync(sender, e), why => ShowError($"cannot open the link, {why}"));
+
+    private async Task Open_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: ForwardRow row } &&
             row.Forward.Kind == ForwardKind.Local &&
@@ -405,7 +420,10 @@ public partial class ForwardsCard : UserControl
         }
     }
 
-    private async void Save_Click(object sender, RoutedEventArgs e)
+    private void Save_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(Save_ClickAsync(sender, e), why => ShowError($"not saved, {why}"));
+
+    private async Task Save_ClickAsync(object sender, RoutedEventArgs e)
     {
         ForwardSave.IsEnabled = false;
         try
@@ -425,7 +443,10 @@ public partial class ForwardsCard : UserControl
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
-    private async void Done_Click(object sender, RoutedEventArgs e)
+    private void Done_Click(object sender, RoutedEventArgs e) =>
+        Faults.WatchHere(Done_ClickAsync(sender, e), why => ShowError($"not added, {why}"));
+
+    private async Task Done_ClickAsync(object sender, RoutedEventArgs e)
     {
         // What stands in the fields looks like one of the list: it goes along, or says why it can not (PLAN.md 3.5).
         while (HasTyped)

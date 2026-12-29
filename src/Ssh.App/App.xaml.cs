@@ -400,6 +400,10 @@ public partial class App : Application, IDisposable
                         }.Start();
                         break;
 
+                    case "action":
+                        Faults.Watch(Task.FromException(new InvalidOperationException("test crash (action)")), "the test", window);
+                        break;
+
                     default:
                         throw new InvalidOperationException("test crash (ui)");
                 }
