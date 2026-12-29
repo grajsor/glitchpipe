@@ -840,14 +840,14 @@ public partial class SessionView
         OnRdpControlEnded(new RdpEnd(view.CouldNotConnectText(), Failed: true));
     }
 
-    private void OnRdpStatus(string text)
+    private void OnRdpStatus(string text, RdpPhase phase)
     {
         if (IsClosed)
         {
             return;
         }
 
-        if (text.StartsWith("connected · rdp", StringComparison.Ordinal))
+        if (phase == RdpPhase.Connected)
         {
             bool resumed = IsConnected; // the control says it again after a resize or its own reconnect
             _life.Connected();
@@ -898,7 +898,7 @@ public partial class SessionView
             return;
         }
 
-        if (text.StartsWith("reconnecting", StringComparison.Ordinal))
+        if (phase == RdpPhase.Reconnecting)
         {
             SetBadge("reconnecting", AccBrush);
             SetStatus(text, WarnBrush);

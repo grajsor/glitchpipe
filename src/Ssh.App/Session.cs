@@ -127,6 +127,12 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
     /// </summary>
     public bool ConnectionLost { get; private set; }
 
+    /// <summary>
+    /// True when the end came from this side: the terminal failed, or nothing could be sent any more. Set before
+    /// <see cref="Closed"/>.
+    /// </summary>
+    public bool FailedHere { get; private set; }
+
     public string Host { get; private set; } = string.Empty;
 
     public int Port { get; private set; } = 22;
@@ -761,6 +767,7 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
                     // If the terminal fails, end the tab visibly instead of leaving it "connected" with no reader. This
                     // is not a network loss: no reconnect.
                     _handlerFailed = true;
+                    FailedHere = true;
                     _lastError = $"terminal handler failed: {OneLine(ex.Message)}";
                     break;
                 }
@@ -848,7 +855,13 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
 
             // Nothing can be sent any more: end the session and say why, instead of ignoring keys.
             _writerFailed = true;
-            _lastError ??= ServerClosed(ex) ?? $"cannot send to the server: {OneLine(ex.Message)}";
+            if (_lastError is null)
+            {
+                string? closed = ServerClosed(ex);
+                FailedHere = closed is null;
+                _lastError = closed ?? $"cannot send to the server: {OneLine(ex.Message)}";
+            }
+
             RaiseClosed(_lastError);
         }
     }

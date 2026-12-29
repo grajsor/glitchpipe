@@ -405,10 +405,8 @@ public partial class SessionView
                 return;
             }
 
-            bool localFailure = reason.StartsWith("terminal handler failed:", StringComparison.Ordinal) ||
-                reason.StartsWith("cannot send to the server:", StringComparison.Ordinal);
-            Brush brush = !localFailure && reason.Contains("closed", StringComparison.OrdinalIgnoreCase) ? DimBrush : BadBrush;
-            ShowEnded(reason, localFailure ? "failed" : "closed", brush);
+            Brush brush = session.FailedHere ? BadBrush : DimBrush;
+            ShowEnded(reason, session.FailedHere ? "failed" : "closed", brush);
 
             // An exit or logout is never retried by itself. The terminal and status line say how to come back (PLAN.md
             // 3.7).
