@@ -77,7 +77,7 @@ public sealed class FileCommands(IFileDesk desk)
     /// <summary>A command as typed, to be run.</summary>
     private sealed record Call(string Line, FileWord[] Args, int Columns, CancellationToken Stop);
 
-    /// <summary>All there is to know about one command. <paramref name="UsesServer"/>: a stopped one leaves its channel in doubt.</summary>
+    /// <summary>All there is to know about one command. <paramref name="UsesServer"/>: stopped or failed, it leaves its channel in doubt.</summary>
     private sealed record Command(string Name, bool UsesServer, Names Names, Func<FileCommands, Call, Task> Run)
     {
         /// <summary>Other names for it, which Tab does not offer.</summary>
@@ -87,7 +87,7 @@ public sealed class FileCommands(IFileDesk desk)
         public string? Options { get; init; }
 
         /// <summary>How many names it takes, and what is said about more; null for any number.</summary>
-        public (int Names, string Else)? Most { get; init; }
+        public (int Count, string Else)? Most { get; init; }
 
         /// <summary>The side it changes, whose panes are read again after it: true the server, false this PC, null neither.</summary>
         public bool? Changes { get; init; }
@@ -315,7 +315,7 @@ public sealed class FileCommands(IFileDesk desk)
             }
         }
 
-        if (command?.Most is { } most && names.Length > most.Names)
+        if (command?.Most is { } most && names.Length > most.Count)
         {
             return $"{command.Name}: {most.Else}";
         }
@@ -1684,7 +1684,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private bool TryFlags(string command, FileWord[] args, out string flags, out FileWord[] words)
     {
-        string allowed = Known(command)?.Options ?? string.Empty;
+        string allowed = s_byName[command].Options ?? string.Empty;
         var letters = new System.Text.StringBuilder();
         var rest = new List<FileWord>();
         foreach (FileWord word in args)
