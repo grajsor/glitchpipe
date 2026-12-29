@@ -219,14 +219,14 @@ public partial class FilePane
             List<FileRow> shown = marks.Count == 0 ? [] : [.. _rows.Where(marks.Contains)];
             marks.ExceptWith(shown);
             _resting = marks;
-            _cursorIndex = keyboard is null ? -1 : _rows.IndexOf(keyboard);
-            _hiddenCursor = _cursorIndex < 0 ? keyboard : null;
-            if (_cursorIndex < 0 && _rows.Count > 0)
+            int index = keyboard is null ? -1 : _rows.IndexOf(keyboard);
+            _hiddenCursor = index < 0 ? keyboard : null;
+            if (index < 0 && _rows.Count > 0)
             {
-                _cursorIndex = 0;
+                index = 0;
             }
 
-            _cursor = _cursorIndex < 0 ? null : _rows[_cursorIndex];
+            _cursor = index < 0 ? null : _rows[index];
             if (shown.Count > 0)
             {
                 // One mark left of several, or one come back, is still a mark.

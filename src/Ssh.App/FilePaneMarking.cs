@@ -88,7 +88,6 @@ public partial class FilePane
         }
 
         _cursor = row;
-        _cursorIndex = _rows.IndexOf(row);
         _hiddenCursor = null;
     }
 
@@ -122,7 +121,6 @@ public partial class FilePane
     private void FocusMark(int index)
     {
         _cursor = _rows[index];
-        _cursorIndex = index;
         if (List.ItemContainerGenerator.ContainerFromItem(_cursor) is ListViewItem { IsKeyboardFocused: true })
         {
             List.StartRangeAt(_cursor);

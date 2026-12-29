@@ -78,7 +78,7 @@ public partial class FilePane
 
         bool goesOn = NameIsTyped;
         string before = goesOn ? _typed : string.Empty;
-        int from = goesOn && _cursor is not null ? Math.Max(0, IndexOfCursor()) : 0;
+        int from = goesOn && _cursor is not null ? Math.Max(0, CursorIndex) : 0;
         bool again = before.EndsWith(text, StringComparison.InvariantCultureIgnoreCase);
         FileRow? found = null;
         for (int i = 0; i < _rows.Count; i++)
@@ -107,7 +107,6 @@ public partial class FilePane
         if (found is not null)
         {
             _cursor = found;
-            _cursorIndex = _rows.IndexOf(found);
             if (!_marking)
             {
                 _picked = false;
@@ -163,7 +162,7 @@ public partial class FilePane
     }
 
     private bool CursorInSight => _cursor is not null && FindScroller(List) is { } scroller &&
-        IndexOfCursor() is int at && at >= scroller.VerticalOffset && at < scroller.VerticalOffset + scroller.ViewportHeight;
+        CursorIndex is int at && at >= scroller.VerticalOffset && at < scroller.VerticalOffset + scroller.ViewportHeight;
 
     /// <summary>Marks the keyboard's row, or unmarks it, without moving down; a folder it marks is counted.</summary>
     private void ToggleAndCount()

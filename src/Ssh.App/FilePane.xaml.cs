@@ -35,9 +35,6 @@ public partial class FilePane : UserControl
     private CancellationTokenSource? _listStop;
     private string? _selectAfter;
     private FileRow? _cursor;
-
-    /// <summary>Kept so that marking need not search <see cref="_rows"/>.</summary>
-    private int _cursorIndex = -1;
     private bool _syncing;
     private bool _focusing;
     private bool _marking;
@@ -467,7 +464,6 @@ public partial class FilePane : UserControl
             _resting = [];
             _cursor = null;
             _hiddenCursor = null;
-            _cursorIndex = -1;
             _marking = false;
             _picked = false;
             _builtSide = null; // the next listing builds the folder as a new one
@@ -916,7 +912,6 @@ public partial class FilePane : UserControl
             }
 
             _cursor ??= _rows.FirstOrDefault();
-            _cursorIndex = _cursor is null ? -1 : _rows.IndexOf(_cursor);
         }
         finally
         {
@@ -1250,7 +1245,6 @@ public partial class FilePane : UserControl
         if (e.NewFocus is ListViewItem { DataContext: FileRow row })
         {
             _cursor = row;
-            _cursorIndex = _rows.IndexOf(row);
             Activated?.Invoke(this);
         }
     }
@@ -1665,7 +1659,7 @@ public partial class FilePane : UserControl
 
         // The viewport height is in rows, as the list scrolls by whole rows.
         int page = Math.Max(1, (int)(FindScroller(List)?.ViewportHeight ?? 0) - 1);
-        int index = _cursor is null ? 0 : IndexOfCursor();
+        int index = _cursor is null ? 0 : CursorIndex;
         int target = key switch
         {
             Key.Up or Key.Left => Math.Max(0, index - 1),
@@ -1677,7 +1671,6 @@ public partial class FilePane : UserControl
             _ => index,
         };
         _cursor = _rows[target];
-        _cursorIndex = target;
         if (_marking)
         {
             FocusCursor();
@@ -1709,10 +1702,7 @@ public partial class FilePane : UserControl
         }
     }
 
-    private int IndexOfCursor() =>
-        _cursorIndex >= 0 && _cursorIndex < _rows.Count && ReferenceEquals(_rows[_cursorIndex], _cursor)
-            ? _cursorIndex
-            : _rows.IndexOf(_cursor!);
+    private int CursorIndex => _cursor is null ? -1 : _rows.IndexOf(_cursor);
 
     private void SideLabel_Click(object sender, RoutedEventArgs e)
     {
@@ -1950,11 +1940,10 @@ public partial class FilePane : UserControl
                 List.SelectedItems.Remove(_cursor);
             }
 
-            int index = IndexOfCursor();
+            int index = CursorIndex;
             if (index + 1 < _rows.Count)
             {
                 _cursor = _rows[index + 1];
-                _cursorIndex = index + 1;
             }
         }
         finally
@@ -2223,7 +2212,6 @@ public partial class FilePane : UserControl
         }
 
         _cursor = row;
-        _cursorIndex = _rows.IndexOf(row);
         _hiddenCursor = null;
         ReachCursor();
         FocusKeyboardRow();

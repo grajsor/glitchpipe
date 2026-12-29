@@ -79,8 +79,6 @@ public partial class FilePane
 
         public required FileRow? Cursor { get; init; }
 
-        public required int CursorIndex { get; init; }
-
         public required FileRow[] SelectedRows { get; init; }
 
         public required bool Marking { get; init; }
@@ -125,7 +123,6 @@ public partial class FilePane
         Resting = _resting,
         HiddenCursor = _hiddenCursor,
         Cursor = _cursor,
-        CursorIndex = _cursorIndex,
         SelectedRows = [.. List.SelectedItems.OfType<FileRow>()],
         Marking = _marking,
         Picked = _picked,
@@ -206,7 +203,6 @@ public partial class FilePane
             ShowFilterCount();
             List.ItemsSource = _rows;
             _cursor = shown.Cursor;
-            _cursorIndex = shown.CursorIndex;
             _marking = shown.Marking;
             _picked = shown.Picked;
             UpdateNameWidth();
