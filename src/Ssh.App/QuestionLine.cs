@@ -34,8 +34,11 @@ public sealed class Question
     /// <summary>A quiet line under the rows.</summary>
     public string Note { get; init; } = string.Empty;
 
-    /// <summary>False for a notice: one action and no Cancel.</summary>
+    /// <summary>False for a notice: its action is the default, and it does not ask for attention.</summary>
     public bool ShowCancel { get; init; } = true;
+
+    /// <summary>The word on a notice's second button, which does what Escape does. Null when the action only closes it.</summary>
+    public string? No { get; init; }
 
     /// <summary>Makes the action the default, not Cancel, as when closing a connected tab, a window or the app (PLAN.md 7).</summary>
     public bool ActionIsDefault { get; init; }

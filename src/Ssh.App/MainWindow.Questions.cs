@@ -89,13 +89,14 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>A notice has one action; Escape dismisses it without running the action.</summary>
+    /// <summary>A notice has one action, and OK beside one that does more than close it. Escape closes it too.</summary>
     public void AskNotice(string question, string action, Action onAction, IAppTab? near = null, Action? onShown = null) =>
         Enqueue(new Question
         {
             Text = question,
             Action = action,
             ShowCancel = false,
+            No = action == "OK" ? null : "OK",
             OnYes = onAction,
             Tab = near,
             Source = QuestionSource.App,
@@ -187,7 +188,8 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(ConfirmText, current.Text);
         ShowQuestionTable(current);
         ConfirmYesButton.Content = current.Action;
-        ConfirmCancelButton.Visibility = current.ShowCancel ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmCancelButton.Content = current.No ?? "Cancel";
+        ConfirmCancelButton.Visibility = current.ShowCancel || current.No is not null ? Visibility.Visible : Visibility.Collapsed;
         ConfirmYesButton.IsDefault = !current.ShowCancel || current.ActionIsDefault;
         ConfirmCancelButton.IsDefault = current.ShowCancel && !current.ActionIsDefault;
         MoreRow.Children.Clear();

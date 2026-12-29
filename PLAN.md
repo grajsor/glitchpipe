@@ -2440,8 +2440,8 @@ question line, after the crash and settings notices, the one with the most first
 answered within 3 s (a folder on a share that is gone) is left out, and an import made before the notice was answered takes it away:
 `14 sessions found in ~/.ssh/config · import them?` (or `1 session found in PuTTY · import it?`),
 with more than one source `80 sessions found in PuTTY · 2 in ~/.ssh/config · import them?`. There is
-no total, as the programs import from each other. The one button `Import…` opens this sheet on the
-first of them. Escape dismisses it; `importOffered` is written when it is shown, so it is offered
+no total, as the programs import from each other. `Import…` opens this sheet on the
+first of them. `Not Now` and Escape dismiss it; `importOffered` is written when it is shown, so it is offered
 once; nothing is imported without the sheet's `Import N Sessions`. While that run of the app lasts, the
 message after an import names what is left, `also found: 2 in ~/.ssh/config`, and `Import…` opens on
 the first of those. A sessions file, even an empty or unreadable one, means no offer.
@@ -5695,11 +5695,13 @@ from an older version, which names no exe. The report name is remembered in `win
 `CrashesNoticed` and as the last of all in `CrashNoticed`, and only a later report is told of again. With `reopenTabs` off and tabs recorded in `tabs.json` (read
 before the window records its own), the notice says
 `the last session ended with an error · 6 tabs were open · report in <path>`
-(`1 tab was open` for one) and offers `Reopen 6 Tabs` (`Reopen 1 Tab`) and
-`Open Folder`, with no Cancel; Reopen opens those tabs as the setting would,
+(`1 tab was open` for one) and offers `Reopen 6 Tabs` (`Reopen 1 Tab`, the default),
+`Open Folder` and the no: `Only Startup Tabs` when the start has sessions of its own to open, else `Not Now`.
+Reopen opens those tabs as the setting would,
 to the right of what the start opens itself, each once, and only tabs that can
 open (a saved session that still exists, or a typed target) are counted.
-Escape dismisses it and reopens nothing. `SSH_TEST_CRASH=ui|task|thread|action` is a test
+The no and Escape reopen nothing: the start goes on with its own sessions, and the tabs from before stay offered (3.6).
+Every notice whose button does more than close it, such as `Open Folder`, has `OK` beside it, which only closes it. `SSH_TEST_CRASH=ui|task|thread|action` is a test
 seam that fails on purpose one second after the window appears. Crash and fault
 reports older than 30 days, and marks as old whose program is gone, are moved to the Recycle Bin at start, after the
 crash notice has read them; the report it tells of stays until the next start.
@@ -5707,9 +5709,9 @@ crash notice has read them; the report it tells of stays until the next start.
 **An end without a report.** A crash inside the terminal or the remote desktop control, Task Manager or a power cut ends the app
 before it can write anything. So `running-<instance>.txt` stands in the folder of this PC (4.7) while the app runs (its process, when it started, how
 many runs in a row ended like this) and goes when it ends properly, a Windows logoff included. A start that finds one whose process is gone
-says `the last session ended without closing · 6 tabs were open` with `Reopen 6 Tabs`, or, with `reopenTabs` on, reopens them by itself and
+says `the last session ended without closing · 6 tabs were open` with `Reopen 6 Tabs` and the same no, or, with `reopenTabs` on, reopens them by itself and
 says nothing. When that run ends without closing as well, the next start asks even with `reopenTabs` on (`the last 2 sessions ended without
-closing · …`), so that a tab that ends the app does not do it at every start; Escape starts without them. An unanswered notice comes again. With no tab to reopen, or local ones only, nothing is said.
+closing · …`), so that a tab that ends the app does not do it at every start; the no starts without them. An unanswered notice comes again. With no tab to reopen, or local ones only, nothing is said.
 
 `Open Folder` leaves that notice up, so the tabs can still be reopened, and it counts as told only when it was answered, or, without tabs to reopen, shown.
 

@@ -36,6 +36,10 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Started for a named session, a new connection, the drawer or a link: the startup sessions stay closed.</summary>
+    private bool OpensSomethingElse =>
+        _commandTargets.Count > 0 || StartupCommand is { NewConnection: true } or { OpenDrawer: true } or { Link: not null };
+
     private async Task OpenStartupTabsCoreAsync()
     {
         LastWindowsFile recorded = _reopenAfterCrash ??
@@ -49,7 +53,7 @@ public partial class MainWindow
         bool waits = loaded.Error is not null && recorded.NamesSessions;
         s_toReopen = waits || AnyOpenable(recorded, loaded.Sessions) ? recorded : null;
         s_startWaitsForSessions = loaded.Error is not null;
-        s_skipsStartup = _commandTargets.Count > 0 || StartupCommand is { NewConnection: true } or { OpenDrawer: true } or { Link: not null };
+        s_skipsStartup = OpensSomethingElse;
         if (s_skipsStartup)
         {
             await WaitForNoticesAsync();
@@ -614,6 +618,7 @@ public partial class MainWindow
             Text = report is null ? CrashNotice.WithoutReport(RunMark.Ended, total) : CrashNotice.Text(report, total),
             Action = CrashNotice.ReopenLabel(total),
             ShowCancel = false,
+            No = loaded.Error is null && !OpensSomethingElse && SavedSessionStore.InStartupOrder(loaded.Sessions).Count > 0 ? "Only Startup Tabs" : "Not Now",
             Source = QuestionSource.App,
             More = report is null ? [] : [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report), Answers: false)],
             OnYes = () =>
@@ -695,6 +700,7 @@ public partial class MainWindow
                             Text = $"{first.Count} {sessions} found in {SessionImport.SourceName(first.Source)}{others} · import {them}?",
                             Action = "Import…",
                             ShowCancel = false,
+                            No = "Not Now",
                             OnYes = () => OpenImport(first.Source),
                             Source = QuestionSource.App,
                             AllowOverModal = true,
