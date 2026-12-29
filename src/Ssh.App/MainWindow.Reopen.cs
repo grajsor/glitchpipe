@@ -208,7 +208,7 @@ public partial class MainWindow
         }
 
         reopen.InputGestureText = reopen.HasItems ? string.Empty : key;
-        SetTabItem(menu, "TabMenuReopenClosed", reopen.HasItems, "nothing was closed");
+        SetTabItem(reopen, reopen.HasItems ? null : "nothing was closed");
     }
 
     /// <summary>The tag of a line that shows a time where others show their key.</summary>
