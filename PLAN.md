@@ -2188,8 +2188,9 @@ default; it opens the submenu on a connected terminal tab.
 
 The app's icon in the header's left corner is a button (`Saved sessions`); it
 is About's mark, the glitched prompt on a navy tile, and the exe's, the
-taskbar's and Alt+Tab's icon too. The version is in About. The window's title
-is `GLPi` (for GlitchPipe). It slides the saved sessions out over the content
+taskbar's and Alt+Tab's icon too. The version is in About. The window's title, which
+the taskbar and Alt+Tab show, is the name of the tab in front and `GLPi` (for GlitchPipe): `nas · GLPi`;
+with no tab, or a new one that has no name yet, only `GLPi`. A title that a server set (5) is never in it. The button slides the saved sessions out over the content
 area, from the left: 300 px wide and as tall as the content area, a popup (a
 window of its own) so it can sit over the native terminal and the remote
 desktop without resizing either. It slides in over 150 ms, ease-out, and slides
