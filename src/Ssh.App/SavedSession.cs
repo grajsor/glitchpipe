@@ -64,7 +64,6 @@ public sealed record RdpSettings
     private const int DefaultGatewayPort = 443;
 
     /// <summary><see cref="Gateway"/> with its port, as saved passwords are named. Unchanged if it is not an address.</summary>
-    [JsonIgnore]
     public string GatewayAddress => !TryParseGateway(Gateway, out string host, out int port) ? Gateway
         : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(host.Contains(':', StringComparison.Ordinal) ? $"[{host}]" : host)}:{port}");
 
@@ -248,22 +247,18 @@ public sealed record SavedSession
     public const int DefaultRdpPort = 3389;
 
     /// <summary>Whether the pill and the drawer row show a stripe.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
     public bool HasColour => Colour.Length > 0;
 
     /// <summary>Null when there is no proxy, or it is invalid.</summary>
-    [JsonIgnore]
     public ProxySetting? ParsedProxy => ProxySetting.TryParse(Proxy, out ProxySetting? proxy, out _) ? proxy : null;
 
     /// <summary>No jump host, proxy or gateway. Only then is the host itself looked for, pinged or woken.</summary>
-    [JsonIgnore]
     public bool IsDirect => Jump.Length == 0 && Proxy.Length == 0 && Rdp.Gateway.Length == 0;
 
     /// <summary>
     /// The Credential Manager target of the RD Gateway's own password, <c>gateway:user@host:port</c>. Empty without a
     /// gateway, or when the gateway gets the computer's login.
     /// </summary>
-    [JsonIgnore]
     public string GatewayCredentialTarget =>
         Rdp.Gateway.Length > 0 && Rdp.GatewayUser.Length > 0 ? $"gateway:{Rdp.GatewayUser}@{Rdp.GatewayAddress}" : string.Empty;
 
@@ -507,13 +502,10 @@ public sealed record SavedSession
     }
 
     /// <summary>The user to log in as; empty when it must be asked for.</summary>
-    [JsonIgnore]
     public string EffectiveUser => EffectiveUserOf(User, AskUser);
 
-    [JsonIgnore]
     public string Target => TargetOf(EffectiveUser, Host, Port);
 
-    [JsonIgnore]
     public string RdpCredentialTarget => RdpCredentialTargetOf(User, Host, Port);
 
     /// <summary>
@@ -523,11 +515,9 @@ public sealed record SavedSession
     public static string RdpCredentialTargetOf(string user, string host, int port) =>
         "rdp:" + TargetOf(user.Trim(), host, port);
 
-    [JsonIgnore]
     public string AuthDisplay => AuthName(Auth);
 
     /// <summary>For the table: an empty user shows what it means.</summary>
-    [JsonIgnore]
     public string UserDisplay => User.Length > 0 ? User : AskUser ? "ask" : $"{System.Environment.UserName} (windows)";
 
     public static string AuthName(SavedSessionAuth auth) => auth switch
@@ -542,13 +532,10 @@ public sealed record SavedSession
     public static string EffectiveUserOf(string user, bool askUser) =>
         user.Trim() is { Length: > 0 } typed ? typed : askUser ? string.Empty : System.Environment.UserName;
 
-    [JsonIgnore]
     public string KeyDisplay => KeyPath.Length == 0 ? "default" : KeyPath;
 
-    [JsonIgnore]
     public string CardName => Folder.Length == 0 ? Name : $"{Folder} / {Name}";
 
-    [JsonIgnore]
     public string StartupMark => Startup ? "⚡" : string.Empty;
 
     public static string TargetOf(string user, string host, int port)

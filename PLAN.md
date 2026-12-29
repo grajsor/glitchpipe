@@ -2059,7 +2059,7 @@ read: <error>`); Use Backup still works.
 | `font`, `fontSize` | empty / 0 is Settings'; else a family name and 6–36 |
 | `terminalColours` | a scheme's word as in `colorScheme` (5), for an SSH session; missing is Settings', written only when set. A word this version does not know (at most 40 characters) is shown as the default and stays in the file |
 | `startup` | connect at startup (3.6); false when missing |
-| `log` | log this SSH session's output to the log folder (5); false when missing, written only when true |
+| `log` | log this SSH session's output to the log folder (5); false when missing, written as `null` when off |
 | `startupOrder` | this session's place among the startup tabs, 1, 2, 3 …; 0 or missing is no place, and a bad or negative value reads as 0 while the rest of the file is kept (3.6, 5) |
 | `startupActive` | the active tab after startup (3.6); at most one session, and only one with `startup`: a load or save keeps the mark on the first marked session in startup order and clears the rest; false when missing |
 | `favorite` | in the taskbar menu's `Favourites` (7); false when missing, written only when true |

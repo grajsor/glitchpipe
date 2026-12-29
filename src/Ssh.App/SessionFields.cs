@@ -9,7 +9,7 @@ internal sealed class OnlyWhenSetAttribute : Attribute;
 
 /// <summary>
 /// How <see cref="SavedSession"/> and its <see cref="RdpSettings"/> are written and read as JSON (PLAN.md 4.1): every
-/// property they declare, in that order. What holds for one field only stands here.
+/// property that can be set, in the order they are declared. What holds for one field only stands here.
 /// </summary>
 internal static class SessionFields
 {
@@ -24,6 +24,7 @@ internal static class SessionFields
         }
         else if (type.Type == typeof(SavedSession))
         {
+            type.CreateObject = () => new SavedSession { Port = NoPort };
             Dictionary<string, JsonPropertyInfo> fields = TakeNulls(type);
             JsonPropertyInfo Field(string property) => fields[property];
 
@@ -35,7 +36,6 @@ internal static class SessionFields
             Field(nameof(SavedSession.StartupOrder)).ShouldSerialize = (owner, _) => owner is SavedSession { Startup: true, StartupOrder: > 0 };
             Field(nameof(SavedSession.Rdp)).ShouldSerialize = (owner, _) => owner is SavedSession { Protocol: SessionProtocol.Rdp };
 
-            type.CreateObject = () => new SavedSession { Port = NoPort };
             Action<object, object?> port = Field(nameof(SavedSession.Port)).Set!;
             Action<object, object?> terminal = Field(nameof(SavedSession.Terminal)).Set!;
             Action<object, object?> rdp = Field(nameof(SavedSession.Rdp)).Set!;
@@ -61,15 +61,26 @@ internal static class SessionFields
         }
     }
 
-    /// <summary>A null in the file leaves the property's default. Returns the fields by their property's name.</summary>
+    /// <summary>
+    /// A null in the file is the property's default. Properties without a setter go: a newer build's field of that name
+    /// is then unknown, and kept. Returns the fields by their property's name. Of the attributes on a property only
+    /// <see cref="OnlyWhenSetAttribute"/> and a name count, and the former is only for one whose default is nothing.
+    /// </summary>
     private static Dictionary<string, JsonPropertyInfo> TakeNulls(JsonTypeInfo type)
     {
         Dictionary<string, JsonPropertyInfo> fields = [];
-        for (int index = 0; index < type.Properties.Count; index++)
+        object blank = type.CreateObject!();
+        for (int index = type.Properties.Count - 1; index >= 0; index--)
         {
             JsonPropertyInfo property = type.Properties[index];
-            if (property.IsExtensionData || property is not { Get: { } get, Set: { } set, AttributeProvider: System.Reflection.PropertyInfo declared })
+            if (property.IsExtensionData)
             {
+                continue;
+            }
+
+            if (property is not { Get: { } get, Set: { } set, AttributeProvider: System.Reflection.PropertyInfo declared })
+            {
+                type.Properties.RemoveAt(index);
                 continue;
             }
 
@@ -80,13 +91,8 @@ internal static class SessionFields
                 property.Name);
             field.AttributeProvider = declared;
             field.Get = get;
-            field.Set = (owner, given) =>
-            {
-                if (given is not null)
-                {
-                    set(owner, given);
-                }
-            };
+            object? usual = get(blank);
+            field.Set = (owner, given) => set(owner, given ?? usual);
             if (declared.IsDefined(typeof(OnlyWhenSetAttribute), inherit: false))
             {
                 field.ShouldSerialize = (_, given) => given is not (null or false or 0 or "");
