@@ -631,17 +631,18 @@ rows in `adaptDispatch.cpp`: it needs `_TakeRows` too.
 ### What the terminal patch changes in the WPF host
 
 Windows Terminal's own control does most of the first ones; its WPF host at this
-release does not. Most of the last ten are in the core or ours alone. Upstream's main branch has rewritten that host (`HwndTerminal.cpp`):
-when it reaches a release, look at each of these first (it is not in 1.26's preview of 2026-12-22;
-`external/terminal/try.ps1` says which files conflict).
+release does not. Most of the last ten are in the core or ours alone. Upstream's main branch (1.27) has a new
+host (`HwndTerminal.cpp`), built on Windows Terminal's `ControlCore` and `ControlInteractivity`: when it reaches a release,
+look at each of these first, and at the list below the table (it is not in 1.26's preview of 2026-12-22;
+`external/terminal/try.ps1` says which files conflict). What is decided about it is in PLAN.md 10.
 
 | Change | Where | On main |
 |---|---|---|
 | The wheel is arrow keys on the alternate screen (`?1007`), and `MK_SHIFT` in a message counts as Shift | `HwndTerminal::_CanSendVTMouseInput` | the wheel; Shift by the key only |
 | The wheel scrolls by Windows' setting: -1 a page, 0 nothing, any number of lines, small steps add up | `TerminalControl.xaml.cs` | the wheel over the terminal |
 | A left press captures the mouse; a mark ends at the view's edge | `HwndTerminalWndProc`, `_MoveSelection` | yes |
-| A drag ends at the nearest edge of a cell, also where a program has the mouse (Windows Terminal does not then), and always takes the letter it began on along (Windows Terminal leaves it out in a drag down and to the left) | `_MoveSelection`, `Terminal::FkshhDragSelection` | look: it is `ControlInteractivity`'s |
-| A click counts from the last press, by the message's time | `_StartSelection` | yes, by the time it is handled |
+| A drag ends at the nearest edge of a cell, also where a program has the mouse (Windows Terminal does not then), and always takes the letter it began on along (Windows Terminal leaves it out in a drag down and to the left) | `_MoveSelection`, `Terminal::FkshhDragSelection` | as Windows Terminal |
+| A click counts from the last press, by the message's time | `_StartSelection` | by the wall clock when it is handled |
 | OSC 52: the window's thread copies, without the terminal's lock (`WM_FKSHH_COPY`; the app sees that message in `SessionView.TerminalMessageHook` and says it) | `Initialize`, `_fkshhCopyWaitingText` | by a callback |
 | Drawing that failed starts again: in software, then when shown or focused (`WM_FKSHH_RENDER_FAILED`) | `_fkshhRenderFailed`, `_fkshhResumePainting` | in software only |
 | Input methods get the cursor's place on the screen | `TsfDataProvider::GetCursorPosition` | yes |
@@ -653,10 +654,21 @@ when it reaches a release, look at each of these first (it is not in 1.26's prev
 | Find with a pattern has a search of its own. The text is copied and a line ends where its text does (upstream's ends at the edge of the screen, so `$` finds nothing there), a match without a letter is none, a pattern that begins with `.*` is tried only where a line begins and where the last match ends, which finds the same, and after 500 ms, or when ICU's 4 MB for one match are full, it is given up (`ERROR_TIMEOUT`): the terminal is locked meanwhile. `FkshhSearch` answers `S_FALSE` for a pattern that is none. A search for plain text is upstream's to the letter. `FkshhGetSearchRows` names the rows the matches begin in, 0 the scroll bar's 0 | `TextBuffer::FkshhSearchPattern`, `Search::Reset`, `FkshhSearch`, `FkshhGetSearchRows` | `$` at the edge, matches without a letter, a limit for each match and not for the search |
 | The font can change alone, without the scheme's colours and cursor, which take away what a program has set: for a zoom | `TerminalControl.SetFont`, `FkshhSetFont` (`TerminalSetTheme` uses it) | only with the theme |
 | A new theme takes away the colours a program has set before it saves its own as the defaults, or a reset would bring the program's back | `TerminalSetTheme` | |
-| Mark mode: the core has it, the host gives it no key. While it is on no key and no text of an input method is sent; its place is drawn as one marked cell; output that takes its selection away ends the mode too | `FkshhMarkText`, `FkshhMarkKey`, `Terminal::FkshhMarkKey`, `GetSelectionSpans`, `NotifyBufferRotation` | |
-| Only the newest place of the scroll bar waits for the window's thread, not one for each line printed | `TerminalControl.xaml.cs` | |
-| A key that ends an input method's word comes after the word (`FlushPendingComposition`, as Windows Terminal; not tried with such a keyboard) | `_SendKeyEvent` | |
+| Mark mode: the core has it, the host gives it no key. While it is on no key and no text of an input method is sent; its place is drawn as one marked cell; output that takes its selection away ends the mode too | `FkshhMarkText`, `FkshhMarkKey`, `Terminal::FkshhMarkKey`, `GetSelectionSpans`, `NotifyBufferRotation` | the core has it and its keys (`TryMarkModeKeybinding`), the host calls neither |
+| Only the newest place of the scroll bar waits for the window's thread, not one for each line printed | `TerminalControl.xaml.cs` | yes |
+| A key that ends an input method's word comes after the word (`FlushPendingComposition`, as Windows Terminal; not tried with such a keyboard) | `_SendKeyEvent` | yes |
 | The links are looked for again after a scroll that moved nothing: it throws them away too | `_clearPatternTree`, `_fkshhUpdatePatternsUnderLock` | |
+
+What the new host does otherwise, read on `main` of 2026-12-24 and not tried. No compiler reports any of it:
+
+- `TerminalIsSelectionActive` and `TerminalGetSelection` answer through a pointer, and the second no longer clears the
+  mark: `TerminalNative` calls both by name. A scroll event has four values, not three.
+- Its C# half pastes on a right click and copies for OSC 52 itself, with callbacks the app would have to leave unconnected.
+- A change of focus applies the theme again, so the cursor a program has set is lost.
+- With marked text, Escape does not reach the program and Shift with an arrow changes the mark.
+- The core plays the notes a server sends (DECPS) on the thread that writes the output, and waits for each.
+- History size, word delimiters, scrolling on input and URL detection are settings, fixed to defaults in the host.
+- `ControlCore::ContentVisibilityChanged` stops the drawing of a hidden terminal; the host does not call it.
 
 ## Tests
 

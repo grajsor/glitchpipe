@@ -5729,6 +5729,7 @@ same-user code can already read or replace those files. There is no code gate.
 | Several default keys trip the server's `MaxAuthTries` | at most three; the message names them |
 | The config import disagrees with OpenSSH, or runs code | tests cross-check `ssh.exe -G`; the parser never starts a process |
 | The patched SSH.NET drifts from upstream | built from a fixed commit; an upgrade rebases the patch and reruns the Kerberos tests |
+| Microsoft has rewritten the terminal's WPF host, which our patch changes most (on its `main` branch, not in 1.26) | the app stays on the last line without it until a port is as good as today; at the first preview that has it, both ways are tried: our changes on the new host, and the old host kept as our own file. What we add until then goes into the core or a function of its own (TOOLING.md, "What the terminal patch changes in the WPF host") |
 | A reconnect loop retries into a changed host key or a wrong password | refusals are never retried |
 | A forward opens a port to the network by accident | 127.0.0.1 unless an address is typed; any other bind is shown in the status line and the form, and turns the status `Warn` |
 | A proxy password leaks through the URL or the file | the URL takes no password; it is typed or in Credential Manager |
