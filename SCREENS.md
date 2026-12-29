@@ -1134,7 +1134,7 @@ A question hangs in a card, its own `Popup` window 4 px below the header: the
 question in `Warn`, the action (`Close`, `Close All`, `Paste`, `OK`, …) and
 `Cancel` (the default; Escape too; when a connected tab, a window or the app closes, the action is the default),
 all `Button.Small`, 8 px apart. A notice whose action does more than close it has a second button in `Cancel`'s place that does what
-Escape does, the action staying the default: `OK` beside `Open Folder`, `Not Now` beside `Import…`, and `Only Startup Tabs` or `Not Now` beside `Reopen 6 Tabs`. With extra
+Escape does, the action staying the default: `OK` beside `Open Folder`, `Not Now` beside `Import…`, and `Cancel` with `Reopen 6 Tabs` (between them `Only Startup Tabs`, when there are any, and `Open Folder`). With extra
 choices (`Question.More`) the action, the extra buttons and `Cancel` share one
 row 8 px under the text, left-aligned and 8 px apart, in that order
 (`ConfirmMore1`…`ConfirmMore3`); without them the action and `Cancel` stand

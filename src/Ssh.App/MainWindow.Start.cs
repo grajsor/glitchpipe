@@ -17,6 +17,9 @@ public partial class MainWindow
     /// <summary>The start was asked for something of its own: no startup sessions (PLAN.md 7.2).</summary>
     private static bool s_skipsStartup;
 
+    /// <summary>Cancel on the crash notice: no startup sessions either.</summary>
+    private static bool s_opensNothing;
+
     /// <summary>
     /// Opens and connects the "connect at startup" sessions, in folder and name order. A tab that needs the user asks
     /// in place and the next one carries on (PLAN.md 3.6). Without any, one new tab opens.
@@ -112,7 +115,7 @@ public partial class MainWindow
             }
         }
 
-        List<SavedSession> startup = [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
+        List<SavedSession> startup = s_opensNothing ? [] : [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
         if (waits || (startup.Count == 0 && s_toReopen is null))
         {
             await WaitForNoticesAsync();
@@ -149,7 +152,7 @@ public partial class MainWindow
         }
 
         s_startWaitsForSessions = false;
-        List<SavedSession> startup = s_skipsStartup ? [] : [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
+        List<SavedSession> startup = s_skipsStartup || s_opensNothing ? [] : [.. SavedSessionStore.InStartupOrder(loaded.Sessions)];
         LastWindowsFile recorded = (s_toReopen ?? LastWindowsFile.Empty).Without(OpenRecords());
         if (startup.Count > 0 || AnyOpenable(recorded, loaded.Sessions))
         {
@@ -613,14 +616,25 @@ public partial class MainWindow
 
         s_toReopen = recorded;
         _askedToReopen = true;
+        List<QuestionChoice> choices = [];
+        if (loaded.Error is null && !OpensSomethingElse && SavedSessionStore.InStartupOrder(loaded.Sessions).Count > 0)
+        {
+            choices.Add(new QuestionChoice("Only Startup Tabs", GoOnWithoutThem));
+        }
+
+        if (report is not null)
+        {
+            choices.Add(new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report), Answers: false));
+        }
+
         Ask(new Question
         {
             Text = report is null ? CrashNotice.WithoutReport(RunMark.Ended, total) : CrashNotice.Text(report, total),
             Action = CrashNotice.ReopenLabel(total),
             ShowCancel = false,
-            No = loaded.Error is null && !OpensSomethingElse && SavedSessionStore.InStartupOrder(loaded.Sessions).Count > 0 ? "Only Startup Tabs" : "Not Now",
+            No = "Cancel",
             Source = QuestionSource.App,
-            More = report is null ? [] : [new QuestionChoice("Open Folder", () => ExplorerOpener.SelectFile(report), Answers: false)],
+            More = choices,
             OnYes = () =>
             {
                 _reopenAfterCrash = new LastWindowsFile(kept, active);
@@ -635,11 +649,17 @@ public partial class MainWindow
             },
             OnCancel = () =>
             {
-                s_lastTime = s_toReopen;
-                s_toReopen = null;
-                Noticed();
+                s_opensNothing = true; // a startup session may be what ended the app
+                GoOnWithoutThem();
             },
         });
+
+        void GoOnWithoutThem()
+        {
+            s_lastTime = s_toReopen;
+            s_toReopen = null;
+            Noticed();
+        }
 
         void Noticed()
         {

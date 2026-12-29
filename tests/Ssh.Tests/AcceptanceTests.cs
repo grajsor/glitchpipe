@@ -4646,7 +4646,7 @@ public sealed partial class AcceptanceTests
                 "the notice counts the recorded tabs");
             Assert.AreEqual("Reopen 2 Tabs", app.Get("ConfirmYesButton").Current.Name, "the action reopens them");
             Assert.AreEqual("Open Folder", app.Get("ConfirmMore1").Current.Name, "and the report can be opened");
-            Assert.AreEqual("Not Now", app.Get("ConfirmCancelButton").Current.Name, "and there is a no");
+            Assert.AreEqual("Cancel", app.Get("ConfirmCancelButton").Current.Name, "and there is a no");
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 2, Short, "the two tabs reopen");
             for (int index = 0; index < 2; index++)

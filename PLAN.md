@@ -5696,11 +5696,12 @@ from an older version, which names no exe. The report name is remembered in `win
 before the window records its own), the notice says
 `the last session ended with an error · 6 tabs were open · report in <path>`
 (`1 tab was open` for one) and offers `Reopen 6 Tabs` (`Reopen 1 Tab`, the default),
-`Open Folder` and the no: `Only Startup Tabs` when the start has sessions of its own to open, else `Not Now`.
+`Only Startup Tabs` when the start has sessions of its own to open, `Open Folder`, and `Cancel`.
 Reopen opens those tabs as the setting would,
 to the right of what the start opens itself, each once, and only tabs that can
 open (a saved session that still exists, or a typed target) are counted.
-The no and Escape reopen nothing: the start goes on with its own sessions, and the tabs from before stay offered (3.6).
+`Only Startup Tabs` goes on as a start without the notice would. `Cancel` and Escape open nothing, no startup session either, as one of them
+may be what ends the app; a session named on the command line still opens. After both the tabs from before stay offered (3.6).
 Every notice whose button does more than close it, such as `Open Folder`, has `OK` beside it, which only closes it. `SSH_TEST_CRASH=ui|task|thread|action` is a test
 seam that fails on purpose one second after the window appears. Crash and fault
 reports older than 30 days, and marks as old whose program is gone, are moved to the Recycle Bin at start, after the
@@ -5709,9 +5710,9 @@ crash notice has read them; the report it tells of stays until the next start.
 **An end without a report.** A crash inside the terminal or the remote desktop control, Task Manager or a power cut ends the app
 before it can write anything. So `running-<instance>.txt` stands in the folder of this PC (4.7) while the app runs (its process, when it started, how
 many runs in a row ended like this) and goes when it ends properly, a Windows logoff included. A start that finds one whose process is gone
-says `the last session ended without closing · 6 tabs were open` with `Reopen 6 Tabs` and the same no, or, with `reopenTabs` on, reopens them by itself and
+says `the last session ended without closing · 6 tabs were open` with the same choices but `Open Folder`, or, with `reopenTabs` on, reopens them by itself and
 says nothing. When that run ends without closing as well, the next start asks even with `reopenTabs` on (`the last 2 sessions ended without
-closing · …`), so that a tab that ends the app does not do it at every start; the no starts without them. An unanswered notice comes again. With no tab to reopen, or local ones only, nothing is said.
+closing · …`), so that a tab that ends the app does not do it at every start. An unanswered notice comes again. With no tab to reopen, or local ones only, nothing is said.
 
 `Open Folder` leaves that notice up, so the tabs can still be reopened, and it counts as told only when it was answered, or, without tabs to reopen, shown.
 
