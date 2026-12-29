@@ -1053,7 +1053,7 @@ public static class SessionImport
     /// <paramref name="mine"/> with the file's settings, and words for those that differ. When the file's is not
     /// <paramref name="whole"/>, only what it says counts.
     /// </summary>
-    private static SavedSession WithSettingsOf(SavedSession mine, SavedSession file, bool whole, out IReadOnlyList<string> differs)
+    internal static SavedSession WithSettingsOf(SavedSession mine, SavedSession file, bool whole, out IReadOnlyList<string> differs)
     {
         List<string> words = [];
         SavedSession result = mine;

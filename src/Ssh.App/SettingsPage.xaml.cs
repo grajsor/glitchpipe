@@ -741,6 +741,50 @@ public partial class SettingsPage : UserControl
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
+    /// <summary>Says what is wrong with a refused value and brings the keyboard to its field.</summary>
+    private void ShowProblem((string Name, string Problem) refused)
+    {
+        ShowMessage(refused.Problem, "Bad");
+        if (FieldOf(refused.Name) is { } field)
+        {
+            ShowPageOf(field);
+            field.Focus();
+        }
+    }
+
+    /// <summary>Where a setting with a rule stands, by its settings.json name; null for one that is not on these pages.</summary>
+    private Control? FieldOf(string name) => name switch
+    {
+        "interfaceFont" => InterfaceFontCombo,
+        "terminalFont" => TerminalFontCombo,
+        "tabFont" => TabFontCombo,
+        "terminalFontSize" => TerminalFontSizeField,
+        "keepAliveSeconds" => KeepAliveDefaultField,
+        "reconnectDelaysSeconds" => ReconnectDelaysField,
+        "reconnectGiveUpMinutes" => ReconnectGiveUpField,
+        "scrollbackLines" => ScrollbackLinesField,
+        "wordDelimiters" => WordDelimitersField,
+        "highlightRed" => HighlightRedField,
+        "highlightYellow" => HighlightYellowField,
+        "highlightGreen" => HighlightGreenField,
+        "highlightCyan" => HighlightCyanField,
+        "clickDriftPixels" => ClickDriftField,
+        "bellToneHertz" => BellToneField,
+        "bellToneMilliseconds" => BellLengthField,
+        "tabTitle" => TabTitleCombo,
+        "drawerPlacement" => DrawerPlacementCombo,
+        "updateInterval" => UpdateIntervalCombo,
+        "tabFontWidth" => TabFontWidthCombo,
+        "logFolder" => LogFolderField,
+        "logKeepDays" => LogKeepDaysField,
+        "commands" => SettingsCommands,
+        "keys" => _keyRows[0].Field,
+        "wakeProgram" => WakeProgramField,
+        "editor" => EditorField,
+        "viewer" => ViewerField,
+        _ => null,
+    };
+
     /// <summary>Plays the typed tone and length without saving them. A refused value is shown as Save shows it.</summary>
     private void PlayBellTone_Click(object sender, RoutedEventArgs e)
     {
@@ -753,12 +797,9 @@ public partial class SettingsPage : UserControl
                 ? milliseconds
                 : -1,
         };
-        if (!AppSettings.TryValidate(typed, out string error))
+        if (AppSettings.FirstProblem(typed) is { } problem)
         {
-            ShowMessage(error, "Bad");
-            Control field = error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField : BellLengthField;
-            ShowPageOf(field);
-            field.Focus();
+            ShowProblem(problem);
             return;
         }
 
@@ -857,29 +898,9 @@ public partial class SettingsPage : UserControl
             UpdateInterval = UpdateIntervalCombo.SelectedIndex >= 0 ? (CheckEvery)UpdateIntervalCombo.SelectedIndex : CheckEvery.Day,
             Keys = new KeyList(new KeyMap(ChangedKeys()).Write()),
         };
-        if (!AppSettings.TryValidate(settings, out string error) ||
-            (error = KeywordHighlight.NotForTerminal(settings) ?? string.Empty).Length > 0)
+        if ((AppSettings.FirstProblem(settings) ?? KeywordHighlight.NotForTerminal(settings)) is { } problem)
         {
-            ShowMessage(error, "Bad");
-            Control field = error.StartsWith("keepalive", StringComparison.Ordinal) ? KeepAliveDefaultField
-                : error.StartsWith("retry delays", StringComparison.Ordinal) ? ReconnectDelaysField
-                : error.StartsWith("give up", StringComparison.Ordinal) ? ReconnectGiveUpField
-                : error.StartsWith("scrollback", StringComparison.Ordinal) ? ScrollbackLinesField
-                : error.StartsWith("word", StringComparison.Ordinal) ? WordDelimitersField
-                : error.StartsWith("highlight red", StringComparison.Ordinal) ? HighlightRedField
-                : error.StartsWith("highlight yellow", StringComparison.Ordinal) ? HighlightYellowField
-                : error.StartsWith("highlight green", StringComparison.Ordinal) ? HighlightGreenField
-                : error.StartsWith("highlight cyan", StringComparison.Ordinal) ? HighlightCyanField
-                : error.StartsWith("click drift", StringComparison.Ordinal) ? ClickDriftField
-                : error.StartsWith("bell tone", StringComparison.Ordinal) ? BellToneField
-                : error.StartsWith("bell length", StringComparison.Ordinal) ? BellLengthField
-                : error.StartsWith("log folder", StringComparison.Ordinal) ? LogFolderField
-                : error.StartsWith("keep logs", StringComparison.Ordinal) ? LogKeepDaysField
-                : error.StartsWith("commands", StringComparison.Ordinal) ? SettingsCommands
-                : error.StartsWith("keys", StringComparison.Ordinal) ? _keyRows[0].Field
-                : TerminalFontSizeField;
-            ShowPageOf(field);
-            field.Focus();
+            ShowProblem(problem);
             return false;
         }
 

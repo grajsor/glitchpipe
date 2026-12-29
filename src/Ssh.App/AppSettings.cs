@@ -585,123 +585,32 @@ public sealed record AppSettings
     }
 
     /// <summary>
-    /// Gives each value that breaks its rule (<see cref="TryValidate"/>) its default and adds its settings.json name to
-    /// <paramref name="notRead"/>.
+    /// Gives each value that breaks its rule its default and adds its settings.json name to <paramref name="notRead"/>.
     /// </summary>
     private static AppSettings Repaired(AppSettings read, List<string> notRead)
     {
         var defaults = new AppSettings();
-        AppSettings Fix(bool bad, string name, Func<AppSettings, AppSettings> reset)
-        {
-            if (!bad)
-            {
-                return read;
-            }
-
-            notRead.Add(name);
-            return reset(read);
-        }
-
         if (read.ScrollbackLines > MaxScrollbackLines)
         {
             // A value above the cap is cut to the cap, with no notice.
             read = read with { ScrollbackLines = MaxScrollbackLines };
         }
 
-        read = Fix(read.InterfaceFont is null || !IsFontName(read.InterfaceFont), "interfaceFont", s => s with { InterfaceFont = defaults.InterfaceFont });
-        read = Fix(read.TerminalFont is null || !IsFontName(read.TerminalFont), "terminalFont", s => s with { TerminalFont = defaults.TerminalFont });
-        read = Fix(read.TabFont is null || !IsFontName(read.TabFont), "tabFont", s => s with { TabFont = defaults.TabFont });
-        read = Fix(read.TerminalFontSize is < MinFontSize or > MaxFontSize, "terminalFontSize", s => s with { TerminalFontSize = defaults.TerminalFontSize });
-        read = Fix(read.KeepAliveSeconds is < 0 or > MaxKeepAlive, "keepAliveSeconds", s => s with { KeepAliveSeconds = defaults.KeepAliveSeconds });
-        read = Fix(
-            read.ReconnectDelaysSeconds is null || BadReconnectDelays(read.ReconnectDelaysSeconds),
-            "reconnectDelaysSeconds",
-            s => s with { ReconnectDelaysSeconds = new DelayList(ReconnectSchedule.DefaultDelays) });
-        read = Fix(
-            read.ReconnectGiveUpMinutes is < 0 or > ReconnectSchedule.MaxGiveUpMinutes,
-            "reconnectGiveUpMinutes",
-            s => s with { ReconnectGiveUpMinutes = defaults.ReconnectGiveUpMinutes });
-        read = Fix(read.ScrollbackLines < MinScrollbackLines, "scrollbackLines", s => s with { ScrollbackLines = defaults.ScrollbackLines });
-        read = Fix(
-            read.WordDelimiters is null || read.WordDelimiters.Length > MaxWordDelimiters || read.WordDelimiters.Any(char.IsControl),
-            "wordDelimiters",
-            s => s with { WordDelimiters = defaults.WordDelimiters });
-        read = Fix(
-            read.HighlightRed is null || KeywordHighlight.InvalidRegex(read.HighlightRed) is not null,
-            "highlightRed",
-            s => s with { HighlightRed = defaults.HighlightRed });
-        read = Fix(
-            read.HighlightYellow is null || KeywordHighlight.InvalidRegex(read.HighlightYellow) is not null,
-            "highlightYellow",
-            s => s with { HighlightYellow = defaults.HighlightYellow });
-        read = Fix(
-            read.HighlightGreen is null || KeywordHighlight.InvalidRegex(read.HighlightGreen) is not null,
-            "highlightGreen",
-            s => s with { HighlightGreen = defaults.HighlightGreen });
-        read = Fix(
-            read.HighlightCyan is null || KeywordHighlight.InvalidRegex(read.HighlightCyan) is not null,
-            "highlightCyan",
-            s => s with { HighlightCyan = defaults.HighlightCyan });
-        read = Fix(read.ClickDriftPixels is < 0 or > MaxClickDrift, "clickDriftPixels", s => s with { ClickDriftPixels = defaults.ClickDriftPixels });
-        read = Fix(read.BellToneHertz is < MinBellToneHertz or > MaxBellToneHertz, "bellToneHertz", s => s with { BellToneHertz = defaults.BellToneHertz });
-        read = Fix(
-            read.BellToneMilliseconds is < MinBellToneMilliseconds or > MaxBellToneMilliseconds,
-            "bellToneMilliseconds",
-            s => s with { BellToneMilliseconds = defaults.BellToneMilliseconds });
-        read = Fix(!Enum.IsDefined(read.TabTitle), "tabTitle", s => s with { TabTitle = defaults.TabTitle });
-        read = Fix(!Enum.IsDefined(read.DrawerPlacement), "drawerPlacement", s => s with { DrawerPlacement = defaults.DrawerPlacement });
-        read = Fix(read.UpdateInterval is { } every && !Enum.IsDefined(every), "updateInterval", s => s with { UpdateInterval = defaults.UpdateInterval });
-        read = Fix(!Enum.IsDefined(read.TabFontWidth), "tabFontWidth", s => s with { TabFontWidth = defaults.TabFontWidth });
-        read = Fix(read.LogFolder is null || LogFolderProblem(read.LogFolder) is not null, "logFolder", s => s with { LogFolder = defaults.LogFolder });
-        read = Fix(read.Commands is null || !SavedCommands.TryParse(read.Commands, out _, out _), "commands", s => s with { Commands = defaults.Commands });
-        read = Fix(read.LogKeepDays is < 0 or > MaxLogKeepDays, "logKeepDays", s => s with { LogKeepDays = defaults.LogKeepDays });
-        // An unknown command or unreadable key drops only its entry. The rest is settled rule by rule.
-        if (read.Keys is { } keys)
+        foreach (Rule rule in Rules)
         {
-            KeyList readable = ReadableKeys(keys);
-            if (readable.Count != keys.Count)
+            if (rule.Problem(read) is null)
             {
-                read = Fix(true, "keys", s => s with { Keys = readable });
+                continue;
             }
 
-            if (KeyProblem(read.Keys) is not null)
+            bool lost = true;
+            read = rule.Name == "keys" && read.Keys is { } keys
+                ? read with { Keys = SettledKeys(keys, out lost) } // only the entries that break a rule go
+                : rule.Reset(read, defaults);
+            if (lost)
             {
-                var changed = new Dictionary<KeyCommand, KeyChord>();
-                foreach ((string name, string text) in read.Keys)
-                {
-                    if (KeyCommands.All.FirstOrDefault(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) is { } info &&
-                        KeyChord.TryParse(text, out KeyChord chord))
-                    {
-                        changed[info.Command] = chord;
-                    }
-                }
-
-                IReadOnlyDictionary<KeyCommand, KeyChord> settled = KeyMap.Settled(changed, out bool dropped);
-                read = read with { Keys = new KeyList(new KeyMap(settled).Write()) };
-                if (dropped && !notRead.Contains("keys"))
-                {
-                    notRead.Add("keys");
-                }
+                notRead.Add(rule.Name);
             }
-        }
-        else
-        {
-            read = Fix(true, "keys", s => s with { Keys = new KeyList() });
-        }
-
-        read = Fix(read.WakeProgram is null, "wakeProgram", s => s with { WakeProgram = defaults.WakeProgram });
-        read = Fix(BadLocalProgram(read.LocalProgram), "localProgram", s => s with { LocalProgram = defaults.LocalProgram });
-        read = Fix(read.LocalFont is null || (read.LocalFont.Length > 0 && !IsFontName(read.LocalFont)), "localFont", s => s with { LocalFont = defaults.LocalFont });
-        read = Fix(read.LocalFontSize != 0 && read.LocalFontSize is < MinFontSize or > MaxFontSize, "localFontSize", s => s with { LocalFontSize = defaults.LocalFontSize });
-        read = Fix(read.Editor is null, "editor", s => s with { Editor = defaults.Editor });
-        read = Fix(read.Viewer is null, "viewer", s => s with { Viewer = defaults.Viewer });
-
-        // The rules above are TryValidate's own. A rule added only there still lets no bad value through: all settings
-        // get their defaults.
-        if (!TryValidate(read, out string error))
-        {
-            notRead.Add(error);
-            return defaults;
         }
 
         return read;
@@ -812,20 +721,30 @@ public sealed record AppSettings
         return this with { NeverOfferSave = new NeverOfferList(targets) };
     }
 
-    /// <summary>The entries that name a command and a key this build can read.</summary>
-    private static KeyList ReadableKeys(KeyList keys)
+    /// <summary>
+    /// <paramref name="keys"/> without what this build cannot read, the rest settled rule by rule.
+    /// <paramref name="lost"/> says whether an entry the user made is gone.
+    /// </summary>
+    private static KeyList SettledKeys(KeyList keys, out bool lost)
     {
-        var readable = new KeyList();
+        var readable = new Dictionary<KeyCommand, KeyChord>();
+        bool unread = false;
         foreach ((string name, string text) in keys)
         {
-            if (KeyCommands.All.Any(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) &&
-                KeyChord.TryParse(text, out _))
+            if (KeyCommands.All.FirstOrDefault(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) is { } info &&
+                KeyChord.TryParse(text, out KeyChord chord))
             {
-                readable[name] = text;
+                readable[info.Command] = chord;
+            }
+            else
+            {
+                unread = true;
             }
         }
 
-        return readable;
+        var settled = new KeyList(new KeyMap(KeyMap.Settled(readable, out lost)).Write());
+        lost |= unread;
+        return settled;
     }
 
     private static string? KeyProblem(KeyList keys)
@@ -849,10 +768,93 @@ public sealed record AppSettings
         return KeyMap.Problem(changed);
     }
 
-    /// <summary>True when the delays break the retry field's rule (PLAN.md 3.7).</summary>
-    private static bool BadReconnectDelays(DelayList delays) =>
-        delays.Count is < 1 or > ReconnectSchedule.MaxDelays ||
-        delays.Any(seconds => seconds is < 1 or > ReconnectSchedule.MaxDelaySeconds);
+    /// <summary>
+    /// The one rule of a setting, by its settings.json name: what is wrong with its value, or null, and the settings with
+    /// its default instead.
+    /// </summary>
+    private sealed record Rule(string Name, Func<AppSettings, string?> Problem, Func<AppSettings, AppSettings, AppSettings> Reset);
+
+    /// <summary>
+    /// A load, a save and the pages ask these alone, in this order. A setting without a rule takes every value of its
+    /// type.
+    /// </summary>
+    private static readonly Rule[] Rules =
+    [
+        new("interfaceFont", s => FontProblem(s.InterfaceFont), (s, usual) => s with { InterfaceFont = usual.InterfaceFont }),
+        new("terminalFont", s => FontProblem(s.TerminalFont), (s, usual) => s with { TerminalFont = usual.TerminalFont }),
+        new("tabFont", s => FontProblem(s.TabFont), (s, usual) => s with { TabFont = usual.TabFont }),
+        new("terminalFontSize", s => FontSizeProblem(s.TerminalFontSize), (s, usual) => s with { TerminalFontSize = usual.TerminalFontSize }),
+        new("keepAliveSeconds",
+            s => s.KeepAliveSeconds is < 0 or > MaxKeepAlive ? $"keepalive must be 0–{MaxKeepAlive} seconds" : null,
+            (s, usual) => s with { KeepAliveSeconds = usual.KeepAliveSeconds }),
+        new("reconnectDelaysSeconds",
+            s => s.ReconnectDelaysSeconds is not { Count: >= 1 and <= ReconnectSchedule.MaxDelays } delays ||
+                delays.Any(seconds => seconds is < 1 or > ReconnectSchedule.MaxDelaySeconds) ? ReconnectSchedule.DelaysRule : null,
+            (s, usual) => s with { ReconnectDelaysSeconds = usual.ReconnectDelaysSeconds }),
+        new("reconnectGiveUpMinutes",
+            s => s.ReconnectGiveUpMinutes is < 0 or > ReconnectSchedule.MaxGiveUpMinutes ? ReconnectSchedule.GiveUpRule : null,
+            (s, usual) => s with { ReconnectGiveUpMinutes = usual.ReconnectGiveUpMinutes }),
+        new("scrollbackLines",
+            s => s.ScrollbackLines is < MinScrollbackLines or > MaxScrollbackLines
+                ? string.Create(CultureInfo.InvariantCulture, $"scrollback must be {MinScrollbackLines:N0} to {MaxScrollbackLines:N0} lines")
+                : null,
+            (s, usual) => s with { ScrollbackLines = usual.ScrollbackLines }),
+        new("wordDelimiters",
+            s => s.WordDelimiters is null || s.WordDelimiters.Length > MaxWordDelimiters || s.WordDelimiters.Any(char.IsControl)
+                ? $"word delimiters must be at most {MaxWordDelimiters} printable characters"
+                : null,
+            (s, usual) => s with { WordDelimiters = usual.WordDelimiters }),
+        new("highlightRed", s => HighlightProblem("red", s.HighlightRed), (s, usual) => s with { HighlightRed = usual.HighlightRed }),
+        new("highlightYellow", s => HighlightProblem("yellow", s.HighlightYellow), (s, usual) => s with { HighlightYellow = usual.HighlightYellow }),
+        new("highlightGreen", s => HighlightProblem("green", s.HighlightGreen), (s, usual) => s with { HighlightGreen = usual.HighlightGreen }),
+        new("highlightCyan", s => HighlightProblem("cyan", s.HighlightCyan), (s, usual) => s with { HighlightCyan = usual.HighlightCyan }),
+        new("clickDriftPixels",
+            s => s.ClickDriftPixels is < 0 or > MaxClickDrift ? $"click drift must be 0–{MaxClickDrift} pixels" : null,
+            (s, usual) => s with { ClickDriftPixels = usual.ClickDriftPixels }),
+        new("bellToneHertz",
+            s => s.BellToneHertz is < MinBellToneHertz or > MaxBellToneHertz ? $"bell tone must be {MinBellToneHertz}–{MaxBellToneHertz} Hz" : null,
+            (s, usual) => s with { BellToneHertz = usual.BellToneHertz }),
+        new("bellToneMilliseconds",
+            s => s.BellToneMilliseconds is < MinBellToneMilliseconds or > MaxBellToneMilliseconds
+                ? $"bell length must be {MinBellToneMilliseconds}–{MaxBellToneMilliseconds} ms"
+                : null,
+            (s, usual) => s with { BellToneMilliseconds = usual.BellToneMilliseconds }),
+        new("tabTitle", s => ChoiceProblem("tab title", s.TabTitle), (s, usual) => s with { TabTitle = usual.TabTitle }),
+        new("drawerPlacement", s => ChoiceProblem("drawer placement", s.DrawerPlacement), (s, usual) => s with { DrawerPlacement = usual.DrawerPlacement }),
+        new("updateInterval",
+            s => s.UpdateInterval is { } every ? ChoiceProblem("update interval", every) : null,
+            (s, usual) => s with { UpdateInterval = usual.UpdateInterval }),
+        new("tabFontWidth", s => ChoiceProblem("tab font width", s.TabFontWidth), (s, usual) => s with { TabFontWidth = usual.TabFontWidth }),
+        new("logFolder",
+            s => s.LogFolder is null ? "log folder is missing" : LogFolderProblem(s.LogFolder) is { } problem ? $"log folder: {problem}" : null,
+            (s, usual) => s with { LogFolder = usual.LogFolder }),
+        new("commands", s => CommandsProblem(s.Commands), (s, usual) => s with { Commands = usual.Commands }),
+        new("logKeepDays",
+            s => s.LogKeepDays is < 0 or > MaxLogKeepDays ? $"keep logs: 0 to {MaxLogKeepDays} days" : null,
+            (s, usual) => s with { LogKeepDays = usual.LogKeepDays }),
+        new("keys",
+            s => s.Keys is null ? "keys are missing" : KeyProblem(s.Keys) is { } problem ? $"keys: {problem}" : null,
+            (s, usual) => s with { Keys = usual.Keys }),
+        new("wakeProgram", s => s.WakeProgram is null ? "wake program is missing" : null, (s, usual) => s with { WakeProgram = usual.WakeProgram }),
+        new("localProgram",
+            s => s.LocalProgram is null || s.LocalProgram.Length > MaxLocalProgram || s.LocalProgram.Any(char.IsControl)
+                ? $"local program must be 0–{MaxLocalProgram} characters and contain no control characters"
+                : null,
+            (s, usual) => s with { LocalProgram = usual.LocalProgram }),
+        new("localFont", s => s.LocalFont is "" ? null : FontProblem(s.LocalFont), (s, usual) => s with { LocalFont = usual.LocalFont }),
+        new("localFontSize", s => s.LocalFontSize == 0 ? null : FontSizeProblem(s.LocalFontSize), (s, usual) => s with { LocalFontSize = usual.LocalFontSize }),
+        new("editor", s => s.Editor is null ? "editor is missing" : null, (s, usual) => s with { Editor = usual.Editor }),
+        new("viewer", s => s.Viewer is null ? "viewer is missing" : null, (s, usual) => s with { Viewer = usual.Viewer }),
+    ];
+
+    private static string? FontProblem(string? name) =>
+        name is null || !IsFontName(name) ? "font must be a font family name" : null;
+
+    private static string? FontSizeProblem(int size) =>
+        size is < MinFontSize or > MaxFontSize ? $"font size must be {MinFontSize}–{MaxFontSize}" : null;
+
+    private static string? ChoiceProblem<T>(string what, T value) where T : struct, Enum =>
+        Enum.IsDefined(value) ? null : $"{what} must be one of the listed choices";
 
     private static string? HighlightProblem(string colour, string? line)
     {
@@ -864,153 +866,31 @@ public sealed record AppSettings
         return KeywordHighlight.InvalidRegex(line) is { } problem ? $"highlight {colour}: {problem}" : null;
     }
 
-    private static bool BadLocalProgram(string? program) =>
-        program is null || program.Length > MaxLocalProgram || program.Any(char.IsControl);
+    private static string? CommandsProblem(string? commands) =>
+        commands is null ? "commands are missing"
+            : SavedCommands.TryParse(commands, out _, out string problem) ? null
+            : problem.StartsWith("commands", StringComparison.Ordinal) ? problem
+            : "commands: " + problem;
+
+    /// <summary>The first setting that breaks its rule, by its settings.json name, and what is wrong; null when all are good.</summary>
+    public static (string Name, string Problem)? FirstProblem(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        foreach (Rule rule in Rules)
+        {
+            if (rule.Problem(settings) is { } problem)
+            {
+                return (rule.Name, problem);
+            }
+        }
+
+        return null;
+    }
 
     public static bool TryValidate(AppSettings settings, out string error)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        if (!IsFontName(settings.InterfaceFont) || !IsFontName(settings.TerminalFont) || !IsFontName(settings.TabFont))
-        {
-            error = "font must be a font family name";
-            return false;
-        }
-
-        if (settings.TerminalFontSize is < MinFontSize or > MaxFontSize)
-        {
-            error = $"font size must be {MinFontSize}–{MaxFontSize}";
-            return false;
-        }
-
-        if (settings.KeepAliveSeconds is < 0 or > MaxKeepAlive)
-        {
-            error = $"keepalive must be 0–{MaxKeepAlive} seconds";
-            return false;
-        }
-
-        if (settings.ReconnectDelaysSeconds is null || BadReconnectDelays(settings.ReconnectDelaysSeconds))
-        {
-            error = ReconnectSchedule.DelaysRule;
-            return false;
-        }
-
-        if (settings.ReconnectGiveUpMinutes is < 0 or > ReconnectSchedule.MaxGiveUpMinutes)
-        {
-            error = ReconnectSchedule.GiveUpRule;
-            return false;
-        }
-
-        if (settings.ScrollbackLines is < MinScrollbackLines or > MaxScrollbackLines)
-        {
-            error = $"scrollback must be {MinScrollbackLines.ToString("N0", CultureInfo.InvariantCulture)} to {MaxScrollbackLines.ToString("N0", CultureInfo.InvariantCulture)} lines";
-            return false;
-        }
-
-        if (settings.WordDelimiters is null || settings.WordDelimiters.Length > MaxWordDelimiters || settings.WordDelimiters.Any(char.IsControl))
-        {
-            error = $"word delimiters must be at most {MaxWordDelimiters} printable characters";
-            return false;
-        }
-
-        if (HighlightProblem("red", settings.HighlightRed) is { } redProblem)
-        {
-            error = redProblem;
-            return false;
-        }
-
-        if (HighlightProblem("yellow", settings.HighlightYellow) is { } yellowProblem)
-        {
-            error = yellowProblem;
-            return false;
-        }
-
-        if (HighlightProblem("green", settings.HighlightGreen) is { } greenProblem)
-        {
-            error = greenProblem;
-            return false;
-        }
-
-        if (HighlightProblem("cyan", settings.HighlightCyan) is { } cyanProblem)
-        {
-            error = cyanProblem;
-            return false;
-        }
-
-        if (settings.ClickDriftPixels is < 0 or > MaxClickDrift)
-        {
-            error = $"click drift must be 0–{MaxClickDrift} pixels";
-            return false;
-        }
-
-        if (settings.BellToneHertz is < MinBellToneHertz or > MaxBellToneHertz)
-        {
-            error = $"bell tone must be {MinBellToneHertz}–{MaxBellToneHertz} Hz";
-            return false;
-        }
-
-        if (settings.BellToneMilliseconds is < MinBellToneMilliseconds or > MaxBellToneMilliseconds)
-        {
-            error = $"bell length must be {MinBellToneMilliseconds}–{MaxBellToneMilliseconds} ms";
-            return false;
-        }
-
-        if (!Enum.IsDefined(settings.TabTitle) || !Enum.IsDefined(settings.TabFontWidth))
-        {
-            error = "tab title and tab font width must be one of the listed choices";
-            return false;
-        }
-
-        if (!Enum.IsDefined(settings.DrawerPlacement))
-        {
-            error = "drawer placement must be one of the listed choices";
-            return false;
-        }
-
-        if (LogFolderProblem(settings.LogFolder) is { } folderProblem)
-        {
-            error = $"log folder: {folderProblem}";
-            return false;
-        }
-
-        if (settings.LogKeepDays is < 0 or > MaxLogKeepDays)
-        {
-            error = $"keep logs: 0 to {MaxLogKeepDays} days";
-            return false;
-        }
-
-        if (KeyProblem(settings.Keys) is { } keyProblem)
-        {
-            error = $"keys: {keyProblem}";
-            return false;
-        }
-
-        if (BadLocalProgram(settings.LocalProgram))
-        {
-            error = $"local program must be 0–{MaxLocalProgram} characters and contain no control characters";
-            return false;
-        }
-
-        if (settings.LocalFont.Length > 0 && !IsFontName(settings.LocalFont))
-        {
-            error = "font must be a font family name";
-            return false;
-        }
-
-        if (settings.LocalFontSize != 0 && settings.LocalFontSize is < MinFontSize or > MaxFontSize)
-        {
-            error = $"font size must be {MinFontSize}–{MaxFontSize}";
-            return false;
-        }
-
-        // Refuse now, not save, what Repaired would reset at the next start.
-        if (settings.Commands is { } commands && !SavedCommands.TryParse(commands, out _, out string commandsError))
-        {
-            error = commandsError.StartsWith("commands", StringComparison.Ordinal) ? commandsError : "commands: " + commandsError;
-            return false;
-        }
-
-        error = string.Empty;
-        return true;
+        error = FirstProblem(settings)?.Problem ?? string.Empty;
+        return error.Length == 0;
     }
 
     /// <summary>
