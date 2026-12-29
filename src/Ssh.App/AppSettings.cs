@@ -728,6 +728,7 @@ public sealed record AppSettings
     private static KeyList SettledKeys(KeyList keys, out bool lost)
     {
         var readable = new Dictionary<KeyCommand, KeyChord>();
+        bool unread = false;
         foreach ((string name, string text) in keys)
         {
             if (KeyCommands.All.FirstOrDefault(info => string.Equals(info.Name, name, StringComparison.OrdinalIgnoreCase)) is { } info &&
@@ -735,10 +736,14 @@ public sealed record AppSettings
             {
                 readable[info.Command] = chord;
             }
+            else
+            {
+                unread = true;
+            }
         }
 
         var settled = new KeyList(new KeyMap(KeyMap.Settled(readable, out lost)).Write());
-        lost |= readable.Count != keys.Count;
+        lost |= unread;
         return settled;
     }
 
