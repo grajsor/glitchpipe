@@ -463,6 +463,30 @@ public partial class MainWindow
             onShown: () => UnsentEditStore.Told(edits));
     }
 
+    /// <summary>Removes the passwords of deleted sessions that Windows refused to remove (PLAN.md 4.2).</summary>
+    private void ForgetLeftAtStart(WindowPlacement? placement)
+    {
+        if (placement?.PasswordsLeft is not { Count: > 0 } left || new SavedSessionStore().Load() is not { Error: null } stored)
+        {
+            return;
+        }
+
+        List<string> refused = SavedPasswords.ForgetAgain(left, stored.Sessions);
+        try
+        {
+            WindowPlacement.Change(current => (current ?? placement).WithoutPasswordsLeft(left.Where(one => !refused.Contains(one.Key))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next start looks at them again.
+        }
+
+        if (refused.Count > 0)
+        {
+            AskNotice($"the saved password for {string.Join(", ", refused)} could not be removed · the next start tries again", "OK", () => { });
+        }
+    }
+
     /// <summary>
     /// Catches the saved passwords up: a session deleted while its Undo was offered, and, once, jump hosts in remote
     /// desktops' names (PLAN.md 3.13, 4.1). Not while sessions.json cannot be read.
@@ -476,36 +500,31 @@ public partial class MainWindow
             return;
         }
 
-        List<SavedSession> deleted =
-        [
-            // An older version wrote one, over several lines.
-            .. (SavedSessionStore.FromJson(forget) is { } one ? [one] : forget.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(SavedSessionStore.FromJson))
-                .OfType<SavedSession>()
-                .Where(gone => !stored.Sessions.Any(session => string.Equals(session.Name, gone.Name, StringComparison.OrdinalIgnoreCase))),
-        ];
+        SavedSession? deleted = forget.Length > 0 ? SavedSessionStore.FromJson(forget) : null;
+        if (deleted is not null && stored.Sessions.Any(session => string.Equals(session.Name, deleted.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            deleted = null;
+        }
+
+        Dictionary<string, long> left = [];
         try
         {
             // Or the deleted one's password could be taken for another's.
-            List<SavedSession> before = [.. stored.Sessions, .. deleted];
+            List<SavedSession> before = deleted is null ? [.. stored.Sessions] : [.. stored.Sessions, deleted];
             if (!named)
             {
                 SavedPasswords.NameJumpHosts(before);
             }
 
-            if (deleted.Count > 0)
+            if (deleted is not null)
             {
                 SavedPasswords.FollowJumpHosts(before, stored.Sessions);
-            }
-
-            foreach (SavedSession gone in deleted)
-            {
-                SavedPasswords.ForgetLeft(gone, before, stored.Sessions);
-                SavedPasswords.ForgetUnusedProxy(gone, stored.Sessions);
+                left = SavedPasswords.ForgetDeleted(deleted, before, stored.Sessions);
             }
 
             if (placement is not null)
             {
-                WindowPlacement.Change(current => (current ?? placement) with { ForgetAtStart = null, JumpHostsNamed = true });
+                WindowPlacement.Change(current => (current ?? placement).WithPasswordsLeft(left) with { ForgetAtStart = null, JumpHostsNamed = true });
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -519,6 +538,7 @@ public partial class MainWindow
         // Read before any return: closing writes it back.
         WindowPlacement? placement = WindowPlacement.Load();
         _rdpClipboardNoticed = placement?.RdpClipboardNoticed ?? false;
+        ForgetLeftAtStart(placement);
         FollowSessionsAtStart(placement);
 
         string? report = CrashReport.Newest();

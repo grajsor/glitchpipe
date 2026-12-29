@@ -1617,7 +1617,7 @@ public partial class SessionDrawer : UserControl
         _undoOffered = true;
         if (password is not null)
         {
-            RememberForget(password, done: false);
+            _ = Remember(placement => placement with { ForgetAtStart = SavedSessionStore.ToJson(password) });
         }
 
         DrawerUndo.Visibility = Visibility.Visible;
@@ -1656,35 +1656,46 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        List<string> said = [];
         try
         {
             // A remote desktop keeps its password when its jump host is deleted, for when it gets one again.
             SavedPasswords.FollowJumpHosts(before, _sessions);
-            SavedPasswords.ForgetLeft(session, before, _sessions);
-            SavedPasswords.ForgetUnusedProxy(session, _sessions);
-            RememberForget(session, done: true);
         }
         catch (Win32Exception ex)
         {
-            // Still remembered for the next start.
-            NoticeRequested?.Invoke($"deleted {session.Name} · {ex.Message} · the next start tries again");
+            said.Add(ex.Message);
+        }
+
+        Dictionary<string, long> left = SavedPasswords.ForgetDeleted(session, before, _sessions);
+        bool noted = Remember(placement => placement.WithPasswordsLeft(left) with { ForgetAtStart = null });
+        if (left.Count > 0)
+        {
+            said.Add("the saved password could not be removed" + (noted ? " · the next start tries again" : string.Empty));
+        }
+
+        if (said.Count > 0)
+        {
+            NoticeRequested?.Invoke($"deleted {session.Name} · {string.Join(" · ", said)}");
         }
     }
 
-    /// <summary>For the next start (PLAN.md 4.2), beside those that are still there from an earlier delete.</summary>
-    private void RememberForget(SavedSession session, bool done)
+    /// <summary>Changes <c>window.json</c>; false when it could not be written.</summary>
+    private bool Remember(Func<WindowPlacement, WindowPlacement> change)
     {
         if (Window.GetWindow(this) is not Window window)
         {
-            return;
+            return false;
         }
 
         try
         {
-            WindowPlacement.Change(current => (current ?? WindowPlacement.FromWindow(window)).ToForget(SavedSessionStore.ToJson(session), done));
+            WindowPlacement.Change(current => change(current ?? WindowPlacement.FromWindow(window)));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            return false;
         }
     }
 
@@ -1732,7 +1743,7 @@ public partial class SessionDrawer : UserControl
 
         if (password is not null)
         {
-            RememberForget(password, done: true);
+            _ = Remember(placement => placement with { ForgetAtStart = null });
         }
 
         Reload(selectFirst: name is not null);

@@ -23,23 +23,30 @@ public sealed record WindowPlacement(
     double FilesLineShare = 0,
     bool JumpHostsNamed = false,
     IReadOnlyDictionary<string, string>? CrashesNoticed = null,
-    string? OtherSettingsNoticed = null)
+    string? OtherSettingsNoticed = null,
+    IReadOnlyDictionary<string, long>? PasswordsLeft = null)
 {
     public const double DefaultWidth = 1280;
     public const double DefaultHeight = 840;
     public const double MinWidth = 900;
     public const double MinHeight = 520;
 
-    /// <summary>One deleted session a line in <see cref="ForgetAtStart"/>: added, or taken out once its password is gone.</summary>
-    internal WindowPlacement ToForget(string json, bool done)
+    internal WindowPlacement WithPasswordsLeft(IReadOnlyDictionary<string, long> more)
     {
-        List<string> left = [.. (ForgetAtStart ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(line => line != json)];
-        if (!done)
+        var left = new Dictionary<string, long>(PasswordsLeft ?? new Dictionary<string, long>());
+        foreach ((string target, long written) in more)
         {
-            left.Add(json);
+            left[target] = written;
         }
 
-        return this with { ForgetAtStart = left.Count > 0 ? string.Join('\n', left) : null };
+        return this with { PasswordsLeft = left.Count > 0 ? left : null };
+    }
+
+    /// <summary>Only those still as in <paramref name="done"/>: another copy may have noted one again.</summary>
+    internal WindowPlacement WithoutPasswordsLeft(IEnumerable<KeyValuePair<string, long>> done)
+    {
+        Dictionary<string, long> left = (PasswordsLeft ?? new Dictionary<string, long>()).Except(done).ToDictionary();
+        return this with { PasswordsLeft = left.Count > 0 ? left : null };
     }
 
     /// <summary>Another version's unknown fields, written back.</summary>

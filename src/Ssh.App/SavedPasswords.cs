@@ -480,6 +480,93 @@ public static class SavedPasswords
             : null;
     }
 
+    /// <summary>
+    /// The passwords of a deleted session go, unless another in <paramref name="after"/> uses them. Returns the
+    /// entries Windows did not remove, each with when it was written.
+    /// </summary>
+    public static Dictionary<string, long> ForgetDeleted(SavedSession session, IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> after)
+    {
+        Dictionary<string, long> left = [];
+        Forget(CredentialTargetOf(session, before), () => ForgetLeft(session, before, after));
+        if (WayTargetOf(session) is { } way)
+        {
+            Forget(way, () => ForgetUnusedProxy(session, after));
+        }
+
+        return left;
+
+        void Forget(string target, Action forget)
+        {
+            try
+            {
+                forget();
+            }
+            catch (Win32Exception)
+            {
+                if (WrittenAt(target) is { } written)
+                {
+                    left[target] = written;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tries <paramref name="left"/> from <see cref="ForgetDeleted"/> again and returns those still refused. One saved
+    /// again since, or used by a session, is somebody's and stays.
+    /// </summary>
+    public static List<string> ForgetAgain(IReadOnlyDictionary<string, long> left, IReadOnlyList<SavedSession> sessions)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        List<string> refused = [];
+        foreach ((string target, long noted) in left)
+        {
+            long? written = WrittenAt(target);
+            if (written == Unreadable)
+            {
+                refused.Add(target);
+                continue;
+            }
+
+            if (written != noted ||
+                sessions.Any(session => Same(CredentialTargetOf(session, sessions), target) || (WayTargetOf(session) is { } way && Same(way, target))))
+            {
+                continue;
+            }
+
+            try
+            {
+                Delete(target);
+            }
+            catch (Win32Exception)
+            {
+                refused.Add(target);
+            }
+        }
+
+        return refused;
+    }
+
+    private const long Unreadable = 0;
+
+    /// <summary>When Windows wrote the entry; null when there is none.</summary>
+    private static long? WrittenAt(string target)
+    {
+        if (!CredRead(Prefix + target, CredTypeGeneric, 0, out IntPtr pointer))
+        {
+            return Marshal.GetLastWin32Error() == ErrorNotFound ? null : Unreadable;
+        }
+
+        try
+        {
+            return Marshal.PtrToStructure<NativeCredential>(pointer).LastWritten;
+        }
+        finally
+        {
+            Free(pointer);
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NativeCredential
     {
