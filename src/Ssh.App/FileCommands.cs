@@ -64,11 +64,128 @@ public sealed class FileCommands(IFileDesk desk)
 
     internal Func<SftpClient> OpenChannel { get; init; } = () => desk.Server.OpenCopyChannel();
 
-    private static readonly string[] CommandNames =
+    /// <summary>Where the names after a command are.</summary>
+    private enum Names
+    {
+        None,
+        Server,
+        Here,
+        ServerThenHere,
+        HereThenServer,
+    }
+
+    /// <summary>A command as typed, to be run.</summary>
+    private sealed record Call(string Line, FileWord[] Args, int Columns, CancellationToken Stop);
+
+    /// <summary>All there is to know about one command. <paramref name="UsesServer"/>: a stopped one leaves its channel in doubt.</summary>
+    private sealed record Command(string Name, bool UsesServer, Names Names, Func<FileCommands, Call, Task> Run)
+    {
+        /// <summary>Other names for it, which Tab does not offer.</summary>
+        public string[] Also { get; init; } = [];
+
+        /// <summary>The letters it takes after a <c>-</c>. Null: a word with a <c>-</c> is a name, as any other.</summary>
+        public string? Options { get; init; }
+
+        /// <summary>How many names it takes, and what is said about more; null for any number.</summary>
+        public (int Names, string Else)? Most { get; init; }
+
+        /// <summary>The side it changes, whose panes are read again after it: true the server, false this PC, null neither.</summary>
+        public bool? Changes { get; init; }
+
+        /// <summary>Its line in the help, which may name the commands after it too.</summary>
+        public string? Help { get; init; }
+
+        /// <summary>The side of its name number <paramref name="index"/>: true the server, false this PC, null for no name.</summary>
+        public bool? SideOf(int index) => (Names, index) switch
+        {
+            (Names.Server, _) or (Names.ServerThenHere, 0) or (Names.HereThenServer, 1) => true,
+            (Names.Here, _) or (Names.ServerThenHere, 1) or (Names.HereThenServer, 0) => false,
+            _ => null,
+        };
+    }
+
+    /// <summary>In the order of the help. A new command is one entry here and its method.</summary>
+    private static readonly Command[] Commands =
     [
-        "cd", "chgrp", "chmod", "chown", "clear", "exit", "get", "help", "lcd", "lls", "lmkdir",
-        "ln", "lpwd", "ls", "mkdir", "mget", "mput", "pwd", "put", "rename", "rm", "rmdir",
+        new("ls", true, Names.Server, (on, call) => on.ListAsync(server: true, call.Args, call.Columns, showHidden: false, call.Stop))
+        {
+            Options = "la",
+            Help = "ls [-l] [-a] [R…] · list the server's folder",
+        },
+        new("lls", false, Names.Here, (on, call) => on.ListAsync(server: false, call.Args, call.Columns, showHidden: true, call.Stop))
+        {
+            Options = "la",
+            Help = "lls [-l] [L…] · list this PC's folder",
+        },
+        new("cd", true, Names.Server, (on, call) => on.ChangeFolderAsync(server: true, call.Args))
+        {
+            Most = (1, "one folder · quote a name with a blank"),
+            Help = "cd [R] · lcd [L] · move a pane; no folder is the home folder",
+        },
+        new("lcd", false, Names.Here, (on, call) => on.ChangeFolderAsync(server: false, call.Args))
+        {
+            Most = (1, "one folder · quote a name with a blank"),
+        },
+        new("pwd", false, Names.None, (on, _) => on.Print(FileWords.Visible(on.ServerFolder))) { Help = "pwd · lpwd · a pane's folder" },
+        new("lpwd", false, Names.None, (on, _) => on.Print(FileWords.Visible(on.HereFolder))),
+        new("get", true, Names.ServerThenHere, (on, call) => on.GetAsync(call.Args, call.Stop))
+        {
+            Options = "r",
+            Most = (2, "one name and where to put it · mget copies several"),
+            Help = "get [-r] R [L] · put [-r] L [R] · copy one",
+        },
+        new("put", true, Names.HereThenServer, (on, call) => on.PutAsync(call.Args, call.Stop))
+        {
+            Options = "r",
+            Most = (2, "one name and where to put it · mput copies several"),
+        },
+        new("mget", true, Names.Server, (on, call) => on.MultiCopyAsync(server: true, call.Args, call.Stop))
+        {
+            Options = "r",
+            Help = "mget [-r] R… · mput [-r] L… · copy into the other pane's folder",
+        },
+        new("mput", true, Names.Here, (on, call) => on.MultiCopyAsync(server: false, call.Args, call.Stop)) { Options = "r" },
+        new("rm", true, Names.Server, (on, call) => on.RemoveAsync(call.Args, call.Stop))
+        {
+            Options = "r",
+            Changes = true,
+            Help = "rm [-r] R… · delete at once; a link is deleted, never followed",
+        },
+        new("rmdir", true, Names.Server, (on, call) => on.RemoveFolderAsync(call.Args, call.Stop))
+        {
+            Options = string.Empty,
+            Changes = true,
+            Help = "rmdir R · mkdir R · lmkdir L · rename R R · chmod <mode> R…",
+        },
+        new("mkdir", true, Names.Server, (on, call) => on.MakeFolderAsync(server: true, call.Args, call.Stop)) { Options = string.Empty, Changes = true },
+        new("lmkdir", false, Names.Here, (on, call) => on.MakeFolderAsync(server: false, call.Args, call.Stop)) { Options = string.Empty, Changes = false },
+        new("rename", true, Names.Server, (on, call) => on.RenameAsync(call.Args, call.Stop))
+        {
+            Most = (2, "two names · quote a name with a blank"),
+            Changes = true,
+        },
+        new("chmod", true, Names.Server, (on, call) => on.ChangeModeAsync(call.Args, call.Stop)) { Changes = true },
+        new("chown", true, Names.Server, (on, call) => on.ChangeOwnerAsync(group: false, call.Args, call.Stop))
+        {
+            Changes = true,
+            Help = "chown <number> R… · chgrp <number> R… · ln -s <target> R",
+        },
+        new("chgrp", true, Names.Server, (on, call) => on.ChangeOwnerAsync(group: true, call.Args, call.Stop)) { Changes = true },
+        new("ln", true, Names.Server, (on, call) => on.LinkAsync(call.Line, call.Args, call.Stop))
+        {
+            Options = "s",
+            Most = (2, "-s <target> <name> · quote a name with a blank"),
+            Changes = true,
+        },
+        new("clear", false, Names.None, (on, _) => on.Do(desk => desk.Clear())) { Help = "clear · help · exit" },
+        new("help", false, Names.None, (on, _) => on.Do(PrintHelp)) { Also = ["?"] },
+        new("exit", false, Names.None, (on, _) => on.Do(desk => desk.CloseTab())) { Also = ["quit", "bye"] },
     ];
+
+    private static readonly Dictionary<string, Command> s_byName =
+        Commands.SelectMany(command => command.Also.Prepend(command.Name), (command, name) => (command, name)).ToDictionary(pair => pair.name, pair => pair.command, StringComparer.Ordinal);
+
+    private static Command? Known(string name) => s_byName.GetValueOrDefault(name);
 
     /// <summary>
     /// The panes' folders as the running command started, so that it does not follow a moving pane. Null between
@@ -98,83 +215,18 @@ public sealed class FileCommands(IFileDesk desk)
         _serverFolder = desk.ServerFolder;
         _hereFolder = desk.HereFolder;
 
-        string command = words[0].Text;
-        FileWord[] args = [.. words.Skip(1)];
-        bool usesServer = command is not ("lls" or "lcd" or "lpwd" or "lmkdir");
         _stopped = false;
+        Command? command = Known(words[0].Text);
+        bool usesServer = command is { UsesServer: true };
         try
         {
-            switch (command)
+            if (command is null)
             {
-                case "ls":
-                    await ListAsync(server: true, args, columns, showHidden: false, stop).ConfigureAwait(false);
-                    break;
-                case "lls":
-                    await ListAsync(server: false, args, columns, showHidden: true, stop).ConfigureAwait(false);
-                    break;
-                case "cd":
-                    await ChangeFolderAsync(server: true, args).ConfigureAwait(false);
-                    break;
-                case "lcd":
-                    await ChangeFolderAsync(server: false, args).ConfigureAwait(false);
-                    break;
-                case "pwd":
-                    desk.Print(FileWords.Visible(ServerFolder));
-                    break;
-                case "lpwd":
-                    desk.Print(FileWords.Visible(HereFolder));
-                    break;
-                case "get":
-                    await GetAsync(args, stop).ConfigureAwait(false);
-                    break;
-                case "put":
-                    await PutAsync(args, stop).ConfigureAwait(false);
-                    break;
-                case "mget":
-                    await MultiCopyAsync(server: true, args, stop).ConfigureAwait(false);
-                    break;
-                case "mput":
-                    await MultiCopyAsync(server: false, args, stop).ConfigureAwait(false);
-                    break;
-                case "rm":
-                    await RemoveAsync(args, stop).ConfigureAwait(false);
-                    break;
-                case "rmdir":
-                    await RemoveFolderAsync(args, stop).ConfigureAwait(false);
-                    break;
-                case "mkdir":
-                    await MakeFolderAsync(server: true, args, stop).ConfigureAwait(false);
-                    break;
-                case "lmkdir":
-                    await MakeFolderAsync(server: false, args, stop).ConfigureAwait(false);
-                    break;
-                case "rename":
-                    await RenameAsync(args, stop).ConfigureAwait(false);
-                    break;
-                case "chmod":
-                    await ChangeModeAsync(args, stop).ConfigureAwait(false);
-                    break;
-                case "chown":
-                    await ChangeOwnerAsync(group: false, args, stop).ConfigureAwait(false);
-                    break;
-                case "chgrp":
-                    await ChangeOwnerAsync(group: true, args, stop).ConfigureAwait(false);
-                    break;
-                case "ln":
-                    await LinkAsync(line, args, stop).ConfigureAwait(false);
-                    break;
-                case "clear":
-                    desk.Clear();
-                    break;
-                case "help" or "?":
-                    PrintHelp();
-                    break;
-                case "exit" or "quit" or "bye":
-                    desk.CloseTab();
-                    break;
-                default:
-                    Say(command, "no such command · help lists them");
-                    break;
+                Say(words[0].Text, "no such command · help lists them");
+            }
+            else
+            {
+                await command.Run(this, new Call(line, [.. words.Skip(1)], columns, stop)).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -205,13 +257,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             _serverFolder = null;
             _hereFolder = null;
-            bool? changed = command switch
-            {
-                "rm" or "rmdir" or "mkdir" or "rename" or "chmod" or "chown" or "chgrp" or "ln" => true,
-                "lmkdir" => false,
-                _ => null,
-            };
-            if (changed is { } serverSide)
+            if (command?.Changes is { } serverSide)
             {
                 await ReadAgainAsync(serverSide).ConfigureAwait(false);
             }
@@ -254,36 +300,29 @@ public sealed class FileCommands(IFileDesk desk)
             return $"quote a name with a {mark}{(whole is null ? string.Empty : ": " + whole)}";
         }
 
-        string command = words[0].Text;
+        Command? command = Known(words[0].Text);
         FileWord[] names = [.. words.Skip(1).Where(word => !IsOptionOf(command, word))];
-        bool takesNoFolder = command is "put" or "mput" &&
+
+        // put and mput: they copy from this PC, and a folder only with -r.
+        bool takesNoFolder = command is { UsesServer: true } && command.SideOf(0) == false &&
             !words.Any(word => IsOptionOf(command, word) && word.Text.Contains('r', StringComparison.Ordinal));
         for (int i = 0; i < names.Length; i++)
         {
-            (bool server, int? named) = SideFor(command, i);
-            if (named is not null && EndsInEscape(line, names[i]) &&
+            if (command?.SideOf(i) is { } server && EndsInEscape(line, names[i]) &&
                 (server || (takesNoFolder && names[i].Text.AsSpan(0, names[i].Text.Length - 1).IndexOfAny('\\', '/', ':') < 0)))
             {
                 return Unescaped(line, words, names[i]);
             }
         }
 
-        string? tooMany = command switch
+        if (command?.Most is { } most && names.Length > most.Names)
         {
-            "cd" or "lcd" when names.Length > 1 => "one folder · quote a name with a blank",
-            "get" or "put" when names.Length > 2 => $"one name and where to put it · m{command} copies several",
-            "rename" when names.Length > 2 => "two names · quote a name with a blank",
-            "ln" when names.Length > 2 => "-s <target> <name> · quote a name with a blank",
-            _ => null,
-        };
-        if (tooMany is not null)
-        {
-            return $"{command}: {tooMany}";
+            return $"{command.Name}: {most.Else}";
         }
 
         // An empty name would later mean the root or home folder, and so would blanks on this PC. A server name can be
         // all blanks.
-        return names.Where((word, i) => SideFor(command, i) is (var server, not null) &&
+        return names.Where((word, i) => command?.SideOf(i) is { } server &&
                 (word.Text.Length == 0 || (!server && string.IsNullOrWhiteSpace(word.Text)))).FirstOrDefault() is { } nothing
             ? $"\"{nothing.Text}\": nothing matches"
             : null;
@@ -292,9 +331,9 @@ public sealed class FileCommands(IFileDesk desk)
     /// <summary>Why a path on this PC is refused that does not say where it is, such as <c>D:sub</c>; else null.</summary>
     private string? NotWhole(IReadOnlyList<FileWord> words)
     {
-        string command = words[0].Text;
+        Command? command = Known(words[0].Text);
         return words.Skip(1).Where(word => !IsOptionOf(command, word))
-            .Where((word, i) => SideFor(command, i) is (false, not null) && LocalFiles.LacksDrive(word.Text, HereFolder))
+            .Where((word, i) => command?.SideOf(i) == false && LocalFiles.LacksDrive(word.Text, HereFolder))
             .Select(word => $"{word.Text}: {LocalFiles.NotWhole}")
             .FirstOrDefault();
     }
@@ -491,10 +530,9 @@ public sealed class FileCommands(IFileDesk desk)
             return within && found is { Choices.Count: 0 } ? null : found;
         }
 
-        string command = words[0].Text;
+        Command? command = Known(words[0].Text);
         int position = index - 1 - words.Take(index).Skip(1).Count(other => IsOptionOf(command, other));
-        (bool server, int? expected) = SideFor(command, position);
-        if (expected is null)
+        if (command?.SideOf(position) is not { } server)
         {
             return null;
         }
@@ -579,7 +617,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         // A link target keeps a quoted ~ as it is (LinkAsync), so inside quotes the home folder is written out.
         string Pointed(string path) =>
-            command == "ln" && position == 0 && path.StartsWith("~/", StringComparison.Ordinal) && (quote.Length > 0 || FileWords.Quote(path) != path)
+            command.Name == "ln" && position == 0 && path.StartsWith("~/", StringComparison.Ordinal) && (quote.Length > 0 || FileWords.Quote(path) != path)
                 ? HomePath(path)
                 : path;
 
@@ -622,7 +660,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private static Completion? CompleteCommands(string prefix, int start, int end)
     {
-        var matches = CommandNames
+        var matches = Commands.Select(command => command.Name)
             .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -644,7 +682,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task ListAsync(bool server, FileWord[] args, int columns, bool showHidden, CancellationToken stop)
     {
-        if (!TryFlags(server ? "ls" : "lls", args, "la", out string flags, out FileWord[] paths))
+        if (!TryFlags(server ? "ls" : "lls", args, out string flags, out FileWord[] paths))
         {
             return;
         }
@@ -839,7 +877,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task GetAsync(FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags("get", args, "r", out string flags, out FileWord[] words))
+        if (!TryFlags("get", args, out string flags, out FileWord[] words))
         {
             return;
         }
@@ -900,7 +938,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task PutAsync(FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags("put", args, "r", out string flags, out FileWord[] words))
+        if (!TryFlags("put", args, out string flags, out FileWord[] words))
         {
             return;
         }
@@ -964,7 +1002,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task MultiCopyAsync(bool server, FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags(server ? "mget" : "mput", args, "r", out string flags, out FileWord[] words))
+        if (!TryFlags(server ? "mget" : "mput", args, out string flags, out FileWord[] words))
         {
             return;
         }
@@ -1071,7 +1109,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task RemoveAsync(FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags("rm", args, "r", out string flags, out FileWord[] words))
+        if (!TryFlags("rm", args, out string flags, out FileWord[] words))
         {
             return;
         }
@@ -1173,7 +1211,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task RemoveFolderAsync(FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags("rmdir", args, string.Empty, out _, out FileWord[] words))
+        if (!TryFlags("rmdir", args, out _, out FileWord[] words))
         {
             return;
         }
@@ -1221,7 +1259,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task MakeFolderAsync(bool server, FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags(server ? "mkdir" : "lmkdir", args, string.Empty, out _, out FileWord[] words))
+        if (!TryFlags(server ? "mkdir" : "lmkdir", args, out _, out FileWord[] words))
         {
             return;
         }
@@ -1394,7 +1432,7 @@ public sealed class FileCommands(IFileDesk desk)
 
     private async Task LinkAsync(string line, FileWord[] args, CancellationToken stop)
     {
-        if (!TryFlags("ln", args, "s", out string flags, out FileWord[] words) || !flags.Contains('s') || words.Length < 2)
+        if (!TryFlags("ln", args, out string flags, out FileWord[] words) || !flags.Contains('s') || words.Length < 2)
         {
             desk.Print("ln: -s <target> <name> is needed");
             return;
@@ -1423,25 +1461,25 @@ public sealed class FileCommands(IFileDesk desk)
         channel.SymbolicLink(target, linkPath);
     }
 
-    private void PrintHelp()
+    private static void PrintHelp(IFileDesk desk)
     {
-        foreach (string line in new[]
+        foreach (Command command in Commands)
         {
-            "ls [-l] [-a] [R…] · list the server's folder",
-            "lls [-l] [L…] · list this PC's folder",
-            "cd [R] · lcd [L] · move a pane; no folder is the home folder",
-            "pwd · lpwd · a pane's folder",
-            "get [-r] R [L] · put [-r] L [R] · copy one",
-            "mget [-r] R… · mput [-r] L… · copy into the other pane's folder",
-            "rm [-r] R… · delete at once; a link is deleted, never followed",
-            "rmdir R · mkdir R · lmkdir L · rename R R · chmod <mode> R…",
-            "chown <number> R… · chgrp <number> R… · ln -s <target> R",
-            "clear · help · exit",
-        })
-        {
-            desk.Print(line);
+            if (command.Help is { } line)
+            {
+                desk.Print(line);
+            }
         }
     }
+
+    /// <summary>For a command that is done at once.</summary>
+    private Task Do(Action<IFileDesk> what)
+    {
+        what(desk);
+        return Task.CompletedTask;
+    }
+
+    private Task Print(string text) => Do(desk => desk.Print(text));
 
     /// <summary>Returns null if nothing matches or the server refuses, after saying so.</summary>
     private async Task<List<RemoteItem>?> FindAsync(FileWord word, SftpClient channel, CancellationToken stop)
@@ -1640,14 +1678,13 @@ public sealed class FileCommands(IFileDesk desk)
     }
 
     /// <summary>An option such as <c>-r</c> is not a name, so it does not shift the position of the names.</summary>
-    private static bool IsOptionOf(string command, FileWord word) =>
-        command is "ls" or "lls" or "get" or "put" or "mget" or "mput" or "rm" or "rmdir" or "mkdir" or "lmkdir" or "ln" &&
-        IsOption(word);
+    private static bool IsOptionOf(Command? command, FileWord word) => command?.Options is not null && IsOption(word);
 
     private static bool IsOption(FileWord word) => !word.Quoted && word.Text.Length > 1 && word.Text[0] == '-';
 
-    private bool TryFlags(string command, FileWord[] args, string allowed, out string flags, out FileWord[] words)
+    private bool TryFlags(string command, FileWord[] args, out string flags, out FileWord[] words)
     {
+        string allowed = Known(command)?.Options ?? string.Empty;
         var letters = new System.Text.StringBuilder();
         var rest = new List<FileWord>();
         foreach (FileWord word in args)
@@ -1903,27 +1940,6 @@ public sealed class FileCommands(IFileDesk desk)
 
         return common;
     }
-
-    private static (bool Server, int? Word) SideFor(string command, int index) => command switch
-    {
-        "get" => index switch
-        {
-            0 => (true, 0),
-            1 => (false, 1),
-            _ => (true, null),
-        },
-        "put" => index switch
-        {
-            0 => (false, 0),
-            1 => (true, 1),
-            _ => (true, null),
-        },
-        "cd" or "ls" or "rm" or "rmdir" or "mkdir" or "chmod" or "chown" or "chgrp" or "rename" => (true, index),
-        "ln" => (true, index),
-        "mget" => (true, index),
-        "lcd" or "lls" or "lmkdir" or "mput" => (false, index),
-        _ => (true, null),
-    };
 
     private async Task<bool> IsInOrAboveServerFolderAsync(string path)
     {
