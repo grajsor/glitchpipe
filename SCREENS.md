@@ -46,7 +46,7 @@ a card is a popup of its own).
 | `Input` | text, password and combo fields; the checkbox well; the “no folder” bar |
 | `BtnBg` | a button's fill, a hovered caption button, the brand button while the drawer is open |
 | `BtnHover` | a hovered button or pill close, a folder toggle under the pointer |
-| `BtnDown` | a pressed button, a pressed pill close, the find bar's toggles while on and its arrow of the direction Enter goes on in |
+| `BtnDown` | a pressed button, a pressed pill close |
 | `BtnLine` | button borders, popup and tooltip borders, the drag ghost, the no-folder bar |
 | `RowHover` | a hovered table or drawer row, a hovered pill, the brand under the pointer |
 | `RowSel` | a selected row or combo item, the drag ghost, the drop target, the update pill's fill |
@@ -1071,8 +1071,8 @@ Its other states share the row:
 - **Busy:** `connecting to …` with `Cancel` on the right, `Button.Bar`; `waiting · 8 other tabs
   are logging in to …` while the login waits for its turn (PLAN.md 3.6).
 - **Find bar:** a 220 px `BarField` (down to 80 in a narrow tab, and less in the narrowest, where the count has gone), the `Aa` match-case toggle 4 px after it
-  (`Toggle.Bar`: `Button.Bar`'s look; checked takes the `Acc` border on the
-  `BtnDown` fill), the `^$` pattern toggle, `↑`/`↓` (the one Enter goes on with looks checked:
+  (`Toggle.Bar`: `Button.Bar`'s look; checked takes `Acc` text and the `Acc` border on the
+  `RowSel` fill, also under the pointer), the `^$` pattern toggle, `↑`/`↓` (the one Enter goes on with looks checked:
   `Button.BarOn`), a `Dim` count (`1 of 3`) or `Bad` `no match`, `invalid` or `too slow`, and
   `×`; each row with a match has a 6 × 2 px mark in the terminal's own yellow over the right third of the terminal's scroll bar; the status text is hidden while it is open, and what a copy or a paste could not
   do, or `clipboard set by the server`, stands at the right of the row for its five seconds, in `Warn` on `Bg`, over the bar in a narrow tab.

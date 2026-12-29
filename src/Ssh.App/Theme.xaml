@@ -923,12 +923,18 @@
 
     <!-- The find bar's arrow of the direction Enter goes on in: Toggle.Bar's look while checked. -->
     <Style x:Key="Button.BarOn" TargetType="Button" BasedOn="{StaticResource Button.Bar}">
-        <Setter Property="Background" Value="{StaticResource BtnDown}" />
+        <Setter Property="Background" Value="{StaticResource RowSel}" />
         <Setter Property="BorderBrush" Value="{StaticResource Acc}" />
+        <Setter Property="Foreground" Value="{StaticResource Acc}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True">
+                <Setter Property="Background" Value="{StaticResource BtnDown}" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- The find bar's case and pattern toggles: Button.Bar's look, and checked takes the
-         accent border with the pressed background (SCREENS.md 7.9). -->
+         accent border with a selected row's fill (SCREENS.md 7.9). -->
     <Style x:Key="Toggle.Bar" TargetType="ToggleButton">
         <Setter Property="Background" Value="{StaticResource BtnBg}" />
         <Setter Property="BorderBrush" Value="{StaticResource BtnLine}" />
@@ -956,10 +962,6 @@
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnDown}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
-                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnHover}" />
                         </Trigger>
@@ -969,6 +971,20 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
                         </Trigger>
+                        <!-- After hover and focus: a click leaves both on the toggle, and on must still look different from off. -->
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource RowSel}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Acc}" />
+                            <Setter Property="Foreground" Value="{StaticResource Acc}" />
+                        </Trigger>
+                        <!-- High contrast: Acc cannot be read on RowSel. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding IsHighContrast, Source={x:Static local:Palette.Current}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BtnDown}" />
+                        </MultiDataTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
                             <Setter Property="Cursor" Value="Arrow" />

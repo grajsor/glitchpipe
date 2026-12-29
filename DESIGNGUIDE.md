@@ -105,7 +105,7 @@ colours never leave that surface.)
 | `Input` | `#0F1115` | `#FFFFFF` | text, password and combo fields; the checkbox well; a drop bar |
 | `BtnBg` | `#2A3140` | `#E1E6ED` | a button's fill, a hovered caption button, a brand button while its panel is open |
 | `BtnHover` | `#323A4C` | `#D5DCE5` | a hovered button or tab close, a tree toggle under the pointer |
-| `BtnDown` | `#242A37` | `#C8D0DB` | a pressed button or tab close, a checked bar toggle |
+| `BtnDown` | `#242A37` | `#C8D0DB` | a pressed button or tab close |
 | `BtnLine` | `#3B4457` | `#A7B1BF` | button borders, popup and tooltip borders, a drag ghost, a drop bar |
 | `FieldLine` | `#626B7D` | `#7A8494` | an unfocused input, combo or checkbox border |
 | `RowHover` | `#1E2229` | `#E5E9EF` | a hovered table, list or tree row, a hovered tab, a brand under the pointer |
@@ -447,7 +447,8 @@ answers.
 centred.
 
 **`Toggle.Bar`** — a bar's on/off button, with `Button.Bar`'s look; checked, it
-takes `BtnDown` as its fill and an `Acc` border.
+takes `RowSel` as its fill (in high contrast `BtnDown`), an `Acc` border and `Acc` text, also under the
+pointer: a click leaves pointer and keyboard on it, and on must not look like off.
 
 ### Text inputs
 
