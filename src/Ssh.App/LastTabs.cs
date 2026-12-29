@@ -309,7 +309,7 @@ public static class LastTabs
                 RdpSettings? switches;
                 try
                 {
-                    switches = entry.Rdp?.Deserialize<SavedSessionStore.RdpJson>(SavedSessionStore.JsonOptions) is { } rdp ? SavedSessionStore.RdpOf(rdp) : null;
+                    switches = entry.Rdp?.Deserialize<RdpSettings>(SavedSessionStore.JsonOptions);
                 }
                 catch (JsonException)
                 {
@@ -356,7 +356,7 @@ public static class LastTabs
                     Jump = OrNull(tab.Jump),
                     Proxy = OrNull(tab.Proxy),
                     Rdp = tab.Rdp is { } rdp
-                        ? JsonSerializer.SerializeToElement(SavedSessionStore.RdpJsonOf(rdp), SavedSessionStore.JsonOptions)
+                        ? JsonSerializer.SerializeToElement(rdp, SavedSessionStore.JsonOptions)
                         : null,
                 }),
         ];
