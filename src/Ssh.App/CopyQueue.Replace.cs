@@ -51,7 +51,7 @@ public sealed partial class CopyQueue
         if (found.IsSymbolicLink)
         {
             // Write through a link, so it stays a link.
-            return await UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch).ConfigureAwait(false);
+            return await InPlaceAsync().ConfigureAwait(false);
         }
 
         // The empty part decides before any byte is sent: if the folder refuses it or the owner cannot be set, the old
@@ -76,7 +76,7 @@ public sealed partial class CopyQueue
             }
             catch (SftpPermissionDeniedException)
             {
-                return await UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch).ConfigureAwait(false);
+                return await InPlaceAsync().ConfigureAwait(false);
             }
         }
 
@@ -89,7 +89,7 @@ public sealed partial class CopyQueue
                 {
                     file.Dispose();
                     await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                    return await UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch).ConfigureAwait(false);
+                    return await InPlaceAsync().ConfigureAwait(false);
                 }
 
                 using var source = OpenToSend(localPath);
@@ -114,27 +114,13 @@ public sealed partial class CopyQueue
                 made = await AttributesOfAsync(file).ConfigureAwait(false);
             }
 
-            bool timeKept = await FinishPartAsync(file, made, mode, before?.Changed ?? entry.Changed).ConfigureAwait(false);
-            await file.CloseAsync().ConfigureAwait(false);
-            // The upload took a while, so check again right before the file is replaced.
-            await EnsureAsSeenAsync(seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
-            if (expected is not null && !IsExpected(expected, await RemoteAttributesAsync(destination).ConfigureAwait(false)))
-            {
-                throw new IOException(ChangedWhileSaving);
-            }
-
-            try
-            {
-                Channel().RenameFile(part, destination, isPosix: true);
-            }
-            catch (Exception ex) when (ex is SftpPermissionDeniedException or NotSupportedException ||
-                (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
+            if (await PutOverAsync(file, part, made, mode, before?.Changed ?? entry.Changed, destination, expected, seen).ConfigureAwait(false) is not { } timeKept)
             {
                 // Without posix-rename@openssh.com, or if the rename is refused, the old file is written in place and
                 // keeps its owner and permissions.
                 batch.StartsOver();
                 await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                return await UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch).ConfigureAwait(false);
+                return await InPlaceAsync().ConfigureAwait(false);
             }
 
             batch.NoteTime(timeKept);
@@ -146,6 +132,9 @@ public sealed partial class CopyQueue
             await DropPartAsync(ex, file, destination).ConfigureAwait(false);
             throw;
         }
+
+        Task<bool> InPlaceAsync() =>
+            UploadIntoExistingAsync(localPath, destination, written, there, toFolder, entry, work, before, batch);
     }
 
     private async Task<bool> CopyServerExistingFileAsync(
@@ -190,7 +179,7 @@ public sealed partial class CopyQueue
 
         if (target is null)
         {
-            return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
+            return await InPlaceAsync().ConfigureAwait(false);
         }
 
         try
@@ -200,7 +189,7 @@ public sealed partial class CopyQueue
             {
                 target.Dispose();
                 await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
+                return await InPlaceAsync().ConfigureAwait(false);
             }
 
             await FillServerFileAsync(sourcePath, target, source, entry.Name, item.ToFolder, item.Work, inPlace: false).ConfigureAwait(false);
@@ -212,18 +201,11 @@ public sealed partial class CopyQueue
             }
 
             SftpFileAttributes filled = await FilledAsync(sourcePath, source, target).ConfigureAwait(false);
-            bool timeKept = await FinishPartAsync(target, filled, await ModeNowAsync(destination, found, lookedAt).ConfigureAwait(false), source.LastWriteTimeUtc).ConfigureAwait(false);
-            await target.CloseAsync().ConfigureAwait(false);
-            await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                Channel().RenameFile(part, destination, isPosix: true);
-            }
-            catch (Exception ex) when (ex is SftpPermissionDeniedException or NotSupportedException ||
-                (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
+            short mode = await ModeNowAsync(destination, found, lookedAt).ConfigureAwait(false);
+            if (await PutOverAsync(target, part, filled, mode, source.LastWriteTimeUtc, destination, expected: null, seen: item.Seen).ConfigureAwait(false) is not { } timeKept)
             {
                 await TryDeleteServerFileAsync(part).ConfigureAwait(false);
-                return await CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch).ConfigureAwait(false);
+                return await InPlaceAsync().ConfigureAwait(false);
             }
 
             batch.NoteTime(timeKept);
@@ -237,6 +219,37 @@ public sealed partial class CopyQueue
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
         }
+
+        Task<bool> InPlaceAsync() =>
+            CopyServerIntoExistingAsync(item, entry, sourcePath, source, destination, written, there, batch);
+    }
+
+    /// <summary>Finishes a filled part, looks at the old file once more and puts the part in its place in one step.</summary>
+    /// <param name="expected">The old file an edit's save was made from; null for every other copy.</param>
+    /// <returns>Whether the time was kept; null when the server refuses the rename: the part is still there and nothing was replaced.</returns>
+    private async Task<bool?> PutOverAsync(ServerTarget part, string partPath, SftpFileAttributes now, short mode, DateTime changed, string destination, (long Size, DateTime Changed)? expected, SeenThere? seen)
+    {
+        bool timeKept = await FinishPartAsync(part, now, mode, changed).ConfigureAwait(false);
+        await part.CloseAsync().ConfigureAwait(false);
+
+        // The copy took a while, so check again right before the file is replaced.
+        await EnsureAsSeenAsync(seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
+        if (expected is not null && !IsExpected(expected, await RemoteAttributesAsync(destination).ConfigureAwait(false)))
+        {
+            throw new IOException(ChangedWhileSaving);
+        }
+
+        try
+        {
+            Channel().RenameFile(partPath, destination, isPosix: true);
+        }
+        catch (Exception ex) when (ex is SftpPermissionDeniedException or NotSupportedException ||
+            (ex is SftpException { StatusCode: StatusCode.OperationUnsupported }))
+        {
+            return null;
+        }
+
+        return timeKept;
     }
 
     /// <summary>
