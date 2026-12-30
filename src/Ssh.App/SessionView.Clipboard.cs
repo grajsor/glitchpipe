@@ -35,6 +35,7 @@ public partial class SessionView
             return;
         }
 
+        _markCopiedAt = null;
         _ = TerminalCall(() => TerminalNative.SelectAll(_terminal));
         FocusTerminal();
     }
@@ -55,6 +56,7 @@ public partial class SessionView
 
         CloseFind(); // after it: the marking starts at find's current match
         _marking = true;
+        _markCopiedAt = null;
         _markingEndedBy = 0;
         StatusText.Visibility = Visibility.Collapsed;
         MarkingText.Visibility = Visibility.Visible;
@@ -167,12 +169,19 @@ public partial class SessionView
 
     /// <summary>
     /// A right press on marked text copies it again and clears it, so the vanished mark confirms the copy (PLAN.md 6).
-    /// A failed copy keeps the mark. True means the press is used up and must not paste.
+    /// A failed copy keeps the mark. True means the press is used up and must not paste. Something newer on the
+    /// clipboard stays there: then the mark only goes, and the press may paste.
     /// </summary>
     private bool ConfirmSelectionCopy()
     {
         if (_terminal is null || !TerminalNative.IsSelectionActive(_terminal))
         {
+            return false;
+        }
+
+        if (ClipboardWatch.HasNewer(_markCopiedAt))
+        {
+            _ = TerminalNative.TakeSelection(_terminal);
             return false;
         }
 
@@ -200,6 +209,7 @@ public partial class SessionView
             return false;
         }
 
+        _markCopiedAt = ClipboardWatch.Changes;
         TraceGesture($"copy-done why={why}");
         EndPassingWord();
         return true;

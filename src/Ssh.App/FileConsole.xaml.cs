@@ -43,6 +43,7 @@ public partial class FileConsole : UserControl
     /// <summary>A Tab that waits for its answer; null too once it was given up.</summary>
     private CancellationTokenSource? _completing;
     private bool _rightPressTookSelection;
+    private uint? _markCopiedAt; // ClipboardWatch.Changes after the marked text's copy; null: not copied yet
     private IntPtr _pressed; // where the left button went down
     private bool _dragged; // whether the pointer has left that place since
     private bool _closed;
@@ -328,6 +329,7 @@ public partial class FileConsole : UserControl
             if (msg.message == WmLButtonDown)
             {
                 (_pressed, _dragged) = (msg.lParam, false);
+                _markCopiedAt = null;
             }
             else if (msg.message == WmMouseMove && ((long)msg.wParam & MkLButton) != 0)
             {
@@ -539,7 +541,8 @@ public partial class FileConsole : UserControl
             return false;
         }
 
-        bool marked = !string.IsNullOrEmpty(TerminalNative.GetSelection(_terminal));
+        bool marked = !string.IsNullOrEmpty(TerminalNative.GetSelection(_terminal)) &&
+            !ClipboardWatch.HasNewer(_markCopiedAt); // the newer copy stays, and the press pastes it
         if (!marked || CopySelection())
         {
             _ = TerminalNative.TakeSelection(_terminal);
@@ -563,6 +566,7 @@ public partial class FileConsole : UserControl
             return false;
         }
 
+        _markCopiedAt = ClipboardWatch.Changes;
         ClipboardHeld?.Invoke(null);
         return true;
     }
