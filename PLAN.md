@@ -4912,7 +4912,10 @@ that cannot be told, the file is copied and the original kept with `copied, but
 the original is kept: it could be the same file`. Existing files and
 folders, links and Windows names are treated as above. A part copied from a
 read-only file is read-only, so its attribute is cleared before deleting the
-part. Both folders' final paths (links, junctions and subst drives resolved by
+part. In a download and in a copy on this PC alike, what else has the part's
+name is removed first: a file, a link (never what it leads to) or an empty
+folder. A folder with something in it stays, and the item fails. Both folders'
+final paths (links, junctions and subst drives resolved by
 `GetFinalPathNameByHandle`) are compared ignoring case; equal folders skip
 `the same folder` only when the new name equals the old one ignoring case. A target equal to or under
 the item's own path at a path boundary is `into itself`. Two items of one name in one copy never write one file: the first to

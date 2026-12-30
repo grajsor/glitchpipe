@@ -201,7 +201,7 @@ public sealed partial class CopyQueue
             }
             else
             {
-                DeleteLocal(part);
+                DeleteLocalPart(part);
             }
         }
 
@@ -231,7 +231,7 @@ public sealed partial class CopyQueue
 
             if (startAt == 0)
             {
-                DeleteLocal(part);
+                DeleteLocalPart(part);
             }
 
             long total = entry.Size;
@@ -245,7 +245,7 @@ public sealed partial class CopyQueue
             }
             catch
             {
-                DeleteLocal(part);
+                DeleteLocalPart(part);
                 throw;
             }
 
@@ -332,7 +332,7 @@ public sealed partial class CopyQueue
                             // Writing here failed (a full disk, a locked file), so no part is kept. The stream is
                             // closed first, or the delete would fail.
                             partStream.Dispose();
-                            DeleteLocal(part);
+                            DeleteLocalPart(part);
                             throw;
                         }
 
@@ -365,7 +365,7 @@ public sealed partial class CopyQueue
                         catch
                         {
                             partStream.Dispose();
-                            DeleteLocal(part);
+                            DeleteLocalPart(part);
                             throw;
                         }
 
@@ -382,7 +382,7 @@ public sealed partial class CopyQueue
 
             if (toItsEnd && done > MostMadeUp)
             {
-                DeleteLocal(part);
+                DeleteLocalPart(part);
                 batch.Failed.Add(new CopyProblem(entry.Name, "it does not end"));
                 return;
             }
@@ -412,7 +412,7 @@ public sealed partial class CopyQueue
                     : complete && after?.Size > before?.Size && !(work == FileWork.Move && File.Exists(destination));
                 if (listed || !kept)
                 {
-                    DeleteLocal(part);
+                    DeleteLocalPart(part);
                     if (listed) continue;
                     batch.Failed.Add(new CopyProblem(
                         entry.Name,
@@ -432,7 +432,7 @@ public sealed partial class CopyQueue
             await EnsureAsSeenAsync(seen, remote: false, destination, askToken).ConfigureAwait(false);
             if (Directory.Exists(destination) || (!overwriteThis && File.Exists(destination)))
             {
-                DeleteLocal(part);
+                DeleteLocalPart(part);
                 batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
                 return;
             }
@@ -479,7 +479,7 @@ public sealed partial class CopyQueue
         }
         catch
         {
-            DeleteLocal(part);
+            DeleteLocalPart(part);
             throw;
         }
     }
@@ -488,25 +488,6 @@ public sealed partial class CopyQueue
     {
         SftpFileAttributes? attributes = await RemoteAttributesAsync(path).ConfigureAwait(false);
         return attributes is null ? null : ((long)attributes.Size, attributes.LastWriteTimeUtc);
-    }
-
-    private static void DeleteLocal(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path);
-            }
-            else if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A leftover part is not the copy's failure.
-        }
     }
 
     /// <summary>A part that a failure or a Stop left, cut from this source, or a whole one that could not be put in place.</summary>
@@ -582,7 +563,7 @@ public sealed partial class CopyQueue
                 return changed is { } time && File.GetLastWriteTimeUtc(part) == time;
             }
 
-            DeleteLocal(part);
+            DeleteLocalPart(part);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

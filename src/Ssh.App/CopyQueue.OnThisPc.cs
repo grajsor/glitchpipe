@@ -716,13 +716,16 @@ public sealed partial class CopyQueue
                 return;
             }
 
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            bool link = (attributes & FileAttributes.ReparsePoint) != 0;
+            if ((attributes & FileAttributes.Directory) != 0)
             {
-                File.Delete(part);
+                // A link to a folder is a folder here, and Directory.Delete takes the link only, never its target.
+                // It is never recursive, so a folder with something in it stays, and a read-only folder keeps its mark.
+                Directory.Delete(part);
                 return;
             }
 
-            if ((attributes & FileAttributes.ReadOnly) != 0)
+            if (!link && (attributes & FileAttributes.ReadOnly) != 0)
             {
                 File.SetAttributes(part, attributes & ~FileAttributes.ReadOnly);
             }
