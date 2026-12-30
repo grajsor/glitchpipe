@@ -63,7 +63,7 @@ public partial class MainWindow
         }
 
         _pendingView = null;
-        view.IsPending = false;
+        view.MakeTab();
         RegisterTab(view);
     }
 

@@ -526,6 +526,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
+        TakeForm();
     }
 
     private void MethodIsTheUsers()
@@ -844,7 +845,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private (int, int, uint, uint) _cellPixelsKey;
 
     /// <summary>Whether the tab connects as RDP next.</summary>
-    public bool RecordRdp => FormIsRdp;
+    public bool RecordRdp => _own.Form.Protocol == SessionProtocol.Rdp;
 
     /// <summary>Whether the record is the local program (PLAN.md 3.15).</summary>
     public bool RecordLocal => IsLocal;
@@ -882,8 +883,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The SSH login method from before the switch to RDP, which SSH gets back.</summary>
     private int? _sshMethod;
 
-    /// <summary>What the tab last connected as, else what the form says.</summary>
-    internal bool IsRdp => _ranRdp ?? FormIsRdp;
+    /// <summary>What the tab last connected as, else what its record says.</summary>
+    internal bool IsRdp => _ranRdp ?? _own.Form.Protocol == SessionProtocol.Rdp;
 
     /// <summary>What the tab connects as next (PLAN.md 3.1).</summary>
     private bool FormIsRdp => ProtocolCombo.SelectedIndex == 1;

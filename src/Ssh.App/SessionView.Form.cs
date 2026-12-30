@@ -172,7 +172,7 @@ public partial class SessionView
         _connectFromForm = false; // nothing has been connected from this form yet
         _ranRdpBeforeForm = _ranRdp;
         SplitTargetField();
-        _formSnapshot = IsPending ? null : FormNow();
+        _formIsEdit = !IsPending;
         bool atOlder = _olderRefusal.Length > 0 && !IsConnected && !FormIsRdp && OlderAlgorithmsCheck.IsChecked != true;
         if (atOlder)
         {
@@ -205,7 +205,11 @@ public partial class SessionView
     {
         ModalDialog? dialog = _dialog;
         _dialog = null;
-        _formSnapshot = null;
+        if (_formIsEdit)
+        {
+            _formIsEdit = false;
+            TakeForm();
+        }
         if (dialog is not null)
         {
             if (_editorCard is { } card)
@@ -239,7 +243,8 @@ public partial class SessionView
         }
 
         _reconnectQuestion = null;
-        TabSettings? before = _formSnapshot;
+        TabSettings? before = _formIsEdit ? _own : null;
+        _formIsEdit = false; // else closing the form would take what was typed
         HideForm();
         if (before is not null)
         {
@@ -288,6 +293,8 @@ public partial class SessionView
         (_formFilled, _formLogin) = (own.Filled, own.Login); // an edit used once with Connect is still an edit
         _rdpSession = own.Rdp;
         SetLinkedSession(linked);
+        _formIsEdit = false;
+        TakeForm();
     }
 
     /// <summary>The form is open and the running connect did not come from it, so it stays with what was typed (PLAN.md 3.1).</summary>

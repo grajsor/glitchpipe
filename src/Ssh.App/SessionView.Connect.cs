@@ -157,6 +157,12 @@ public partial class SessionView
         }
 
         _connectFromForm = true;
+        if (!_formIsEdit)
+        {
+            _ = SplitTargetField();
+            TakeForm();
+        }
+
         _ = await ConnectAsync();
     }
 
@@ -719,10 +725,10 @@ public partial class SessionView
             {
                 _askedField = null;
                 _retryFailure = ex;
-                if (FormStays && _formSnapshot is { } opened)
+                if (FormStays && _formIsEdit)
                 {
                     // Replace connects with the form's fields, so what was only being typed there is removed.
-                    PutFormBack(opened);
+                    PutFormBack(_own);
                     PasswordField.Clear();
                     ProxyPasswordField.Clear();
                 }
@@ -886,6 +892,11 @@ public partial class SessionView
 
             UserField.Text = loginUser;
             _formFilled = _formFilled with { User = loginUser };
+            if (!_formIsEdit)
+            {
+                TakeForm();
+            }
+
             target = loginUser + target[target.IndexOf('@')..];
             logins[0] = own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
             _login.Named(own.Lines);
@@ -1192,7 +1203,8 @@ public partial class SessionView
             PasswordField.Clear();
             _passphraseMode = false;
             ApplyAuthVisibility();
-            _formSnapshot = null; // the tab is connected with what the form holds, so Cancel has nothing to put back
+            _formIsEdit = false;
+            TakeForm(); // the tab is connected with what the form holds, so Cancel has nothing to put back
         }
 
         SetTitleParts(session.User, session.Host, session.Port);

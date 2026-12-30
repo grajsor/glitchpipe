@@ -170,7 +170,7 @@ public partial class SessionView
             return;
         }
 
-        _rdpSession = session;
+        SetRdpSession(session);
         _rdpQuestions.AskLogin(new RdpLoginRequest(session, message, save, gateway));
     }
 
@@ -307,7 +307,7 @@ public partial class SessionView
         // Every connect decides this again: level 0 from a pinned session through a jump host must never carry over to
         // a connection the app did not check.
         _rdpCertificatePinned = false;
-        _rdpSession = session;
+        SetRdpSession(session);
         _ranRdp = true;
         (string user, string domain) = RdpDisplay.SplitUser(session.User);
         if (user.Length == 0 && _connectFromForm)
@@ -736,7 +736,7 @@ public partial class SessionView
             return false;
         }
 
-        _rdpSession = session;
+        SetRdpSession(session);
         RecordChanged?.Invoke(); // with the user its login asked for
         var view = new RdpView();
         view.StatusChanged += OnRdpStatus;

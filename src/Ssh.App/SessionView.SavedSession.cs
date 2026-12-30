@@ -29,7 +29,7 @@ public partial class SessionView
     /// </summary>
     public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
     {
-        TabSettings own = Own;
+        TabSettings own = _own;
         SavedSession session = own.Form with { Name = "tab" };
         // A user with an @ cannot be saved, but it connects.
         if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out _) &&
@@ -199,6 +199,11 @@ public partial class SessionView
             (_formFilled, _formLogin) = (from.Filled, from.Login);
         }
 
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
+
         RecordChanged?.Invoke(); // last, as it reads the fields
     }
 
@@ -268,15 +273,12 @@ public partial class SessionView
         _formFilled = Follow(_formFilled);
         _passwordStateOf = Follow(_passwordStateOf);
         _linkedSession = _linkedSession is { } own ? Follow(own) : null;
-        if (_formSnapshot is { } snapshot)
+        OwnFollows(own => own with
         {
-            _formSnapshot = snapshot with
-            {
-                Form = Follow(snapshot.Form),
-                Filled = Follow(snapshot.Filled),
-                Rdp = snapshot.Rdp is { } last ? Follow(last) : null,
-            };
-        }
+            Form = Follow(own.Form),
+            Filled = Follow(own.Filled),
+            Rdp = own.Rdp is { } last ? Follow(last) : null,
+        });
 
         SavedSession Follow(SavedSession session)
         {
@@ -306,13 +308,9 @@ public partial class SessionView
             FormName.Text = to.Name;
         }
 
-        if (_formSnapshot is { } before)
-        {
-            SavedSession form = string.Equals(before.Form.Name, from, StringComparison.OrdinalIgnoreCase)
-                ? before.Form with { Name = to.Name }
-                : before.Form;
-            _formSnapshot = before with { Form = form };
-        }
+        OwnFollows(own => string.Equals(own.Form.Name, from, StringComparison.OrdinalIgnoreCase)
+            ? own with { Form = own.Form with { Name = to.Name } }
+            : own);
 
         FormTitle.Text = to.CardName;
         _dialog?.SetTitle(FormTitle.Text);
@@ -615,11 +613,15 @@ public partial class SessionView
             _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) ?? session,
             form,
             keepPassword);
-        if (_formSnapshot is not null)
+        if (_formIsEdit)
         {
             // Cancel after Save keeps what was saved.
-            _formSnapshot = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
+            _own = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
             RecordChanged?.Invoke(); // the event raised while filling the form came too early
+        }
+        else if (!IsPending)
+        {
+            TakeForm();
         }
 
         TabForwardsChanged?.Invoke();
@@ -735,7 +737,7 @@ public partial class SessionView
                 return string.Empty;
             }
 
-            TabSettings own = Own;
+            TabSettings own = _own;
             return IsAt(own.Login, own.Form.Host, own.Form.Port) ? linked.Name : string.Empty;
         }
     }

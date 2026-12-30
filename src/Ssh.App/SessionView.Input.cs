@@ -179,7 +179,7 @@ public partial class SessionView
 
             // An RDP tab reconnects with what it connected with last, the user
             // its login dialog asked for included, not with the form.
-            TabSettings own = Own;
+            TabSettings own = _own;
             SavedSession tab = own.Form;
             SavedSession? last = own.Rdp;
             LastTab? typed = LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && last is not null ? last : tab);

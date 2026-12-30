@@ -77,19 +77,17 @@ public partial class SessionView
         }
 
         _formFilled = _formFilled with { TerminalColours = colours };
-        if (_formSnapshot is { } snapshot)
-        {
-            _formSnapshot = snapshot with
-            {
-                Form = snapshot.Form.TerminalColours == before ? snapshot.Form with { TerminalColours = colours } : snapshot.Form,
-                Filled = snapshot.Filled with { TerminalColours = colours },
-            };
-        }
 
         if (FormTerminalColours() == before)
         {
             ShowTerminalColours(colours);
         }
+
+        OwnFollows(own => own with
+        {
+            Form = own.Form.TerminalColours == before ? own.Form with { TerminalColours = colours } : own.Form,
+            Filled = own.Filled with { TerminalColours = colours },
+        });
 
         if (_terminalColours == before)
         {

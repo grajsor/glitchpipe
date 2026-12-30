@@ -283,6 +283,11 @@ public partial class SessionView
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
         _formFilled = _formFilled with { Forwards = text };
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
+
         _ = _savedStore.LoadIfChanged();
         RaiseForwardsChanged();
         return null;
@@ -310,6 +315,10 @@ public partial class SessionView
 
         SetFormForwards(CurrentForwardsText);
         _formFilled = _formFilled with { Forwards = FormForwardsText };
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
     }
 
     /// <summary>True when another open tab of the group has the forwards; a closed one's are taken by the first that asks.</summary>
