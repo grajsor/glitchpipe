@@ -284,26 +284,9 @@ public sealed partial class CopyQueue
             EnsureSourceUnchanged(localPath, before);
             bool timeKept = file.TimeKept ?? await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
             await EnsureAsSeenAsync(seen, remote: true, destination, askToken).ConfigureAwait(false);
-            try
+            if (!await PutNewAsync(part, destination, entry, batch).ConfigureAwait(false))
             {
-                // The plain rename refuses an existing target, so it is the check; one lstat then tells whether that is
-                // why it failed.
-                await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (SftpPermissionDeniedException)
-            {
-                throw; // the item's reason
-            }
-            catch (SshException ex) when (!IsSilence(ex))
-            {
-                if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
-                {
-                    await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                    return;
-                }
-
-                throw;
+                return;
             }
 
             batch.NoteTime(timeKept);

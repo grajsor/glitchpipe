@@ -27,20 +27,8 @@ public sealed partial class CopyQueue
             bool timeKept = await FinishPartAsync(target, filled, (short)(ModeOf(source) % PermissionMask), source.LastWriteTimeUtc).ConfigureAwait(false);
             await target.CloseAsync().ConfigureAwait(false);
             await EnsureAsSeenAsync(item.Seen, remote: true, destination, CancellationToken.None).ConfigureAwait(false);
-            try
+            if (!await PutNewAsync(part, destination, entry, batch).ConfigureAwait(false))
             {
-                await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (SshException ex) when (ex is not SftpPermissionDeniedException && !IsSilence(ex))
-            {
-                // As for an upload, one lstat shows whether the name was taken meanwhile.
-                if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is null)
-                {
-                    throw;
-                }
-
-                await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
                 return false;
             }
 
@@ -55,5 +43,28 @@ public sealed partial class CopyQueue
             await TryDeleteServerFileAsync(part).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>Gives a finished part its name. The plain rename refuses an existing target, so it is the check; one lstat then tells whether that is why it failed.</summary>
+    /// <returns><see langword="false"/> when the name was taken meanwhile: the part is removed and the item skipped as already there.</returns>
+    private async Task<bool> PutNewAsync(string part, string destination, FileEntry entry, Batch batch)
+    {
+        try
+        {
+            await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (SshException ex) when (ex is not SftpPermissionDeniedException && !IsSilence(ex))
+        {
+            if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is null)
+            {
+                throw;
+            }
+
+            await DeleteRemoteFileAsync(part).ConfigureAwait(false);
+            batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
+            return false;
+        }
+
+        return true;
     }
 }
