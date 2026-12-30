@@ -2362,6 +2362,7 @@ public sealed partial class AcceptanceTests
             try
             {
                 if (process.Id != app.ProcessId &&
+                    process.SessionId == Process.GetCurrentProcess().SessionId &&
                     string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
                 {
                     process.Kill(entireProcessTree: true);

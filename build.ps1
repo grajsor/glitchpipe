@@ -9,10 +9,13 @@
 #   .\build.ps1 -Acceptance -Full  # all of them, as the nightly's gate runs them
 #   .\build.ps1 -Acceptance -Only "<filter>"  # build, publish, start the fixture, then only those tests
 #   .\build.ps1 -Acceptance -Full -WindowsRdp  # also the dormant real-Windows RDP tests (needs SSH_WINRDP_HOST)
+#   .\build.ps1 -Acceptance -Full -SecondLane  # also run the tests in ci\second-session\second-lane.txt in a second Windows session
+#   .\build.ps1 -Acceptance -Full -SecondLane -LaneTry <folder>  # try two lanes with the names in console.txt and second.txt there
 #
 # The terminal-native tests run first alone: their native terminal windows
 # disturb the RDP size tests when concurrent. The other unit/live tests overlap
-# the acceptance suite; the fixture-stopping tests run last.
+# the acceptance suite; the Windows host tests, the second lane's tests and
+# the fixture-stopping tests follow in that order.
 # With SSH_FIXTURE_REMOTE=user@host, the fixture phase syncs tests/sshd over
 # ssh, runs up.sh there, imports its out/, and sets SSH_TEST_HOST; otherwise
 # the fixture is WSL as before. Every test run against the container holds its
@@ -49,11 +52,51 @@ param(
     # commit are still here from the last run (artifacts\built.txt names the
     # commit), skip building and publishing again. Anything else builds as
     # usual. Never with -Version: a release is always built from scratch.
-    [switch]$ReuseBuild
+    [switch]$ReuseBuild,
+    # With -Acceptance -Full: run the tests named in
+    # ci\second-session\second-lane.txt in a second Windows session
+    # (ci\second-session\lane.ps1) while the rest run here. Without a session
+    # the run is one lane, with a warning.
+    [switch]$SecondLane,
+    # With -SecondLane: for trying the second lane, console.txt and second.txt
+    # in this folder name the tests of each lane instead of the suite's lists.
+    # Terminal-native, unit/live, Windows host and fixture tests are left
+    # out, and the count compares with those two files.
+    [string]$LaneTry
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+$secondLaneDir = Join-Path $PSScriptRoot 'ci\second-session'
+$secondLaneList = Join-Path $secondLaneDir 'second-lane.txt'
+$secondLaneScript = Join-Path $secondLaneDir 'lane.ps1'
+$secondLaneWarnings = Join-Path $PSScriptRoot 'artifacts\second-lane-warnings.txt'
+
+if ($SecondLane) {
+    if (-not ($Acceptance -and $Full)) { throw '-SecondLane needs -Acceptance -Full' }
+    if ($Only) { throw '-SecondLane never goes with -Only: a focused run is no second session' }
+    if ($NoTest) { throw '-SecondLane never goes with -NoTest' }
+    if (-not $LaneTry -and -not (Test-Path -LiteralPath $secondLaneList -PathType Leaf)) {
+        throw 'no ci\second-session\second-lane.txt: the second lane has no list'
+    }
+    # The count and the lane's TRX need the TRX logger, also on a local run.
+    if (-not $env:SSH_TRX) { $env:SSH_TRX = '1' }
+}
+if ($LaneTry) {
+    if (-not $SecondLane) { throw '-LaneTry needs -SecondLane' }
+    $LaneTry = [IO.Path]::GetFullPath($LaneTry)
+    foreach ($name in 'console.txt', 'second.txt') {
+        if (-not (Test-Path -LiteralPath (Join-Path $LaneTry $name) -PathType Leaf)) {
+            throw "-LaneTry needs $name in $LaneTry"
+        }
+    }
+}
+# The run's own warnings: CI (vm-gate.ps1) has already cleared the file; a
+# local run starts clean.
+if ($SecondLane -and -not $env:SSH_PHASE_STATUS) {
+    Remove-Item -LiteralPath $secondLaneWarnings -Force -ErrorAction SilentlyContinue
+}
 
 # CI only (it sets SSH_PHASE_STATUS): MSBuild nodes and the compiler server that
 # the run before left behind are up to ten times slower on the build laptop when
@@ -142,14 +185,19 @@ function Invoke-Phase {
     }
 }
 
+# Where a test run's TRX files go (SSH_TRX=1, SSH_TRX=<directory>, or unset).
+function Get-TrxDir {
+    if (-not $env:SSH_TRX) { return Join-Path $PSScriptRoot 'artifacts\test-results' }
+    elseif ($env:SSH_TRX -eq '1') { return Join-Path $PSScriptRoot 'artifacts\faster-suite\trx' }
+    else { return $env:SSH_TRX }
+}
+
 function Get-TestArgs {
     param([string]$Label)
     # Every dotnet test run gets a hang limit: a test that has run for 10
     # minutes (none takes one) is ended with a mini dump of its test host and
     # its children, and the run fails naming it, instead of hanging the gate.
-    $dir = if (-not $env:SSH_TRX) { Join-Path $PSScriptRoot 'artifacts\test-results' }
-        elseif ($env:SSH_TRX -eq '1') { Join-Path $PSScriptRoot 'artifacts\faster-suite\trx' }
-        else { $env:SSH_TRX }
+    $dir = Get-TrxDir
     $runDir = Join-Path $dir $Label
     New-Item -ItemType Directory -Force -Path $runDir | Out-Null
     $testArgs = @('--results-directory', $runDir, '--blame-hang-timeout', '10m', '--blame-hang-dump-type', 'mini')
@@ -457,6 +505,8 @@ function Write-Foreground {
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern System.IntPtr GetWindowLongPtr(System.IntPtr hwnd, int index);
 [DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr hwnd, int command);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern System.IntPtr GetShellWindow();
 '@
         }
 
@@ -473,8 +523,13 @@ function Write-Foreground {
         $topmost = ([GlitchPipeBuild.Foreground]::GetWindowLongPtr($hwnd, -20).ToInt64() -band 0x8) -ne 0
         Write-Host ("foreground before the UI tests: {0} (pid {1}){2}" -f $name, $owner, $(if ($topmost) { ', pinned on top' } else { '' }))
         # The desktop and taskbar (explorer) are left alone; SW_MINIMIZE (6)
-        # keeps the window and what is in it.
-        if ($ClearForeground -and $name -and $name -ne 'explorer') {
+        # keeps the window and what is in it. Host is never minimized: Windows
+        # then stops drawing the second session; the desktop comes forward.
+        if ($ClearForeground -and $name -eq 'Host') {
+            $null = [GlitchPipeBuild.Foreground]::SetForegroundWindow([GlitchPipeBuild.Foreground]::GetShellWindow())
+            Write-Host 'foreground before the UI tests: Host is in front; brought the desktop forward'
+        }
+        elseif ($ClearForeground -and $name -and $name -notin 'explorer', 'Host') {
             $null = [GlitchPipeBuild.Foreground]::ShowWindowAsync($hwnd, 6)
             Write-Host "foreground before the UI tests: minimized $name so the app's windows can come to the front"
         }
@@ -482,6 +537,203 @@ function Write-Foreground {
     catch {
         Write-Host "foreground before the UI tests: unknown ($($_.Exception.Message))"
     }
+}
+
+$pwshExe = (Get-Process -Id $PID).Path
+if (-not $pwshExe -or -not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = Join-Path $PSHOME 'pwsh.exe' }
+if (-not (Test-Path -LiteralPath $pwshExe)) { $pwshExe = 'pwsh' }
+
+# The second lane's warnings go to artifacts\second-lane-warnings.txt, one a
+# line; ci\vm-gate.ps1 turns each into a ::warning:: line of the summary.
+function Add-SecondLaneWarning {
+    param([string]$Text)
+    $line = ($Text -replace '\s+', ' ').Trim()
+    if (-not $line) { return }
+    $dir = Split-Path -Parent $secondLaneWarnings
+    if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    [IO.File]::AppendAllText($secondLaneWarnings, $line + "`n", [Text.UTF8Encoding]::new($false))
+    Write-Warning $line
+}
+
+# ci\second-session\lane.ps1 runs as its own process: its exit code and
+# output are what callers check, never an exception here.
+function Invoke-LaneScript {
+    param([string[]]$LaneArgs)
+    $out = @(& $pwshExe -NoProfile -NonInteractive -File $secondLaneScript @LaneArgs 2>&1 | ForEach-Object { "$_" })
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $out }
+}
+
+function Get-LaneReason {
+    param([string[]]$Output)
+    foreach ($line in $Output) {
+        if ($line -match '^\s*one lane:\s*(.+?)\s*$') { return $Matches[1] }
+    }
+    return $null
+}
+
+function Read-TestNames {
+    param([string]$Path)
+    $names = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in @(Get-Content -LiteralPath $Path -Encoding utf8 -ErrorAction SilentlyContinue)) {
+        $name = $line.Trim()
+        if ($name) { $names.Add($name) }
+    }
+    return @($names)
+}
+
+# TRX testName and --list-tests both print a [DataRow] test as "Name (args)";
+# a fuller name may carry its class before the method.
+function ConvertTo-TestName {
+    param([string]$Name)
+    $n = "$Name".Trim()
+    if (-not $n) { return '' }
+    $space = $n.IndexOf(' ')
+    if ($space -ge 0) {
+        $method = $n.Substring(0, $space)
+        $rest = $n.Substring($space)
+        if ($method -match '\.') { $method = ($method -split '\.')[-1] }
+        return ($method + $rest).Trim()
+    }
+    if ($n -match '\.') { $n = ($n -split '\.')[-1] }
+    return $n
+}
+
+function ConvertTo-TestMethodName {
+    param([string]$Name)
+    $n = ConvertTo-TestName $Name
+    $space = $n.IndexOf(' ')
+    if ($space -ge 0) { $n = $n.Substring(0, $space) }
+    return $n
+}
+
+# A name from a list that is not a test still leaves the list, and says so.
+function Select-KnownTests {
+    param([string[]]$Wanted, [string[]]$Known, [string]$Source)
+    $knownMethods = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($name in $Known) { $null = $knownMethods.Add((ConvertTo-TestMethodName $name)) }
+    $keep = [System.Collections.Generic.List[string]]::new()
+    $missing = [System.Collections.Generic.List[string]]::new()
+    foreach ($want in $Wanted) {
+        $name = $want.Trim()
+        if (-not $name) { continue }
+        if ($knownMethods.Contains((ConvertTo-TestMethodName $name))) {
+            if (-not $keep.Contains($name)) { $keep.Add($name) }
+        }
+        elseif (-not $missing.Contains($name)) { $missing.Add($name) }
+    }
+    if ($missing.Count -gt 0) {
+        Add-SecondLaneWarning "$Source names tests that are not there: $($missing -join ', ')"
+    }
+    return @($keep)
+}
+
+# The second lane's console log, as one block, like the unit/live run's.
+function Show-SecondLaneLog {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    $lines = @(Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue)
+    if ($env:SSH_TEST_VERBOSE -eq '1') {
+        Write-Host ''
+        Write-Host '-- second lane tests (ran in the second session) --'
+        $total = @($lines | Where-Object { $_ -match '^\s+(Passed|Failed|Skipped)\s' }).Count
+        $lines | Format-TestLine -Total $total
+    }
+    else {
+        $lines | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
+    }
+}
+
+function Get-DoneExitCode {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $text = Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue
+    if ($text -match '(?m)^\s*exit\s*=\s*(-?\d+)\s*$') { return [int]$Matches[1] }
+    if ($text -match '^\s*(-?\d+)\s*$') { return [int]$Matches[1] }
+    return $null
+}
+
+# The count reads these four labels; an earlier run's TRX files must not be
+# counted. Get-TestArgs recreates a label's directory when the run needs it.
+function Clear-RunTrx {
+    $root = Get-TrxDir
+    foreach ($label in 'acceptance', 'second-lane', 'second-lane-again', 'fixture-tests') {
+        $dir = Join-Path $root $label
+        if (Test-Path -LiteralPath $dir) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $dir) { throw "the earlier run's TRX could not be removed: $label" }
+    }
+}
+
+function Remove-SecondLaneTrx {
+    $dir = Join-Path (Get-TrxDir) 'second-lane'
+    for ($i = 0; $i -lt 20; $i++) {
+        if (-not (Test-Path -LiteralPath $dir)) { return }
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $dir)) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    if (Test-Path -LiteralPath $dir) { throw "the second lane's TRX could not be deleted" }
+}
+
+function Get-TrxResults {
+    param([string[]]$Labels)
+    $root = Get-TrxDir
+    $results = [System.Collections.Generic.List[object]]::new()
+    foreach ($label in $Labels) {
+        $dir = Join-Path $root $label
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter *.trx -File -ErrorAction SilentlyContinue)) {
+            try { [xml]$trx = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop }
+            catch { continue }
+            foreach ($node in @($trx.SelectNodes('//*[local-name()="UnitTestResult"]'))) {
+                $results.Add([pscustomobject]@{
+                        Label = $label
+                        Name = ConvertTo-TestName ([string]$node.testName)
+                        Outcome = [string]$node.outcome
+                    })
+            }
+        }
+    }
+    return @($results)
+}
+
+# Every test of the acceptance list ran exactly once across the lanes, and
+# none of the second lane's was skipped.
+function Assert-TestsOnce {
+    param([string[]]$Expected, [switch]$FromAcceptanceList)
+    if ($FromAcceptanceList) {
+        $listed = @(Get-ListedTests 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=Acceptance')
+        if ($listed.Count -eq 0) { throw 'every test once: the acceptance test list is empty' }
+        $Expected = @($listed | ForEach-Object { ConvertTo-TestName $_ })
+    }
+    $expectedNames = [System.Collections.Generic.List[string]]::new()
+    $expectedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($name in $Expected) {
+        $n = ConvertTo-TestName $name
+        if ($n -and $expectedSet.Add($n)) { $expectedNames.Add($n) }
+    }
+    if ($expectedNames.Count -eq 0) { throw 'every test once: no tests were expected' }
+    $results = @(Get-TrxResults -Labels @('acceptance', 'second-lane', 'second-lane-again', 'fixture-tests'))
+    $counts = [System.Collections.Generic.Dictionary[string, int]]::new([System.StringComparer]::Ordinal)
+    foreach ($result in $results) {
+        if (-not $result.Name) { continue }
+        if ($counts.ContainsKey($result.Name)) { $counts[$result.Name] = $counts[$result.Name] + 1 }
+        else { $counts[$result.Name] = 1 }
+    }
+    $missing = @($expectedNames | Where-Object { -not $counts.ContainsKey($_) } | Sort-Object)
+    $doubled = @($expectedNames | Where-Object { $counts.ContainsKey($_) -and $counts[$_] -gt 1 } |
+        ForEach-Object { "$_ ($($counts[$_]))" } | Sort-Object)
+    $unexpected = @($results | Where-Object { -not $expectedSet.Contains($_.Name) } |
+        ForEach-Object { $_.Name } | Sort-Object -Unique)
+    $skipped = @($results | Where-Object { $_.Label -in 'second-lane', 'second-lane-again' -and $_.Outcome -eq 'NotExecuted' } |
+        ForEach-Object { $_.Name } | Sort-Object -Unique)
+    $problems = @()
+    if ($missing.Count -gt 0) { $problems += "missing: $($missing -join ', ')" }
+    if ($doubled.Count -gt 0) { $problems += "doubled: $($doubled -join ', ')" }
+    if ($skipped.Count -gt 0) { $problems += "skipped in the second lane: $($skipped -join ', ')" }
+    if ($unexpected.Count -gt 0) { $problems += "not in the list: $($unexpected -join ', ')" }
+    if ($problems.Count -gt 0) { throw "every test once: $($problems -join '; ')" }
 }
 
 if ($Acceptance) {
@@ -497,6 +749,10 @@ if ($Acceptance) {
         $restartTests = 'Five_tabs_and_a_server_going_away', 'A_lost_connection_retries_then_waits_for_r',
             'The_form_connects_refuses_and_asks', 'Reconnect_asks_for_the_proxy_password'
         $restartFilter = 'Name=' + ($restartTests -join '|Name=')
+        if ($SecondLane) {
+            # Only this run's TRX may reach the count.
+            Clear-RunTrx
+        }
 
         if ($NoTest) {
             # Nothing to overlap: one process runs the acceptance tests as before.
@@ -565,12 +821,6 @@ if ($Acceptance) {
                 $env:SSH_FIXTURE_UP = '1'
             }
 
-            $overlapFilter = if ($Full) {
-                "$filter&Name!=" + ($restartTests -join '&Name!=')
-            } else {
-                $filter
-            }
-
             if ($Only) {
                 Invoke-Phase 'only' {
                     # A filter that selects nothing, or names a test that is not
@@ -582,65 +832,225 @@ if ($Acceptance) {
                 }
             }
             else {
-            Invoke-Phase 'terminal native' {
-                $nativeTrx = @(Get-TestArgs 'terminal-native')
-                Invoke-DotnetTest 'ssh.slnx' 'FullyQualifiedName~TerminalNativeTests' (@('--no-build') + $nativeTrx)
-                if ($LASTEXITCODE -ne 0) { throw "the terminal native tests failed ($LASTEXITCODE)" }
-            }
-
-            Invoke-Phase 'tests (overlap)' {
-                $consoleDir = Join-Path $PSScriptRoot 'artifacts\faster-suite'
-                New-Item -ItemType Directory -Force $consoleDir | Out-Null
-                $unitOut = Join-Path $consoleDir 'unit-live.console.log'
-                $unitErr = Join-Path $consoleDir 'unit-live.console.err'
-                $unitTrx = @(Get-TestArgs 'unit-live')
-                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance&TestCategory!=WindowsRdp&FullyQualifiedName!~TerminalNativeTests') + $unitTrx
-                $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
-                    -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
-
-                $trx = @(Get-TestArgs 'acceptance')
-                Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $overlapFilter (@('--no-build') + $trx)
-                $acceptanceCode = $LASTEXITCODE
-
-                $unit.WaitForExit()
-                # The unit/live run's own output: in CI (SSH_TEST_VERBOSE) all of
-                # it, one line per test, so the log has every test's time; it
-                # comes as one block here because the run overlapped the above.
-                if ($env:SSH_TEST_VERBOSE -eq '1') {
-                    Write-Host ''
-                    Write-Host '-- unit/live tests (ran beside the acceptance tests) --'
-                    $unitLines = @(Get-Content $unitOut -ErrorAction SilentlyContinue)
-                    $unitTotal = @($unitLines | Where-Object { $_ -match '^\s+(Passed|Failed|Skipped)\s' }).Count
-                    $unitLines | Format-TestLine -Total $unitTotal
-                }
-                else {
-                    Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-                }
-                Get-Content $unitErr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-                if ($unit.ExitCode -ne 0) { throw "unit/live tests failed ($($unit.ExitCode))" }
-                if ($acceptanceCode -ne 0) { throw "acceptance tests failed ($acceptanceCode)" }
-            }
-
-            if ($Full) {
-                Invoke-Phase 'fixture tests' {
-                    $trx = @(Get-TestArgs 'fixture-tests')
-                    Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $restartFilter (@('--no-build') + $trx)
-                    if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
-                }
-
-                # The real Windows host tests drive the exe and open windows, so
-                # they run alone, after every other UI test. Only when asked
-                # for with -WindowsRdp and the host is named: the nightly asks,
-                # other gates don't (the user, 2026-12-01: slow, and the
-                # fixture's xrdp tests already cover RDP).
-                if ($WindowsRdp -and $env:SSH_WINRDP_HOST) {
-                    Invoke-Phase 'windows rdp' {
-                        $trx = @(Get-TestArgs 'windows-rdp')
-                        Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=WindowsRdp' (@('--no-build') + $trx)
-                        if ($LASTEXITCODE -ne 0) { throw "the Windows host tests failed ($LASTEXITCODE)" }
+                if (-not $LaneTry) {
+                    Invoke-Phase 'terminal native' {
+                        $nativeTrx = @(Get-TestArgs 'terminal-native')
+                        Invoke-DotnetTest 'ssh.slnx' 'FullyQualifiedName~TerminalNativeTests' (@('--no-build') + $nativeTrx)
+                        if ($LASTEXITCODE -ne 0) { throw "the terminal native tests failed ($LASTEXITCODE)" }
                     }
                 }
-            }
+
+                $script:secondLaneStarted = $false
+                $script:secondLaneNames = @()
+                $script:secondLaneExpected = $null
+                $script:secondLaneResults = Join-Path $PSScriptRoot 'artifacts\second-lane\results'
+
+                $kept = [System.Collections.Generic.List[string]]::new()
+                try {
+                    Invoke-Phase 'tests (overlap)' {
+                        $unit = $null
+                        $overlapFilterHere = if ($LaneTry) { $null } elseif ($Full) {
+                            "$filter&Name!=" + ($restartTests -join '&Name!=')
+                        } else {
+                            $filter
+                        }
+                        try {
+                            if (-not $LaneTry) {
+                                $consoleDir = Join-Path $PSScriptRoot 'artifacts\faster-suite'
+                                New-Item -ItemType Directory -Force $consoleDir | Out-Null
+                                $unitOut = Join-Path $consoleDir 'unit-live.console.log'
+                                $unitErr = Join-Path $consoleDir 'unit-live.console.err'
+                                $unitTrx = @(Get-TestArgs 'unit-live')
+                                $unitArgs = @('test', 'ssh.slnx', '-c', 'Release', '--no-build', '--filter', 'TestCategory!=Acceptance&TestCategory!=WindowsRdp&FullyQualifiedName!~TerminalNativeTests') + $unitTrx
+                                $unit = Start-Process dotnet -ArgumentList $unitArgs -WorkingDirectory $PSScriptRoot `
+                                    -NoNewWindow -PassThru -RedirectStandardOutput $unitOut -RedirectStandardError $unitErr
+                            }
+
+                            if ($SecondLane) {
+                                $known = @(Get-ListedTests 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=Acceptance')
+                                if ($known.Count -eq 0) { throw 'the acceptance test list is empty' }
+                                if ($LaneTry) {
+                                    $consoleWanted = @(Read-TestNames (Join-Path $LaneTry 'console.txt'))
+                                    $secondWanted = @(Read-TestNames (Join-Path $LaneTry 'second.txt'))
+                                    $consoleNames = @(Select-KnownTests -Wanted $consoleWanted -Known $known -Source 'console.txt')
+                                    $script:secondLaneNames = @(Select-KnownTests -Wanted $secondWanted -Known $known -Source 'second.txt')
+                                    $script:secondLaneExpected = @($consoleWanted + $secondWanted | ForEach-Object { ConvertTo-TestName $_ } | Sort-Object -Unique)
+                                    $overlapFilterHere = if ($consoleNames.Count -gt 0) {
+                                        '(Name=' + ($consoleNames -join '|Name=') + ')&TestCategory=Acceptance'
+                                    } else { $null }
+                                }
+                                else {
+                                    $secondWanted = @(Read-TestNames $secondLaneList)
+                                    $script:secondLaneNames = @(Select-KnownTests -Wanted $secondWanted -Known $known -Source 'second-lane.txt')
+                                }
+                                $script:secondLaneStarted = $false
+                                if ($script:secondLaneNames.Count -gt 0) {
+                                    $laneFilter = '(Name=' + ($script:secondLaneNames -join '|Name=') + ')&TestCategory=Acceptance'
+                                    $laneWork = Join-Path $PSScriptRoot 'artifacts\second-lane'
+                                    $script:secondLaneResults = Join-Path $laneWork 'results'
+                                    $laneArgsFile = Join-Path $laneWork 'arguments.txt'
+                                    Remove-Item -LiteralPath $laneWork -Recurse -Force -ErrorAction SilentlyContinue
+                                    New-Item -ItemType Directory -Force -Path $script:secondLaneResults | Out-Null
+                                    $laneTestArgs = @('test', 'tests\Ssh.Tests\Ssh.Tests.csproj', '-c', 'Release', '--no-build', '--filter', $laneFilter) + @(Get-TestArgs 'second-lane')
+                                    [IO.File]::WriteAllText($laneArgsFile, (($laneTestArgs -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+                                    $started = Invoke-LaneScript @('start', '-Arguments', $laneArgsFile, '-Results', $script:secondLaneResults)
+                                    if ($started.Code -eq 0) {
+                                        $script:secondLaneStarted = $true
+                                    }
+                                    else {
+                                        $why = Get-LaneReason $started.Output
+                                        $warn = if ($why) { "no second session: one lane ($why)" } else { 'no second session: one lane' }
+                                        Add-SecondLaneWarning $warn
+                                    }
+                                }
+                                if ($LaneTry) {
+                                    if (-not $script:secondLaneStarted) {
+                                        # One lane: nothing is left out, both lists run here.
+                                        $allNames = @($consoleNames + $script:secondLaneNames | Select-Object -Unique)
+                                        $overlapFilterHere = if ($allNames.Count -gt 0) {
+                                            '(Name=' + ($allNames -join '|Name=') + ')&TestCategory=Acceptance'
+                                        } else { $null }
+                                    }
+                                }
+                                elseif ($script:secondLaneStarted) {
+                                    $overlapFilterHere = $overlapFilterHere + '&Name!=' + ($script:secondLaneNames -join '&Name!=')
+                                }
+                            }
+
+                            if ($LaneTry) {
+                                if ($overlapFilterHere) {
+                                    $trx = @(Get-TestArgs 'acceptance')
+                                    Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $overlapFilterHere (@('--no-build') + $trx)
+                                    if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
+                                }
+                            }
+                            else {
+                                $trx = @(Get-TestArgs 'acceptance')
+                                Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $overlapFilterHere (@('--no-build') + $trx)
+                                $acceptanceCode = $LASTEXITCODE
+
+                                $unit.WaitForExit()
+                                # The unit/live run's own output: in CI (SSH_TEST_VERBOSE) all of
+                                # it, one line per test, so the log has every test's time; it
+                                # comes as one block here because the run overlapped the above.
+                                if ($env:SSH_TEST_VERBOSE -eq '1') {
+                                    Write-Host ''
+                                    Write-Host '-- unit/live tests (ran beside the acceptance tests) --'
+                                    $unitLines = @(Get-Content $unitOut -ErrorAction SilentlyContinue)
+                                    $unitTotal = @($unitLines | Where-Object { $_ -match '^\s+(Passed|Failed|Skipped)\s' }).Count
+                                    $unitLines | Format-TestLine -Total $unitTotal
+                                }
+                                else {
+                                    Get-Content $unitOut -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                                }
+                                Get-Content $unitErr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                                if ($unit.ExitCode -ne 0) { throw "unit/live tests failed ($($unit.ExitCode))" }
+                                if ($acceptanceCode -ne 0) { throw "acceptance tests failed ($acceptanceCode)" }
+                            }
+                        }
+                        finally {
+                            if ($unit -and -not $unit.HasExited) {
+                                try { $unit.Kill($true) } catch { }
+                            }
+                        }
+                    }
+                }
+                catch {
+                    if (-not $SecondLane) { throw }
+                    $kept.Add($_.Exception.Message)
+                }
+
+                if (-not $LaneTry) {
+                    # The real Windows host tests drive the exe and open windows, so
+                    # they run alone, after the other UI tests. Only when asked
+                    # for with -WindowsRdp and the host is named: the nightly asks,
+                    # other gates don't (the user, 2026-12-01: slow, and the
+                    # fixture's xrdp tests already cover RDP).
+                    if ($Full -and $WindowsRdp -and $env:SSH_WINRDP_HOST) {
+                        if ($SecondLane) {
+                            try {
+                                Invoke-Phase 'windows rdp' {
+                                    $trx = @(Get-TestArgs 'windows-rdp')
+                                    Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=WindowsRdp' (@('--no-build') + $trx)
+                                    if ($LASTEXITCODE -ne 0) { throw "the Windows host tests failed ($LASTEXITCODE)" }
+                                }
+                            }
+                            catch { $kept.Add($_.Exception.Message) }
+                        }
+                        else {
+                            Invoke-Phase 'windows rdp' {
+                                $trx = @(Get-TestArgs 'windows-rdp')
+                                Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' 'TestCategory=WindowsRdp' (@('--no-build') + $trx)
+                                if ($LASTEXITCODE -ne 0) { throw "the Windows host tests failed ($LASTEXITCODE)" }
+                            }
+                        }
+                    }
+                }
+
+                if ($SecondLane) {
+                    try {
+                        Invoke-Phase 'second lane' {
+                            if (-not $script:secondLaneStarted) { return }
+                            $minutes = if ($LaneTry) { 20 } else { 10 }
+                            $wait = [System.Diagnostics.Stopwatch]::StartNew()
+                            $waited = Invoke-LaneScript @('wait', '-Results', $script:secondLaneResults, '-Minutes', "$minutes")
+                            $wait.Stop()
+                            $laneConsole = Join-Path $script:secondLaneResults 'console.log'
+                            if ($waited.Code -eq 0) {
+                                Show-SecondLaneLog $laneConsole
+                                $doneCode = Get-DoneExitCode (Join-Path $script:secondLaneResults 'done.txt')
+                                if ($null -eq $doneCode) { throw "the second lane's done.txt has no exit code" }
+                                if ($doneCode -ne 0) {
+                                    $failedNames = @(Get-TrxResults -Labels @('second-lane') |
+                                        Where-Object Outcome -eq 'Failed' | ForEach-Object { $_.Name } | Sort-Object -Unique)
+                                    if ($failedNames.Count -gt 0) {
+                                        throw "the second lane's tests failed (exit $doneCode): $($failedNames -join ', ')"
+                                    }
+                                    throw "the second lane's tests failed (exit $doneCode)"
+                                }
+                                return
+                            }
+                            # wait says 2: the lane broke off. End what is left, drop
+                            # its TRX, and run the whole list here in the normal session.
+                            $reason = if ($wait.Elapsed.TotalSeconds -ge ($minutes * 60 - 5)) { 'the time was up' } else { 'the session or worker went away' }
+                            Add-SecondLaneWarning "second lane broke off ($reason); its tests ran in the normal session"
+                            $null = Invoke-LaneScript @('close')
+                            Show-SecondLaneLog $laneConsole
+                            Remove-SecondLaneTrx
+                            if ($script:secondLaneNames.Count -gt 0) {
+                                $againFilter = '(Name=' + ($script:secondLaneNames -join '|Name=') + ')&TestCategory=Acceptance'
+                                $againTrx = @(Get-TestArgs 'second-lane-again')
+                                Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $againFilter (@('--no-build') + $againTrx)
+                                if ($LASTEXITCODE -ne 0) { throw "the second lane's tests failed in the normal session ($LASTEXITCODE)" }
+                            }
+                        }
+                    }
+                    catch { $kept.Add($_.Exception.Message) }
+
+                    if ($kept.Count -gt 0) { throw ($kept -join ' / ') }
+
+                    if (-not $LaneTry) {
+                        Invoke-Phase 'fixture tests' {
+                            $trx = @(Get-TestArgs 'fixture-tests')
+                            Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $restartFilter (@('--no-build') + $trx)
+                            if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
+                        }
+                    }
+
+                    if ($LaneTry) {
+                        Assert-TestsOnce -Expected $script:secondLaneExpected
+                    }
+                    else {
+                        Assert-TestsOnce -FromAcceptanceList
+                    }
+                }
+                elseif ($Full) {
+                    Invoke-Phase 'fixture tests' {
+                        $trx = @(Get-TestArgs 'fixture-tests')
+                        Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $restartFilter (@('--no-build') + $trx)
+                        if ($LASTEXITCODE -ne 0) { throw "the fixture tests failed ($LASTEXITCODE)" }
+                    }
+                }
             }
         }
     }
