@@ -16,72 +16,14 @@
 # The VM side is ci/vm-bootstrap.ps1 (<home>\gate.ps1) and ci/vm-gate.ps1.
 set -eu
 . "$(dirname "$0")/infra.sh"
-
-# The build machine: the run's machine input (MACHINE, set for the whole job
-# by the workflow). laptop (the default, also for the nightly and tag pushes)
-# is build-vm, the BUILD_VM_* values; vm is the old build VM, old-vm, the
-# OLD_BUILD_VM_* values (install.sh writes both ssh hosts).
-# VM_HOME is that machine's home folder, where its repo, task scripts,
-# requests and heartbeats live.
-MACHINE=${MACHINE:-laptop}
-case $MACHINE in
-    laptop)
-        VM=build-vm
-        VM_HOME='C:\Users\test'
-        [ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME ;;
-    vm)
-        [ -n "${OLD_BUILD_VM_HOST:-}" ] || { echo "::error::machine vm: no OLD_BUILD_VM_HOST in infra.env"; exit 1; }
-        VM=old-vm
-        VM_HOME='C:\Users\test'
-        [ -z "${OLD_BUILD_VM_HOME:-}" ] || VM_HOME=$OLD_BUILD_VM_HOME ;;
-    *) echo "::error::machine must be laptop or vm, not '$MACHINE'"; exit 1 ;;
-esac
-VM_HOME_FWD=$(printf '%s' "$VM_HOME" | tr '\\' '/')
-REPO_DIR="$VM_HOME\\repos\\shh"
-STATUS="$REPO_DIR\\artifacts\\gate.status"
-LOG="$REPO_DIR\\artifacts\\gate.log"
-HEARTBEAT="$VM_HOME\\gate-heartbeat.txt"
-REQUEST="$VM_HOME\\gate-request.json"
-TASK=shh-gate
 KIND=gate
-SERVER=https://scm.safehex.se
-REPO=bmr/glitchpipe
+. "$(dirname "$0")/follow.sh"
+
+LOG="$REPO_DIR\\artifacts\\gate.log"
 PUBLIC_REPO=grajsor/glitchpipe
 NIGHTLY_FILE="$HOME/last-green-nightly"
 WAIT_MINUTES=80   # a nightly takes about 37 minutes on the VM (2026-12-09), a release gate about 9; plus up to 20 minutes waiting for the fixture lock
 BUSY_MINUTES=20   # longest wait for a hand-started gate or probe to finish
-
-out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
-die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
-
-# Run a PowerShell script (stdin) on the VM. Write scripts with printf or a
-# heredoc, never echo: dash's echo turns the \t in C:\Users\test (a VM_HOME) into a tab.
-# PowerShell's progress records and ssh's key-exchange notice go to stderr;
-# they are shown only when the command fails.
-#
-# Once this job has started its run (start leaves $FOLLOW_STATE/beat), every
-# call also writes the heartbeat the VM task watches: with no word from the
-# runner for 30 seconds (the job was cancelled, or the runner died), the task
-# stops its run itself (vetting K-10). Not before: a wait for the VM to be free
-# must not keep a cancelled run's watchdog quiet.
-vmps() {
-    enc=$({ if [ -n "${ID:-}" ] && [ -f "$FOLLOW_STATE/beat" ]; then
-            printf "Set-Content -Path '%s' -Value (Get-Date -Format o)\n" "$HEARTBEAT"
-        fi; cat; } | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
-    err=$(mktemp)
-    if ssh "$VM" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$err"; then
-        rm -f "$err"
-    else
-        rc=$?
-        grep -v -e 'CLIXML' -e '<Objs' -e 'post-quantum' -e 'store now' -e 'server may need' "$err" >&2 || true
-        rm -f "$err"
-        return $rc
-    fi
-}
-vm() { printf '%s\n' "$1" | vmps; }
-
-# start_run and follow: the run's start, and its log and phases as it runs.
-. "$(dirname "$0")/follow.sh"
 
 # YYMMDD.N with a real date and N from 1 to 65535.
 is_release_tag() {
@@ -146,10 +88,10 @@ box_scripts() {
 }
 
 machine_scripts() {
-    have=$(vm 'foreach ($name in "gate.ps1", "focus.ps1", "probe.ps1", "infra.ps1") { "$name $((Get-FileHash -Algorithm SHA256 (Join-Path $env:USERPROFILE $name) -ErrorAction SilentlyContinue).Hash)" }') \
+    have=$(vm 'foreach ($name in "gate.ps1", "focus.ps1", "probe.ps1", "infra.ps1", "run.ps1") { "$name $((Get-FileHash -Algorithm SHA256 (Join-Path $env:USERPROFILE $name) -ErrorAction SilentlyContinue).Hash)" }') \
         || { echo "the build machine did not say which scripts it has"; return 1; }
     fresh=$(mktemp); same=0
-    for script in vm-bootstrap.ps1 vm-focus.ps1 vm-probe.ps1 infra.ps1; do
+    for script in vm-bootstrap.ps1 vm-focus.ps1 vm-probe.ps1 infra.ps1 vm-run.ps1; do
         case $script in
             vm-bootstrap.ps1) name=gate.ps1 ;;
             *) name=${script#vm-} ;;
@@ -259,18 +201,6 @@ start() {
     : "${ID:?}" "${REF:?}" "${MODE:?}"
     start_run "@{ id = '$ID'; ref = '$REF'; sha = '${SHA:-}'; version = '${VERSION:-}'; mode = '$MODE'; heartbeat = \$true }"
 }
-
-# Fails when the VM can't be asked, so wait can tell a lost VM from a quiet one.
-# Like every VM call, it writes the heartbeat too (vmps; ci/vm-bootstrap.ps1
-# watches it).
-status() {
-    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
-    printf '%s\n' "$s" | tr -d '\r'
-}
-
-wait_done() { : "${ID:?}"; follow; }
-
-stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow "$1"; }
 
 collect() {
     : "${ID:?}"

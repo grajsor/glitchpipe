@@ -2,15 +2,84 @@
 # follow it from the job's steps, printing its log as it grows (installed
 # beside them).
 #
-# The caller defines vmps, die and status (all its run's status lines), and
-# sets ID (the run id), TASK (the VM's scheduled task), KIND (gate or focus),
-# STATUS and LOG (the run's status file and log on the VM), REQUEST and
-# HEARTBEAT (the task's request and heartbeat files there), WAIT_MINUTES and
-# BUSY_MINUTES.
+# Before sourcing this file the caller sets KIND (gate or focus). After it, it
+# sets LOG (the run's log on the VM), WAIT_MINUTES and BUSY_MINUTES, and what
+# its job adds: SUMMARY for focus, PUBLIC_REPO and NIGHTLY_FILE for gate. The
+# run's ID and the job's other inputs are in the environment when its
+# functions run.
 #
 # build.ps1 writes "<id> phase start|done <s>|failed <s> <name>" lines to the
 # status file (TOOLING.md "CI"), so a step can wait for one phase: the
 # workflow shows each phase as a step of its own, with its time.
+
+# The build machine: the run's machine input (MACHINE, set for the whole job
+# by the workflow). laptop (the default, also for the nightly and tag pushes)
+# is build-vm, the BUILD_VM_* values; vm is the old build VM, old-vm, the
+# OLD_BUILD_VM_* values (install.sh writes both ssh hosts).
+# VM_HOME is that machine's home folder, where its repo, task scripts,
+# requests and heartbeats live.
+MACHINE=${MACHINE:-laptop}
+case $MACHINE in
+    laptop)
+        VM=build-vm
+        VM_HOME='C:\Users\test'
+        [ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME ;;
+    vm)
+        [ -n "${OLD_BUILD_VM_HOST:-}" ] || { echo "::error::machine vm: no OLD_BUILD_VM_HOST in infra.env"; exit 1; }
+        VM=old-vm
+        VM_HOME='C:\Users\test'
+        [ -z "${OLD_BUILD_VM_HOME:-}" ] || VM_HOME=$OLD_BUILD_VM_HOME ;;
+    *) echo "::error::machine must be laptop or vm, not '$MACHINE'"; exit 1 ;;
+esac
+VM_HOME_FWD=$(printf '%s' "$VM_HOME" | tr '\\' '/')
+REPO_DIR="$VM_HOME\\repos\\shh"
+STATUS="$REPO_DIR\\artifacts\\$KIND.status"
+HEARTBEAT="$VM_HOME\\$KIND-heartbeat.txt"
+REQUEST="$VM_HOME\\$KIND-request.json"
+TASK=shh-$KIND
+SERVER=https://scm.safehex.se
+REPO=bmr/glitchpipe
+
+out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
+die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
+
+# Run a PowerShell script (stdin) on the VM. Write scripts with printf or a
+# heredoc, never echo: dash's echo turns the \t in C:\Users\test (a VM_HOME) into a tab.
+# PowerShell's progress records and ssh's key-exchange notice go to stderr;
+# they are shown only when the command fails.
+#
+# Once this job has started its run (start leaves $FOLLOW_STATE/beat), every
+# call also writes the heartbeat the VM task watches: with no word from the
+# runner for 30 seconds (the job was cancelled, or the runner died), the task
+# stops its run itself (vetting K-10). Not before: a wait for the VM to be free
+# must not keep a cancelled run's watchdog quiet.
+vmps() {
+    enc=$({ if [ -n "${ID:-}" ] && [ -f "$FOLLOW_STATE/beat" ]; then
+            printf "Set-Content -Path '%s' -Value (Get-Date -Format o)\n" "$HEARTBEAT"
+        fi; cat; } | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
+    err=$(mktemp)
+    if ssh "$VM" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$err"; then
+        rm -f "$err"
+    else
+        rc=$?
+        grep -v -e 'CLIXML' -e '<Objs' -e 'post-quantum' -e 'store now' -e 'server may need' "$err" >&2 || true
+        rm -f "$err"
+        return $rc
+    fi
+}
+vm() { printf '%s\n' "$1" | vmps; }
+
+# The run's status lines; fails when the VM can't be asked, so wait can tell a
+# lost VM from a quiet one. Like every VM call, it writes the heartbeat too
+# (vmps; ci/vm-run.ps1 watches it).
+status() {
+    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
+    printf '%s\n' "$s" | tr -d '\r'
+}
+
+wait_done() { : "${ID:?}"; follow; }
+
+stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow "$1"; }
 
 FOLLOW_STATE=out/.follow
 # Between two looks at the VM. A look is one login and one PowerShell there,

@@ -92,10 +92,12 @@ public sealed partial class CopyQueue
             // Synchronise looks at every place before it writes there.
             bool isNew = existing is null && seen is null && _server.IsOpenSsh;
             IReadOnlyList<FileEntry> children = await here.ListAsync(localPath, askToken).ConfigureAwait(false);
-            if (!await CopyAllAsync(
-                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask) { InNewFolder = isNew }),
+            if (!await CopyChildrenAsync(
+                children,
                 batch,
-                askToken).ConfigureAwait(false) || _stopped)
+                seen,
+                child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask) { InNewFolder = isNew },
+                askToken).ConfigureAwait(false))
             {
                 return;
             }
@@ -284,26 +286,9 @@ public sealed partial class CopyQueue
             EnsureSourceUnchanged(localPath, before);
             bool timeKept = file.TimeKept ?? await SetTimeAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false);
             await EnsureAsSeenAsync(seen, remote: true, destination, askToken).ConfigureAwait(false);
-            try
+            if (!await PutNewAsync(part, destination, entry, batch).ConfigureAwait(false))
             {
-                // The plain rename refuses an existing target, so it is the check; one lstat then tells whether that is
-                // why it failed.
-                await Channel().RenameFileAsync(part, destination, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (SftpPermissionDeniedException)
-            {
-                throw; // the item's reason
-            }
-            catch (SshException ex) when (!IsSilence(ex))
-            {
-                if (await RemoteAttributesAsync(destination).ConfigureAwait(false) is not null)
-                {
-                    await DeleteRemoteFileAsync(part).ConfigureAwait(false);
-                    batch.Skipped.Add(new CopyProblem(entry.Name, "already there"));
-                    return;
-                }
-
-                throw;
+                return;
             }
 
             batch.NoteTime(timeKept);

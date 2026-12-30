@@ -162,8 +162,8 @@ you already have can take the file's settings.
   <img src="documentation/images/speed.svg" width="800" alt="Throughput in MB/s: GlitchPipe 53.7 plain and 75.0 colour; Windows Terminal with ssh.exe 52.5 and 76.1; SecureCRT 4.9 and 8.8; PuTTY 2.1 and 6.3; MobaXterm 1.9 and 5.7">
 </p>
 
-- **Level with Windows Terminal + `ssh.exe`**, on about half the CPU for plain
-  text.
+- **Level with Windows Terminal + `ssh.exe`**, on about two-thirds of the CPU for
+  plain text.
 - **11–28× faster than SecureCRT, PuTTY and MobaXterm** on plain text, and
   8–13× on colour.
 - **No delay you can feel when typing:** a key's echo is back in the terminal in

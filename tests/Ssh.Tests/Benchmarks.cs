@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Automation;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -96,7 +97,7 @@ public sealed class Benchmarks
         Sh((FixtureHost.Remote is null ? "sudo=sudo\n" : "sudo=\n") + """
             set -e
             mkdir -p /tmp/bench && chmod 1777 /tmp/bench
-            $sudo rm -f /tmp/bench/*.start /tmp/bench/*.time /tmp/bench/*.tmp
+            $sudo rm -f /tmp/bench/*.start /tmp/bench/*.time /tmp/bench/*.tmp /tmp/bench/*.size
             [ -s /tmp/bench/plain.txt ] || head -c 75000000 /dev/urandom | base64 -w 100 > /tmp/bench/plain.txt
             [ -s /tmp/bench/plain5.txt ] || head -c 5000000 /tmp/bench/plain.txt > /tmp/bench/plain5.txt
             [ -s /tmp/bench/color.txt ] || awk 'BEGIN{srand(1); for(i=0;i<60000;i++){l=""; for(j=0;j<10;j++) l=l sprintf("\033[38;5;%dmx\033[48;2;%d;%d;%dm word%02d", int(rand()*256), int(rand()*256), int(rand()*256), int(rand()*256), j); print l "\033[0m"}}' > /tmp/bench/color.txt
@@ -107,9 +108,11 @@ public sealed class Benchmarks
             # Same terminal modes for every client. IUTF8 slows the server's pty
             # output (~12 % here); the app sends it, Windows' ssh.exe does not.
             stty iutf8
+            sleep "${3:-0}"
             rm -f /tmp/bench/$label.time
             touch /tmp/bench/$label.start
             sleep 1.5
+            stty size > /tmp/bench/$label.size
             TIMEFORMAT=%R
             { time cat "$file"; } 2> /tmp/bench/$label.tmp
             mv /tmp/bench/$label.tmp /tmp/bench/$label.time
@@ -161,7 +164,8 @@ public sealed class Benchmarks
 
     private sealed record Run(double Seconds, double CpuSeconds, double PeakMb, IReadOnlyDictionary<string, (double Cpu, double PeakMb)> ByKind);
 
-    private static string Remote(string label, string file) => $"bash /tmp/bench/run.sh {label}-{RunId} /tmp/bench/{file}.txt";
+    private static string Remote(string label, string file, int wait = 0) =>
+        $"bash /tmp/bench/run.sh {label}-{RunId} /tmp/bench/{file}.txt" + (wait == 0 ? string.Empty : $" {wait.ToString(CultureInfo.InvariantCulture)}");
 
     private static long FileMb(string file) => FixtureHost.Remote is null
         ? new FileInfo(Path.Combine(benchUnc, file + ".txt")).Length / (1024 * 1024)
@@ -374,13 +378,13 @@ public sealed class Benchmarks
         }
     }
 
-    private static string[] SshArgs(string label, string file, string knownHosts) =>
+    private static string[] SshArgs(string label, string file, string knownHosts, int wait = 0) =>
     [
         "-tt", "-p", "2222", "-i", key, "-c", Cipher,
         "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
         "-o", $"UserKnownHostsFile={knownHosts}", "-o", "GlobalKnownHostsFile=NUL",
         "-o", "StrictHostKeyChecking=accept-new",
-        "sshtest@127.0.0.1", Remote(label, file),
+        "sshtest@127.0.0.1", Remote(label, file, wait),
     ];
 
     // ------------------------------------------------------------ transport
@@ -497,62 +501,280 @@ public sealed class Benchmarks
     [TestMethod]
     public async Task Terminal_windows_terminal_with_openssh()
     {
+        (int columns, int rows) = ComparisonGrid();
+
         // Windows Terminal hosts every window in one process, so an already
         // running instance is reused: its CPU is counted as a delta over the
         // run (other idle tabs add little), its memory includes those windows.
-        TestContext.WriteLine($"Windows Terminal already running: {Process.GetProcessesByName("WindowsTerminal").Length > 0}");
+        Process[] alreadyRunning = Process.GetProcessesByName("WindowsTerminal");
+        double idleCpu;
+        try
+        {
+            double before = Cpu(alreadyRunning);
+            await Task.Delay(5000);
+            idleCpu = Math.Max(0, Cpu(alreadyRunning) - before);
+        }
+        finally
+        {
+            foreach (Process process in alreadyRunning)
+            {
+                process.Dispose();
+            }
+        }
+
+        TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"BENCH | Windows Terminal idle CPU in 5 s (processes already running): {idleCpu:0.000} s"));
+
         string knownHosts = Path.Combine(work, "known_hosts");
         string wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
-        foreach (string file in Files)
+
+        string directory = Path.Combine(work, "app-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        await using AppDriver app = await AppDriver.StartAsync(AppExe, directory);
+        Term page = await ConnectAppAsync(app);
+        string[] helpParts = app.Get("StatusLine").Current.HelpText.Split(" · ");
+        string appCipher = helpParts[3];
+        TestContext.WriteLine($"app cipher {appCipher}");
+        TestContext.WriteLine($"app grid {helpParts[^1]}");
+
+        const int CountedRuns = 5;
+
+        // One process: SSH, the bridge and the native terminal.
+        IReadOnlyList<Process> AppClients() => [Process.GetProcessById(app.ProcessId)];
+
+        async Task<Run> RunAppAsync(string label, string file)
         {
-            var runs = new List<Run>();
-            for (int i = 0; i < Runs; i++)
+            app.BringToFront();
+            await page.RunAsync(Remote(label, file, wait: 3));
+            Run run = await MeasureAsync(label, AppClients, _ => "Ssh.App (SSH + native terminal)");
+            await Task.Delay(2500);
+            await page.RunAsync("clear");
+            return run;
+        }
+
+        async Task<Run> RunWindowsTerminalAsync(string label, string file)
+        {
+            DateTime launched = DateTime.Now.AddSeconds(-1);
+            var info = new ProcessStartInfo(wt) { UseShellExecute = false };
+            foreach (string arg in new[] { "-w", "new", "--size", $"{columns},{rows}", "new-tab", "--title", TerminalTitle, SshExe })
             {
-                string label = $"wt-{file}-{i}";
-                DateTime launched = DateTime.Now.AddSeconds(-1);
-                var info = new ProcessStartInfo(wt) { UseShellExecute = false };
-                foreach (string arg in new[] { "-w", "new", "--size", $"{Columns},{Rows}", "new-tab", "--title", "ssh-bench", SshExe })
-                {
-                    info.ArgumentList.Add(arg);
-                }
-
-                foreach (string arg in SshArgs(label, file, knownHosts))
-                {
-                    info.ArgumentList.Add(arg);
-                }
-
-                using Process launcher = Process.Start(info)!;
-                // The terminal, its console host and ssh.exe, all started by this run.
-                IReadOnlyList<Process> Clients() =>
-                [
-                    .. Process.GetProcessesByName("WindowsTerminal"),
-                    .. TerminalProcesses
-                        .SelectMany(Process.GetProcessesByName)
-                        .Where(p =>
-                        {
-                            try
-                            {
-                                return p.StartTime >= launched;
-                            }
-                            catch (InvalidOperationException)
-                            {
-                                return false;
-                            }
-                        }),
-                ];
-
-                runs.Add(await MeasureAsync(label, Clients, p => p.ProcessName switch
-                {
-                    "WindowsTerminal" => "WindowsTerminal (UI + renderer + VT parser)",
-                    "OpenConsole" => "OpenConsole (ConPTY)",
-                    _ => "ssh.exe (SSH)",
-                }));
-                await Task.Delay(3000); // the tab closes when ssh exits
+                info.ArgumentList.Add(arg);
             }
 
-            Report("Windows Terminal + ssh.exe", file, runs);
+            foreach (string arg in SshArgs(label, file, knownHosts, wait: 3))
+            {
+                info.ArgumentList.Add(arg);
+            }
+
+            using Process launcher = Process.Start(info)!;
+            // The terminal, its console host and ssh.exe, all started by this run.
+            IReadOnlyList<Process> Clients() =>
+            [
+                .. Process.GetProcessesByName("WindowsTerminal"),
+                .. TerminalProcesses
+                    .SelectMany(Process.GetProcessesByName)
+                    .Where(p =>
+                    {
+                        try
+                        {
+                            return p.StartTime >= launched;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            return false;
+                        }
+                    }),
+            ];
+
+            await PutTerminalOnTopAsync(label);
+            Run run = await MeasureAsync(label, Clients, p => p.ProcessName switch
+            {
+                "WindowsTerminal" => "WindowsTerminal (UI + renderer + VT parser)",
+                "OpenConsole" => "OpenConsole (ConPTY)",
+                _ => "ssh.exe (SSH)",
+            });
+            await Task.Delay(3000); // the tab closes when ssh exits
+            return run;
+        }
+
+        void ReportClient(string scenario, string file, List<Run> runs, string cipher, bool appFont)
+        {
+            Report(scenario, file, runs);
+            string cpu = string.Join(" / ", runs.Select(r => r.CpuSeconds.ToString("0.00", CultureInfo.InvariantCulture)));
+            string peak = string.Join(" / ", runs.Select(r => r.PeakMb.ToString("0", CultureInfo.InvariantCulture)));
+            string font = appFont ? " | font " + AppSettings.DefaultFontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"BENCH |   {scenario} {file}: CPU per run {cpu} s | peak per run {peak} MB | cipher {cipher}{font}"));
+        }
+
+        (int Columns, int Rows)? grid = null;
+        foreach (string file in Files)
+        {
+            // One uncounted run each. Windows Terminal's very first one sets the grid of the whole comparison.
+            _ = await RunWindowsTerminalAsync($"side-wt-{file}-warm", file);
+            (int gridColumns, int gridRows) = grid ??= await SttySizeAsync($"side-wt-{file}-warm");
+            await AssertSttySizeAsync($"side-wt-{file}-warm", gridColumns, gridRows);
+            if (file == Files[0])
+            {
+                if ((gridColumns, gridRows) != (columns, rows))
+                {
+                    TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"BENCH | Windows Terminal reported {gridColumns}x{gridRows}, not the asked {columns}x{rows}"));
+                }
+
+                await SizeToGridAsync(app, page, gridColumns, gridRows);
+            }
+
+            _ = await RunAppAsync($"side-app-{file}-warm", file);
+            await AssertSttySizeAsync($"side-app-{file}-warm", gridColumns, gridRows);
+
+            var appRuns = new List<Run>();
+            var terminalRuns = new List<Run>();
+            for (int turn = 0; turn < 2 * CountedRuns; turn++)
+            {
+                // The app goes first in the even rounds, Windows Terminal in the odd ones.
+                int round = turn / 2;
+                bool isApp = turn % 2 == round % 2;
+                string label = $"side-{(isApp ? "app" : "wt")}-{file}-{round}";
+                Run run = isApp ? await RunAppAsync(label, file) : await RunWindowsTerminalAsync(label, file);
+                await AssertSttySizeAsync(label, gridColumns, gridRows);
+                (isApp ? appRuns : terminalRuns).Add(run);
+            }
+
+            ReportClient("fkshh (native terminal)", file, appRuns, appCipher, appFont: true);
+            ReportClient("Windows Terminal + ssh.exe", file, terminalRuns, Cipher, appFont: false);
         }
     }
+
+    private const string TerminalTitle = "ssh-bench";
+    private static readonly IntPtr HwndTopmost = new(-1);
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+
+    /// <summary>The comparison's grid: 169x33, or SSH_BENCH_GRID=&lt;columns&gt;x&lt;rows&gt;.</summary>
+    private static (int Columns, int Rows) ComparisonGrid()
+    {
+        string? grid = Environment.GetEnvironmentVariable("SSH_BENCH_GRID");
+        if (grid is null)
+        {
+            return (Columns, Rows);
+        }
+
+        string[] parts = grid.Split('x');
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int columns) &&
+            int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int rows) &&
+            columns > 0 && rows > 0)
+        {
+            return (columns, rows);
+        }
+
+        throw new AssertFailedException($"SSH_BENCH_GRID must be <columns>x<rows> (for example 169x33); got '{grid}'");
+    }
+
+    /// <summary>run.sh's stty size file: rows first, then columns.</summary>
+    private static async Task<(int Columns, int Rows)> SttySizeAsync(string label)
+    {
+        string text = (await WhenThereAsync($"{label}-{RunId}.size", CancellationToken.None).ConfigureAwait(false)).Trim();
+        string[] parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 ||
+            !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int rows) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int columns) ||
+            rows <= 0 || columns <= 0)
+        {
+            throw new AssertFailedException($"{label}: stty size wrote '{text}'");
+        }
+
+        return (columns, rows);
+    }
+
+    private static async Task AssertSttySizeAsync(string label, int columns, int rows)
+    {
+        (int reportedColumns, int reportedRows) = await SttySizeAsync(label).ConfigureAwait(false);
+        Assert.AreEqual((columns, rows), (reportedColumns, reportedRows), $"{label}: run.sh's .size file");
+    }
+
+    /// <summary>Finds the new Windows Terminal window by its title and puts it on top before run.sh starts.</summary>
+    private static async Task PutTerminalOnTopAsync(string label)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            IntPtr window = FindWindow(null, TerminalTitle);
+            if (window != IntPtr.Zero)
+            {
+                _ = SetWindowPos(window, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+                return;
+            }
+
+            if (File.Exists(Path.Combine(benchUnc, $"{label}-{RunId}.start")))
+            {
+                Assert.Fail($"the Windows Terminal window titled '{TerminalTitle}' was not there when .start appeared for {label}");
+            }
+
+            Assert.IsTrue(waited.Elapsed < TimeSpan.FromSeconds(60), $"{label}: run.sh never started and no '{TerminalTitle}' window appeared");
+            await Task.Delay(25);
+        }
+    }
+
+    /// <summary>
+    /// Resizes the app's window until its terminal is <paramref name="columns"/>×<paramref name="rows"/>,
+    /// at the top-left so the whole window is on screen. Ten tries, then it says which size it reached.
+    /// </summary>
+    private static async Task SizeToGridAsync(AppDriver app, Term page, int columns, int rows)
+    {
+        app.Move(0, 0);
+        for (int resizes = 0; ; resizes++)
+        {
+            (int presentColumns, int presentRows) = PresentGrid(app);
+            if (presentColumns == columns && presentRows == rows)
+            {
+                return;
+            }
+
+            if (resizes == 10)
+            {
+                Assert.Fail($"the terminal reached {presentColumns}×{presentRows}, not {columns}×{rows}: set SSH_BENCH_GRID to a size that fits");
+            }
+
+            Rect window = app.Window.Current.BoundingRectangle;
+            Rect terminal = page.Element.Current.BoundingRectangle;
+            double width = window.Width + ((columns - presentColumns) * terminal.Width / presentColumns);
+            double height = window.Height + ((rows - presentRows) * terminal.Height / presentRows);
+            app.Resize(width, height);
+
+            // The status line catches up with the resize; no change yet is not an error.
+            var waiting = Stopwatch.StartNew();
+            while (waiting.Elapsed < TimeSpan.FromSeconds(2) && PresentGrid(app) == (presentColumns, presentRows))
+            {
+                await Task.Delay(50);
+            }
+        }
+    }
+
+    /// <summary>The grid in the last part of StatusLine's help text, columns×rows.</summary>
+    private static (int Columns, int Rows) PresentGrid(AppDriver app)
+    {
+        string help = app.Get("StatusLine").Current.HelpText;
+        string[] parts = help.Split(" · ")[^1].Split('×');
+        if (parts.Length != 2 ||
+            !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int columns) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int rows) ||
+            columns <= 0 || rows <= 0)
+        {
+            throw new AssertFailedException($"the grid is not the last part of StatusLine's help text: '{help}'");
+        }
+
+        return (columns, rows);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string? className, string? windowTitle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
     private static string FixturePassword => File.ReadAllText(Path.Combine(RepoRoot, "tests", "sshd", "out", "password")).Trim();
 

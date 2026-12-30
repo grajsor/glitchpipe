@@ -17,7 +17,7 @@ current figures are here; superseded runs are in this file's git history.
 
 ## The machines
 
-- **The workstation** (all terminal figures): AMD Ryzen 7 9800X3D (AES
+- **The workstation** (the other terminal figures): AMD Ryzen 7 9800X3D (AES
   instructions), Windows 11 Enterprise 26300, 125 % DPI. The server is the WSL
   sshd fixture on the same PC (`tests/sshd`, port 2222), so client and server
   share the CPU.
@@ -25,10 +25,12 @@ current figures are here; superseded runs are in this file's git history.
   fixture container on the same cluster, no network between them. Its colour
   figure is low for every build (about 24 MB/s): the VM has no GPU, so the
   terminal draws in software.
-- **The build laptop** (one before-and-after, under Decisions): the fixture
-  container `FIXTURE_HOST` over Wi-Fi, a far slower link than the build VM's
-  (`sftp.exe` downloads 78.5 small files/s there against 722.6), so its file
-  figures are compared only with each other.
+- **The build laptop** (one before-and-after, under Decisions, and the
+  side-by-side terminal comparison below): the fixture container
+  `FIXTURE_HOST` over Wi-Fi for the before-and-after, a far slower link than
+  the build VM's (`sftp.exe` downloads 78.5 small files/s there against
+  722.6), so its file figures are compared only with each other; the
+  side-by-side comparison used the laptop's own WSL fixture.
 
 ## Terminal output
 
@@ -57,10 +59,12 @@ On the build VM the same build measured 77.5 MB/s plain and 23.8 MB/s colour
 ### Against other clients
 
 The other clients were measured on 2026-11-20 and 2026-11-21 in one sitting
-on the WSL machine with the same files and harness, and have not been re-run
-since. This app's row is the current one above, from the comparison of two
-read sizes (under Decisions): a 900×700 window beside a second copy of the
-app, where the others ran alone at 169×33.
+on the WSL machine with the same files and harness. Only Windows Terminal has
+been measured again since, on another machine
+([Side by side](#side-by-side-with-windows-terminal)). This app's row is the
+current one above, from the comparison of two read sizes (under Decisions): a
+900×700 window beside a second copy of the app, where the others ran alone at
+169×33.
 
 | Client | Plain, 96 MB | Colour, 21 MB | CPU, plain | Peak memory |
 |---|---:|---:|---:|---:|
@@ -82,9 +86,13 @@ How to read it:
 - **Windows Terminal and GlitchPipe use the same renderer,** which coalesces
   frames under a flood. PuTTY, SecureCRT and MobaXterm draw every update,
   which is the 11–28×.
-- **GlitchPipe uses about half Windows Terminal's CPU** for the same plain
-  transfer (between 42 and 67 % in the four runs): it is one process, with no ConPTY parsing the output a second
-  time, and AES-GCM costs less CPU than OpenSSH's ChaCha20 on this CPU.
+- **GlitchPipe uses less CPU than Windows Terminal** for the same plain
+  transfer: 0.81–0.94 s against 1.28–1.39 s per run in the 2026-12-30
+  side-by-side sitting (58–73 % of Windows Terminal's CPU, about two-thirds
+  rather than half), and 0.44–0.50 s against 0.63–0.80 s for colour — see
+  [Side by side with Windows Terminal](#side-by-side-with-windows-terminal).
+  It is one process, with no ConPTY parsing the output a second time, and
+  AES-GCM costs less CPU than OpenSSH's ChaCha20 on this CPU.
 - **Memory is where it loses:** .NET, WPF and the renderer in one process take
   about 280 MB, where PuTTY needs 28.
 
@@ -96,6 +104,30 @@ Where the CPU goes, for the plain transfer (2026-11-20):
 | Pseudo-console between SSH and terminal | OpenConsole (ConPTY) 0.38 s | none: output goes straight to the control |
 | Terminal modes for mouse and paste | none (the terminal owns them) | `VtModes`, under 0.01 s (it skips plain text) |
 | UTF-8 decode, VT parse, screen buffer, drawing | WindowsTerminal 0.63 s | the terminal control, the rest |
+
+### Side by side with Windows Terminal
+
+On 2026-12-30, on the build laptop with its own WSL fixture, both clients ran
+in turns at one size (120×30), five counted runs per file each. The app used
+`aes256-gcm@openssh.com` and font 10; Windows Terminal used
+`chacha20-poly1305@openssh.com` and font 12 (its settings name no font, so the
+default 12). Even rounds ran the app first, odd rounds Windows Terminal. CPU
+is the client's process CPU per run as median (range); Windows Terminal's is
+`ssh.exe` + OpenConsole + WindowsTerminal. The 169×33 grid did not fit the
+laptop's display (Windows Terminal reported 157×33), so this sitting used
+`SSH_BENCH_GRID=120x30`.
+
+| Client | Plain, 96 MB | Colour, 21 MB | CPU per run, plain | CPU per run, colour | Peak memory |
+|---|---:|---:|---:|---:|---:|
+| **GlitchPipe** | **75.3 MB/s** | **65.8 MB/s** | **0.92 s (0.81–0.94)** | **0.48 s (0.44–0.50)** | 262 MB plain (260–267); 266 MB colour (259–267) |
+| Windows Terminal + `ssh.exe` | 80.7 MB/s | 46.4 MB/s | 1.39 s (1.28–1.39) | 0.67 s (0.63–0.80) | 130 MB plain (130–130); 136 MB colour (136–136) |
+
+The pre-existing Windows Terminal processes used 0.000 s of CPU in the 5 s
+idle sample before the first run. Windows Terminal was faster on plain text
+(80.7 against 75.3 MB/s), the app on colour (65.8 against 46.4 MB/s). The app
+used 58–73 % of Windows Terminal's CPU on plain text and 55–79 % on colour.
+Memory went the other way: the app's one process peaked higher than Windows
+Terminal's three processes.
 
 ## Keystroke echo
 
@@ -247,7 +279,13 @@ TOOLING.md.
 - **Terminal output** is timed on the server. Each client runs the same
   `run.sh`, which sets `stty iutf8` and does `time cat <file>`. Every client
   pushes back when it falls behind, so `cat` ends only once the client has
-  taken nearly all of it. Each figure is a median of three or four runs.
+  taken nearly all of it. Each figure is a median of three, four or five runs.
+- **Side by side with Windows Terminal** is
+  `Benchmarks.Terminal_windows_terminal_with_openssh`, with
+  `SSH_BENCH_GRID=<columns>x<rows>` (default `169x33`) choosing the grid; it
+  runs the two clients in turns and reports their CPU and peak memory per
+  run, their ciphers and the app's font size. The table above used
+  `SSH_BENCH_GRID=120x30` because 169×33 did not fit the laptop's display.
 - **Windows Terminal** is started with `wt.exe -w new --size … new-tab … ssh.exe … run.sh`,
   a real window whose `ssh.exe` runs the same script. PuTTY and SecureCRT run
   from their own temporary sessions or configuration folder, never the user's;
