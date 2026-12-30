@@ -287,7 +287,7 @@ public partial class SessionView
         HideForm();
         if (_own.Form.Protocol == SessionProtocol.Rdp)
         {
-            // The question says "with these settings": HideForm has taken the form into the record.
+            // The question says "with these settings": TakeForm has taken the form into the record.
             SavedSession rdpSession = _own.Form with { Name = _own.Form.Name.Length > 0 ? _own.Form.Name : "tab" };
             await DropLiveConnectionAsync();
             GoToOwnWindow();
