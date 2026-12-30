@@ -26,7 +26,7 @@ Session.cs | the server sent a message that cannot be read
 # Session.Jump.cs: a jump host that forbids the way on
 Channels/ChannelDirectTcpip.cs | administratively prohibited
 
-# CopyQueue.SameSide.cs: a copy within the server that wrote too little
+# CopyQueue.OnServer.cs: a copy within the server that wrote too little
 SftpClient.cs | the server wrote less than it was asked to
 
 # Session.Login.cs: which methods the server takes, an expired password
