@@ -32,18 +32,18 @@ public partial class SessionView
         public volatile bool StepAsked;
     }
 
-    /// <summary>Only a linked password session has one, and only while the form still has that session's target.</summary>
-    private string? SavedPasswordTarget()
+    /// <summary>Only a linked password session has one, and only while <paramref name="wanted"/> still has that session's target.</summary>
+    private string? SavedPasswordTarget(SavedSession wanted)
     {
         if (_linkedSession is not { Auth: SavedSessionAuth.Password, Name.Length: > 0 } linked ||
-            !TryFormTarget(out string target, out _, split: false))
+            !TryTarget(wanted, out string target, out _))
         {
             return null;
         }
 
         if (linked.Protocol == SessionProtocol.Rdp)
         {
-            return SavedRdpPasswordTarget(FormAsItStands(linked.Name));
+            return SavedRdpPasswordTarget(wanted with { Name = linked.Name });
         }
 
         return string.Equals(target, linked.Target, StringComparison.OrdinalIgnoreCase) ? linked.Target : null;

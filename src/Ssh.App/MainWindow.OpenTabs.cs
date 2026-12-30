@@ -48,7 +48,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            await copy.GiveBackSharedShellAsync(shared, SessionView.IsTerminalFault(ex) ? ex.Message : Faults.Words(Faults.Report(ex)));
+            await copy.GiveBackSharedShellAsync(shared, SessionView.IsTerminalFault(ex) ? ex.Message : Faults.Words(Faults.Report(ex)), settings);
         }
 
         original.RefreshSharedStatus();
@@ -415,6 +415,7 @@ public partial class MainWindow
         added?.Invoke(view);
         if (await view.TryPrepareAsync(session.Protocol) is { } problem)
         {
+            view.Become(session);
             view.ShowStartupError(problem);
             return (view, null);
         }

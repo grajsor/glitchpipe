@@ -168,7 +168,7 @@ public partial class SessionView
         }
 
         SavedSession? linked = _linkedSession is { Name.Length: > 0 } saved && !IsSharedShell ? saved : null;
-        string startKey = linked is { Auth: SavedSessionAuth.Key } ? linked.KeyPath : AuthCombo.SelectedIndex == (int)SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty;
+        string startKey = linked is { Auth: SavedSessionAuth.Key } ? linked.KeyPath : _own.Form.Auth == SavedSessionAuth.Key ? _own.Form.KeyPath : string.Empty;
         string where = $"{session.User}@{session.Host}";
         var page = new InstallKeyPage(
             where,
@@ -251,13 +251,18 @@ public partial class SessionView
         }
 
         _linkedSession = changed;
-        AuthCombo.SelectedIndex = (int)SavedSessionAuth.Key;
-        ChooseKey(KeyPathField, _keys, changed.KeyPath);
-        _formFilled = _formFilled with { Auth = SavedSessionAuth.Key, KeyPath = ChosenKey(KeyPathField) };
-        _formLogin = _formLogin with { Auth = _formFilled.Auth, KeyPath = _formFilled.KeyPath }; // the saved file has it too
-        if (!_formIsEdit)
+        _own = _own with
         {
-            TakeForm();
+            Form = _own.Form with { Auth = SavedSessionAuth.Key, KeyPath = changed.KeyPath },
+            Filled = _own.Filled with { Auth = SavedSessionAuth.Key, KeyPath = changed.KeyPath },
+            Login = _own.Login with { Auth = SavedSessionAuth.Key, KeyPath = changed.KeyPath },
+        };
+        if (IsFormShown)
+        {
+            AuthCombo.SelectedIndex = (int)SavedSessionAuth.Key;
+            ChooseKey(KeyPathField, _keys, changed.KeyPath);
+            _formFilled = _formFilled with { Auth = SavedSessionAuth.Key, KeyPath = ChosenKey(KeyPathField) };
+            _formLogin = _formLogin with { Auth = _formFilled.Auth, KeyPath = _formFilled.KeyPath }; // the saved file has it too
         }
 
         LoadSavedSessions();

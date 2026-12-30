@@ -47,8 +47,8 @@ public partial class SessionView
             {
                 _forwardsGroup = from.Group;
                 _forwardsGroup.Copies.Add(this);
-                _groupForwards = [.. _formForwards];
-                _tabForwards = [.. _formForwards];
+                _groupForwards = OwnForwards();
+                _tabForwards = OwnForwards();
             }
         }
 
@@ -68,13 +68,13 @@ public partial class SessionView
         shared.ForwardsChanged += OnForwardsChanged; // it may get the forwards of a closed tab
         _loginCommands = settings?.LoginCommands ?? string.Empty;
 
-        // The copy takes from the form what a connect takes: font, colours, log and X11.
-        _font = FormFont();
-        _fontSize = FormFontSize();
-        UseTerminalColours(FormTerminalColours());
-        _logWanted = LogCheck.IsChecked == true;
+        // The copy takes from its record what a connect takes: font, colours, log, agent and X11.
+        _font = _own.Form.Font;
+        _fontSize = _own.Form.FontSize;
+        UseTerminalColours(_own.Form.TerminalColours);
+        _logWanted = _own.Form.Log;
         _x11Asked = (settings ?? new SavedSession()).OptionsWith(AppSettings.Current).X11;
-        _agentWanted = ForwardAgentCheck.IsChecked == true;
+        _agentWanted = _own.Form.ForwardAgent;
         ApplyTerminalFont();
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bridge.HoldForLog(_logWanted);
@@ -134,7 +134,7 @@ public partial class SessionView
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
     /// <summary>The copy could not take the shell, or failed while taking it.</summary>
-    internal async Task GiveBackSharedShellAsync(Session shared, string reason)
+    internal async Task GiveBackSharedShellAsync(Session shared, string reason, SavedSession? settings)
     {
         bool taken = ReferenceEquals(_session, shared);
         if (taken)
@@ -151,8 +151,15 @@ public partial class SessionView
             return;
         }
 
+        // Its terminal may take seconds to fail: a copy that the user has given settings meanwhile stays as it is.
+        bool becomes = !taken && settings is not null && !IsFormShown && _own.Form.Host.Length == 0;
+        if (becomes)
+        {
+            Become(settings!);
+        }
+
         ShowSharedFailure(reason);
-        if (taken)
+        if (taken || becomes)
         {
             EndWithoutDialog();
         }

@@ -162,7 +162,7 @@ public partial class SessionView
         _retrySpent = TimeSpan.Zero;
         ReadRetrySettings();
         _retryAttempt = 0;
-        if (FormIsRdp)
+        if (_own.Form.Protocol == SessionProtocol.Rdp)
         {
             // RDP reconnects once. Its control handles any retries.
             if (_rdpSession is { } rdpSession)
@@ -283,12 +283,12 @@ public partial class SessionView
         }
 
         _connectFromForm = false;
+        TakeForm();
         HideForm();
-        if (FormIsRdp)
+        if (_own.Form.Protocol == SessionProtocol.Rdp)
         {
-            // The question says "with these settings", so the form is read as Connect reads it.
-            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
-            _ = TryReadForm(formName, out SavedSession rdpSession, out _);
+            // The question says "with these settings": TakeForm has taken the form into the record.
+            SavedSession rdpSession = _own.Form with { Name = _own.Form.Name.Length > 0 ? _own.Form.Name : "tab" };
             await DropLiveConnectionAsync();
             GoToOwnWindow();
             _ = await ConnectRdpAsync(rdpSession);
@@ -296,7 +296,7 @@ public partial class SessionView
         }
 
         await DropLiveConnectionAsync();
-        _tabForwards = [.. _formForwards]; // they are the tab's forwards from now on
+        _tabForwards = OwnForwards(); // they are the tab's forwards from now on
         _savedForwards = null;
         LeaveForwardsGroup();
         GoToOwnWindow();
@@ -609,8 +609,8 @@ public partial class SessionView
 
     private void CountAttempt(long started)
     {
-        TimeSpan wakeWait = WakeMacField.Text.Trim().Length > 0
-            ? TimeSpan.FromSeconds(FormWakeWait() ?? Wake.DefaultWaitSeconds)
+        TimeSpan wakeWait = _own.Form.WakeMac.Length > 0
+            ? TimeSpan.FromSeconds(_own.Form.WakeWait ?? Wake.DefaultWaitSeconds)
             : TimeSpan.Zero;
         _retrySpent = ReconnectSchedule.AddAttempt(_retrySpent, Stopwatch.GetElapsedTime(started), wakeWait);
     }
@@ -681,7 +681,7 @@ public partial class SessionView
     private async Task ReconnectByItselfAsync(string why)
     {
         bool waits = _life.Phase == TabPhase.Waiting;
-        if ((waits || _life.GaveUp) && !IsFormShown && !FormIsRdp &&
+        if ((waits || _life.GaveUp) && !IsFormShown && _own.Form.Protocol == SessionProtocol.Ssh &&
             AppSettings.Current.ReconnectAutomatically)
         {
             await RetryAnewAsync(waits ? "reconnecting" : $"{why} · reconnecting");

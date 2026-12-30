@@ -892,7 +892,7 @@ public partial class SessionView
 
             if (_rdpClipboard && Window.GetWindow(this) is MainWindow window)
             {
-                window.NoticeRdpClipboard(TargetField.Text.Trim(), this);
+                window.NoticeRdpClipboard(_rdpSession?.Host ?? string.Empty, this);
             }
 
             return;

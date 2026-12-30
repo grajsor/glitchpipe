@@ -14,9 +14,6 @@ public partial class SessionView
     /// <summary>What the form holds is the tab's from now on.</summary>
     private void TakeForm() => _own = FormNow();
 
-    /// <summary>The app itself changed a setting, already in the fields. Behind an edit form the record gets only that change.</summary>
-    private void OwnFollows(Func<TabSettings, TabSettings> change) => _own = _formIsEdit ? change(_own) : FormNow();
-
     private void SetRdpSession(SavedSession? session)
     {
         _rdpSession = session;
@@ -30,27 +27,54 @@ public partial class SessionView
     internal void MakeTab()
     {
         IsPending = false;
-        TakeForm();
+        if (IsFormShown)
+        {
+            TakeForm();
+        }
     }
 
     private TabSettings FormNow() => new(FormAsItStands(FormName.Text.Trim()), _formFilled, _formLogin, _rdpSession);
 
-    /// <summary>A host and a port that a connect can try. Such a tab can be duplicated, though its user could not be saved.</summary>
-    private static bool HasTarget(SavedSession session)
+    /// <summary>Where these settings connect to, or why they cannot. When the user is to be asked, the target is <c>@host[:port]</c>.</summary>
+    private static bool TryTarget(SavedSession settings, out string target, out string error)
     {
-        if (session.Host.Length == 0 || session.Port is < 1 or > 65535)
+        target = string.Empty;
+        string host = settings.Host.Trim();
+        if (host.Length == 0)
         {
+            error = "host is empty";
             return false;
         }
 
+        if (settings.Port is < 1 or > 65535)
+        {
+            error = "port must be 1–65535";
+            return false;
+        }
+
+        // ParseTarget splits at the last @, so a host that holds one would name another host.
+        if (host.Contains('@', StringComparison.Ordinal))
+        {
+            error = "host is not a valid name or address";
+            return false;
+        }
+
+        string user = SavedSession.EffectiveUserOf(settings.User, settings.AskUser);
+        target = SavedSession.TargetOf(user, host, settings.Port);
+
+        // Callers parse the target later without a catch, so a bad host is refused here. Else it would end the app.
         try
         {
-            _ = Session.ParseTarget(SavedSession.TargetOf("user", session.Host, session.Port));
-            return true;
+            _ = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
         }
         catch (SshConnectException)
         {
+            target = string.Empty;
+            error = "host is not a valid name or address";
             return false;
         }
+
+        error = string.Empty;
+        return true;
     }
 }

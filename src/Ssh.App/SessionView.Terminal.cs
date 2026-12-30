@@ -70,24 +70,27 @@ public partial class SessionView
     /// </summary>
     private void FollowTerminalColours(string colours)
     {
-        string before = _formFilled.TerminalColours;
+        string before = _own.Filled.TerminalColours;
         if (string.Equals(before, colours, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        _formFilled = _formFilled with { TerminalColours = colours };
-
-        if (FormTerminalColours() == before)
+        _own = _own with
         {
-            ShowTerminalColours(colours);
+            Form = _own.Form.TerminalColours == before ? _own.Form with { TerminalColours = colours } : _own.Form,
+            Filled = _own.Filled with { TerminalColours = colours },
+        };
+
+        if (IsFormShown)
+        {
+            _formFilled = _formFilled with { TerminalColours = colours };
+
+            if (FormTerminalColours() == before)
+            {
+                ShowTerminalColours(colours);
+            }
         }
-
-        OwnFollows(own => own with
-        {
-            Form = own.Form.TerminalColours == before ? own.Form with { TerminalColours = colours } : own.Form,
-            Filled = own.Filled with { TerminalColours = colours },
-        });
 
         if (_terminalColours == before)
         {

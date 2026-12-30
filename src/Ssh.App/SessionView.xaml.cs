@@ -218,8 +218,8 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>A login question waits in the terminal; a paste answers it.</summary>
     internal bool AsksInTerminal => _login.IsAsking;
 
-    /// <summary>The form's <c>open in its own window</c> box (PLAN.md 7.2).</summary>
-    internal bool WantsOwnWindow => OwnWindowCheck.IsChecked == true;
+    /// <summary>The tab's <c>open in its own window</c> setting (PLAN.md 7.2).</summary>
+    internal bool WantsOwnWindow => _own.Form.OwnWindow;
 
     /// <summary>The form's dialog is hidden while a header question has the window.</summary>
     internal bool IsFormSuspended => _dialog is { IsSuspended: true };
@@ -526,7 +526,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
-        TakeForm();
     }
 
     private void MethodIsTheUsers()

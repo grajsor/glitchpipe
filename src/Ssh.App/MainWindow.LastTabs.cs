@@ -504,6 +504,7 @@ public partial class MainWindow
 
             if (await view.TryPrepareAsync(opening.Protocol) is { } problem)
             {
+                view.Become(opening);
                 view.ShowStartupError(problem);
             }
             else
