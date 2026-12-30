@@ -162,7 +162,7 @@ public partial class SessionView
 
         _connectFromForm = false; // nothing has been connected from this form yet
         _ranRdpBeforeForm = _ranRdp;
-        _formIsEdit = !IsPending; // the tab keeps its settings, and Cancel puts them back into the fields
+        _formIsEdit = !IsPending; // the tab keeps its settings until Connect or Save
         bool atOlder = _olderRefusal.Length > 0 && !IsConnected && !FormIsRdp && OlderAlgorithmsCheck.IsChecked != true;
         if (atOlder)
         {
@@ -636,11 +636,8 @@ public partial class SessionView
     }
 
     /// <summary>The unchecked form fields. An empty user is saved empty (PLAN.md 3.2).</summary>
-    private SavedSession FormSession(string name, string host, int port)
-    {
-        bool rdp = FormIsRdp;
-        var auth = rdp ? SavedSessionAuth.Password : (SavedSessionAuth)AuthCombo.SelectedIndex;
-        return Settled(new SavedSession
+    private SavedSession FormSession(string name, string host, int port) =>
+        Settled(new SavedSession
         {
             Name = name,
             Folder = FormFolder.Text,
@@ -649,37 +646,39 @@ public partial class SessionView
             Port = port,
             User = UserField.Text,
             AskUser = UserModeCombo.SelectedIndex == 1,
-            Auth = auth,
-            KeyPath = auth == SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty,
-            Terminal = rdp ? TerminalTypes.Default : _terminalType,
-            Protocol = rdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
-            Rdp = rdp ? FormRdpSettings() : new RdpSettings(),
+            Auth = (SavedSessionAuth)AuthCombo.SelectedIndex,
+            KeyPath = ChosenKey(KeyPathField),
+            Terminal = _terminalType,
+            Protocol = FormIsRdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
+            Rdp = FormRdpSettings(),
             Startup = StartupCheck.IsChecked == true,
             OwnWindow = OwnWindowCheck.IsChecked == true,
-            Font = rdp ? string.Empty : FormFont(),
-            FontSize = rdp ? 0 : FormFontSize(),
-            TerminalColours = rdp ? string.Empty : FormTerminalColours(),
-            KeepAlive = rdp ? null : FormKeepAlive(),
-            Compression = rdp ? null : FormCompression(),
-            OlderAlgorithms = !rdp && OlderAlgorithmsCheck.IsChecked == true,
-            Environment = rdp ? string.Empty : EnvironmentField.Text,
-            LoginCommands = rdp ? string.Empty : LoginCommandsField.Text,
-            FilesCommand = rdp ? string.Empty : FilesCommandField.Text,
-            Commands = rdp ? string.Empty : SessionCommandsField.Text,
-            Forwards = rdp ? string.Empty : FormForwardsText,
-            Proxy = rdp ? string.Empty : ProxyField.Text,
+            Font = FormFont(),
+            FontSize = FormFontSize(),
+            TerminalColours = FormTerminalColours(),
+            KeepAlive = FormKeepAlive(),
+            Compression = FormCompression(),
+            OlderAlgorithms = OlderAlgorithmsCheck.IsChecked == true,
+            Environment = EnvironmentField.Text,
+            LoginCommands = LoginCommandsField.Text,
+            FilesCommand = FilesCommandField.Text,
+            Commands = SessionCommandsField.Text,
+            Forwards = FormForwardsText,
+            Proxy = ProxyField.Text,
             Jump = FormJump(),
             WakeMac = WakeMacField.Text.Trim(),
             WakeWait = FormWakeWait(),
-            ForwardAgent = !rdp && ForwardAgentCheck.IsChecked == true,
-            ForwardAllAgentKeys = !rdp && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
-            X11 = rdp ? string.Empty : X11Field.Text,
-            DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
-            Log = !rdp && LogCheck.IsChecked == true,
+            ForwardAgent = ForwardAgentCheck.IsChecked == true,
+            ForwardAllAgentKeys = AgentAllKeysCheck.IsChecked == true,
+            X11 = X11Field.Text,
+            DelegateKerberos = DelegateKerberosCheck.IsChecked == true,
+            Log = LogCheck.IsChecked == true,
         });
-    }
 
-    /// <summary>The form's values as a saved session, without reading the form.</summary>
+    /// <summary>
+    /// The session as the form gives it back: only what the form has, without what does not go with the protocol or the
+    /// method.
+    /// </summary>
     private static SavedSession Settled(SavedSession session)
     {
         bool rdp = session.Protocol == SessionProtocol.Rdp;

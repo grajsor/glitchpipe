@@ -180,10 +180,10 @@ public partial class SessionView
         }
 
         // This applies to every tab: a jump host with the old name now has the new one.
-        bool jumps = string.Equals(_own.Form.Jump, from, StringComparison.OrdinalIgnoreCase) ||
-            IsFormShown && string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase);
-        if (jumps && IsFormShown)
+        bool jumps = false;
+        if (IsFormShown && string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase))
         {
+            jumps = true;
             ShowJumpChoices(FormName.Text.Trim(), to.Name);
         }
 

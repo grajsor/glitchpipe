@@ -151,7 +151,8 @@ public partial class SessionView
             return;
         }
 
-        bool becomes = !taken && settings is not null && !IsFormShown && !IsConnecting && !IsConnected;
+        // Its terminal may take seconds to fail: a copy that the user has given settings meanwhile stays as it is.
+        bool becomes = !taken && settings is not null && !IsFormShown && _own.Form.Host.Length == 0;
         if (becomes)
         {
             Become(settings!);
