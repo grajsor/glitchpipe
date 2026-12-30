@@ -389,10 +389,7 @@ public partial class SessionView
             _bridge.Shell = null;
             _life.Paused(); // whether it retries or has ended is decided below
             TakeSavedForwards();
-            if (!IsFormShown || FormForwardsText == _formFilled.Forwards)
-            {
-                SyncFormForwards(); // forwards that are being edited are kept
-            }
+            SyncFormForwards(keepEdited: true); // forwards that are being edited are kept
 
             TabForwardsChanged?.Invoke();
             ResetActivity();
