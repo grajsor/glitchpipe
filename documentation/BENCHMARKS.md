@@ -58,13 +58,13 @@ On the build VM the same build measured 77.5 MB/s plain and 23.8 MB/s colour
 
 ### Against other clients
 
-The other clients other than Windows Terminal were measured on 2026-11-20 and
-2026-11-21 in one sitting on the WSL machine with the same files and harness,
-and have not been re-run since. This app's row is the current one above, from
-the comparison of two read sizes (under Decisions): a 900×700 window beside a
-second copy of the app, where the others ran alone at 169×33. The side-by-side
-section below re-ran Windows Terminal and this app together at one size on the
-build laptop.
+The other clients were measured on 2026-11-20 and 2026-11-21 in one sitting
+on the WSL machine with the same files and harness. Only Windows Terminal has
+been measured again since, on another machine
+([Side by side](#side-by-side-with-windows-terminal)). This app's row is the
+current one above, from the comparison of two read sizes (under Decisions): a
+900×700 window beside a second copy of the app, where the others ran alone at
+169×33.
 
 | Client | Plain, 96 MB | Colour, 21 MB | CPU, plain | Peak memory |
 |---|---:|---:|---:|---:|
@@ -123,11 +123,11 @@ laptop's display (Windows Terminal reported 157×33), so this sitting used
 | Windows Terminal + `ssh.exe` | 80.7 MB/s | 46.4 MB/s | 1.39 s (1.28–1.39) | 0.67 s (0.63–0.80) | 130 MB plain (130–130); 136 MB colour (136–136) |
 
 The pre-existing Windows Terminal processes used 0.000 s of CPU in the 5 s
-idle sample before the first run. On plain text both were near the server's
-limit (80.7 against 75.3 MB/s); on colour the app was faster (65.8 against
-46.4 MB/s). The app used 58–73 % of Windows Terminal's CPU on plain text and
-55–79 % on colour. Memory went the other way: the app's one process peaked
-higher than Windows Terminal's three processes.
+idle sample before the first run. Windows Terminal was faster on plain text
+(80.7 against 75.3 MB/s), the app on colour (65.8 against 46.4 MB/s). The app
+used 58–73 % of Windows Terminal's CPU on plain text and 55–79 % on colour.
+Memory went the other way: the app's one process peaked higher than Windows
+Terminal's three processes.
 
 ## Keystroke echo
 

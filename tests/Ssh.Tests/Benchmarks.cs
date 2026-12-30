@@ -538,8 +538,6 @@ public sealed class Benchmarks
         TestContext.WriteLine($"app grid {helpParts[^1]}");
 
         const int CountedRuns = 5;
-        var appRuns = new Dictionary<string, List<Run>> { ["plain"] = [], ["color"] = [] };
-        var terminalRuns = new Dictionary<string, List<Run>> { ["plain"] = [], ["color"] = [] };
 
         // One process: SSH, the bridge and the native terminal.
         IReadOnlyList<Process> AppClients() => [Process.GetProcessById(app.ProcessId)];
@@ -609,68 +607,43 @@ public sealed class Benchmarks
                 $"BENCH |   {scenario} {file}: CPU per run {cpu} s | peak per run {peak} MB | cipher {cipher}{font}"));
         }
 
-        // The Windows Terminal warm run sets the comparison's grid; stty size prints rows first.
-        _ = await RunWindowsTerminalAsync("side-wt-plain-warm", "plain");
-        (int gridColumns, int gridRows) = await SttySizeAsync("side-wt-plain-warm");
-        if (gridColumns != columns || gridRows != rows)
+        (int Columns, int Rows)? grid = null;
+        foreach (string file in Files)
         {
-            TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"BENCH | Windows Terminal reported {gridColumns}x{gridRows}, not the asked {columns}x{rows}"));
+            // One uncounted run each. Windows Terminal's very first one sets the grid of the whole comparison.
+            _ = await RunWindowsTerminalAsync($"side-wt-{file}-warm", file);
+            (int gridColumns, int gridRows) = grid ??= await SttySizeAsync($"side-wt-{file}-warm");
+            await AssertSttySizeAsync($"side-wt-{file}-warm", gridColumns, gridRows);
+            if (file == Files[0])
+            {
+                if ((gridColumns, gridRows) != (columns, rows))
+                {
+                    TestContext.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"BENCH | Windows Terminal reported {gridColumns}x{gridRows}, not the asked {columns}x{rows}"));
+                }
+
+                await SizeToGridAsync(app, page, gridColumns, gridRows);
+            }
+
+            _ = await RunAppAsync($"side-app-{file}-warm", file);
+            await AssertSttySizeAsync($"side-app-{file}-warm", gridColumns, gridRows);
+
+            var appRuns = new List<Run>();
+            var terminalRuns = new List<Run>();
+            for (int turn = 0; turn < 2 * CountedRuns; turn++)
+            {
+                // The app goes first in the even rounds, Windows Terminal in the odd ones.
+                int round = turn / 2;
+                bool isApp = turn % 2 == round % 2;
+                string label = $"side-{(isApp ? "app" : "wt")}-{file}-{round}";
+                Run run = isApp ? await RunAppAsync(label, file) : await RunWindowsTerminalAsync(label, file);
+                await AssertSttySizeAsync(label, gridColumns, gridRows);
+                (isApp ? appRuns : terminalRuns).Add(run);
+            }
+
+            ReportClient("fkshh (native terminal)", file, appRuns, appCipher, appFont: true);
+            ReportClient("Windows Terminal + ssh.exe", file, terminalRuns, Cipher, appFont: false);
         }
-
-        await SizeToGridAsync(app, page, gridColumns, gridRows);
-
-        _ = await RunAppAsync("side-app-plain-warm", "plain");
-        await AssertSttySizeAsync("side-app-plain-warm", gridColumns, gridRows);
-        for (int round = 0; round < CountedRuns; round++)
-        {
-            string appLabel = $"side-app-plain-{round}";
-            string wtLabel = $"side-wt-plain-{round}";
-            if (round % 2 == 0)
-            {
-                appRuns["plain"].Add(await RunAppAsync(appLabel, "plain"));
-                await AssertSttySizeAsync(appLabel, gridColumns, gridRows);
-                terminalRuns["plain"].Add(await RunWindowsTerminalAsync(wtLabel, "plain"));
-                await AssertSttySizeAsync(wtLabel, gridColumns, gridRows);
-            }
-            else
-            {
-                terminalRuns["plain"].Add(await RunWindowsTerminalAsync(wtLabel, "plain"));
-                await AssertSttySizeAsync(wtLabel, gridColumns, gridRows);
-                appRuns["plain"].Add(await RunAppAsync(appLabel, "plain"));
-                await AssertSttySizeAsync(appLabel, gridColumns, gridRows);
-            }
-        }
-
-        ReportClient("fkshh (native terminal)", "plain", appRuns["plain"], appCipher, appFont: true);
-        ReportClient("Windows Terminal + ssh.exe", "plain", terminalRuns["plain"], Cipher, appFont: false);
-
-        _ = await RunWindowsTerminalAsync("side-wt-color-warm", "color");
-        await AssertSttySizeAsync("side-wt-color-warm", gridColumns, gridRows);
-        _ = await RunAppAsync("side-app-color-warm", "color");
-        await AssertSttySizeAsync("side-app-color-warm", gridColumns, gridRows);
-        for (int round = 0; round < CountedRuns; round++)
-        {
-            string appLabel = $"side-app-color-{round}";
-            string wtLabel = $"side-wt-color-{round}";
-            if (round % 2 == 0)
-            {
-                appRuns["color"].Add(await RunAppAsync(appLabel, "color"));
-                await AssertSttySizeAsync(appLabel, gridColumns, gridRows);
-                terminalRuns["color"].Add(await RunWindowsTerminalAsync(wtLabel, "color"));
-                await AssertSttySizeAsync(wtLabel, gridColumns, gridRows);
-            }
-            else
-            {
-                terminalRuns["color"].Add(await RunWindowsTerminalAsync(wtLabel, "color"));
-                await AssertSttySizeAsync(wtLabel, gridColumns, gridRows);
-                appRuns["color"].Add(await RunAppAsync(appLabel, "color"));
-                await AssertSttySizeAsync(appLabel, gridColumns, gridRows);
-            }
-        }
-
-        ReportClient("fkshh (native terminal)", "color", appRuns["color"], appCipher, appFont: true);
-        ReportClient("Windows Terminal + ssh.exe", "color", terminalRuns["color"], Cipher, appFont: false);
     }
 
     private const string TerminalTitle = "ssh-bench";
