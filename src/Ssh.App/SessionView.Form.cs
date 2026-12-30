@@ -145,6 +145,8 @@ public partial class SessionView
             return;
         }
 
+        LoadSavedSessions();
+        FillForm();
         Window? owner = OwnerWindow ?? Window.GetWindow(this);
         if (owner is null)
         {
@@ -153,15 +155,6 @@ public partial class SessionView
             return;
         }
 
-        LoadSavedSessions();
-        RefreshKeys();
-
-        // Passwords, host keys or certificates may have changed since the form was filled.
-        UpdatePasswordState(_linkedSession ?? new SavedSession());
-        ProxyPasswordRow.Look();
-        GatewayPasswordRow.Look();
-        UpdateHostKeyState();
-        ApplyAuthVisibility();
         if (ConnectScreen.Parent is Panel parent)
         {
             parent.Children.Remove(ConnectScreen);
@@ -169,7 +162,6 @@ public partial class SessionView
 
         _connectFromForm = false; // nothing has been connected from this form yet
         _ranRdpBeforeForm = _ranRdp;
-        SplitTargetField();
         _formIsEdit = !IsPending; // the tab keeps its settings, and Cancel puts them back into the fields
         bool atOlder = _olderRefusal.Length > 0 && !IsConnected && !FormIsRdp && OlderAlgorithmsCheck.IsChecked != true;
         if (atOlder)
@@ -203,11 +195,7 @@ public partial class SessionView
     {
         ModalDialog? dialog = _dialog;
         _dialog = null;
-        if (_formIsEdit)
-        {
-            _formIsEdit = false;
-            TakeForm();
-        }
+        _formIsEdit = false;
 
         if (dialog is not null)
         {
@@ -242,22 +230,25 @@ public partial class SessionView
         }
 
         _reconnectQuestion = null;
-        TabSettings? before = _formIsEdit ? _own : null;
-        _formIsEdit = false; // else closing the form would take what was typed
+        bool edited = _formIsEdit;
         HideForm();
-        if (before is not null)
+        if (edited)
         {
-            PutFormBack(before);
+            SavedSession own = _own.Form;
+            _rdpSession = _own.Rdp; // a failed Connect in the form had put its own there
+            _keyPath = own.KeyPath;
+            _askedField = null;
+            TitleFrom(own);
             if (!IsConnected)
             {
                 // And its font and colours into the terminal.
-                _font = FormFont();
-                _fontSize = FormFontSize();
-                UseTerminalColours(FormTerminalColours());
+                _font = own.Font;
+                _fontSize = own.FontSize;
+                UseTerminalColours(own.TerminalColours);
                 ApplyTerminalFont();
             }
 
-            RecordChanged?.Invoke(); // the one it raised came before the fields were back
+            RecordChanged?.Invoke();
         }
 
         // Nothing typed before Cancel is sent later, and no passphrase question stays open.
@@ -284,16 +275,22 @@ public partial class SessionView
         FormCancelled?.Invoke();
     }
 
-    /// <summary>Puts the form back as Edit Session… opened it, which is what the tab connects with.</summary>
-    private void PutFormBack(TabSettings own)
+    /// <summary>A connected tab keeps the address it is connected to; its name follows the session.</summary>
+    private void TitleFrom(SavedSession session)
     {
-        SavedSession? linked = _linkedSession;
-        ApplySavedSession(own.Form);
-        (_formFilled, _formLogin) = (own.Filled, own.Login); // an edit used once with Connect is still an edit
-        _rdpSession = own.Rdp;
-        SetLinkedSession(linked);
-        _formIsEdit = false;
-        TakeForm();
+        if (!IsConnected)
+        {
+            _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
+            _titleHost = session.Host;
+            _titlePort = session.Port;
+        }
+
+        _titleName = session.Name;
+        RefreshTitle();
+        if (_titleHost.Length == 0)
+        {
+            TabTitle = NoName;
+        }
     }
 
     /// <summary>The form is open and the running connect did not come from it, so it stays with what was typed (PLAN.md 3.1).</summary>
@@ -557,6 +554,80 @@ public partial class SessionView
         return true;
     }
 
+    /// <summary>Fills the open form from the tab's record. It clears no password box.</summary>
+    private void FillForm()
+    {
+        _openingSaved = true;
+        SavedSession own = _own.Form;
+        ProtocolCombo.SelectedIndex = (int)own.Protocol;
+        _sshMethod = null;
+        RdpClipboardCheck.IsChecked = own.Rdp.Clipboard;
+        RdpDrivesCheck.IsChecked = own.Rdp.Drives;
+        RdpPrintersCheck.IsChecked = own.Rdp.Printers;
+        RdpSmartCardsCheck.IsChecked = own.Rdp.SmartCards;
+        RdpAudioCombo.SelectedIndex = (int)own.Rdp.Audio;
+        RdpKeysCombo.SelectedIndex = (int)own.Rdp.Keys;
+        RdpLeaveKeysCheck.IsChecked = own.Rdp.LeaveKeys;
+        GatewayField.Text = own.Rdp.Gateway;
+        GatewayUserField.Text = own.Rdp.GatewayUser;
+        FormTitle.Text = own.Name.Length > 0 ? own.CardName : "new connection";
+        _dialog?.SetTitle(FormTitle.Text);
+        FormName.Text = own.Name;
+        FormFolder.Text = own.Folder;
+        FormColour.SelectedIndex = own.Colour.Length == 0 ? 0 : SessionColours.Names.ToList().IndexOf(own.Colour) + 1;
+        TargetField.Text = own.Host;
+        PortField.Text = own.Port.ToString(CultureInfo.InvariantCulture);
+        UserField.Text = own.User;
+        UserModeCombo.SelectedIndex = own.AskUser ? 1 : 0;
+        AuthCombo.SelectedIndex = (int)own.Auth;
+        RefreshKeys();
+        ChooseKey(KeyPathField, _keys, own.KeyPath);
+        TerminalCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, own.Terminal));
+        _terminalType = own.Terminal;
+        if (own.Font.Length > 0 && !FontCombo.Items.Contains(own.Font))
+        {
+            FontCombo.Items.Add(own.Font); // not installed here: kept, and the terminal falls back
+        }
+
+        FontCombo.SelectedItem = own.Font.Length > 0 ? own.Font : DefaultFontItem;
+        FontSizeField.Text = own.FontSize > 0 ? own.FontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        ShowTerminalColours(own.TerminalColours);
+        KeepAliveField.Text = own.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        CompressionCombo.SelectedIndex = own.Compression switch { null => 0, true => 1, false => 2 };
+        OlderAlgorithmsCheck.IsChecked = own.OlderAlgorithms;
+        EnvironmentField.Text = own.Environment;
+        LoginCommandsField.Text = own.LoginCommands;
+        FilesCommandField.Text = own.FilesCommand;
+        SessionCommandsField.Text = own.Commands;
+        SetFormForwards(own.Forwards);
+        ProxyField.Text = own.Proxy;
+        _jumpsOf = null;
+        ShowJumpChoices(own.Name, own.Jump);
+        WakeMacField.Text = own.WakeMac;
+        WakeWaitField.Text = own.WakeWait?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        ForwardAgentCheck.IsChecked = own.ForwardAgent;
+        AgentAllKeysCheck.IsChecked = own.ForwardAllAgentKeys;
+        LogCheck.IsChecked = own.Log;
+        UpdateAgentForwardingState();
+        X11Field.Text = own.X11;
+        DelegateKerberosCheck.IsChecked = own.DelegateKerberos;
+        ShowAdvanced(own.Protocol == SessionProtocol.Rdp ||
+            own.DelegateKerberos || own.KeepAlive is not null || own.Compression is not null || own.OlderAlgorithms || own.Environment.Length > 0 ||
+            own.LoginCommands.Length > 0 || own.FilesCommand.Length > 0 || own.Commands.Length > 0 ||
+            own.Forwards.Length > 0 || own.Proxy.Length > 0 || own.Jump.Length > 0 || own.ForwardAgent ||
+            own.X11.Length > 0 || own.WakeMac.Length > 0 || own.WakeWait is not null);
+        StartupCheck.IsChecked = own.Startup;
+        OwnWindowCheck.IsChecked = own.OwnWindow;
+        (_formFilled, _formLogin) = (_own.Filled, _own.Login);
+        UpdatePasswordState(_linkedSession ?? new SavedSession());
+        ProxyPasswordRow.Look(); // even if unchanged, as Save may have kept a password for it
+        GatewayPasswordRow.Look();
+        UpdateHostKeyState();
+        ApplyAuthVisibility();
+        ApplyProtocolVisibility();
+        _openingSaved = false;
+    }
+
     /// <summary>The unchecked form fields. A port of 0 means no port.</summary>
     private SavedSession FormAsItStands(string name)
     {
@@ -569,7 +640,7 @@ public partial class SessionView
     {
         bool rdp = FormIsRdp;
         var auth = rdp ? SavedSessionAuth.Password : (SavedSessionAuth)AuthCombo.SelectedIndex;
-        return new SavedSession
+        return Settled(new SavedSession
         {
             Name = name,
             Folder = FormFolder.Text,
@@ -605,6 +676,65 @@ public partial class SessionView
             X11 = rdp ? string.Empty : X11Field.Text,
             DelegateKerberos = !rdp && DelegateKerberosCheck.IsChecked == true,
             Log = !rdp && LogCheck.IsChecked == true,
+        });
+    }
+
+    /// <summary>The form's values as a saved session, without reading the form.</summary>
+    private static SavedSession Settled(SavedSession session)
+    {
+        bool rdp = session.Protocol == SessionProtocol.Rdp;
+        SavedSessionAuth auth = rdp ? SavedSessionAuth.Password : session.Auth;
+        string keyPath = auth == SavedSessionAuth.Key && !string.IsNullOrWhiteSpace(session.KeyPath) && session.KeyPath.Trim() != DefaultKey
+            ? session.KeyPath.Trim()
+            : string.Empty;
+        string gateway = session.Jump.Length > 0 ? string.Empty : session.Rdp.Gateway;
+        return new SavedSession
+        {
+            Name = session.Name,
+            Folder = session.Folder,
+            Colour = SessionColours.IsValid(session.Colour) ? session.Colour : string.Empty,
+            Host = session.Host,
+            Port = session.Port,
+            User = session.User,
+            AskUser = session.AskUser,
+            Auth = auth,
+            KeyPath = keyPath,
+            Terminal = rdp ? TerminalTypes.Default : session.Terminal,
+            Protocol = rdp ? SessionProtocol.Rdp : SessionProtocol.Ssh,
+            Rdp = rdp ? new RdpSettings
+            {
+                Clipboard = session.Rdp.Clipboard,
+                Drives = session.Rdp.Drives,
+                Printers = session.Rdp.Printers,
+                SmartCards = session.Rdp.SmartCards,
+                Audio = session.Rdp.Audio,
+                Keys = session.Rdp.Keys,
+                LeaveKeys = session.Rdp.LeaveKeys,
+                Gateway = gateway,
+                GatewayUser = gateway.Length > 0 ? session.Rdp.GatewayUser : string.Empty,
+            } : new RdpSettings(),
+            Startup = session.Startup,
+            OwnWindow = session.OwnWindow,
+            Font = rdp || session.Font == DefaultFontItem ? string.Empty : session.Font,
+            FontSize = rdp ? 0 : session.FontSize,
+            TerminalColours = rdp ? string.Empty : ColorSchemes.Named(session.TerminalColours) is { } scheme ? ColorSchemes.Word(scheme) : session.TerminalColours,
+            KeepAlive = rdp ? null : session.KeepAlive,
+            Compression = rdp ? null : session.Compression,
+            OlderAlgorithms = !rdp && session.OlderAlgorithms,
+            Environment = rdp ? string.Empty : session.Environment,
+            LoginCommands = rdp ? string.Empty : session.LoginCommands,
+            FilesCommand = rdp ? string.Empty : session.FilesCommand,
+            Commands = rdp ? string.Empty : session.Commands,
+            Forwards = rdp ? string.Empty : CanonicalForwards(session.Forwards),
+            Proxy = rdp ? string.Empty : session.Proxy,
+            Jump = session.Jump,
+            WakeMac = session.WakeMac,
+            WakeWait = session.WakeWait,
+            ForwardAgent = !rdp && session.ForwardAgent,
+            ForwardAllAgentKeys = !rdp && session.ForwardAgent && session.ForwardAllAgentKeys,
+            X11 = rdp ? string.Empty : session.X11,
+            DelegateKerberos = !rdp && session.DelegateKerberos,
+            Log = !rdp && session.Log,
         }.Normalized();
     }
 
@@ -799,6 +929,11 @@ public partial class SessionView
         }
 
         bool fromForm = IsFormShown;
+        if (IsFormShown)
+        {
+            TakeForm();
+        }
+
         HideForm();
         if (fromForm)
         {

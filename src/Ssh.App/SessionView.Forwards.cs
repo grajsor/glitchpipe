@@ -56,8 +56,8 @@ public partial class SessionView
             ? session.Forwards
             : [.. (_tabForwards ?? []).Select(forward => new ForwardState(forward, ForwardStatus.NotConnected, string.Empty, null))];
 
-    /// <summary>The server's name in the card's sentences: the connected host, else the form's.</summary>
-    internal string ForwardsServer => _session?.Host is { Length: > 0 } host ? host : ForwardsServerName();
+    /// <summary>The server's name in the card's sentences: the connected host, else the tab's.</summary>
+    internal string ForwardsServer => _session?.Host is { Length: > 0 } host ? host : ServerName(_own.Form.Host);
 
     /// <summary>
     /// True when something of the tab's set is not saved in its session (or, with no
@@ -282,10 +282,10 @@ public partial class SessionView
         RecordChanged?.Invoke();
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
-        _formFilled = _formFilled with { Forwards = text };
-        if (!_formIsEdit)
+        _own = _own with { Filled = _own.Filled with { Forwards = text } };
+        if (IsFormShown)
         {
-            TakeForm();
+            _formFilled = _formFilled with { Forwards = text };
         }
 
         _ = _savedStore.LoadIfChanged();
@@ -301,12 +301,10 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The form shows the tab's current set, so a later Connect starts what it
-    /// displays. A tab with no set of its own (a Duplicate on the first tab's
-    /// connection) keeps the form's. The app put the set there: Save does not
-    /// take it for an edit. With <paramref name="keepEdited"/>, forwards typed
-    /// in the open form stay in the form; the record gets the tab's set, so
-    /// Cancel shows that again.
+    /// The tab's current set goes into the record, so a later Connect starts what it displays, and into the open form's
+    /// list. A tab with no set of its own (a Duplicate on the first tab's connection) keeps the form's. The app put the
+    /// set there: Save does not take it for an edit. With <paramref name="keepEdited"/>, forwards typed in the open form
+    /// stay in the form; the record gets the tab's set, so Cancel shows that again.
     /// </summary>
     private void SyncFormForwards(bool keepEdited = false)
     {
@@ -316,12 +314,17 @@ public partial class SessionView
         }
 
         string text = CurrentForwardsText;
-        if (_formIsEdit && _own.Form.Protocol == SessionProtocol.Ssh && _own.Form.Forwards != text)
+        if (_own.Form.Protocol == SessionProtocol.Ssh && _own.Form.Forwards != text)
         {
             _own = _own with { Form = _own.Form with { Forwards = text }, Filled = _own.Filled with { Forwards = text } };
         }
 
-        if (keepEdited && IsFormShown && FormForwardsText != _formFilled.Forwards)
+        if (!IsFormShown)
+        {
+            return;
+        }
+
+        if (keepEdited && FormForwardsText != _formFilled.Forwards)
         {
             return;
         }
@@ -333,10 +336,6 @@ public partial class SessionView
 
         SetFormForwards(text);
         _formFilled = _formFilled with { Forwards = FormForwardsText };
-        if (!_formIsEdit)
-        {
-            TakeForm();
-        }
     }
 
     /// <summary>True when another open tab of the group has the forwards; a closed one's are taken by the first that asks.</summary>
@@ -415,6 +414,17 @@ public partial class SessionView
         }
 
         _savedForwards = null;
+    }
+
+    /// <summary>The tab's own forwards, parsed from its record. A value the parse refuses is a bug, never one to drop quietly.</summary>
+    private List<PortForward> OwnForwards()
+    {
+        if (!PortForward.TryParseAll(_own.Form.Forwards, out IReadOnlyList<PortForward> forwards, out string error))
+        {
+            throw new InvalidOperationException($"forwards were validated on load: {error}");
+        }
+
+        return [.. forwards];
     }
 
     /// <summary>
@@ -570,9 +580,11 @@ public partial class SessionView
     }
 
     /// <summary>The host in the target field, as the sentences name the server.</summary>
-    private string ForwardsServerName()
+    private string ForwardsServerName() => ServerName(TargetField.Text);
+
+    private static string ServerName(string text)
     {
-        string text = TargetField.Text.Trim();
+        text = text.Trim();
         if (text.Length == 0)
         {
             return "the server";

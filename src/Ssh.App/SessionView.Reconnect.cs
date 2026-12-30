@@ -283,6 +283,7 @@ public partial class SessionView
         }
 
         _connectFromForm = false;
+        TakeForm();
         HideForm();
         if (_own.Form.Protocol == SessionProtocol.Rdp)
         {
@@ -295,7 +296,7 @@ public partial class SessionView
         }
 
         await DropLiveConnectionAsync();
-        _tabForwards = [.. _formForwards]; // they are the tab's forwards from now on
+        _tabForwards = OwnForwards(); // they are the tab's forwards from now on
         _savedForwards = null;
         LeaveForwardsGroup();
         GoToOwnWindow();

@@ -14,9 +14,6 @@ public partial class SessionView
     /// <summary>What the form holds is the tab's from now on.</summary>
     private void TakeForm() => _own = FormNow();
 
-    /// <summary>The app itself changed a setting, already in the fields. Behind an edit form the record gets only that change.</summary>
-    private void OwnFollows(Func<TabSettings, TabSettings> change) => _own = _formIsEdit ? change(_own) : FormNow();
-
     private void SetRdpSession(SavedSession? session)
     {
         _rdpSession = session;
@@ -30,7 +27,10 @@ public partial class SessionView
     internal void MakeTab()
     {
         IsPending = false;
-        TakeForm();
+        if (IsFormShown)
+        {
+            TakeForm();
+        }
     }
 
     private TabSettings FormNow() => new(FormAsItStands(FormName.Text.Trim()), _formFilled, _formLogin, _rdpSession);

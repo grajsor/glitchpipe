@@ -62,7 +62,7 @@ public partial class SessionView
         }
 
         ApplySavedSession(session);
-        _tabForwards = [.. _formForwards]; // the saved ones, less those a Duplicate leaves to the first tab
+        _tabForwards = OwnForwards(); // the saved ones, less those a Duplicate leaves to the first tab
         _forwardsBaselineSet = false;
         _logWanted = session.Log;
         _bridge.Show("[reconnecting]\r\n");
@@ -734,10 +734,15 @@ public partial class SessionView
                 _retryFailure = ex;
                 if (FormStays && _formIsEdit)
                 {
-                    // Replace connects with the form's fields, so what was only being typed there is removed.
-                    PutFormBack(_own);
+                    // Replace connects with what the tab had, so the form's edits are dropped.
+                    _rdpSession = _own.Rdp;
                     PasswordField.Clear();
                     ProxyPasswordField.Clear();
+                    GatewayPasswordField.Clear();
+                }
+                else if (IsFormShown)
+                {
+                    TakeForm(); // Replace connects with what was just tried
                 }
 
                 HideForm();
@@ -897,13 +902,7 @@ public partial class SessionView
             }
             while (loginUser.Length == 0);
 
-            if (!_formIsEdit)
-            {
-                UserField.Text = loginUser;
-                _formFilled = _formFilled with { User = loginUser };
-            }
-
-            OwnFollows(own => own with { Form = own.Form with { User = loginUser }, Filled = own.Filled with { User = loginUser } });
+            _own = _own with { Form = _own.Form with { User = loginUser }, Filled = _own.Filled with { User = loginUser } };
 
             target = loginUser + target[target.IndexOf('@')..];
             logins[0] = own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
@@ -1212,7 +1211,10 @@ public partial class SessionView
             _passphraseMode = false;
             ApplyAuthVisibility();
             _formIsEdit = false;
-            TakeForm(); // the tab is connected with what the form holds, so Cancel has nothing to put back
+            if (IsFormShown)
+            {
+                TakeForm(); // the tab is connected with what the form holds, so Cancel has nothing to put back
+            }
         }
 
         SetTitleParts(session.User, session.Host, session.Port);

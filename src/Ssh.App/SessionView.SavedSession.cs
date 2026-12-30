@@ -101,116 +101,34 @@ public partial class SessionView
         ShowJumpChoices(FormName.Text.Trim(), FormJump());
     }
 
-    /// <summary>Fills the form from a saved session and links the tab to it.</summary>
+    /// <summary>Makes the session the tab's: its linked session, title and record. The form is filled only while it is open.</summary>
     private void ApplySavedSession(SavedSession session)
     {
-        _openingSaved = true;
         OpeningSession = string.Empty;
         _passphraseMode = false;
         _askedField = null;
         PasswordField.Clear();
-        if (!IsConnected)
-        {
-            _titleUser = SavedSession.EffectiveUserOf(session.User, session.AskUser);
-            _titleHost = session.Host;
-            _titlePort = session.Port;
-        }
-
-        _titleName = session.Name;
-        SetLinkedSession(session);
-        if (_titleHost.Length == 0)
-        {
-            TabTitle = NoName;
-        }
-
-        ProtocolCombo.SelectedIndex = (int)session.Protocol;
-        _sshMethod = null;
-        RdpClipboardCheck.IsChecked = session.Rdp.Clipboard;
-        RdpDrivesCheck.IsChecked = session.Rdp.Drives;
-        RdpPrintersCheck.IsChecked = session.Rdp.Printers;
-        RdpSmartCardsCheck.IsChecked = session.Rdp.SmartCards;
-        RdpAudioCombo.SelectedIndex = (int)session.Rdp.Audio;
-        RdpKeysCombo.SelectedIndex = (int)session.Rdp.Keys;
-        RdpLeaveKeysCheck.IsChecked = session.Rdp.LeaveKeys;
-        GatewayField.Text = session.Rdp.Gateway;
-        GatewayUserField.Text = session.Rdp.GatewayUser;
-        GatewayPasswordField.Clear();
-        FormTitle.Text = session.Name.Length > 0 ? session.CardName : "new connection";
-        _dialog?.SetTitle(FormTitle.Text);
-        FormName.Text = session.Name;
-        FormFolder.Text = session.Folder;
-        FormColour.SelectedIndex = session.Colour.Length == 0 ? 0 : SessionColours.Names.ToList().IndexOf(session.Colour) + 1;
-        TargetField.Text = session.Host;
-        PortField.Text = session.Port.ToString(CultureInfo.InvariantCulture);
-        UserField.Text = session.User;
-        UserModeCombo.SelectedIndex = session.AskUser ? 1 : 0;
-        AuthCombo.SelectedIndex = (int)session.Auth;
-        RefreshKeys();
-        ChooseKey(KeyPathField, _keys, session.KeyPath);
-        _keyPath = session.KeyPath;
-        TerminalCombo.SelectedIndex = Math.Max(0, Array.IndexOf(TerminalTypes.All, session.Terminal));
-        _terminalType = session.Terminal;
-        if (session.Font.Length > 0 && !FontCombo.Items.Contains(session.Font))
-        {
-            FontCombo.Items.Add(session.Font); // not installed here: kept, and the terminal falls back
-        }
-
-        FontCombo.SelectedItem = session.Font.Length > 0 ? session.Font : DefaultFontItem;
-        FontSizeField.Text = session.FontSize > 0 ? session.FontSize.ToString(CultureInfo.InvariantCulture) : string.Empty;
-        ShowTerminalColours(session.TerminalColours);
-        KeepAliveField.Text = session.KeepAlive?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-        CompressionCombo.SelectedIndex = session.Compression switch { null => 0, true => 1, false => 2 };
-        OlderAlgorithmsCheck.IsChecked = session.OlderAlgorithms;
-        EnvironmentField.Text = session.Environment;
-        LoginCommandsField.Text = session.LoginCommands;
-        FilesCommandField.Text = session.FilesCommand;
-        SessionCommandsField.Text = session.Commands;
-        SetFormForwards(session.Forwards);
-        ProxyField.Text = session.Proxy;
         ProxyPasswordField.Clear();
-        ShowJumpChoices(session.Name, session.Jump);
-        WakeMacField.Text = session.WakeMac;
-        WakeWaitField.Text = session.WakeWait?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-        ForwardAgentCheck.IsChecked = session.ForwardAgent;
-        AgentAllKeysCheck.IsChecked = session.ForwardAllAgentKeys;
-        LogCheck.IsChecked = session.Log;
-        UpdateAgentForwardingState();
-        X11Field.Text = session.X11;
-        DelegateKerberosCheck.IsChecked = session.DelegateKerberos;
-        ShowAdvanced(session.Protocol == SessionProtocol.Rdp ||
-            session.DelegateKerberos || session.KeepAlive is not null || session.Compression is not null || session.OlderAlgorithms || session.Environment.Length > 0 ||
-            session.LoginCommands.Length > 0 || session.FilesCommand.Length > 0 || session.Commands.Length > 0 ||
-            session.Forwards.Length > 0 || session.Proxy.Length > 0 || session.Jump.Length > 0 || session.ForwardAgent ||
-            session.X11.Length > 0 || session.WakeMac.Length > 0 || session.WakeWait is not null);
-        StartupCheck.IsChecked = session.Startup;
-        OwnWindowCheck.IsChecked = session.OwnWindow;
+        GatewayPasswordField.Clear();
+        SetLinkedSession(session);
+        TitleFrom(session);
+        _keyPath = session.KeyPath;
         _passwordStateOf = session;
-        UpdatePasswordState(session);
-        ProxyPasswordRow.Look(); // even if unchanged, as Save may have kept a password for it
-        GatewayPasswordRow.Look();
-        UpdateHostKeyState();
-        ApplyAuthVisibility();
-        ApplyProtocolVisibility();
-        _openingSaved = false;
-        _formFilled = FormAsItStands(session.Name); // read back, so it matches how Save reads the form
-        _formLogin = _formFilled;
-        if (s_copied.TryGetValue(session, out CopiedTab? from))
+        SavedSession settled = Settled(session);
+        (SavedSession filled, SavedSession login) = s_copied.TryGetValue(session, out CopiedTab? from) ? (from.Filled, from.Login) : (settled, settled);
+        _own = new(settled, filled, login, _rdpSession);
+        if (IsFormShown)
         {
-            (_formFilled, _formLogin) = (from.Filled, from.Login);
+            FillForm();
         }
 
-        if (!_formIsEdit)
-        {
-            TakeForm();
-        }
-
-        RecordChanged?.Invoke(); // last, as it reads the record
+        RecordChanged?.Invoke();
     }
 
     /// <summary>Picks <c>key</c> if there is a default key file, else <c>password</c> (PLAN.md 2.3).</summary>
-    private void ClearForm()
+    private void ClearForm(string folder)
     {
-        ApplySavedSession(new SavedSession { Auth = Session.DefaultKeyFiles().Count > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password });
+        ApplySavedSession(new SavedSession { Folder = folder, Auth = Session.DefaultKeyFiles().Count > 0 ? SavedSessionAuth.Key : SavedSessionAuth.Password });
         SetLinkedSession(null);
         RecordChanged?.Invoke();
         _tabForwards = null;
@@ -243,8 +161,7 @@ public partial class SessionView
         _editsSaved = false;
         _olderRefusal = string.Empty;
         LoadSavedSessions();
-        ClearForm();
-        FormFolder.Text = folder;
+        ClearForm(folder);
         ShowForm();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () => TargetField.Focus());
     }
@@ -263,22 +180,26 @@ public partial class SessionView
         }
 
         // This applies to every tab: a jump host with the old name now has the new one.
-        bool jumps = string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase);
-        if (jumps)
+        bool jumps = string.Equals(_own.Form.Jump, from, StringComparison.OrdinalIgnoreCase) ||
+            IsFormShown && string.Equals(FormJump(), from, StringComparison.OrdinalIgnoreCase);
+        if (jumps && IsFormShown)
         {
             ShowJumpChoices(FormName.Text.Trim(), to.Name);
         }
 
         _rdpSession = _rdpSession is { } rdp ? Follow(rdp) : null;
-        _formFilled = Follow(_formFilled);
         _passwordStateOf = Follow(_passwordStateOf);
         _linkedSession = _linkedSession is { } own ? Follow(own) : null;
-        OwnFollows(own => own with
+        _own = _own with
         {
-            Form = Follow(own.Form),
-            Filled = Follow(own.Filled),
-            Rdp = own.Rdp is { } last ? Follow(last) : null,
-        });
+            Form = Follow(_own.Form),
+            Filled = Follow(_own.Filled),
+            Rdp = _own.Rdp is { } last ? Follow(last) : null,
+        };
+        if (IsFormShown)
+        {
+            _formFilled = Follow(_formFilled);
+        }
 
         SavedSession Follow(SavedSession session)
         {
@@ -303,14 +224,15 @@ public partial class SessionView
         }
 
         SetLinkedSession(to);
-        if (string.Equals(FormName.Text.Trim(), from, StringComparison.OrdinalIgnoreCase))
+        if (IsFormShown && string.Equals(FormName.Text.Trim(), from, StringComparison.OrdinalIgnoreCase))
         {
             FormName.Text = to.Name;
         }
 
-        OwnFollows(own => string.Equals(own.Form.Name, from, StringComparison.OrdinalIgnoreCase)
-            ? own with { Form = own.Form with { Name = to.Name } }
-            : own);
+        if (string.Equals(_own.Form.Name, from, StringComparison.OrdinalIgnoreCase))
+        {
+            _own = _own with { Form = _own.Form with { Name = to.Name } };
+        }
 
         FormTitle.Text = to.CardName;
         _dialog?.SetTitle(FormTitle.Text);
@@ -619,7 +541,7 @@ public partial class SessionView
             _own = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
             RecordChanged?.Invoke(); // the event raised while filling the form came too early
         }
-        else if (!IsPending)
+        else
         {
             TakeForm();
         }

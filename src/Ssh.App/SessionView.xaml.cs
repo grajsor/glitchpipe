@@ -526,7 +526,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         TerminalCard.Visibility = Visibility.Collapsed;
         RdpCard.Visibility = Visibility.Collapsed;
         UpdateAgentForwardingState();
-        TakeForm();
     }
 
     private void MethodIsTheUsers()

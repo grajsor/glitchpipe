@@ -47,8 +47,8 @@ public partial class SessionView
             {
                 _forwardsGroup = from.Group;
                 _forwardsGroup.Copies.Add(this);
-                _groupForwards = [.. _formForwards];
-                _tabForwards = [.. _formForwards];
+                _groupForwards = OwnForwards();
+                _tabForwards = OwnForwards();
             }
         }
 
