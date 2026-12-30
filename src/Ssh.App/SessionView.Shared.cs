@@ -68,13 +68,13 @@ public partial class SessionView
         shared.ForwardsChanged += OnForwardsChanged; // it may get the forwards of a closed tab
         _loginCommands = settings?.LoginCommands ?? string.Empty;
 
-        // The copy takes from the form what a connect takes: font, colours, log and X11.
-        _font = FormFont();
-        _fontSize = FormFontSize();
-        UseTerminalColours(FormTerminalColours());
-        _logWanted = LogCheck.IsChecked == true;
+        // The copy takes from its record what a connect takes: font, colours, log, agent and X11.
+        _font = _own.Form.Font;
+        _fontSize = _own.Form.FontSize;
+        UseTerminalColours(_own.Form.TerminalColours);
+        _logWanted = _own.Form.Log;
         _x11Asked = (settings ?? new SavedSession()).OptionsWith(AppSettings.Current).X11;
-        _agentWanted = ForwardAgentCheck.IsChecked == true;
+        _agentWanted = _own.Form.ForwardAgent;
         ApplyTerminalFont();
         _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _bridge.HoldForLog(_logWanted);

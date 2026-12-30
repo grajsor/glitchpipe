@@ -553,7 +553,8 @@ state: `no connections`, **New Connection…** and **Saved Sessions…**.
   question: one that is wrong is named in the form, and nothing is dropped; a
   reconnect that runs goes on. A
   form that is open when the tab's own reconnect succeeds stays open with what
-  was typed, and keeps the keyboard. A changed host key at that reconnect closes
+  was typed, and keeps the keyboard. A user name asked for at that reconnect is
+  the tab's, and does not go into the form. A changed host key at that reconnect closes
   it, and what was only typed there is dropped: **Replace** connects with what the
   tab had.
 - **After a failure:** Connect's failures keep the dialog, and Cancel then puts back the form and the

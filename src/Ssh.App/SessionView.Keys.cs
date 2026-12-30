@@ -168,7 +168,7 @@ public partial class SessionView
         }
 
         SavedSession? linked = _linkedSession is { Name.Length: > 0 } saved && !IsSharedShell ? saved : null;
-        string startKey = linked is { Auth: SavedSessionAuth.Key } ? linked.KeyPath : AuthCombo.SelectedIndex == (int)SavedSessionAuth.Key ? ChosenKey(KeyPathField) : string.Empty;
+        string startKey = linked is { Auth: SavedSessionAuth.Key } ? linked.KeyPath : _own.Form.Auth == SavedSessionAuth.Key ? _own.Form.KeyPath : string.Empty;
         string where = $"{session.User}@{session.Host}";
         var page = new InstallKeyPage(
             where,

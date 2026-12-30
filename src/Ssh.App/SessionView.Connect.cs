@@ -439,28 +439,19 @@ public partial class SessionView
         using LoginReuse? pendingReuse = _pendingReuse;
         _pendingReuse = null;
 
-        if (FormIsRdp)
+        SavedSession wanted = _own.Form;
+        if (_connectFromForm && IsFormShown && !TryFormSettings(out wanted))
         {
-            if (!TryFormSettings(out SavedSession rdpWanted))
-            {
-                return RefuseConnect();
-            }
+            return RefuseConnect();
+        }
 
-            return TryReadRdp(rdpWanted, out SavedSession rdpSession) ? await ConnectRdpAsync(rdpSession) : RefuseConnect();
+        if (wanted.Protocol == SessionProtocol.Rdp)
+        {
+            return TryReadRdp(wanted, out SavedSession rdpSession) ? await ConnectRdpAsync(rdpSession) : RefuseConnect();
         }
 
         DisposeRdpTunnel();
         _ranRdp = false;
-
-        if (!TryFormSettings(out SavedSession wanted))
-        {
-            if (!retrying && !IsFormShown)
-            {
-                StopReconnect(); // the tab ends; with the form open, its reconnect goes on
-            }
-
-            return RefuseConnect();
-        }
 
         if (!TryReadConnect(wanted, out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump))
         {
@@ -472,10 +463,10 @@ public partial class SessionView
             return RefuseConnect();
         }
 
-        _font = FormFont();
-        _fontSize = FormFontSize();
-        UseTerminalColours(FormTerminalColours());
-        bool logWanted = retrying ? _logWanted : LogCheck.IsChecked == true;
+        _font = wanted.Font;
+        _fontSize = wanted.FontSize;
+        UseTerminalColours(wanted.TerminalColours);
+        bool logWanted = retrying ? _logWanted : wanted.Log;
 
         // AFTER LOGIN lines still waiting on the old shell are dropped.
         _loginCommandsRun?.Cancel();
@@ -505,7 +496,7 @@ public partial class SessionView
             }
         }
 
-        _agentWanted = ForwardAgentCheck.IsChecked == true;
+        _agentWanted = wanted.ForwardAgent;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         TakeSavedForwards();
         List<PortForward> forwards = [.. options.Forwards];
@@ -549,20 +540,20 @@ public partial class SessionView
                 PasswordAfterKeyOnly = _connectFromForm,
             };
         }
-        else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Kerberos)
+        else if (wanted.Auth == SavedSessionAuth.Kerberos)
         {
-            auth = new AuthRequest { Kind = AuthKind.Kerberos, DelegateKerberos = DelegateKerberosCheck.IsChecked == true };
+            auth = new AuthRequest { Kind = AuthKind.Kerberos, DelegateKerberos = wanted.DelegateKerberos };
         }
-        else if (AuthCombo.SelectedIndex == (int)SavedSessionAuth.Agent)
+        else if (wanted.Auth == SavedSessionAuth.Agent)
         {
             auth = new AuthRequest { Kind = AuthKind.Agent };
         }
-        else if (AuthCombo.SelectedIndex == 1)
+        else if (wanted.Auth == SavedSessionAuth.Password)
         {
             // A typed password wins over the linked session's saved one (PLAN.md 2.4). A connect from the form reads
             // the saved one here and asks if there is none. Other connects read it when the server asks.
             string password = PasswordField.Password;
-            if (password.Length == 0 && _connectFromForm && SavedPasswordTarget() is { } saved &&
+            if (password.Length == 0 && _connectFromForm && SavedPasswordTarget(wanted) is { } saved &&
                 SavedPasswords.Read(saved) is { } stored)
             {
                 password = stored;
@@ -584,7 +575,7 @@ public partial class SessionView
         }
         else
         {
-            string keyPath = ChosenKey(KeyPathField);
+            string keyPath = wanted.KeyPath;
             _keyPath = keyPath;
             auth = new AuthRequest
             {
@@ -655,7 +646,7 @@ public partial class SessionView
             return false;
         }
 
-        string hostForLogin = TargetField.Text.Trim();
+        string hostForLogin = wanted.Host;
         string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
         bool passwordAsked = false;
         bool jumpTypedPassword = false;
@@ -665,7 +656,7 @@ public partial class SessionView
         FocusTerminalByItself();
 
         // The saved password is the session's own, else one for exactly this user, host and port.
-        string? savedTarget = SavedPasswordTarget();
+        string? savedTarget = SavedPasswordTarget(wanted);
         string? SavedPassword()
         {
             if (string.Equals(savedTarget, target, StringComparison.OrdinalIgnoreCase))
@@ -897,12 +888,13 @@ public partial class SessionView
             }
             while (loginUser.Length == 0);
 
-            UserField.Text = loginUser;
-            _formFilled = _formFilled with { User = loginUser };
             if (!_formIsEdit)
             {
-                TakeForm();
+                UserField.Text = loginUser;
+                _formFilled = _formFilled with { User = loginUser };
             }
+
+            OwnFollows(own => own with { Form = own.Form with { User = loginUser }, Filled = own.Filled with { User = loginUser } });
 
             target = loginUser + target[target.IndexOf('@')..];
             logins[0] = own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
@@ -1092,7 +1084,7 @@ public partial class SessionView
                 _rows,
                 KnownHostsPath,
                 question => AskHostKeyInTerminal(question, cancellationToken),
-                terminal: _terminalType,
+                terminal: wanted.Terminal,
                 options: options,
                 cancellationToken: cancellationToken);
             _login.End(); // one that was still printing when the login finished

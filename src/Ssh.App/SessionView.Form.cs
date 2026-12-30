@@ -543,12 +543,7 @@ public partial class SessionView
         return true;
     }
 
-    /// <summary>The form as a saved session named <paramref name="name"/>.</summary>
-    private bool TryReadForm(string name, out SavedSession session, out string error) =>
-        TryReadFields(name, out session, out error) &&
-        SavedSession.TryValidate(session, _savedSessions.ToList(), out error);
-
-    /// <summary>Like <see cref="TryReadForm"/>, but only the host and port are checked.</summary>
+    /// <summary>The form as a saved session named <paramref name="name"/>, with only the host and port checked.</summary>
     private bool TryReadFields(string name, out SavedSession session, out string error)
     {
         session = new SavedSession();
