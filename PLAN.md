@@ -803,6 +803,7 @@ One forward per line, as OpenSSH writes them; IPv6 in brackets; at most 32:
   the forwards only when they were edited in the form; on a connected tab the
   saved ones become the tab's set when the connection ends. Forwards being
   edited in an open form stay as they are when the connection ends meanwhile.
+  Cancel drops them, and the form shows the tab's set again.
 - **Saved** (`Edit Forwards…` in the connection dialog) it is a page of the
   dialog, titled `forwards · <form title>`, editing a working copy of the
   form's list: no state and no `Open in Browser`, no `Save to Session` and no

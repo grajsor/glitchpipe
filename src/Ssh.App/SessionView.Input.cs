@@ -165,7 +165,7 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The typed tab's entry for tabs.json, marked if it is a shared shell. Null for a saved session or a form that
+    /// The typed tab's entry for tabs.json, marked if it is a shared shell. Null for a saved session or a tab that
     /// cannot connect. During Edit Session… it is what it was before.
     /// </summary>
     public LastTab? RecordTyped
@@ -179,9 +179,9 @@ public partial class SessionView
 
             // An RDP tab reconnects with what it connected with last, the user
             // its login dialog asked for included, not with the form.
-            (SavedSession tab, SavedSession? last) = _formSnapshot is { } before
-                ? (before.Form, before.Rdp)
-                : (FormAsItStands(string.Empty), _rdpSession);
+            TabSettings own = _own;
+            SavedSession tab = own.Form;
+            SavedSession? last = own.Rdp;
             LastTab? typed = LastTab.OfTyped(tab.Protocol == SessionProtocol.Rdp && last is not null ? last : tab);
             return typed is null ? null : typed with { Duplicate = IsSharedShell };
         }

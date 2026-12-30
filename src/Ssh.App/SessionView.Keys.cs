@@ -255,6 +255,11 @@ public partial class SessionView
         ChooseKey(KeyPathField, _keys, changed.KeyPath);
         _formFilled = _formFilled with { Auth = SavedSessionAuth.Key, KeyPath = ChosenKey(KeyPathField) };
         _formLogin = _formLogin with { Auth = _formFilled.Auth, KeyPath = _formFilled.KeyPath }; // the saved file has it too
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
+
         LoadSavedSessions();
         return null;
     }

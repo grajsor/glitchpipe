@@ -283,6 +283,11 @@ public partial class SessionView
         _forwardsBaseline = text;
         _forwardsBaselineSet = true;
         _formFilled = _formFilled with { Forwards = text };
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
+
         _ = _savedStore.LoadIfChanged();
         RaiseForwardsChanged();
         return null;
@@ -299,17 +304,39 @@ public partial class SessionView
     /// The form shows the tab's current set, so a later Connect starts what it
     /// displays. A tab with no set of its own (a Duplicate on the first tab's
     /// connection) keeps the form's. The app put the set there: Save does not
-    /// take it for an edit.
+    /// take it for an edit. With <paramref name="keepEdited"/>, forwards typed
+    /// in the open form stay in the form; the record gets the tab's set, so
+    /// Cancel shows that again.
     /// </summary>
-    private void SyncFormForwards()
+    private void SyncFormForwards(bool keepEdited = false)
     {
-        if ((_savedForwards ?? _tabForwards) is null || CurrentForwardsText == FormForwardsText)
+        if ((_savedForwards ?? _tabForwards) is null)
         {
             return;
         }
 
-        SetFormForwards(CurrentForwardsText);
+        string text = CurrentForwardsText;
+        if (_formIsEdit && _own.Form.Protocol == SessionProtocol.Ssh && _own.Form.Forwards != text)
+        {
+            _own = _own with { Form = _own.Form with { Forwards = text }, Filled = _own.Filled with { Forwards = text } };
+        }
+
+        if (keepEdited && IsFormShown && FormForwardsText != _formFilled.Forwards)
+        {
+            return;
+        }
+
+        if (text == FormForwardsText)
+        {
+            return;
+        }
+
+        SetFormForwards(text);
         _formFilled = _formFilled with { Forwards = FormForwardsText };
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
     }
 
     /// <summary>True when another open tab of the group has the forwards; a closed one's are taken by the first that asks.</summary>
@@ -361,10 +388,7 @@ public partial class SessionView
 
         // Only now does its Forwards… open: a forward added while the others started would be lost.
         heir._sharedWith = string.Empty;
-        if (!heir.IsFormShown || heir.FormForwardsText == heir._formFilled.Forwards)
-        {
-            heir.SyncFormForwards(); // forwards that are being edited are kept
-        }
+        heir.SyncFormForwards(keepEdited: true); // forwards that are being edited are kept
 
         heir.RecordChanged?.Invoke();
         heir.TabForwardsChanged?.Invoke();

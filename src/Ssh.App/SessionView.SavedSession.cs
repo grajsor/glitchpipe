@@ -24,20 +24,18 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The copy keeps the session's name, and so its saved password, while the target is unchanged. Null when the form
+    /// The copy keeps the session's name, and so its saved password, while the target is unchanged. Null when the tab
     /// cannot connect.
     /// </summary>
     public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
     {
-        if (!TryReadForm("tab", out SavedSession session, out _))
+        TabSettings own = _own;
+        SavedSession session = own.Form with { Name = "tab" };
+        // A user with an @ cannot be saved, but it connects.
+        if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out _) &&
+            (session.Protocol == SessionProtocol.Rdp || !HasTarget(session)))
         {
-            // A user with an @ cannot be saved, but it connects.
-            if (FormIsRdp || !TryFormTarget(out _, out _))
-            {
-                return (null, null);
-            }
-
-            session = FormAsItStands("tab");
+            return (null, null);
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
@@ -57,9 +55,9 @@ public partial class SessionView
         session = session with { Name = same ? _linkedSession!.Name : string.Empty };
 
         // Unsaved edits in this form are unsaved edits in the copy too.
-        SavedSession filled = session.Forwards == FormForwardsText ? _formFilled : _formFilled with { Forwards = session.Forwards };
+        SavedSession filled = session.Forwards == own.Form.Forwards ? own.Filled : own.Filled with { Forwards = session.Forwards };
         _forwardsGroup ??= new ForwardsGroup { Owner = this };
-        s_copied.Add(session, new CopiedTab(filled, _formLogin, _forwardsGroup));
+        s_copied.Add(session, new CopiedTab(filled, own.Login, _forwardsGroup));
         return (session, _loginReuse);
     }
 
@@ -201,7 +199,12 @@ public partial class SessionView
             (_formFilled, _formLogin) = (from.Filled, from.Login);
         }
 
-        RecordChanged?.Invoke(); // last, as it reads the fields
+        if (!_formIsEdit)
+        {
+            TakeForm();
+        }
+
+        RecordChanged?.Invoke(); // last, as it reads the record
     }
 
     /// <summary>Picks <c>key</c> if there is a default key file, else <c>password</c> (PLAN.md 2.3).</summary>
@@ -270,16 +273,12 @@ public partial class SessionView
         _formFilled = Follow(_formFilled);
         _passwordStateOf = Follow(_passwordStateOf);
         _linkedSession = _linkedSession is { } own ? Follow(own) : null;
-        if (_formSnapshot is { } snapshot)
+        OwnFollows(own => own with
         {
-            _formSnapshot = snapshot with
-            {
-                Form = Follow(snapshot.Form),
-                Filled = (Follow(snapshot.Filled.Form), snapshot.Filled.Login),
-                Linked = snapshot.Linked is { } tab ? Follow(tab) : null,
-                Rdp = snapshot.Rdp is { } last ? Follow(last) : null,
-            };
-        }
+            Form = Follow(own.Form),
+            Filled = Follow(own.Filled),
+            Rdp = own.Rdp is { } last ? Follow(last) : null,
+        });
 
         SavedSession Follow(SavedSession session)
         {
@@ -309,17 +308,9 @@ public partial class SessionView
             FormName.Text = to.Name;
         }
 
-        if (_formSnapshot is { } before)
-        {
-            SavedSession form = string.Equals(before.Form.Name, from, StringComparison.OrdinalIgnoreCase)
-                ? before.Form with { Name = to.Name }
-                : before.Form;
-            SavedSession? linkedBefore = before.Linked is { Name.Length: > 0 } old &&
-                string.Equals(old.Name, from, StringComparison.OrdinalIgnoreCase)
-                ? to
-                : before.Linked;
-            _formSnapshot = before with { Form = form, Linked = linkedBefore };
-        }
+        OwnFollows(own => string.Equals(own.Form.Name, from, StringComparison.OrdinalIgnoreCase)
+            ? own with { Form = own.Form with { Name = to.Name } }
+            : own);
 
         FormTitle.Text = to.CardName;
         _dialog?.SetTitle(FormTitle.Text);
@@ -622,11 +613,15 @@ public partial class SessionView
             _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) ?? session,
             form,
             keepPassword);
-        if (_formSnapshot is not null)
+        if (_formIsEdit)
         {
             // Cancel after Save keeps what was saved.
-            _formSnapshot = (_formFilled, (_formFilled, _formLogin), _linkedSession, session.Protocol == SessionProtocol.Rdp ? session : null);
+            _own = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
             RecordChanged?.Invoke(); // the event raised while filling the form came too early
+        }
+        else if (!IsPending)
+        {
+            TakeForm();
         }
 
         TabForwardsChanged?.Invoke();
@@ -742,10 +737,8 @@ public partial class SessionView
                 return string.Empty;
             }
 
-            (SavedSession form, SavedSession login) = _formSnapshot is { } before
-                ? (before.Form, before.Filled.Login)
-                : (FormAsItStands(string.Empty), _formLogin);
-            return IsAt(login, form.Host, form.Port) ? linked.Name : string.Empty;
+            TabSettings own = _own;
+            return IsAt(own.Login, own.Form.Host, own.Form.Port) ? linked.Name : string.Empty;
         }
     }
 

@@ -36,7 +36,7 @@ public partial class SessionView
         if (settings is not null)
         {
             ApplySavedSession(settings);
-            _rdpSession = settings.Protocol == SessionProtocol.Rdp ? settings : null; // saved as RDP since, so Reconnect connects that
+            SetRdpSession(settings.Protocol == SessionProtocol.Rdp ? settings : null); // saved as RDP since, so Reconnect connects that
             if (settings.Name.Length == 0)
             {
                 SetLinkedSession(null);
