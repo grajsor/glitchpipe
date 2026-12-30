@@ -513,36 +513,33 @@ public partial class SessionView
             return false;
         }
 
-        string host = TargetField.Text.Trim();
-        if (host.Length == 0)
+        int port = 0;
+        _ = int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port);
+        return TryTarget(new SavedSession
         {
-            error = "host is empty";
+            Host = TargetField.Text,
+            Port = port,
+            User = UserField.Text,
+            AskUser = UserModeCombo.SelectedIndex == 1,
+        }, out target, out error);
+    }
+
+    /// <summary>The form's settings, its host field split. If that field is refused, the form says why.</summary>
+    private bool TryFormSettings(out SavedSession settings)
+    {
+        if (SplitTargetField() is { } reason)
+        {
+            ShowMessage(reason, "Bad");
+            if (!FormIsRdp)
+            {
+                TargetField.Focus();
+            }
+
+            settings = new SavedSession();
             return false;
         }
 
-        if (!int.TryParse(PortField.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
-            port is < 1 or > 65535)
-        {
-            error = "port must be 1–65535";
-            return false;
-        }
-
-        string user = SavedSession.EffectiveUserOf(UserField.Text, UserModeCombo.SelectedIndex == 1);
-        target = SavedSession.TargetOf(user, host, port);
-
-        // Callers parse the target later without a catch, so a bad host is refused here. Else it would end the app.
-        try
-        {
-            _ = Session.ParseTarget("user" + target[target.LastIndexOf('@')..]);
-        }
-        catch (SshConnectException)
-        {
-            target = string.Empty;
-            error = "host is not a valid name or address";
-            return false;
-        }
-
-        error = string.Empty;
+        settings = FormAsItStands(FormName.Text.Trim());
         return true;
     }
 

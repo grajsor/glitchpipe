@@ -33,7 +33,7 @@ public partial class SessionView
         SavedSession session = own.Form with { Name = "tab" };
         // A user with an @ cannot be saved, but it connects.
         if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out _) &&
-            (session.Protocol == SessionProtocol.Rdp || !HasTarget(session)))
+            (session.Protocol == SessionProtocol.Rdp || !TryTarget(session, out _, out _)))
         {
             return (null, null);
         }

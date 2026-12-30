@@ -204,19 +204,19 @@ public partial class SessionView
     }
 
     /// <summary>A wrong field is named on the message line and gets the keyboard. The tab is not changed.</summary>
-    private bool TryReadConnect(out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump)
+    private bool TryReadConnect(SavedSession wanted, out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump)
     {
         advanced = new SavedSession();
         proxy = null;
         jump = null;
-        if (!TryFormTarget(out target, out string targetError))
+        if (!TryTarget(wanted, out target, out string targetError))
         {
             ShowMessage(targetError, "Bad");
             TargetField.Focus();
             return false;
         }
 
-        int fontSize = FormFontSize();
+        int fontSize = wanted.FontSize;
         if (fontSize != 0 && fontSize is < AppSettings.MinFontSize or > AppSettings.MaxFontSize)
         {
             ShowMessage($"font size must be {AppSettings.MinFontSize}–{AppSettings.MaxFontSize}", "Bad");
@@ -224,23 +224,10 @@ public partial class SessionView
             return false;
         }
 
-        advanced = new SavedSession
+        advanced = wanted with
         {
-            Jump = FormJump(),
-            WakeMac = WakeMacField.Text.Trim(),
-            WakeWait = FormWakeWait(),
-            KeepAlive = FormKeepAlive(),
-            Compression = FormCompression(),
-            OlderAlgorithms = OlderAlgorithmsCheck.IsChecked == true,
-            Environment = EnvironmentField.Text,
-            LoginCommands = LoginCommandsField.Text,
-            FilesCommand = FilesCommandField.Text.Trim(),
-            Commands = SessionCommandsField.Text,
-            Forwards = FormForwardsText,
-            Proxy = ProxyField.Text,
-            ForwardAgent = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true,
-            ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && ForwardAgentCheck.IsChecked == true && AgentAllKeysCheck.IsChecked == true,
-            X11 = X11Field.Text,
+            ForwardAgent = AppSettings.Current.AgentForwarding && wanted.ForwardAgent,
+            ForwardAllAgentKeys = AppSettings.Current.AgentForwarding && wanted.ForwardAgent && wanted.ForwardAllAgentKeys,
         };
 
         if (advanced.KeepAlive is < 0 or > AppSettings.MaxKeepAlive)
@@ -316,14 +303,14 @@ public partial class SessionView
             return false;
         }
 
-        return TryReadJump(out jump);
+        return TryReadJump(advanced.Jump, out jump);
     }
 
     /// <summary>A jump host that cannot be used is named, like a wrong field.</summary>
-    private bool TryReadJump(out JumpHost? jump)
+    private bool TryReadJump(string jumpName, out JumpHost? jump)
     {
         jump = null;
-        if (FormJump() is { Length: > 0 } jumpName)
+        if (jumpName is { Length: > 0 })
         {
             LoadSavedSessions();
             string jumpError;
@@ -351,18 +338,30 @@ public partial class SessionView
     /// <summary>If not, the form says why.</summary>
     private bool FormCanConnect()
     {
-        if (!FormIsRdp)
+        if (!TryFormSettings(out SavedSession wanted))
         {
-            return TryReadConnect(out _, out _, out _, out _);
+            return false;
         }
 
-        if (TryReadForm(FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab", out _, out string error))
+        if (wanted.Protocol == SessionProtocol.Rdp)
         {
-            return TryReadJump(out _);
+            return TryReadRdp(wanted, out _) && TryReadJump(wanted.Jump, out _);
         }
 
-        ShowMessage(error, "Bad");
-        return false;
+        return TryReadConnect(wanted, out _, out _, out _, out _);
+    }
+
+    /// <summary>The settings as a named, checked remote desktop session. If not, the form says why.</summary>
+    private bool TryReadRdp(SavedSession wanted, out SavedSession session)
+    {
+        session = wanted with { Name = wanted.Name.Length > 0 ? wanted.Name : "tab" };
+        if (!TryTarget(session, out _, out string error) || !SavedSession.TryValidate(session, _savedSessions.ToList(), out error))
+        {
+            ShowMessage(error, "Bad");
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>With no form open to show a refused field, the tab ends with the reason.</summary>
@@ -442,20 +441,28 @@ public partial class SessionView
 
         if (FormIsRdp)
         {
-            string formName = FormName.Text.Trim() is { Length: > 0 } typed ? typed : "tab";
-            if (!TryReadForm(formName, out SavedSession rdpSession, out string rdpError))
+            if (!TryFormSettings(out SavedSession rdpWanted))
             {
-                ShowMessage(rdpError, "Bad");
                 return RefuseConnect();
             }
 
-            return await ConnectRdpAsync(rdpSession);
+            return TryReadRdp(rdpWanted, out SavedSession rdpSession) ? await ConnectRdpAsync(rdpSession) : RefuseConnect();
         }
 
         DisposeRdpTunnel();
         _ranRdp = false;
 
-        if (!TryReadConnect(out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump))
+        if (!TryFormSettings(out SavedSession wanted))
+        {
+            if (!retrying && !IsFormShown)
+            {
+                StopReconnect(); // the tab ends; with the form open, its reconnect goes on
+            }
+
+            return RefuseConnect();
+        }
+
+        if (!TryReadConnect(wanted, out string target, out SavedSession advanced, out ProxySetting? proxy, out JumpHost? jump))
         {
             if (!retrying && !IsFormShown)
             {
