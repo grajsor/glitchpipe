@@ -60,8 +60,8 @@ review notes there (`docs/vetting/G.md`).
   reaches it over the LAN. Its desktop logs on automatically. Needed there: no
   screensaver, sleep on AC Never, and Windows' "sign in again after you've
   been away" Never. Its screen may turn off when idle: a gate or focus run
-  wakes it and keeps it and the PC awake while it runs (the first block of
-  `ci\vm-bootstrap.ps1` and `ci\vm-focus.ps1`). Defender stays on, with the
+  wakes it and keeps it and the PC awake while it runs (`Enable-Awake` in
+  `ci\vm-run.ps1`). Defender stays on, with the
   repo, NuGet and `.net` temp folders and `dotnet.exe`, `testhost.exe` and
   `GlitchPipe.exe` excluded. The display runs at 150%; tests that measure pixels
   scale by the window's DPI. Clipboard watchers on it (clipboard history,
@@ -72,9 +72,11 @@ review notes there (`docs/vetting/G.md`).
   the runner drives the old VM below, through the ssh host `old-vm` that
   `install.sh` writes from the `OLD_BUILD_VM_*` lines in infra.env (its home
   folder `OLD_BUILD_VM_HOME`, else `C:\Users\test`). The nightly and tag
-  pushes have no inputs, so they always use the laptop. The VM's `gate.ps1`
-  and `focus.ps1` are its own installed copies, with `infra.ps1` beside them: `.\ci\focus.ps1 -Install` puts these
-  three and `probe.ps1` there again after a change to `ci\vm-bootstrap.ps1`, `ci\vm-focus.ps1`, `ci\vm-probe.ps1` or `ci\infra.ps1` (on the laptop,
+  pushes have no inputs, so they always use the laptop. The VM's `gate.ps1`,
+  `focus.ps1` and `probe.ps1` are its own installed copies, with `infra.ps1`
+  and `run.ps1` beside them: `.\ci\focus.ps1 -Install` puts these five there
+  again after a change to `ci\vm-run.ps1`, `ci\vm-bootstrap.ps1`,
+  `ci\vm-focus.ps1`, `ci\vm-probe.ps1` or `ci\infra.ps1` (on the laptop,
   `BUILD_VM_HOST`; the old VM's are copied by hand).
 - **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise,
   local user `test`, logged on automatically to an unlocked console) ran CI's
@@ -885,11 +887,10 @@ holds `/srv/shh/run.lock` (`ci/fixture-lock.ps1`):
   minutes by the container's clock (`find -mmin +10`) is stale: the next run
   moves it aside and makes its own in the same flock step, with a line naming
   the old holder.
-- **A killed run.** The VM's watchdogs (`ci/vm-bootstrap.ps1`,
-  `ci/vm-focus.ps1`), which force-kill a cancelled run's process and so skip
-  `build.ps1`'s `finally`, release the lock first when its holder line names
-  that process. Any other killed holder leaves a lock that is stale 10 minutes
-  later.
+- **A killed run.** The VM's watchdogs (`Start-Watchdog` in `ci/vm-run.ps1`),
+  which force-kill a cancelled run's process and so skip `build.ps1`'s
+  `finally`, release the lock first when its holder line names that process.
+  Any other killed holder leaves a lock that is stale 10 minutes later.
 - **A call that hangs.** Every ssh call that takes or releases the lock is
   stopped after 120 s. A lock that could not be released is only a warning and
   never fails a run whose tests passed: it goes stale.
@@ -1334,6 +1335,7 @@ from the numbers in BENCHMARKS.md; redraw it when they change.
 | `SSH_ECHO_TRACE=<file>` | appends the time from sending a key to the terminal having parsed its echo, in ms |
 | `SSH_READ_KIB=64` | measuring only: terminal reads of 64 KiB instead of the 32 KiB default, for the read-size comparison |
 | `SSH_BENCH_READ_AB=1` | with `SSH_BENCH=1`, `Benchmarks.Terminal_this_app` starts the exe twice (64 and 32 KiB reads) and alternates four runs of each file; it prints medians, every run's CPU and peak memory, and gen 2 collections. This one benchmark also runs against the fixture container (`SSH_FIXTURE_REMOTE`) |
+| `SSH_BENCH_GRID=<columns>x<rows>` | with `SSH_BENCH=1`, the side-by-side comparison (`Terminal_windows_terminal_with_openssh`) asks both clients for this grid instead of 169x33; an invalid value fails the test naming `SSH_BENCH_GRID` |
 | `SSH_TRACE_BINDINGS=<file>` | WPF data-binding warnings |
 | `GlitchPipe.exe --screenshot <png> [--size WxH]` | renders the window to a PNG and exits |
 | `SSH_CATALOGUE_OUT=<folder>` with `SSH_ACCEPTANCE=1` | renders the screen catalogue to `<n>-<state>.png` (see [The screen catalogue](#the-screen-catalogue-and-the-layout-tests)); every UI change is looked at through it |
@@ -1597,8 +1599,9 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      sends no more heartbeats, and the run is stopped like a cancelled one (below).
    - A ref whose `build.ps1` writes no phase lines prints its whole log in the
      first step.
-   - The shared code is `ci/runner/follow.sh`: each look at the VM is one login for
-     the task's state, the status lines and the new log lines, and so is the start.
+   - The shared code is `ci/runner/follow.sh`: it holds the machine's choice and
+     login, and each look at the VM is one login for the task's state, the status
+     lines and the new log lines, and so is the start.
    - **A cancelled job stops its run on the VM.** Forgejo's cancel stops only
      the runner's step, never the VM task. So once `start` has started the
      run, every call the job makes to the VM (`vmps`) also writes
@@ -1647,8 +1650,13 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
   folder exists, and install.sh then installs the old copy. The workflows' steps call only the
   installed copy; what a workflow file itself says is run as it stands, so pushing
   one, or approving a run, is a matter of trust.
-- `ci/vm-bootstrap.ps1` → `<home>\gate.ps1` on the VM, `ci/infra.ps1` → `<home>\infra.ps1` (it reads that one, not the checkout's, which is still
-  the last run's): `.\ci\focus.ps1 -Install`. `gate.sh` and `gate.ps1` go together: `publish` stops when the VM does not name the id it built.
+- `ci/vm-bootstrap.ps1` → `<home>\gate.ps1` on the VM, `ci/vm-run.ps1` →
+  `<home>\run.ps1` beside it, `ci/infra.ps1` → `<home>\infra.ps1` (it reads
+  that one, not the checkout's, which is still the last run's):
+  `.\ci\focus.ps1 -Install`. `run.ps1` goes with `gate.ps1` and `focus.ps1`;
+  without it neither starts, and on the old VM it is copied by hand like them.
+  `gate.sh` and `gate.ps1` go together: `publish` stops when the VM does not
+  name the id it built.
 - **When several of them change, in this order:** the VM (`.\ci\focus.ps1 -Install`), the CI box, then the signing Pi.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
@@ -1720,7 +1728,7 @@ branch's changed UI tests run when this machine cannot run the fixture. It
 is never the full gate; that is CI's, at milestones on `master`.
 
 ```powershell
-.\ci\focus.ps1 -Install          # once, and after changing ci\vm-focus.ps1, ci\vm-bootstrap.ps1, ci\vm-probe.ps1 or ci\infra.ps1
+.\ci\focus.ps1 -Install          # once, and after changing ci\vm-run.ps1, ci\vm-focus.ps1, ci\vm-bootstrap.ps1, ci\vm-probe.ps1 or ci\infra.ps1
 .\ci\focus.ps1 -Ref ui-redo -Filter "FullyQualifiedName~Ssh.Tests.LayoutTests." -Catalogue
 ```
 
