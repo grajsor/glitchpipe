@@ -33,25 +33,18 @@ public sealed partial class CopyQueue
         }
 
         using var source = OpenToSend(localPath);
-        string named = written ?? destination;
-        string real = await RealPathAsync(named, batch).ConfigureAwait(false);
-        using ServerTarget file = await OpenSeenAsync(destination, named, written is null ? null : there, real).ConfigureAwait(false);
-        bool wasHalf = _continued.IsHalf(real);
-        _continued.MarkHalf(real);
-        bool cut = file.Kind == ServerTargetKind.Link || there.Size > source.Length;
+        using InPlaceFile file = await OpenInPlaceAsync(destination, written, there, batch).ConfigureAwait(false);
+        bool cut = file.Target.Kind == ServerTargetKind.Link || there.Size > source.Length;
         if (cut)
         {
             try
             {
-                await SetLengthAsync(file, source.Length).ConfigureAwait(false);
+                await SetLengthAsync(file.Target, source.Length).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is SftpException or IOException)
             {
                 // Refused, so the file is as it was.
-                if (!wasHalf)
-                {
-                    _continued.MarkWhole(real);
-                }
+                file.IsAsItWas();
 
                 throw;
             }
@@ -65,7 +58,7 @@ public sealed partial class CopyQueue
         PacedStream paced = Paced(source);
         try
         {
-            await WriteFromAsync(file, paced, 0, ProgressFor(entry.Name, toFolder, entry.Size, work)).ConfigureAwait(false);
+            await WriteFromAsync(file.Target, paced, 0, ProgressFor(entry.Name, toFolder, entry.Size, work)).ConfigureAwait(false);
             if (_stopped)
             {
                 throw new OperationCanceledException("the copy was stopped");
@@ -79,10 +72,7 @@ public sealed partial class CopyQueue
             }
 
             // Nothing was sent, so the file is as it was.
-            if (!wasHalf)
-            {
-                _continued.MarkWhole(real);
-            }
+            file.IsAsItWas();
 
             if (_stopped)
             {
@@ -103,15 +93,15 @@ public sealed partial class CopyQueue
 
         try
         {
-            await EnsureLengthAsync(file, there, source.Length).ConfigureAwait(false);
+            await EnsureLengthAsync(file.Target, there, source.Length).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             throw new IncompleteCopyException(ex);
         }
 
-        batch.NoteTime(await StampAndCloseAsync(file, before?.Changed ?? entry.Changed).ConfigureAwait(false));
-        _continued.MarkWhole(real);
+        batch.NoteTime(await StampAndCloseAsync(file.Target, before?.Changed ?? entry.Changed).ConfigureAwait(false));
+        _continued.MarkWhole(file.Real);
         return true;
     }
 
@@ -171,15 +161,11 @@ public sealed partial class CopyQueue
     /// </summary>
     private async Task<bool> CopyServerIntoExistingAsync(CopyItem item, FileEntry entry, string sourcePath, SftpFileAttributes source, string destination, string? written, SftpFileAttributes there, Batch batch)
     {
-        string named = written ?? destination;
-        string real = await RealPathAsync(named, batch).ConfigureAwait(false);
-        using ServerTarget target = await OpenSeenAsync(destination, named, written is null ? null : there, real).ConfigureAwait(false);
-        bool wasHalf = _continued.IsHalf(real);
+        using InPlaceFile file = await OpenInPlaceAsync(destination, written, there, batch).ConfigureAwait(false);
         var begun = new StrongBox<bool>();
-        _continued.MarkHalf(real);
         try
         {
-            await FillServerFileAsync(sourcePath, target, source, entry.Name, item.ToFolder, item.Work, inPlace: true, begun).ConfigureAwait(false);
+            await FillServerFileAsync(sourcePath, file.Target, source, entry.Name, item.ToFolder, item.Work, inPlace: true, begun).ConfigureAwait(false);
             if (_stopped)
             {
                 throw new OperationCanceledException("the copy was stopped");
@@ -191,25 +177,22 @@ public sealed partial class CopyQueue
                 throw new ServerCopyChangedException();
             }
 
-            await EnsureLengthAsync(target, there, source.Size).ConfigureAwait(false);
+            await EnsureLengthAsync(file.Target, there, source.Size).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            if (begun.Value && !await IsUntouchedAsync(ex, target, there).ConfigureAwait(false))
+            if (begun.Value && !await IsUntouchedAsync(ex, file.Target, there).ConfigureAwait(false))
             {
                 throw new IncompleteCopyException(ex, ex is ServerCopyChangedException ? SourceChanged : null);
             }
 
-            if (!wasHalf)
-            {
-                _continued.MarkWhole(real);
-            }
+            file.IsAsItWas();
 
             throw;
         }
 
-        batch.NoteTime(await StampAndCloseAsync(target, source.LastWriteTimeUtc).ConfigureAwait(false));
-        _continued.MarkLike(await RealPathAsync(sourcePath, batch).ConfigureAwait(false), real);
+        batch.NoteTime(await StampAndCloseAsync(file.Target, source.LastWriteTimeUtc).ConfigureAwait(false));
+        _continued.MarkLike(await RealPathAsync(sourcePath, batch).ConfigureAwait(false), file.Real);
         return true;
     }
 
@@ -232,5 +215,43 @@ public sealed partial class CopyQueue
         {
             return false;
         }
+    }
+
+    /// <summary>Opens the server file that was seen and marks it half, remembering whether it was half already.</summary>
+    private async Task<InPlaceFile> OpenInPlaceAsync(string destination, string? written, SftpFileAttributes there, Batch batch)
+    {
+        string named = written ?? destination;
+        string real = await RealPathAsync(named, batch).ConfigureAwait(false);
+        ServerTarget target = await OpenSeenAsync(destination, named, written is null ? null : there, real).ConfigureAwait(false);
+        try
+        {
+            bool wasHalf = _continued.IsHalf(real);
+            _continued.MarkHalf(real);
+            return new InPlaceFile(target, real, wasHalf, _continued);
+        }
+        catch
+        {
+            target.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>A server file open for writing in place. It counts as half until it is whole or known to be untouched.</summary>
+    private sealed class InPlaceFile(ServerTarget target, string real, bool wasHalf, ContinuedUploads continued) : IDisposable
+    {
+        public ServerTarget Target => target;
+
+        public string Real => real;
+
+        /// <summary>Nothing was written: the mark is as it was before.</summary>
+        public void IsAsItWas()
+        {
+            if (!wasHalf)
+            {
+                continued.MarkWhole(real);
+            }
+        }
+
+        public void Dispose() => target.Dispose();
     }
 }
