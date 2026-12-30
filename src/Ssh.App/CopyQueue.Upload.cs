@@ -92,10 +92,12 @@ public sealed partial class CopyQueue
             // Synchronise looks at every place before it writes there.
             bool isNew = existing is null && seen is null && _server.IsOpenSsh;
             IReadOnlyList<FileEntry> children = await here.ListAsync(localPath, askToken).ConfigureAwait(false);
-            if (!await CopyAllAsync(
-                ChildItems(children, batch, seen, child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask) { InNewFolder = isNew }),
+            if (!await CopyChildrenAsync(
+                children,
                 batch,
-                askToken).ConfigureAwait(false) || _stopped)
+                seen,
+                child => new CopyItem(CopyDirection.ToServer, localPath, child, target, null, overwrite, work, ask) { InNewFolder = isNew },
+                askToken).ConfigureAwait(false))
             {
                 return;
             }

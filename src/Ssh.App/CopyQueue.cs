@@ -927,6 +927,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// </summary>
     private long _quickRename;
 
+    /// <returns>Whether the whole folder was gone through; after a stop its own end (its time, its removal) does not follow.</returns>
+    private async Task<bool> CopyChildrenAsync(IReadOnlyList<FileEntry> children, Batch batch, SeenThere? seen, Func<FileEntry, CopyItem> item, CancellationToken askToken) =>
+        await CopyAllAsync(ChildItems(children, batch, seen, item), batch, askToken).ConfigureAwait(false) && !_stopped;
+
     /// <summary>
     /// A folder's entries as items, in order. A link, pipe or device inside a copied folder is skipped. For Synchronise
     /// (<paramref name="seen"/>), what its list left out is not reported again, and nothing may be there yet where the

@@ -141,10 +141,12 @@ public sealed partial class CopyQueue
             }
 
             IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
-            if (!await CopyAllAsync(
-                ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, target, null, item.Overwrite, item.Work, item.Ask)),
+            if (!await CopyChildrenAsync(
+                children,
                 batch,
-                askToken).ConfigureAwait(false) || _stopped)
+                item.Seen,
+                child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, target, null, item.Overwrite, item.Work, item.Ask),
+                askToken).ConfigureAwait(false))
             {
                 return;
             }
@@ -339,10 +341,12 @@ public sealed partial class CopyQueue
             if (Directory.Exists(destination))
             {
                 IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
-                if (!await CopyAllAsync(
-                    ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
+                if (!await CopyChildrenAsync(
+                    children,
                     batch,
-                    askToken).ConfigureAwait(false) || _stopped)
+                    item.Seen,
+                    child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask),
+                    askToken).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -366,10 +370,12 @@ public sealed partial class CopyQueue
             {
                 Directory.CreateDirectory(destination);
                 IReadOnlyList<FileEntry> children = await here.ListAsync(sourcePath, askToken).ConfigureAwait(false);
-                if (!await CopyAllAsync(
-                    ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask)),
+                if (!await CopyChildrenAsync(
+                    children,
                     batch,
-                    askToken).ConfigureAwait(false) || _stopped)
+                    item.Seen,
+                    child => new CopyItem(CopyDirection.OnThisPc, sourcePath, child, destination, null, item.Overwrite, FileWork.Move, item.Ask),
+                    askToken).ConfigureAwait(false))
                 {
                     return;
                 }

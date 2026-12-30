@@ -277,6 +277,7 @@ public sealed partial class CopyQueue
         }
     }
 
+    // A rename on the server also takes links and devices along, which ChildItems leaves out.
     private async Task<bool> MoveServerFolderChildrenAsync(CopyItem item, string sourcePath, string destination, Batch batch, CancellationToken askToken)
     {
         IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel(), askToken).ConfigureAwait(false);
@@ -394,10 +395,12 @@ public sealed partial class CopyQueue
         }
 
         IReadOnlyList<FileEntry> children = await _server.ListAsync(sourcePath, Channel(), askToken).ConfigureAwait(false);
-        if (!await CopyAllAsync(
-            ChildItems(children, batch, item.Seen, child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy)),
+        if (!await CopyChildrenAsync(
+            children,
             batch,
-            askToken).ConfigureAwait(false) || _stopped)
+            item.Seen,
+            child => new CopyItem(CopyDirection.OnServer, sourcePath, child, destination, null, item.Overwrite, item.Work, item.Ask, null, moveByCopy),
+            askToken).ConfigureAwait(false))
         {
             return;
         }
