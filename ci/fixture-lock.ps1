@@ -55,8 +55,8 @@ function Get-FixtureSshArgs {
 }
 
 # The start of the holder line: this machine and this PowerShell process.
-# build.ps1 runs in the process that started it, so the VM's watchdogs
-# (vm-bootstrap.ps1, vm-focus.ps1) know their own run's lock by this.
+# build.ps1 runs in the process that started it, so the VM's watchdog
+# (vm-run.ps1) knows its own run's lock by this.
 function Get-FixtureLockOwner {
     return "$env:COMPUTERNAME pid=$PID"
 }
