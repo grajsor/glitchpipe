@@ -66,6 +66,12 @@ internal static class ClipboardWatch
     /// <summary>Counts the clipboard's changes, by any program.</summary>
     internal static uint Changes => GetClipboardSequenceNumber();
 
+    /// <summary>
+    /// Whether something else was copied since the marked text was, at <paramref name="copiedAt"/> of
+    /// <see cref="Changes"/>; null is text that was never copied.
+    /// </summary>
+    internal static bool HasNewer(uint? copiedAt) => copiedAt is { } at && Changes != at;
+
     internal static bool IsFrom(IntPtr window) => window != IntPtr.Zero && GetClipboardOwner() == window;
 
     /// <summary>

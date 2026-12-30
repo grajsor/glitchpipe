@@ -18,6 +18,7 @@ public partial class SessionView
     private bool _rightPressShift;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _rightPressTookSelection;
+    private uint? _markCopiedAt; // ClipboardWatch.Changes after the marked text's copy; null: not copied yet
     private (int Width, int Height)? _cellPixels;
 
     private async Task OpenLinkAsync(string link)
@@ -517,7 +518,8 @@ public partial class SessionView
             case WmRButtonDown or WmRButtonDblClk:
                 handled = true;
                 FocusTerminal();
-                // On marked text a right press copies and clears the mark, nothing more; the next one pastes.
+                // On marked text a right press copies and clears the mark, nothing more; the next one pastes. With
+                // something newer on the clipboard it only clears the mark, and pastes.
                 _rightPressTookSelection = ConfirmSelectionCopy();
                 _rightPressShift = shift;
                 return;
@@ -543,6 +545,7 @@ public partial class SessionView
 
             case WmLButtonDown:
                 FocusTerminal();
+                _markCopiedAt = null;
                 _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
                 _ = _mouse.CountClicks(msg.time, msg.lParam, doubleClick, GetDoubleClickTime(), AppSettings.Current.ClickDriftPixels);
                 _gestureStart = msg.lParam;

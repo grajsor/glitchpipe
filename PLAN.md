@@ -3251,7 +3251,7 @@ The settings are written to `settings.json` in the settings folder (4.7):
 | `highlightKeywords` | false | colour the keywords in every terminal's output (6); the `highlight` card on the Terminal page |
 | `highlightRed`, `highlightYellow`, `highlightGreen`, `highlightCyan` | `error failed fatal`, `warning timeout`, empty, empty | words per colour, split by spaces: whole words (case ignored) or `/…/` regexes; a regex .NET cannot parse is refused on save as `highlight <colour>: /<pattern>/ is not a valid regex (<message>)`, and one the terminal's own library (ICU) cannot, with highlighting on, as `highlight <colour>: /<pattern>/ is not a regex the terminal can read`; a bad line in the file reads as its default and the rest of the file is kept |
 | `clickDriftPixels` | 5 | pixels the pointer may move between a press and its release, or a double-click's two presses, and still count as a click; 0–50 |
-| `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on a marked selection clears it first |
+| `rightClickPastes` | true | a plain right-click pastes (`Shift`+right-click always does) when nothing is selected; off means only `Shift`+right-click does; a press on marked text clears the mark, and pastes only when something newer is on the clipboard (6.5) |
 | `editMultiLinePaste` | true | a paste with a line break, of under 10,000 lines and at most 1 MiB, opens the paste box first (6) |
 | `pasteBlocksDirectly` | false | with `editMultiLinePaste` on: no paste box where the program takes a paste as one block (6) |
 | `serverSetsClipboard` | true | a program on the server may set the clipboard with OSC 52, as in Windows Terminal (how tmux and vim copy to this PC); off cancels the sequence and the status line says ` · clipboard write blocked` (6) |
@@ -3554,7 +3554,10 @@ the defaults; a bad one, as above.
   marked text is still on screen reads it once more, puts it on the clipboard and
   then clears the marker (upstream's `TerminalGetSelection`): the marker's
   disappearance confirms the copy, and that press does not paste. The next right
-  press pastes. While another
+  press pastes. When something else was copied since the marked text was, in another
+  program, another tab or by the server, the clipboard keeps it: the press clears
+  the marker and pastes, as with nothing marked. Text that was marked but never copied
+  (Mark Text, Select All) is always copied. While another
   program holds the clipboard the app tries for a quarter of a second; then nothing
   is copied, the marker stays and the status line says `another program holds the
   clipboard · nothing was copied` in `Warn`. A plain double-click
@@ -3581,7 +3584,7 @@ the defaults; a bad one, as above.
 - **Paste:** a plain right-click and `Shift`+right-click
   (`rightClickPastes` turns the plain one off), `Ctrl+Shift+V` or `Shift+Insert`,
   with nothing selected
-  (a right press on a selection clears it first, as above), filtered (2.4) and
+  (a right press on marked text clears the mark, as above), filtered (2.4) and
   bracketed when the program asked for it. When another program holds the clipboard
   the status line says `another program holds the clipboard · nothing was pasted`,
   as for a copy. Before it is sent, the app jumps

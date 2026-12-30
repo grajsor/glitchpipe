@@ -703,14 +703,17 @@ public sealed partial class AcceptanceTests
                 // the next right press pastes.
                 Assert.AreEqual("alpha beta-gamma", page.SelectionText().Trim(), "the drag's selection");
                 (double rx, double ry) = page.CellCenter("delta", 0);
-                SetClipboardText("echo r-$((5+5))");
                 await page.RightClickAsync(rx, ry, shift: true);
                 await AppDriver.WaitAsync(() => page.SelectionText().Length == 0, Short, "the first Shift+right-click clears the selection");
                 await AppDriver.PauseAsync(500);
-                Assert.IsFalse(await page.ContainsAsync("echo r-"), "the clearing press does not paste");
+                Assert.IsFalse(await page.ContainsAsync("$ alpha"), "the clearing press does not paste");
                 Assert.AreEqual("alpha beta-gamma", ClipboardText()?.Trim(), "the press confirmed the marked text's copy");
 
-                // A plain right-click pastes by default.
+                // A plain right-click pastes by default, and at once when something
+                // newer than the marked text is on the clipboard.
+                Assert.AreEqual("alpha beta-gamma", await CopiedByAsync(() => page.ShiftDragAsync(fromX, fromY, toX + 2, toY), "a second Shift+drag"));
+                // Read on the window's thread, so its copy is over before the next one.
+                Assert.AreEqual("alpha beta-gamma", page.SelectionText().Trim(), "the second drag's selection");
                 SetClipboardText("echo r-$((5+5))");
                 await page.RightClickAsync(rx, ry);
                 await page.EnterAsync();
