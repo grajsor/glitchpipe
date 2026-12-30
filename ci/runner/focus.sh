@@ -14,68 +14,13 @@
 # the same one ci\focus.ps1 starts from the development machine.
 set -eu
 . "$(dirname "$0")/infra.sh"
+KIND=focus
+. "$(dirname "$0")/follow.sh"
 
-# The build machine: the run's machine input (MACHINE, set for the whole job
-# by the workflow). laptop (the default, also for the nightly and tag pushes)
-# is build-vm, the BUILD_VM_* values; vm is the old build VM, old-vm, the
-# OLD_BUILD_VM_* values (install.sh writes both ssh hosts).
-# VM_HOME is that machine's home folder, where its repo, task scripts,
-# requests and heartbeats live.
-MACHINE=${MACHINE:-laptop}
-case $MACHINE in
-    laptop)
-        VM=build-vm
-        VM_HOME='C:\Users\test'
-        [ -z "${BUILD_VM_HOME:-}" ] || VM_HOME=$BUILD_VM_HOME ;;
-    vm)
-        [ -n "${OLD_BUILD_VM_HOST:-}" ] || { echo "::error::machine vm: no OLD_BUILD_VM_HOST in infra.env"; exit 1; }
-        VM=old-vm
-        VM_HOME='C:\Users\test'
-        [ -z "${OLD_BUILD_VM_HOME:-}" ] || VM_HOME=$OLD_BUILD_VM_HOME ;;
-    *) echo "::error::machine must be laptop or vm, not '$MACHINE'"; exit 1 ;;
-esac
-VM_HOME_FWD=$(printf '%s' "$VM_HOME" | tr '\\' '/')
-REPO_DIR="$VM_HOME\\repos\\shh"
-STATUS="$REPO_DIR\\artifacts\\focus.status"
 LOG="$REPO_DIR\\artifacts\\focus\\focus.log"
 SUMMARY="$REPO_DIR\\artifacts\\focus\\focus-summary.txt"
-HEARTBEAT="$VM_HOME\\focus-heartbeat.txt"
-REQUEST="$VM_HOME\\focus-request.json"
-TASK=shh-focus
-KIND=focus
-SERVER=https://scm.safehex.se
-REPO=bmr/glitchpipe
 WAIT_MINUTES=70   # a filter that selects every acceptance test is the longest focused run; plus up to 20 minutes waiting for the fixture lock
 BUSY_MINUTES=20   # longest wait for a gate, probe or focus run already on the VM
-
-out() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/stdout}"; }
-die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
-
-# Run a PowerShell script (stdin) on the VM; see gate.sh for why it is encoded.
-#
-# Once this job has started its run (start leaves $FOLLOW_STATE/beat), every
-# call also writes the heartbeat the VM task watches: with no word from the
-# runner for 30 seconds (the job was cancelled, or the runner died), the task
-# stops its run itself (vetting K-10). Not before: a wait for the VM to be free
-# must not keep a cancelled run's watchdog quiet.
-vmps() {
-    enc=$({ if [ -n "${ID:-}" ] && [ -f "$FOLLOW_STATE/beat" ]; then
-            printf "Set-Content -Path '%s' -Value (Get-Date -Format o)\n" "$HEARTBEAT"
-        fi; cat; } | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
-    err=$(mktemp)
-    if ssh "$VM" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$err"; then
-        rm -f "$err"
-    else
-        rc=$?
-        grep -v -e 'CLIXML' -e '<Objs' -e 'post-quantum' -e 'store now' -e 'server may need' "$err" >&2 || true
-        rm -f "$err"
-        return $rc
-    fi
-}
-vm() { printf '%s\n' "$1" | vmps; }
-
-# start_run and follow: the run's start, and its log and phases as it runs.
-. "$(dirname "$0")/follow.sh"
 
 resolve() {
     [ "${GITHUB_EVENT_NAME:-workflow_dispatch}" = workflow_dispatch ] \
@@ -113,17 +58,6 @@ start() {
     if [ "${WINDOWS_RDP:-false}" = true ]; then rdp=true; else rdp=false; fi
     start_run "@{ id = '$ID'; ref = '$REF'; filter = '$FILTER'; catalogue = \$$cat; windowsRdp = \$$rdp; heartbeat = \$true }"
 }
-
-# The run's status lines; like every VM call, it writes the heartbeat too
-# (vmps; ci/vm-focus.ps1 watches it).
-status() {
-    s=$(vm "Get-Content '$STATUS' -ErrorAction SilentlyContinue") || return 1
-    printf '%s\n' "$s" | tr -d '\r'
-}
-
-wait_done() { : "${ID:?}"; follow; }
-
-stage() { : "${ID:?}"; [ -n "${1:-}" ] || die "stage needs a phase name"; follow "$1"; }
 
 collect() {
     : "${ID:?}"
