@@ -326,12 +326,12 @@ public partial class SessionView
             return;
         }
 
-        if (CurrentForwardsText == FormForwardsText)
+        if (text == FormForwardsText)
         {
             return;
         }
 
-        SetFormForwards(CurrentForwardsText);
+        SetFormForwards(text);
         _formFilled = _formFilled with { Forwards = FormForwardsText };
         if (!_formIsEdit)
         {

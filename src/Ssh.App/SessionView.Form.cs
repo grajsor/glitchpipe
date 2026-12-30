@@ -167,12 +167,10 @@ public partial class SessionView
             parent.Children.Remove(ConnectScreen);
         }
 
-        // Cancel must put the fields back as they were, not half typed. What the check refuses is kept too, as a user
-        // with an @ connects.
         _connectFromForm = false; // nothing has been connected from this form yet
         _ranRdpBeforeForm = _ranRdp;
         SplitTargetField();
-        _formIsEdit = !IsPending;
+        _formIsEdit = !IsPending; // the tab keeps its settings, and Cancel puts them back into the fields
         bool atOlder = _olderRefusal.Length > 0 && !IsConnected && !FormIsRdp && OlderAlgorithmsCheck.IsChecked != true;
         if (atOlder)
         {
@@ -210,6 +208,7 @@ public partial class SessionView
             _formIsEdit = false;
             TakeForm();
         }
+
         if (dialog is not null)
         {
             if (_editorCard is { } card)

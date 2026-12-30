@@ -159,7 +159,7 @@ public partial class SessionView
         _connectFromForm = true;
         if (!_formIsEdit)
         {
-            _ = SplitTargetField();
+            _ = SplitTargetField(); // Enter in the host field has not split it yet
             TakeForm();
         }
 

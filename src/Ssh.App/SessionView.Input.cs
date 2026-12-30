@@ -165,7 +165,7 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The typed tab's entry for tabs.json, marked if it is a shared shell. Null for a saved session or a form that
+    /// The typed tab's entry for tabs.json, marked if it is a shared shell. Null for a saved session or a tab that
     /// cannot connect. During Edit Session… it is what it was before.
     /// </summary>
     public LastTab? RecordTyped

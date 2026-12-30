@@ -24,7 +24,7 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The copy keeps the session's name, and so its saved password, while the target is unchanged. Null when the form
+    /// The copy keeps the session's name, and so its saved password, while the target is unchanged. Null when the tab
     /// cannot connect.
     /// </summary>
     public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
@@ -204,7 +204,7 @@ public partial class SessionView
             TakeForm();
         }
 
-        RecordChanged?.Invoke(); // last, as it reads the fields
+        RecordChanged?.Invoke(); // last, as it reads the record
     }
 
     /// <summary>Picks <c>key</c> if there is a default key file, else <c>password</c> (PLAN.md 2.3).</summary>
