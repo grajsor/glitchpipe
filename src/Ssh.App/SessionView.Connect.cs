@@ -722,8 +722,7 @@ public partial class SessionView
                 if (FormStays && _formSnapshot is { } opened)
                 {
                     // Replace connects with the form's fields, so what was only being typed there is removed.
-                    PutFormBack(opened.Form, opened.Filled, opened.Linked);
-                    _rdpSession = opened.Rdp;
+                    PutFormBack(opened);
                     PasswordField.Clear();
                     ProxyPasswordField.Clear();
                 }

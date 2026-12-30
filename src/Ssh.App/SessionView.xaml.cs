@@ -331,9 +331,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     /// <summary>The same without the app's user and method. If the user sets one of them, even to the same value, it is an edit.</summary>
     private SavedSession _formLogin = new();
 
-    /// <summary>The form's state when Edit Session… opened it, which Cancel puts back.</summary>
-    private (SavedSession Form, (SavedSession Form, SavedSession Login) Filled, SavedSession? Linked, SavedSession? Rdp)? _formSnapshot;
-
     /// <summary>
     /// For the settings from <see cref="DuplicateSettings"/>: what their form was filled with, and whose the forwards
     /// are.

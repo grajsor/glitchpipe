@@ -171,11 +171,8 @@ public partial class SessionView
         // with an @ connects.
         _connectFromForm = false; // nothing has been connected from this form yet
         _ranRdpBeforeForm = _ranRdp;
-        string name = FormName.Text.Trim();
-        _formSnapshot = IsPending ? null
-            : TryReadForm(name.Length > 0 ? name : "tab", out SavedSession before, out _)
-                ? (before with { Name = name }, (_formFilled, _formLogin), _linkedSession, _rdpSession)
-                : (FormAsItStands(name), (_formFilled, _formLogin), _linkedSession, _rdpSession);
+        SplitTargetField();
+        _formSnapshot = IsPending ? null : FormNow();
         bool atOlder = _olderRefusal.Length > 0 && !IsConnected && !FormIsRdp && OlderAlgorithmsCheck.IsChecked != true;
         if (atOlder)
         {
@@ -242,12 +239,11 @@ public partial class SessionView
         }
 
         _reconnectQuestion = null;
-        (SavedSession Form, (SavedSession, SavedSession) Filled, SavedSession? Linked, SavedSession? Rdp)? snapshot = _formSnapshot;
+        TabSettings? before = _formSnapshot;
         HideForm();
-        if (snapshot is { } before)
+        if (before is not null)
         {
-            PutFormBack(before.Form, before.Filled, before.Linked);
-            _rdpSession = before.Rdp; // a failed Connect in the form had put its own there
+            PutFormBack(before);
             if (!IsConnected)
             {
                 // And its font and colours into the terminal.
@@ -285,10 +281,12 @@ public partial class SessionView
     }
 
     /// <summary>Puts the form back as Edit Session… opened it, which is what the tab connects with.</summary>
-    private void PutFormBack(SavedSession form, (SavedSession Form, SavedSession Login) filled, SavedSession? linked)
+    private void PutFormBack(TabSettings own)
     {
-        ApplySavedSession(form);
-        (_formFilled, _formLogin) = filled; // an edit used once with Connect is still an edit
+        SavedSession? linked = _linkedSession;
+        ApplySavedSession(own.Form);
+        (_formFilled, _formLogin) = (own.Filled, own.Login); // an edit used once with Connect is still an edit
+        _rdpSession = own.Rdp;
         SetLinkedSession(linked);
     }
 

@@ -29,15 +29,13 @@ public partial class SessionView
     /// </summary>
     public (SavedSession? Settings, LoginReuse? Reuse) DuplicateSettings()
     {
-        if (!TryReadForm("tab", out SavedSession session, out _))
+        TabSettings own = Own;
+        SavedSession session = own.Form with { Name = "tab" };
+        // A user with an @ cannot be saved, but it connects.
+        if (!SavedSession.TryValidate(session, _savedSessions.ToList(), out _) &&
+            (session.Protocol == SessionProtocol.Rdp || !HasTarget(session)))
         {
-            // A user with an @ cannot be saved, but it connects.
-            if (FormIsRdp || !TryFormTarget(out _, out _))
-            {
-                return (null, null);
-            }
-
-            session = FormAsItStands("tab");
+            return (null, null);
         }
 
         if (session.Protocol == SessionProtocol.Rdp)
@@ -57,9 +55,9 @@ public partial class SessionView
         session = session with { Name = same ? _linkedSession!.Name : string.Empty };
 
         // Unsaved edits in this form are unsaved edits in the copy too.
-        SavedSession filled = session.Forwards == FormForwardsText ? _formFilled : _formFilled with { Forwards = session.Forwards };
+        SavedSession filled = session.Forwards == own.Form.Forwards ? own.Filled : own.Filled with { Forwards = session.Forwards };
         _forwardsGroup ??= new ForwardsGroup { Owner = this };
-        s_copied.Add(session, new CopiedTab(filled, _formLogin, _forwardsGroup));
+        s_copied.Add(session, new CopiedTab(filled, own.Login, _forwardsGroup));
         return (session, _loginReuse);
     }
 
@@ -275,8 +273,7 @@ public partial class SessionView
             _formSnapshot = snapshot with
             {
                 Form = Follow(snapshot.Form),
-                Filled = (Follow(snapshot.Filled.Form), snapshot.Filled.Login),
-                Linked = snapshot.Linked is { } tab ? Follow(tab) : null,
+                Filled = Follow(snapshot.Filled),
                 Rdp = snapshot.Rdp is { } last ? Follow(last) : null,
             };
         }
@@ -314,11 +311,7 @@ public partial class SessionView
             SavedSession form = string.Equals(before.Form.Name, from, StringComparison.OrdinalIgnoreCase)
                 ? before.Form with { Name = to.Name }
                 : before.Form;
-            SavedSession? linkedBefore = before.Linked is { Name.Length: > 0 } old &&
-                string.Equals(old.Name, from, StringComparison.OrdinalIgnoreCase)
-                ? to
-                : before.Linked;
-            _formSnapshot = before with { Form = form, Linked = linkedBefore };
+            _formSnapshot = before with { Form = form };
         }
 
         FormTitle.Text = to.CardName;
@@ -625,7 +618,7 @@ public partial class SessionView
         if (_formSnapshot is not null)
         {
             // Cancel after Save keeps what was saved.
-            _formSnapshot = (_formFilled, (_formFilled, _formLogin), _linkedSession, session.Protocol == SessionProtocol.Rdp ? session : null);
+            _formSnapshot = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
             RecordChanged?.Invoke(); // the event raised while filling the form came too early
         }
 
@@ -742,10 +735,8 @@ public partial class SessionView
                 return string.Empty;
             }
 
-            (SavedSession form, SavedSession login) = _formSnapshot is { } before
-                ? (before.Form, before.Filled.Login)
-                : (FormAsItStands(string.Empty), _formLogin);
-            return IsAt(login, form.Host, form.Port) ? linked.Name : string.Empty;
+            TabSettings own = Own;
+            return IsAt(own.Login, own.Form.Host, own.Form.Port) ? linked.Name : string.Empty;
         }
     }
 

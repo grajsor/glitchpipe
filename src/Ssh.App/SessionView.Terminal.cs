@@ -82,7 +82,7 @@ public partial class SessionView
             _formSnapshot = snapshot with
             {
                 Form = snapshot.Form.TerminalColours == before ? snapshot.Form with { TerminalColours = colours } : snapshot.Form,
-                Filled = (snapshot.Filled.Form with { TerminalColours = colours }, snapshot.Filled.Login),
+                Filled = snapshot.Filled with { TerminalColours = colours },
             };
         }
 
