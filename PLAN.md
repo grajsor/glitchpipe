@@ -849,7 +849,10 @@ active tab (the marked one, else the right-most) has the keyboard whether or
 not it is asking; a tab on its left that is waiting for an answer has the `!`
 on its pill until it is shown (7). Command-line targets are opened the same way,
 but their first tab is selected. A background terminal created without that
-preparation fails after 15 s with `terminal could not start`. A tab that needs the
+preparation fails after 15 s with `terminal could not start`, and the tab keeps
+its session: its name, its place in tabs.json and a `Reconnect` that tries the
+terminal again. A Duplicate that gets no terminal is from then on a tab of its
+own, with its own connection. A tab that needs the
 user (no saved password, a passphrase, an unknown host key, `login as`, an RDP
 login) asks in its terminal or its RDP dialog and waits; the others carry on, though eight
 that wait like this at one server hold up the background tabs behind them (below).

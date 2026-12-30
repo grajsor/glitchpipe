@@ -8,18 +8,27 @@ namespace Ssh.App;
 // An ssh connect, from the form's target to the shell.
 public partial class SessionView
 {
-    /// <summary>A named session also links the tab to it.</summary>
-    public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
+    /// <summary>The tab is this session's from now on, also when its terminal cannot start. A session without a name is a typed one.</summary>
+    internal void Become(SavedSession session)
     {
-        _connectFromForm = false;
-        _pendingReuse?.Dispose();
-        _pendingReuse = reuse?.Copy();
         ApplySavedSession(session);
         if (session.Name.Length == 0)
         {
             SetLinkedSession(null);
             RecordChanged?.Invoke();
         }
+
+        SetRdpSession(session.Protocol == SessionProtocol.Rdp ? session : null);
+        _logWanted = session.Log;
+    }
+
+    /// <summary>A named session also links the tab to it.</summary>
+    public async Task OpenSavedSessionAsync(SavedSession session, LoginReuse? reuse = null)
+    {
+        _connectFromForm = false;
+        _pendingReuse?.Dispose();
+        _pendingReuse = reuse?.Copy();
+        Become(session);
 
         if (session.Protocol == SessionProtocol.Rdp)
         {

@@ -134,7 +134,7 @@ public partial class SessionView
     internal void ShowSharedFailure(string message) => ShowMessage($"shared copy failed: {message}", "Bad");
 
     /// <summary>The copy could not take the shell, or failed while taking it.</summary>
-    internal async Task GiveBackSharedShellAsync(Session shared, string reason)
+    internal async Task GiveBackSharedShellAsync(Session shared, string reason, SavedSession? settings)
     {
         bool taken = ReferenceEquals(_session, shared);
         if (taken)
@@ -151,8 +151,14 @@ public partial class SessionView
             return;
         }
 
+        bool becomes = !taken && settings is not null && !IsFormShown && !IsConnecting && !IsConnected;
+        if (becomes)
+        {
+            Become(settings!);
+        }
+
         ShowSharedFailure(reason);
-        if (taken)
+        if (taken || becomes)
         {
             EndWithoutDialog();
         }
