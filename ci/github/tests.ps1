@@ -1,0 +1,74 @@
+#!/usr/bin/env pwsh
+# tests.ps1 - one of the seven parts of the tests, on GitHub's machines. Parts
+# 1 to 6 are the window tests, dealt out by name; part 7 is all the others.
+# Failed tests don't make it fail: report.ps1 judges them all together. A
+# result file that is missing does.
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidateRange(1, 7)][int]$Part)
+
+$logName = 'tests.txt'
+. (Join-Path $PSScriptRoot 'common.ps1')
+Set-Location $repo
+$project = 'tests\Ssh.Tests\Ssh.Tests.csproj'
+$windowParts = 6
+$trouble = @()
+
+function Get-Tests([string]$Filter) {
+    $lines = @(dotnet test $project -c Release --no-build --list-tests --filter $Filter)
+    if ($LASTEXITCODE -ne 0) { throw "the tests could not be listed ($LASTEXITCODE)" }
+    $lines | Where-Object { $_ -match '^    \S' } | ForEach-Object Trim
+}
+
+function Invoke-Tests([string]$Label, [string]$Filter) {
+    # The real pointer over the app would send it mouse moves between a test's own.
+    if (-not [GitHubDesktop]::ParkPointer()) { Say 'the pointer could not be parked' }
+    $results = Join-Path $out 'results'
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    dotnet test $project -c Release --no-build --filter $Filter --results-directory $results `
+        --blame-hang-timeout 5m --blame-hang-dump-type none `
+        --logger "trx;LogFileName=$Label.trx" --logger 'console;verbosity=normal' `
+        -- RunConfiguration.TreatNoTestsAsError=true 2>&1 | Tee-Object -FilePath (Join-Path $out "$Label.txt") | Out-Host
+    Say ('{0}: exit code {1} after {2:0} s' -f $Label, $LASTEXITCODE, $watch.Elapsed.TotalSeconds)
+    if (-not (Test-Path (Join-Path $results "$Label.trx"))) { $script:trouble += $Label }
+}
+
+# What must have a result in the end, whichever machine runs it. The left out
+# ones measure, take pictures or need a machine of ours.
+$counted = 'TestCategory!=Benchmark&TestCategory!=Catalogue&TestCategory!=Screenshots&TestCategory!=WindowsRdp'
+$expected = Join-Path $out 'expected.txt'
+if (-not (Test-Path $expected)) { [IO.File]::WriteAllLines($expected, [string[]]@(Get-Tests $counted)) }
+
+$env:SSH_FIXTURE_UP = '1' # setup.ps1 started the server
+try {
+    if ($Part -le $windowParts) {
+        $env:SSH_ACCEPTANCE = '1'
+        $env:SSH_ACCEPTANCE_EXE = Join-Path $repo 'GlitchPipe.exe'
+        $env:SSH_REAL_INPUT = '1' # nobody sits at this machine
+        $env:SSH_KEY_TRACE_DIR = Join-Path $out 'key-traces'
+        New-Item -ItemType Directory -Force $env:SSH_KEY_TRACE_DIR | Out-Null
+        [string[]]$all = @(Get-Tests "TestCategory=Acceptance&$counted" | ForEach-Object { ($_ -split '[ (]')[0] } | Select-Object -Unique)
+        [Array]::Sort($all, [StringComparer]::Ordinal)
+        $mine = @(for ($i = $Part - 1; $i -lt $all.Count; $i += $windowParts) { $all[$i] })
+        # These stop the test server and start it again: last, as in the nightly.
+        $restart = 'Five_tabs_and_a_server_going_away', 'A_lost_connection_retries_then_waits_for_r',
+            'The_form_connects_refuses_and_asks', 'Reconnect_asks_for_the_proxy_password'
+        Say "part ${Part}: $($mine.Count) of $($all.Count) window tests"
+        $first = @($mine | Where-Object { $_ -notin $restart })
+        $last = @($mine | Where-Object { $_ -in $restart })
+        if ($first) { Invoke-Tests "part$Part" "TestCategory=Acceptance&(Name=$($first -join '|Name='))" }
+        if ($last) { Invoke-Tests "part$Part-restart" "TestCategory=Acceptance&(Name=$($last -join '|Name='))" }
+    }
+    else {
+        Say "part ${Part}: the SSH, unit and terminal tests"
+        Invoke-Tests "part$Part-ssh" 'FullyQualifiedName~LiveTests|FullyQualifiedName~AgentKeyringTests'
+        Invoke-Tests "part$Part-unit" "$counted&TestCategory!=Acceptance&FullyQualifiedName!~LiveTests&FullyQualifiedName!~AgentKeyringTests&FullyQualifiedName!~TerminalNativeTests"
+        Invoke-Tests "part$Part-terminal" "$counted&FullyQualifiedName~TerminalNativeTests"
+    }
+}
+finally {
+    Copy-ServerLogs
+    # The pictures some tests take when they fail.
+    Copy-Item (Join-Path $env:TEMP 'ssh-screen-*.png') $out -ErrorAction SilentlyContinue
+}
+if ($trouble) { throw "no result file: $($trouble -join ', ')" }
+exit 0
