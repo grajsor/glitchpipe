@@ -90,17 +90,25 @@ jobs:
         env:
           ID: ${{ steps.plan.outputs.id }}
 
-      - name: Fixture-restart tests
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
-        run: /usr/local/lib/shh-ci/gate.sh stage fixture tests
-        env:
-          ID: ${{ steps.plan.outputs.id }}
-
       # Against the real Windows 11 VM; only where the build VM's user
       # environment names it (SSH_WINRDP_HOST), otherwise "did not run".
       - name: Windows host tests
         if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
         run: /usr/local/lib/shh-ci/gate.sh stage windows rdp
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      # The nightly's tests in the second session; other runs and a run in one
+      # lane say "did not run".
+      - name: Second session's tests
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
+        run: /usr/local/lib/shh-ci/gate.sh stage 'second lane'
+        env:
+          ID: ${{ steps.plan.outputs.id }}
+
+      - name: Fixture-restart tests
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.mode != 'build-only'
+        run: /usr/local/lib/shh-ci/gate.sh stage fixture tests
         env:
           ID: ${{ steps.plan.outputs.id }}
 

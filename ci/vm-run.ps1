@@ -43,8 +43,9 @@ function Write-Status([string]$text) {
 function Start-Watchdog([string]$Kind, [string]$Id, [string]$Status, [string]$Repo, [string]$FixtureUser, [string]$FixtureHost) {
     $heartbeat = (Join-Path $env:USERPROFILE "$Kind-heartbeat.txt")
     Set-Content -Path $heartbeat -Value (Get-Date -Format o)
-    $null = Start-Job -ArgumentList $Kind, $PID, $heartbeat, $Status, $Id, $Repo, $FixtureUser, $FixtureHost -ScriptBlock {
-        param($kind, $parent, $beat, $statusFile, $runId, $repoDir, $fixtureUser, $fixtureHost)
+    $shell = (Get-Process -Id $PID).Path
+    $null = Start-Job -ArgumentList $Kind, $PID, $heartbeat, $Status, $Id, $Repo, $FixtureUser, $FixtureHost, $shell -ScriptBlock {
+        param($kind, $parent, $beat, $statusFile, $runId, $repoDir, $fixtureUser, $fixtureHost, $shell)
         while ($true) {
             Start-Sleep -Seconds 5
             $age = if (Test-Path $beat) { ((Get-Date) - (Get-Item $beat).LastWriteTime).TotalSeconds } else { 9999 }
@@ -66,6 +67,21 @@ function Start-Watchdog([string]$Kind, [string]$Id, [string]$Status, [string]$Re
                     }
                 }
                 foreach ($p in $tree) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
+                # The second session's processes are not descendants of this
+                # task: close it before the fixture lock goes back. 45 s at most.
+                $lane = Join-Path $repoDir 'ci\second-session\lane.ps1'
+                if (Test-Path -LiteralPath $lane) {
+                    try {
+                        $closeShell = if ($shell -and (Test-Path -LiteralPath $shell)) { $shell } else { 'pwsh' }
+                        $closeArgs = "-NoProfile -NonInteractive -File `"$lane`" close"
+                        $closer = Start-Process -FilePath $closeShell -ArgumentList $closeArgs -WindowStyle Hidden -PassThru
+                        if (-not $closer.WaitForExit(45000)) {
+                            try { $closer.Kill($true) } catch { }
+                            try { Stop-Process -Id $closer.Id -Force -ErrorAction SilentlyContinue } catch { }
+                        }
+                    }
+                    catch { }
+                }
                 $fixture = Join-Path $repoDir '.fixture-host'
                 $null = & ssh.exe -i (Join-Path $fixture 'id_ed25519') -o IdentitiesOnly=yes -o "UserKnownHostsFile=$(Join-Path $fixture 'known_hosts')" `
                     -o BatchMode=yes -o ConnectTimeout=15 "$fixtureUser@$fixtureHost" `

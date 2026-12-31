@@ -78,6 +78,15 @@ review notes there (`docs/vetting/G.md`).
   again after a change to `ci\vm-run.ps1`, `ci\vm-bootstrap.ps1`,
   `ci\vm-focus.ps1`, `ci\vm-probe.ps1` or `ci\infra.ps1` (on the laptop,
   `BUILD_VM_HOST`; the old VM's are copied by hand).
+  The nightly's second session needs no installed copy: `ci\second-session`
+  (`lane.ps1`, `worker.ps1`, `settings.ps1`, `second-lane.txt`) is read from the
+  ref being gated, like `ci\vm-gate.ps1`. The laptop's
+  `<home>\second-session.json` (`holdBack`: names of logon tasks to disable;
+  `mustNotRun`: names of programs that must not run in the second session;
+  every startup entry in the user's Run key is held back regardless) is set
+  up there by hand; no such file means one lane. Its note, log and hand-over
+  files live in `<home>\second-session`. The old VM has neither and runs one
+  lane.
 - **The old build VM `build-vm`** (kept to switch back; Windows 11 Enterprise,
   local user `test`, logged on automatically to an unlocked console) ran CI's
   gates until the laptop took over, and runs one now only when a run's
@@ -1240,8 +1249,9 @@ gate with mode `full` leaves them out. To run them on purpose elsewhere:
 `-WindowsRdp` with the host named, or the `dotnet test` command above.
 
 **In the nightly.** `build.ps1 -Acceptance -Full -WindowsRdp` runs the set as
-its own phase, `windows rdp`, after the fixture tests, when `SSH_WINRDP_HOST`
-is set; the unit/live run always leaves the category out, so
+its own phase, `windows rdp`, after `tests (overlap)` and before `second lane`
+and the fixture tests, when `SSH_WINRDP_HOST` is set; the unit/live run
+always leaves the category out, so
 these windows never overlap the acceptance tests. The build machines have the
 values as user environment variables (`SSH_WINRDP_HOST`,
 `_USER`, `_PASSWORD`, `_DOMAIN_USER`), kept out of this public repository, and
@@ -1481,11 +1491,60 @@ to it takes another's time out. Left to the nightly: the file keys, the
 drawer's edit, row menu and filter, the in-place passphrase, the session drag,
 `Ctrl+Shift+PageUp/Down` and the smallest-window form.
 
+**The nightly's two lanes.** Only the nightly (the scheduled one, or a by-hand
+run in mode `nightly`, and only when the ref has `ci\second-session\lane.ps1`)
+runs its window tests in two Windows sessions at once. `ci\vm-gate.ps1` starts
+`lane.ps1 open`, a second session of the same user, beside `build.ps1
+-SecondLane`: opening takes two minutes, most of them watching, so the app is
+built meanwhile, and `lane.ps1 start` waits for its end before the tests.
+`lane.ps1 close` in `finally`, never while `open` still runs, and at the start
+of every run works off a leftover. A release, a `full` run, `build-only`, a
+focused run and a ref without `ci\second-session` run one lane as before. One
+lane, with a warning, also whenever `open` fails or says so — no
+`<home>\second-session.json`, child sessions off, an earlier run that cannot be
+worked off, `Host.exe` missing, `settings.ps1` failing, no login within 30 s,
+the Host or session ending while it watches, or a `mustNotRun` program starting
+while `open` watches or `start` looks once more — and when `start` fails (no
+open session, or the tests not starting in 30 s). The warning carries the
+reason.
+
+The list in `ci\second-session\second-lane.txt`, one name a line, sorted, is the
+tests that go to the second session; every other acceptance test, new ones too,
+stays in the normal session. To move a test, add or remove its name there (any
+acceptance test except those that always run after both lanes: the four that
+stop and restart the fixture and, with `-SecondLane`, the three that read the
+taskbar's jump list, which Windows keeps per user and an app in the other lane
+writes over): a name not in `--list-tests` is a warning and that test stays in
+the normal session. `-LaneTry <folder>` replaces the two lists with
+`console.txt` and `second.txt` there, for trying a split; it leaves out the
+terminal-native, unit/live, Windows host and fixture tests. In `tests (overlap)`
+the second lane is started with its own argument file, and its filter's names
+are left out of the normal session; `second lane` then waits for it and prints
+its log as one block. A non-zero `done.txt` exit fails the run, naming the
+failed tests. If `wait` says the lane broke off (Host, session or worker gone,
+or the time up), it closes the lane, deletes its TRX and reruns the whole
+second-lane list in the normal session as `second-lane-again`, with a warning. A
+failure in the first two phases is kept while the second lane finishes, and
+thrown after it. At the end of a normal `-SecondLane` run every acceptance test
+must appear exactly once in the TRX files of `acceptance`, `second-lane`,
+`second-lane-again` and `fixture-tests`; a missing or doubled name, or a skipped
+second-lane test, fails and is named (`-LaneTry` compares only against its
+`console.txt` and `second.txt` and leaves the fixture tests out). Warnings from
+`vm-gate.ps1` and `build.ps1` go to `artifacts\second-lane-warnings.txt`; after
+the summary is written each is appended to `gate-summary.txt` as
+`::warning::<text>`.
+
+Windows runs a process with no window in front on the processor's economy cores,
+in either session: a calculation took 1.6 s on the build laptop instead of 0.33
+s, and an app of the second session 3.1 s to its window instead of 0.55 s
+(nightly run 1193). The test host lifts that for itself and for every app it
+starts (`FullSpeed`); builds are still slowed.
+
 **Triggers** (`.forgejo/workflows/gate.yml`):
 
 | Trigger | Runs | Publishes |
 |---|---|---|
-| nightly, 01:00 UTC | every test on `master` (`-Acceptance -Full -WindowsRdp`); skipped when `master` is the commit the last green nightly gated | never |
+| nightly, 01:00 UTC | every test on `master` (`-Acceptance -Full -WindowsRdp`, plus `-SecondLane` when the ref has `ci\second-session`); skipped when `master` is the commit the last green nightly gated | never |
 | a pushed tag `YYMMDD.N` (`261201.2`) | that tag, stamped with its version: the **release set only** | **yes, when green**: the same run creates the release |
 | by hand: Actions → gate → Run workflow | the `ref` given (branch, tag or commit), `mode` `full` (every test; the release set on a `YYMMDD.N` tag), `nightly` (what the nightly runs: every test plus the Windows RDP tests; when it is green on `master`, the scheduled nightly skips that commit) or `build-only` (`.\build.ps1 -NoTest`, under a minute, for checking the pipeline) | only with **publish** ticked and a `YYMMDD.N` tag as the ref; with `mode` `build-only` it is an **untested release** |
 
@@ -1586,8 +1645,8 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
    method alone; the gap between two clock times also holds setup and
    cleanup.
 4. **One step per phase:** `stage <phase>` (Build and publish, Fixture,
-   Terminal-native tests, Acceptance and unit/live tests, Fixture-restart
-   tests, Windows host tests) prints the VM's `gate.log` every few seconds as it grows,
+   Terminal-native tests, Acceptance and unit/live tests, Windows host tests,
+   Second session's tests, Fixture-restart tests) prints the VM's `gate.log` every few seconds as it grows,
    ends when its phase's line comes. When the phase fails, the step fails
    once the run has ended, so that the results are there for `collect`.
    - So Forgejo shows each phase as a step with its own time, and a red step
@@ -1609,9 +1668,15 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
      the VM to be free), and a run the runner started (its request says
      `heartbeat`) has a watchdog. After 30 seconds without a heartbeat, it
      writes `… done … failed: cancelled`, stops the run's own processes (the
-     task's descendants, no other `testhost`, `GlitchPipe` or `dotnet`), releases
-     the fixture lock when its holder is that run, and ends the task. Runs
-     started by `ci\focus.ps1` ask for no heartbeat.
+     task's descendants, no other `testhost`, `GlitchPipe` or `dotnet`),
+     runs `ci\second-session\lane.ps1 close` from the checkout when the ref
+     has it (for 45 seconds at most), releases the fixture lock when its
+     holder is that run, and ends the task. The second session's processes are
+     not descendants of the task, so the tree stop alone does not end it:
+     `lane.ps1 close` logs the second session off and restores the held-back
+     startup programs; if close is cut short, the safety-net logon task
+     restores them three minutes after the next sign-in. Runs started by
+     `ci\focus.ps1` ask for no heartbeat.
 5. `collect` prints `ci\run-summary.ps1`'s summary, in folded sections:
    - results per suite;
    - each failed test with its message, and each skipped one with its reason
@@ -1660,6 +1725,10 @@ at a time) is on the container `FIXTURE_HOST`. Each step calls its installed
 - **When several of them change, in this order:** the VM (`.\ci\focus.ps1 -Install`), the CI box, then the signing Pi.
 - `ci/vm-gate.ps1`, `ci/run-summary.ps1` and `build.ps1` are read from the
   ref being gated; nothing to install.
+- `ci/second-session/*` (`lane.ps1`, `worker.ps1`, `settings.ps1`,
+  `second-lane.txt`) is read from the ref being gated too; nothing to install.
+  Only the laptop has `<home>\second-session.json`, set up by hand; a ref on
+  the old VM, or without `ci\second-session`, runs one lane.
 - **A forgotten install:** a release stops in its first seconds when an installed script, on the CI box or the
   laptop, is not the tag's own, before anything is built. Install what it names and run the job again; the tag stays. The
   nightly compares them with `master`'s and only warns, and so does a release that is built on the old VM about that machine's copies. A release that is
@@ -1709,8 +1778,8 @@ After changing the script: `.\ci\focus.ps1 -Install`.
 - Without a browser: `GET /api/v1/repos/bmr/glitchpipe/actions/runs/<id>/artifacts`, then the artifact's `archive_download_url`, with the release token. Forgejo's own e-mail on a failed scheduled run is not
 verified yet: check the run list after a red nightly until it is.
 
-**What is in front.** The UI test phase starts with one line naming the
-process whose window is in front (`foreground before the UI tests: …`, with
+**What is in front.** Right before the window tests, not before the build, one
+line names the process whose window is in front (`foreground before the UI tests: …`, with
 `pinned on top` when it is), never the window's title. Another program's
 window there keeps the app's windows from the front and fails every focus
 test (nightly 786 lost ten tests to a Windows Terminal left open on the
@@ -1719,6 +1788,13 @@ by hand) passes `build.ps1 -ClearForeground`, which minimizes that window,
 never closes it, and leaves explorer alone. Every other run only logs it,
 because a person may be at that desktop: the one exception to "a run never
 changes the desktop", and only where nobody is.
+It leaves `Host` (the second session's window) alone as well: minimizing it
+stops Windows drawing that session, so when `Host` is in front the desktop is
+brought forward instead.
+In the second session itself `worker.ps1` closes the message boxes of Windows'
+own shell before the tests: one comes at every login there, for a Store
+program that may not start in such a session. It also parks that session's own
+mouse pointer on the taskbar: it starts in the middle of the screen, over the app.
 
 ### Focused runs on the build VM
 
