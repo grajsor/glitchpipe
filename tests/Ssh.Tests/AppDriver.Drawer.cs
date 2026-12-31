@@ -85,6 +85,26 @@ internal sealed partial class AppDriver
     }
 
     /// <summary>
+    /// The drawer and one of its rows. The app closes the drawer when another program's window comes to the front, also
+    /// between showing it and reading the row, so it is opened again.
+    /// </summary>
+    private async Task<AutomationElement> ShowDrawerRowAsync(Func<AutomationElement?> find, string what)
+    {
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            await ShowDrawerAsync();
+            if (find() is { } row)
+            {
+                return row;
+            }
+
+            await Task.Delay(200);
+        }
+
+        throw new InvalidOperationException($"{what} not found in the drawer; last overlay close: {LastOverlayCloseReason()}");
+    }
+
+    /// <summary>
     /// Why the app last closed a drawer, card or sheet, as the app records it
     /// on the drawer button's HelpText; <c>none</c> when it has not closed one.
     /// </summary>
@@ -119,9 +139,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, a layout row's menu and one of its items (PLAN.md 4.5).</summary>
     public async Task DrawerLayoutMenuAsync(string name, string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerLayoutRow(name)
-            ?? throw new InvalidOperationException($"layout {name} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerLayoutRow(name), $"layout {name}");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
@@ -213,9 +231,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, a folder row's menu and one of its items.</summary>
     public async Task DrawerFolderMenuAsync(string folder, string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerFolderRow(folder)
-            ?? throw new InvalidOperationException($"folder {folder} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerFolderRow(folder), $"folder {folder}");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
@@ -223,9 +239,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, a session's Move To and one of its folders (`no folder` for none).</summary>
     public async Task MoveSavedToAsync(string name, string folder)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerSessionRow(name)
-            ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerSessionRow(name), $"saved session {name}");
         await OpenContextMenuAsync(row);
         Expand(await WaitMenuItemAsync("Move To", TimeSpan.FromSeconds(5)));
         Click(await WaitMenuItemAsync(folder, TimeSpan.FromSeconds(5)));
@@ -234,9 +248,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, the session's row menu and one of its items.</summary>
     public async Task DrawerMenuAsync(string name, string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerSessionRow(name)
-            ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerSessionRow(name), $"saved session {name}");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
