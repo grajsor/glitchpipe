@@ -145,8 +145,7 @@ public sealed partial class AcceptanceTests
         // and 407, focus runs 500 and 502); a real mouse double click does not
         // depend on the keyboard (a posted one did nothing on the drawer's own
         // window). Without real input the row menu has to do.
-        await app.ShowDrawerAsync();
-        AutomationElement sshRow = app.DrawerSessionRow("ssh") ?? throw new InvalidOperationException("the ssh row is not in the drawer");
+        AutomationElement sshRow = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("ssh"), "the ssh row");
         System.Windows.Rect rowRect = sshRow.Current.BoundingRectangle;
         if (RealInput.Available)
         {
@@ -1278,8 +1277,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2223") is null, Short, "the forgotten password");
 
         // A new session takes rdp's default port only from ssh's default.
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerNewSession");
+        await app.InvokeInDrawerAsync("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
         app.SelectCombo("ProtocolCombo", "rdp");
         Assert.AreEqual("3389", app.Value("PortField"));

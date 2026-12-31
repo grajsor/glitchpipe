@@ -582,8 +582,7 @@ public sealed partial class AcceptanceTests
 
         // A new session through hop: the drawer's New Session empties the form,
         // whose jump list offers every other saved session.
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerNewSession");
+        await app.InvokeInDrawerAsync("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
         app.SetValue("TargetField", $"sshtest@{FixtureHost.Address}:2223");
         app.SelectAuth("password");
@@ -641,8 +640,7 @@ public sealed partial class AcceptanceTests
         }
 
         // Deleting it says who uses it.
-        await app.ShowDrawerAsync();
-        AutomationElement bastion = app.DrawerSessionRow("bastion") ?? throw new InvalidOperationException("bastion is not in the drawer");
+        AutomationElement bastion = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("bastion"), "bastion");
         ((SelectionItemPattern)bastion.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         bastion.SetFocus();
         await app.KeyAsync(0x2E); // VK_DELETE
@@ -658,29 +656,32 @@ public sealed partial class AcceptanceTests
     public async Task A_local_tab_runs_a_program_and_restarts_after_it_exits()
     {
         await using AppDriver app = await StartAsync();                     // no sessions: the form opens
-        await app.ShowDrawerAsync();                                         // the form's Cancel, then the drawer
-        Assert.IsTrue(app.IsShown("DrawerLaunch"), "the drawer has its launch card");
-        StringAssert.StartsWith(app.Get("DrawerLaunch").Current.Name, "Launch ", "the card names what one click launches");
-        Assert.AreEqual(0, app.DrawerRows().Length, "the card is not a row of the session tree");
-        Assert.IsTrue(app.Get("DrawerLaunch").Current.BoundingRectangle.Bottom <= app.Get("DrawerTree").Current.BoundingRectangle.Top + 1,
-            "the card is first, above the sessions");
+        await app.InDrawerAsync(() =>                                        // the form's Cancel, then the drawer
+        {
+            Assert.IsTrue(app.IsShown("DrawerLaunch"), "the drawer has its launch card");
+            StringAssert.StartsWith(app.Get("DrawerLaunch").Current.Name, "Launch ", "the card names what one click launches");
+            Assert.AreEqual(0, app.DrawerRows().Length, "the card is not a row of the session tree");
+            Assert.IsTrue(app.Get("DrawerLaunch").Current.BoundingRectangle.Bottom <= app.Get("DrawerTree").Current.BoundingRectangle.Top + 1,
+                "the card is first, above the sessions");
+        });
         await app.DrawerLocalMenuAsync("Edit…");
         await AppDriver.WaitAsync(() => app.IsShown("LocalProgramField"), Short, "Edit… opens the local program's box");
         app.SetValue("LocalProgramField", "cmd.exe /q /k prompt $G");
         app.Invoke("LocalProgramSave");
         await AppDriver.WaitAsync(() => app.Find("LocalProgramDialog") is null, Short, "Save closes the box");
-        await app.ShowDrawerAsync();
-        Assert.AreEqual("Launch Command Prompt (cmd.exe)", app.Text("DrawerLaunchText"), "the card names the program it launches");
-        Assert.AreEqual("Launch Command Prompt (cmd.exe)", app.Get("DrawerLaunch").Current.Name, "and is named so");
+        await app.InDrawerAsync(() =>
+        {
+            Assert.AreEqual("Launch Command Prompt (cmd.exe)", app.Text("DrawerLaunchText"), "the card names the program it launches");
+            Assert.AreEqual("Launch Command Prompt (cmd.exe)", app.Get("DrawerLaunch").Current.Name, "and is named so");
+        });
 
         // ▾ lists the installed shells, the one the card launches ticked, then Edit… (PLAN.md 3.15).
-        app.Invoke("DrawerLaunchMore");
+        await app.InvokeInDrawerAsync("DrawerLaunchMore");
         AutomationElement cmdItem = await app.WaitMenuItemAsync("Command Prompt (cmd.exe)", Short);
         Assert.AreEqual(ToggleState.On, ((TogglePattern)cmdItem.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState, "the card's shell is ticked");
         _ = await app.WaitMenuItemAsync("Edit…", Short);
         await app.EscapeAsync();                                                // closes the list
-        await app.ShowDrawerAsync();                                            // still open, or open again
-        app.Invoke("DrawerLaunch");                                             // one click launches
+        await app.InvokeInDrawerAsync("DrawerLaunch");                          // one click launches
         await AppDriver.WaitAsync(() => app.Text("StatusLine").StartsWith("running · cmd", StringComparison.Ordinal), Short, "the program runs");
         Assert.AreEqual("cmd", app.PillTitle(0), "the tab is named after the program");
         StringAssert.EndsWith(app.Get("StatusLine").Current.HelpText, " · bundled ConPTY", "the published exe carries conpty.dll and OpenConsole.exe");

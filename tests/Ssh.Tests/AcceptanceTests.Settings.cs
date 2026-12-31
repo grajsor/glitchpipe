@@ -387,9 +387,9 @@ public sealed partial class AcceptanceTests
 
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("WindowColoursCombo"), Short, "Settings closed");
-        await app.ShowDrawerAsync();
+        AutomationElement rowOfA = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("a"), "a's row");
         before = app.TopLevelWindows();
-        await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
+        await app.OpenContextMenuAsync(rowOfA);
         _ = await app.WaitMenuItemAsync("Edit…", Short);
         menu = await NewWindowAsync(app, before, "the row menu again");
         // A new window may not have painted yet: read until its top edge has.

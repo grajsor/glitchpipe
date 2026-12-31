@@ -2143,8 +2143,7 @@ public sealed partial class AcceptanceTests
 
         // ping from the card, then cmd and powershell from its list: three
         // pills with three names, the last one active.
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerLaunch");
+        await app.InvokeInDrawerAsync("DrawerLaunch");
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the ping tab");
         await LaunchFromListAsync(app, "Command Prompt (cmd.exe)", 2);
         await LaunchFromListAsync(app, "Windows PowerShell (powershell.exe)", 3);
@@ -2236,8 +2235,7 @@ public sealed partial class AcceptanceTests
         {
             if (app.Pills().Length < 3)
             {
-                await app.ShowDrawerAsync();
-                app.Invoke("DrawerLaunch");
+                await app.InvokeInDrawerAsync("DrawerLaunch");
                 await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "a third tab again");
             }
 
@@ -2285,8 +2283,7 @@ public sealed partial class AcceptanceTests
     /// <summary>The drawer, the launch card's ▾ and one shell from its list: a new local tab (PLAN.md 3.15).</summary>
     private static async Task LaunchFromListAsync(AppDriver app, string shell, int tabs)
     {
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerLaunchMore");
+        await app.InvokeInDrawerAsync("DrawerLaunchMore");
         AppDriver.Click(await app.WaitMenuItemAsync(shell, Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == tabs, Short, $"the {shell} tab");
     }

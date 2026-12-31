@@ -677,9 +677,8 @@ public sealed partial class AcceptanceTests
         // Back on the connect screen: the drawer's Edit fills the form; Connect
         // uses the saved password.
         await app.WaitSavedAsync("lab");
-        await app.ShowDrawerAsync();
-        Assert.IsNotNull(app.DrawerFolderRow("home"), "the folder row");
-        app.Invoke("DrawerNewSession");
+        _ = await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("home"), "the folder row");
+        await app.InvokeInDrawerAsync("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
         Assert.AreEqual(string.Empty, app.Value("TargetField"));
         Assert.AreEqual("22", app.Value("PortField"));
@@ -1091,7 +1090,6 @@ public sealed partial class AcceptanceTests
         app.SetValue("FormName", "adv");
         app.Invoke("SaveSessionButton");
         await app.WaitSavedAsync("adv");
-        await app.ShowDrawerAsync();
         await app.DrawerMoreAsync("DrawerNewFolder");
         app.SetValue("DrawerNewFolderField", "lab");
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
@@ -1342,15 +1340,17 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("red", row.GetProperty("colour").GetString(), "the colour is saved");
         }
 
-        await app.ShowDrawerAsync();
-        AutomationElement? nasRow = app.DrawerSessionRow("nas");
-        Assert.IsNotNull(nasRow, "the edited row");
-        AutomationElement? stripe = nasRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"));
-        Assert.IsNotNull(stripe, "the drawer row has its colour");
-        Assert.AreEqual("red", stripe.Current.Name, "the drawer stripe is red");
-        AutomationElement? otherRow = app.DrawerSessionRow("other");
-        Assert.IsNotNull(otherRow, "the unedited row");
-        Assert.IsNull(otherRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour")), "an uncoloured row has no stripe");
+        await app.InDrawerAsync(() =>
+        {
+            AutomationElement? nasRow = app.DrawerSessionRow("nas");
+            Assert.IsNotNull(nasRow, "the edited row");
+            AutomationElement? stripe = nasRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"));
+            Assert.IsNotNull(stripe, "the drawer row has its colour");
+            Assert.AreEqual("red", stripe.Current.Name, "the drawer stripe is red");
+            AutomationElement? otherRow = app.DrawerSessionRow("other");
+            Assert.IsNotNull(otherRow, "the unedited row");
+            Assert.IsNull(otherRow.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour")), "an uncoloured row has no stripe");
+        });
         await app.HideDrawerAsync();
         await app.OpenSavedAsync("nas");
         await AppDriver.WaitAsync(() => app.Find("TabColour") is not null, Short, "the pill's colour");
@@ -1369,8 +1369,7 @@ public sealed partial class AcceptanceTests
         AutomationElement otherPill = app.Pills()[1];
         Assert.IsNull(otherPill.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TabColour")), "an uncoloured session has no strip");
 
-        await app.ShowDrawerAsync();
-        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("home"), "the home folder"));
         AutomationElement colourMenu = await app.WaitMenuItemAsync("Colour", Short);
         ((ExpandCollapsePattern)colourMenu.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AutomationElement blueItem = await app.WaitMenuItemAsync("blue", Short);
@@ -1381,9 +1380,12 @@ public sealed partial class AcceptanceTests
             Short,
             "a folder's colour reaches an open tab");
         StringAssert.StartsWith(app.Text("StatusLine"), "connected");
-        Assert.AreEqual("blue", app.DrawerSessionRow("other")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "the drawer row takes the folder's colour");
-        Assert.AreEqual("red", app.DrawerSessionRow("nas")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "its own colour wins");
-        Assert.AreEqual("blue", app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!.Current.Name, "the folder row shows its colour");
+        await app.InDrawerAsync(() =>
+        {
+            Assert.AreEqual("blue", app.DrawerSessionRow("other")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "the drawer row takes the folder's colour");
+            Assert.AreEqual("red", app.DrawerSessionRow("nas")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerRowColour"))!.Current.Name, "its own colour wins");
+            Assert.AreEqual("blue", app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour"))!.Current.Name, "the folder row shows its colour");
+        });
 
         await app.HideDrawerAsync();
         AppDriver.Click(app.Pills()[1]);
@@ -1400,14 +1402,12 @@ public sealed partial class AcceptanceTests
         app.Invoke("CancelDialogButton");
         await AppDriver.WaitAsync(() => app.Find("ConnectDialog") is null, Short, "the edit form closed");
 
-        await app.ShowDrawerAsync();
-        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("home"), "the home folder"));
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
-        await AppDriver.WaitAsync(
-            () => app.DrawerFolderRow("home")!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is null,
-            Short,
-            "the folder has no colour again");
+        await app.ShowDrawerAsync(
+            () => app.DrawerFolderRow("home") is { } home && home.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerFolderColour")) is null,
+            "the folder without a colour again");
 
         // A session's own menu sets its colour too: violet, then none.
         await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
@@ -1456,9 +1456,8 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(before, File.ReadAllText(app.SessionsPath), "invalid edits are not written");
 
         // New Session in the picked row's folder, saved there; a taken name is refused.
-        await app.ShowDrawerAsync();
-        ((SelectionItemPattern)app.DrawerFolderRow("home")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-        app.Invoke("DrawerNewSession");
+        await app.InDrawerAsync(() => ((SelectionItemPattern)app.DrawerFolderRow("home")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select());
+        app.Invoke("DrawerNewSession"); // a drawer opened again would have lost the picked row
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session closes the drawer");
         Assert.AreEqual("home", app.Value("FormFolder"), "the picked folder");
         Assert.AreEqual(string.Empty, app.Value("TargetField"), "the form is empty");
@@ -1479,8 +1478,7 @@ public sealed partial class AcceptanceTests
         }
 
         // An empty host names the rule; an empty name is filled from the target.
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerNewSession");
+        await app.InvokeInDrawerAsync("DrawerNewSession");
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session again");
         app.Invoke("SaveSessionButton");
         await AppDriver.WaitAsync(
@@ -1501,8 +1499,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("SaveSessionButton");
             await app.WaitSavedAsync("nas");
 
-            await app.ShowDrawerAsync();
-            app.Invoke("DrawerNewSession");
+            await app.InvokeInDrawerAsync("DrawerNewSession");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "New Session");
             app.SetValue("TargetField", Keyboard);
             app.SelectAuth("key");

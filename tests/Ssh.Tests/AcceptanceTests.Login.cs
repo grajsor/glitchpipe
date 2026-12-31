@@ -337,8 +337,7 @@ public sealed partial class AcceptanceTests
         CleanForNextPart(app);
         await app.OpenNewConnectionAsync();
         File.WriteAllText(app.SessionsPath, OneSession("pw", "sshtest", "password"));
-        await app.ShowDrawerAsync(); // a fresh read of the file
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pw") is not null, Short, "the saved session");
+        _ = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("pw"), "the saved session"); // a fresh read of the file
 
         // The form saves the password in Credential Manager, never in the file.
         await app.EditSavedAsync("pw");

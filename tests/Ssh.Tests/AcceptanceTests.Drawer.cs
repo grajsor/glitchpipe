@@ -103,9 +103,11 @@ public sealed partial class AcceptanceTests
         Assert.IsFalse(app.HasExited, "the app is alive after hiding the drawer");
         await AppDriver.WaitAsync(() => app.Find("DrawerButton") is not null, Short, "the window is reachable after the drawer closes");
         await AppDriver.WaitAsync(() => !AppDriver.HasPasswordFor(_directory, target), Short, "the offer's end forgets the password");
-        await app.ShowDrawerAsync();
-        Assert.IsFalse(app.IsShown("DrawerUndo"), "no Undo after the offer ended");
-        Assert.IsNull(app.DrawerSessionRow("nas"), "and no nas row");
+        await app.InDrawerAsync(() =>
+        {
+            Assert.IsFalse(app.IsShown("DrawerUndo"), "no Undo after the offer ended");
+            Assert.IsNull(app.DrawerSessionRow("nas"), "and no nas row");
+        });
     }
 
     [TestMethod]
@@ -119,10 +121,8 @@ public sealed partial class AcceptanceTests
         seed.Save([nas, kbd]);
         File.WriteAllText(sessionsPath, "not json");
         await using AppDriver app = await StartAsync();
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal), Short, "the read error");
-        Assert.IsTrue(app.IsShown("DrawerUseBackup"), "the backup is offered");
-        app.Invoke("DrawerUseBackup");
+        await app.ShowDrawerAsync(() => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal), "the read error");
+        await app.InvokeInDrawerAsync("DrawerUseBackup");
         await app.WaitSavedAsync("nas");
         Assert.AreEqual("backup in use · the unreadable file is kept as sessions.json.bad", app.Text("DrawerMessage"), "the backup's message");
         Assert.AreEqual("not json", File.ReadAllText(Path.Combine(_directory, "sessions.json.bad")), "the bad file is kept");
@@ -252,11 +252,13 @@ public sealed partial class AcceptanceTests
         // the drawer, so it is opened after it.
         app.Resize(900, 520);
         await AppDriver.PauseAsync(ResizeDebounceMs + 100);
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("n1") is not null, Short, "the drawer's rows");
-        Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the actions at 900 × 520");
-        Assert.IsFalse(app.Get("DrawerMore").Current.IsOffscreen);
-        AssertAllControlsNamed(app.Get("SessionDrawer"));
+        await app.ShowDrawerAsync(() => app.DrawerSessionRow("n1") is not null, "the drawer's rows");
+        await app.InDrawerAsync(() =>
+        {
+            Assert.IsFalse(app.Get("DrawerNewSession").Current.IsOffscreen, "the actions at 900 × 520");
+            Assert.IsFalse(app.Get("DrawerMore").Current.IsOffscreen);
+            AssertAllControlsNamed(app.Get("SessionDrawer"));
+        });
 
         // The card and both sheets name every control too.
         await app.OpenImportAsync();
@@ -339,8 +341,7 @@ public sealed partial class AcceptanceTests
             },
         });
         File.WriteAllText(app.SessionsPath, many3);
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "the rows");
+        await app.ShowDrawerAsync(() => app.DrawerSessionRow("pi") is not null, "the rows");
 
         // Words over name, folder, host and user.
         app.SetValue("DrawerFilter", "pi");
@@ -436,11 +437,12 @@ public sealed partial class AcceptanceTests
             return document.RootElement.GetProperty("sessions").GetArrayLength();
         }
 
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.IsShown("DrawerTree"), TimeSpan.FromSeconds(5), "the drawer tree");
-        await AppDriver.WaitAsync(() => app.DrawerFolderRow("f01") is not null, TimeSpan.FromSeconds(5), "the first folder");
-        AutomationElement[] rows = app.DrawerRows();
-        Assert.IsTrue(rows.Length <= 300, $"the list keeps only what is on screen ({rows.Length} rows)");
+        await app.ShowDrawerAsync(() => app.IsShown("DrawerTree") && app.DrawerFolderRow("f01") is not null, "the first folder");
+        await app.InDrawerAsync(() =>
+        {
+            int rows = app.DrawerRows().Length;
+            Assert.IsTrue(rows <= 300, $"the list keeps only what is on screen ({rows} rows)");
+        });
         Assert.AreEqual(2000, SavedCount(), "the file loads whole");
 
         app.SetValue("DrawerFilter", "s1999");
@@ -500,21 +502,24 @@ public sealed partial class AcceptanceTests
             await app.ShowDrawerAsync();
             await app.WaitFocusAsync("DrawerFilter", "the drawer's filter");
 
-            Assert.AreEqual("on", app.Get("DrawerButton").Current.ItemStatus);
-            double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
-            Rect window = app.Window.Current.BoundingRectangle;
-            Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
+            await app.InDrawerAsync(() =>
+            {
+                Assert.AreEqual("on", app.Get("DrawerButton").Current.ItemStatus);
+                double scale = GetDpiForWindow(new IntPtr(app.Window.Current.NativeWindowHandle)) / 96.0;
+                Rect window = app.Window.Current.BoundingRectangle;
+                Rect drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
 
-            Assert.IsTrue(
-                drawer.Left - window.Left <= 16,
-                $"the drawer starts at the content area's left edge, {drawer.Left - window.Left:0} px in");
-            Assert.IsTrue(
-                drawer.Top >= window.Top + (38 * scale),
-                $"the drawer starts below the header, {drawer.Top - window.Top:0} px down");
-            Assert.AreEqual(300, drawer.Width / scale, 2, "the drawer is 300 DIP wide");
-            Assert.IsTrue(
-                Math.Abs((window.Bottom - drawer.Bottom) / scale - 2) <= 3,
-                $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
+                Assert.IsTrue(
+                    drawer.Left - window.Left <= 16,
+                    $"the drawer starts at the content area's left edge, {drawer.Left - window.Left:0} px in");
+                Assert.IsTrue(
+                    drawer.Top >= window.Top + (38 * scale),
+                    $"the drawer starts below the header, {drawer.Top - window.Top:0} px down");
+                Assert.AreEqual(300, drawer.Width / scale, 2, "the drawer is 300 DIP wide");
+                Assert.IsTrue(
+                    Math.Abs((window.Bottom - drawer.Bottom) / scale - 2) <= 3,
+                    $"the drawer reaches the content area's bottom, {(window.Bottom - drawer.Bottom) / scale:0} DIP above it");
+            });
 
             await AppDriver.PauseAsync(ResizeDebounceMs + 500); // past the 300 ms resize debounce
             await app.HideDrawerAsync();
@@ -611,8 +616,7 @@ public sealed partial class AcceptanceTests
 
         await using (AppDriver app = await StartAsync())
         {
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.DrawerSessionRow("c") is not null, Short, "the c row");
+            await app.ShowDrawerAsync(() => app.DrawerSessionRow("c") is not null, "the c row");
             SelectDrawerRow(app, "c");
             await app.ChordAsync(0x26, alt: true, until: () => true);
             await AppDriver.WaitAsync(() => DrawerNames(app) == "a,c,b", Short, "c one place up");
@@ -652,9 +656,7 @@ public sealed partial class AcceptanceTests
         }));
 
         await using AppDriver app = await StartAsync();
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerFolderRow("home") is not null, Short, "the home folder");
-        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("home"), "the home folder"));
         AppDriver.Click(await app.WaitMenuItemAsync("Sort A–Z", Short));
         await AppDriver.WaitAsync(() => HomeNames(app) == "alpha,Mid,zeta", Short, "the A–Z sort");
         await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
@@ -745,9 +747,7 @@ public sealed partial class AcceptanceTests
             throw new AssertFailedException(SaveState(app, exception, newForm));
         }
         Assert.AreEqual("b,a,new", SavedNames(app), "the saved order");
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(
-            () => HomeNames(app) == "b,a,new", Short, "the new session at the folder's bottom");
+        await app.ShowDrawerAsync(() => HomeNames(app) == "b,a,new", "the new session at the folder's bottom");
     }
 
     /// <summary>The name field filled the way a keyboard fills it: typed into whatever has the focus.</summary>
@@ -1104,8 +1104,7 @@ public sealed partial class AcceptanceTests
             },
         }));
         await using AppDriver app = await StartAsync();
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("dc") is not null, Short, "the dc row");
+        await app.ShowDrawerAsync(() => app.DrawerSessionRow("dc") is not null, "the dc row");
 
             // Dragging dc's row onto home's header moves it; a drag released
             // where it started moves nothing. Each attempt waits for the ghost,
@@ -1235,7 +1234,6 @@ public sealed partial class AcceptanceTests
             await AppDriver.WaitAsync(() => app.SavedPassword($"sshtest@{FixtureHost.Address}:2222") == Password, Short, "the saved password");
 
             // An empty folder is created from the footer and persists.
-            await app.ShowDrawerAsync();
             await app.DrawerMoreAsync("DrawerNewFolder");
             await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
             app.SetValue("DrawerNewFolderField", "lab");
@@ -1324,9 +1322,11 @@ public sealed partial class AcceptanceTests
             ToggleFolder(app, "work");
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is null, Short, "work collapsed");
             await app.HideDrawerAsync();
-            await app.ShowDrawerAsync();
-            Assert.AreEqual(ToggleState.Off, FolderToggleState(app, "work"), "the collapse state is kept");
-            Assert.IsNull(app.DrawerSessionRow("pi"), "and so are its hidden sessions");
+            await app.InDrawerAsync(() =>
+            {
+                Assert.AreEqual(ToggleState.Off, FolderToggleState(app, "work"), "the collapse state is kept");
+                Assert.IsNull(app.DrawerSessionRow("pi"), "and so are its hidden sessions");
+            });
             ToggleFolder(app, "work");
             await AppDriver.WaitAsync(() => app.DrawerSessionRow("pi") is not null, Short, "work expanded");
         }
@@ -1425,10 +1425,9 @@ public sealed partial class AcceptanceTests
         // Each time it opens, the drawer reads the file as it is then.
         await using (AppDriver app = await StartAsync())
         {
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "the rows");
+            await app.ShowDrawerAsync(() => app.DrawerSessionRow("nas") is not null, "the rows");
             string[] rows = ["pi", "home", "nas", "work", "build"];
-            CollectionAssert.AreEqual(rows, app.DrawerRows().Select(row => row.Current.Name).ToArray());
+            await app.InDrawerAsync(() => CollectionAssert.AreEqual(rows, app.DrawerRows().Select(row => row.Current.Name).ToArray()));
             await app.HideDrawerAsync();
 
             // A file from before the first release is named as one and left as it is.
@@ -1437,22 +1436,18 @@ public sealed partial class AcceptanceTests
                   { "name": "old", "target": "bmr@old.lan:22", "auth": "key", "keyPath": "~/.ssh/id_ed25519" } ] }
                 """;
             File.WriteAllText(app.SessionsPath, version1);
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(
+            await app.ShowDrawerAsync(
                 () => app.Text("DrawerMessage").Contains("from a version before the first release", StringComparison.Ordinal),
-                Short,
                 "the version 1 file's sentence");
             Assert.AreEqual(version1, File.ReadAllText(app.SessionsPath));
             await app.HideDrawerAsync();
 
             // An unreadable file shows its sentence and turns every write off.
             File.WriteAllText(app.SessionsPath, "{ not json");
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(
+            await app.ShowDrawerAsync(
                 () => app.Text("DrawerMessage").StartsWith("saved sessions could not be read", StringComparison.Ordinal),
-                Short,
                 "the read error");
-            Assert.IsTrue(app.IsShown("DrawerNewSession"), "a connection needs no saved sessions");
+            await app.InDrawerAsync(() => Assert.IsTrue(app.IsShown("DrawerNewSession"), "a connection needs no saved sessions"));
 
             // Both sheets open and say why they cannot do anything.
             await app.OpenDrawerMoreAsync();
@@ -1475,9 +1470,8 @@ public sealed partial class AcceptanceTests
             app.Invoke("DrawerButton");
             await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed again");
             DeleteSessions();
-            await app.ShowDrawerAsync();
-            await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the empty state");
-            StringAssert.Contains(app.Text("DrawerEmpty"), "no saved sessions yet");
+            await app.ShowDrawerAsync(() => app.IsShown("DrawerEmpty"), "the empty state");
+            await app.InDrawerAsync(() => StringAssert.Contains(app.Text("DrawerEmpty"), "no saved sessions yet"));
         }
     }
 
@@ -1596,16 +1590,18 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync(env);
         await WaitConnectedAsync(app, "the startup session");
 
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("scratch") is not null, Short, "the drawer's rows");
+        await app.ShowDrawerAsync(() => app.DrawerSessionRow("scratch") is not null, "the drawer's rows");
         string[] expectedRows = ["scratch", "home", "nas", "pi", "work", "dc"];
-        CollectionAssert.AreEqual(
-            expectedRows,
-            app.DrawerRows().Select(row => row.Current.Name).ToArray(),
-            "sessions without a folder first, then folders by name");
-        StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("home")!), "home 2", "the folder's count");
-        StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("work")!), "work 1", "the folder's count");
-        StringAssert.Contains(AppDriver.RowText(app.DrawerSessionRow("nas")!), "⚡", "a startup session is marked");
+        await app.InDrawerAsync(() =>
+        {
+            CollectionAssert.AreEqual(
+                expectedRows,
+                app.DrawerRows().Select(row => row.Current.Name).ToArray(),
+                "sessions without a folder first, then folders by name");
+            StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("home")!), "home 2", "the folder's count");
+            StringAssert.EndsWith(AppDriver.RowText(app.DrawerFolderRow("work")!), "work 1", "the folder's count");
+            StringAssert.Contains(AppDriver.RowText(app.DrawerSessionRow("nas")!), "⚡", "a startup session is marked");
+        });
 
         // Open from the drawer connects with the session's own terminal type.
         await app.OpenSavedAsync("dc");
