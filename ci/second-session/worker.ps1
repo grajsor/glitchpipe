@@ -138,7 +138,30 @@ namespace SecondSessionWorker
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string className, string title);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetCursorPos(int x, int y);
+
         private const uint WmClose = 0x0010;
+
+        // A new session's pointer is in the middle of the screen, over the app under test: every change below it is a
+        // mouse move for the app, also between a test's press and release. An empty part of the taskbar is out of the way.
+        public static bool ParkPointer()
+        {
+            Rect bar;
+            return GetWindowRect(FindWindow("Shell_TrayWnd", null), out bar)
+                && SetCursorPos(bar.Left + (int)((bar.Right - bar.Left) * 0.65), (bar.Top + bar.Bottom) / 2);
+        }
 
         // explorer's, and sihost's: it starts a program at every login that may not run in a second session.
         private static bool IsOwnShellMessageBox(IntPtr hWnd, int ownSession)
@@ -286,6 +309,12 @@ function Invoke-PreTestChecks {
         Write-Lane "closing message boxes failed: $($_.Exception.Message)"
     }
     Write-Lane "message boxes closed: $closed"
+    try {
+        Write-Lane "pointer parked: $([SecondSessionWorker.Native]::ParkPointer())"
+    }
+    catch {
+        Write-Lane "parking the pointer failed: $($_.Exception.Message)"
+    }
 
     try {
         $hwnd = [SecondSessionWorker.Native]::ForegroundWindow()

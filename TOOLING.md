@@ -1793,7 +1793,8 @@ stops Windows drawing that session, so when `Host` is in front the desktop is
 brought forward instead.
 In the second session itself `worker.ps1` closes the message boxes of Windows'
 own shell before the tests: one comes at every login there, for a Store
-program that may not start in such a session.
+program that may not start in such a session. It also parks that session's own
+mouse pointer on the taskbar: it starts in the middle of the screen, over the app.
 
 ### Focused runs on the build VM
 
