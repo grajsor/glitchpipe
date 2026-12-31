@@ -114,7 +114,7 @@ public sealed partial class AcceptanceTests
         await app.WaitSavedAsync("one");
         StringAssert.Contains(await SheetResultAsync(app, "the import's result"), "imported 4 session(s)");
         await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the drawer after the import");
-        await AppDriver.WaitAsync(() => app.DrawerFolderRow("ssh config") is not null, Short, "the imported folder");
+        _ = await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("ssh config"), "the imported folder");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
         {
             Assert.AreEqual(4, document.RootElement.GetProperty("sessions").EnumerateArray()
@@ -222,7 +222,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("web");
             StringAssert.Contains(await SheetResultAsync(app, "the import's result"), "imported 3 session(s) · 1 saved password(s)");
-            await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null && app.DrawerFolderRow("home") is not null, Short, "the folders");
+            await app.ShowDrawerAsync(() => app.DrawerFolderRow("work") is not null && app.DrawerFolderRow("home") is not null, "the folders");
             Assert.AreEqual("nas-secret-1", app.SavedPassword("bmr@nas.lan"));
             using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath)))
             {
@@ -573,7 +573,7 @@ public sealed partial class AcceptanceTests
             app.Invoke("ImportSessionsButton");
             await app.WaitSavedAsync("my web");
             _ = await SheetResultAsync(app, "the putty import's result");
-            await AppDriver.WaitAsync(() => app.DrawerFolderRow("putty") is not null, Short, "the putty folder");
+            _ = await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("putty"), "the putty folder");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
             JsonElement imported = document.RootElement.GetProperty("sessions").EnumerateArray().Single();
             Assert.AreEqual("my web", imported.GetProperty("name").GetString());
@@ -640,7 +640,7 @@ public sealed partial class AcceptanceTests
         app.Invoke("ImportSessionsButton");
         await app.WaitSavedAsync("db");
         _ = await SheetResultAsync(app, "the SecureCRT import's result");
-        await AppDriver.WaitAsync(() => app.DrawerFolderRow("work") is not null, Short, "SecureCRT's folder");
+        _ = await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("work"), "SecureCRT's folder");
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(app.SessionsPath));
         Dictionary<string, JsonElement> saved = document.RootElement.GetProperty("sessions").EnumerateArray()
             .ToDictionary(row => row.GetProperty("name").GetString()!, row => row);

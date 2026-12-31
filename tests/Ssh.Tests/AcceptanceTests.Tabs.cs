@@ -419,7 +419,7 @@ public sealed partial class AcceptanceTests
         drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
         Assert.IsTrue(Math.Abs(drawer.Left - leftGroup.Left) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
         Assert.IsTrue(Math.Abs(drawer.Height - leftGroup.Height) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
-        Assert.IsFalse(app.IsShown("DrawerTarget"), "the drawer button marks no group");
+        app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerTarget"), "the drawer button marks no group"));
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
 
@@ -1294,7 +1294,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(File.Exists(openedFolder), "the notice's action wrote the seam file, not Explorer");
             Assert.AreEqual(newest + "\n", AppDriver.ReadShared(openedFolder), "the action showed the newest report");
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher after the notice");
-            AutomationElement row = app.DrawerSessionRow("a") ?? throw new InvalidOperationException("the a row");
+            AutomationElement row = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("a"), "the a row");
             ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             row.SetFocus();
             await app.DrawerMenuAsync("a", "Delete");
@@ -2143,8 +2143,7 @@ public sealed partial class AcceptanceTests
 
         // ping from the card, then cmd and powershell from its list: three
         // pills with three names, the last one active.
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerLaunch");
+        await app.InvokeInDrawerAsync("DrawerLaunch");
         await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the ping tab");
         await LaunchFromListAsync(app, "Command Prompt (cmd.exe)", 2);
         await LaunchFromListAsync(app, "Windows PowerShell (powershell.exe)", 3);
@@ -2236,8 +2235,7 @@ public sealed partial class AcceptanceTests
         {
             if (app.Pills().Length < 3)
             {
-                await app.ShowDrawerAsync();
-                app.Invoke("DrawerLaunch");
+                await app.InvokeInDrawerAsync("DrawerLaunch");
                 await AppDriver.WaitAsync(() => app.Pills().Length == 3, Short, "a third tab again");
             }
 
@@ -2285,8 +2283,7 @@ public sealed partial class AcceptanceTests
     /// <summary>The drawer, the launch card's ▾ and one shell from its list: a new local tab (PLAN.md 3.15).</summary>
     private static async Task LaunchFromListAsync(AppDriver app, string shell, int tabs)
     {
-        await app.ShowDrawerAsync();
-        app.Invoke("DrawerLaunchMore");
+        await app.InvokeInDrawerAsync("DrawerLaunchMore");
         AppDriver.Click(await app.WaitMenuItemAsync(shell, Short));
         await AppDriver.WaitAsync(() => app.Pills().Length == tabs, Short, $"the {shell} tab");
     }

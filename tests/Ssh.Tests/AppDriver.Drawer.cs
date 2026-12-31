@@ -85,6 +85,98 @@ internal sealed partial class AppDriver
     }
 
     /// <summary>
+    /// Runs <paramref name="look"/> with the drawer open, and again if the drawer closed meanwhile: the app closes it
+    /// when another program's window comes to the front, and then a row is missing for the wrong reason.
+    /// </summary>
+    public async Task InDrawerAsync(Action look)
+    {
+        ArgumentNullException.ThrowIfNull(look);
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            await ShowDrawerAsync();
+            try
+            {
+                look();
+                if (DrawerIsOpen())
+                {
+                    return;
+                }
+            }
+            catch (Exception) when (!DrawerIsOpen())
+            {
+                // Looked at a drawer that was closing.
+            }
+
+            await Task.Delay(200);
+        }
+
+        throw new TimeoutException($"the drawer closed at every look; last overlay close: {LastOverlayCloseReason()}");
+    }
+
+    /// <summary>
+    /// Runs <paramref name="look"/> in a drawer that must have stayed open, for a check that opening it again would
+    /// change (an Undo offer, a filter) or that would hold in a closed one.
+    /// </summary>
+    public void InOpenDrawer(Action look)
+    {
+        ArgumentNullException.ThrowIfNull(look);
+        look();
+        if (!DrawerIsOpen())
+        {
+            throw new InvalidOperationException($"the drawer closed before it was read; last overlay close: {LastOverlayCloseReason()}");
+        }
+    }
+
+    /// <summary>The app's own word; a drawer that slides out can still be seen.</summary>
+    private bool DrawerIsOpen() => Find("DrawerButton")?.Current.ItemStatus == "on";
+
+    /// <summary>The drawer, once <paramref name="ready"/> holds in it.</summary>
+    public async Task ShowDrawerAsync(Func<bool> ready, string what)
+    {
+        ArgumentNullException.ThrowIfNull(ready);
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            bool holds = false;
+            await InDrawerAsync(() =>
+            {
+                holds = false; // an earlier look at a drawer that closed does not count
+                try
+                {
+                    holds = ready();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException)
+                {
+                    // Not there yet.
+                }
+            });
+            if (holds)
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException($"timed out after 15 s waiting for {what} in the drawer; last overlay close: {LastOverlayCloseReason()}");
+    }
+
+    /// <summary>The drawer and one of its rows.</summary>
+    public async Task<AutomationElement> ShowDrawerRowAsync(Func<AutomationElement?> find, string what)
+    {
+        AutomationElement? row = null;
+        await ShowDrawerAsync(() => (row = find()) is not null, what);
+        return row!;
+    }
+
+    /// <summary>The drawer and a press on one of its buttons.</summary>
+    public async Task InvokeInDrawerAsync(string automationId)
+    {
+        await ShowDrawerAsync(() => IsShown(automationId), automationId);
+        Invoke(automationId);
+    }
+
+    /// <summary>
     /// Why the app last closed a drawer, card or sheet, as the app records it
     /// on the drawer button's HelpText; <c>none</c> when it has not closed one.
     /// </summary>
@@ -119,9 +211,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, a layout row's menu and one of its items (PLAN.md 4.5).</summary>
     public async Task DrawerLayoutMenuAsync(string name, string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerLayoutRow(name)
-            ?? throw new InvalidOperationException($"layout {name} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerLayoutRow(name), $"layout {name}");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
@@ -170,14 +260,13 @@ internal sealed partial class AppDriver
     /// <summary>The drawer's ⋯ menu, open, its Settings item showing.</summary>
     public async Task OpenDrawerMoreAsync()
     {
-        Invoke("DrawerMore");
+        await InvokeInDrawerAsync("DrawerMore");
         await WaitAsync(() => IsShown("DrawerSettings"), TimeSpan.FromSeconds(5), "the drawer's ⋯ menu");
     }
 
     /// <summary>The drawer's ⋯ → Settings: the settings card.</summary>
     public async Task OpenSettingsAsync()
     {
-        await ShowDrawerAsync();
         await DrawerMoreAsync("DrawerSettings");
         try
         {
@@ -192,7 +281,6 @@ internal sealed partial class AppDriver
     /// <summary>The drawer's Import…: the import sheet.</summary>
     public async Task OpenImportAsync()
     {
-        await ShowDrawerAsync();
         await DrawerMoreAsync("DrawerImport");
         await WaitAsync(() => IsShown("ImportSheet"), TimeSpan.FromSeconds(10), "the import sheet");
     }
@@ -200,7 +288,6 @@ internal sealed partial class AppDriver
     /// <summary>The drawer's Export…: the export sheet.</summary>
     public async Task OpenExportAsync()
     {
-        await ShowDrawerAsync();
         await DrawerMoreAsync("DrawerExport");
         await WaitAsync(() => IsShown("ExportSheet"), TimeSpan.FromSeconds(10), "the export sheet");
     }
@@ -213,9 +300,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, a folder row's menu and one of its items.</summary>
     public async Task DrawerFolderMenuAsync(string folder, string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerFolderRow(folder)
-            ?? throw new InvalidOperationException($"folder {folder} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerFolderRow(folder), $"folder {folder}");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
@@ -223,9 +308,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, a session's Move To and one of its folders (`no folder` for none).</summary>
     public async Task MoveSavedToAsync(string name, string folder)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerSessionRow(name)
-            ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerSessionRow(name), $"saved session {name}");
         await OpenContextMenuAsync(row);
         Expand(await WaitMenuItemAsync("Move To", TimeSpan.FromSeconds(5)));
         Click(await WaitMenuItemAsync(folder, TimeSpan.FromSeconds(5)));
@@ -234,9 +317,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, the session's row menu and one of its items.</summary>
     public async Task DrawerMenuAsync(string name, string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = DrawerSessionRow(name)
-            ?? throw new InvalidOperationException($"saved session {name} not found in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => DrawerSessionRow(name), $"saved session {name}");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }
@@ -244,9 +325,7 @@ internal sealed partial class AppDriver
     /// <summary>The drawer, the launch card's menu (its right-click) and one of its items (PLAN.md 3.15).</summary>
     public async Task DrawerLocalMenuAsync(string item)
     {
-        await ShowDrawerAsync();
-        AutomationElement row = Find("DrawerLaunch")
-            ?? throw new InvalidOperationException("the launch card is not in the drawer");
+        AutomationElement row = await ShowDrawerRowAsync(() => Find("DrawerLaunch"), "the launch card");
         await OpenContextMenuAsync(row);
         Click(await WaitMenuItemAsync(item, TimeSpan.FromSeconds(5)));
     }

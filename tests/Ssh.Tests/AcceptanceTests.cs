@@ -862,10 +862,9 @@ public sealed partial class AcceptanceTests
     internal static async Task ClicksInOwnPopupsKeepThemOpenAsync(AppDriver app)
     {
         TimeSpan wait = TimeSpan.FromSeconds(10);
-        await app.ShowDrawerAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, wait, "the nas row");
+        AutomationElement nas = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("nas"), "the nas row");
         IntPtr[] before = app.TopLevelWindows();
-        await app.OpenContextMenuAsync(app.DrawerSessionRow("nas")!);
+        await app.OpenContextMenuAsync(nas);
         AutomationElement duplicate = await app.WaitMenuItemAsync("Duplicate", wait);
         IntPtr menu = await NewWindowAsync(app, before, "the row menu");
         // A close records its reason at once (the drawer may still slide out
