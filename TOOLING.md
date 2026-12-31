@@ -1472,7 +1472,7 @@ input says `vm`, which is the old VM (`old-vm` in the runner's scripts; [Machine
 
 Forgejo Actions runs the gate there: every acceptance test (`.\build.ps1
 -Acceptance -Full`) on the nightly and on a by-hand run of `master`, and the
-release set (`.\build.ps1 -Acceptance`, about 4.5 minutes on the build
+release set (`.\build.ps1 -Acceptance`, a little under 5 minutes on the build
 laptop) on a release. Branches and fix rounds run focused tests by hand.
 
 **The release set.** A test that a release must run has
@@ -1484,12 +1484,15 @@ in both.
 
 The release set is a quick check that a release is stable, not the full gate:
 one test or two per main path (each kind of login, the drawer and the form,
-copy and paste, the file tab, forwards, startup and the command line, RDP, the
-updater, split view, local tabs, Send to All, crash recovery, import). Its
-tests take about 4.5 minutes and must stay under 5 (the user), so a test added
-to it takes another's time out. Left to the nightly: the file keys, the
-drawer's edit, row menu and filter, the in-place passphrase, the session drag,
-`Ctrl+Shift+PageUp/Down` and the smallest-window form.
+copy and paste, the file tab and saving an edit from it, forwards, startup and
+the command line, the tabs kept for the next start, RDP, the updater, split
+view, local tabs, Send to All, crash recovery, import). Its tests take a
+little under 5 minutes and must stay under 5 (the user), so a test added to it
+takes another's time out. What belongs in it is found by breaking the app on
+purpose, one fault at a time, and seeing what a release misses. Left to the
+nightly: the file keys, the drawer's edit, row menu and filter, the in-place
+passphrase, the session drag, `Ctrl+Shift+PageUp/Down`, the smallest-window
+form, where a tab's question hangs and coloured keywords.
 
 **The nightly's two lanes.** Only the nightly (the scheduled one, or a by-hand
 run in mode `nightly`, and only when the ref has `ci\second-session\lane.ps1`)

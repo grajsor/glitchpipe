@@ -826,6 +826,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => Headings("RemoteFiles") == "name,size,permissions,changed", Short, "owner and group go again");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_file_tab_waits_for_its_terminal()
     {
