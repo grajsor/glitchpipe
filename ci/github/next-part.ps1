@@ -46,21 +46,21 @@ function Find-Place($Queue) {
 $asked = [Diagnostics.Stopwatch]::StartNew()
 while ($true) {
     $queue = @(Get-Queue)
-    $place = Find-Place $queue
-    if ($place) { break }
+    $number = Find-Place $queue
+    if ($number) { break }
     if ($JobsFile -or $asked.Elapsed.TotalSeconds -gt 120) { throw "GitHub's record has no successful end of '$After' in $me" }
     Start-Sleep 2
 }
 if (-not $JobsFile) {
-    $since = ([DateTime]::UtcNow - $queue[$place - 1].Ended).TotalSeconds
+    $since = ([DateTime]::UtcNow - $queue[$number - 1].Ended).TotalSeconds
     $line = '{0}: in the record {1:0} s after its end' -f $After, $since
     if ($since -lt $Wait) { Start-Sleep ([Math]::Ceiling($Wait - $since)) }
     $queue = @(Get-Queue)
-    $place = Find-Place $queue
-    if (-not $place) { throw "'$After' in $me has gone from GitHub's record" }
-    $line += "; place $place of $($queue.Count)"
+    $number = Find-Place $queue
+    if (-not $number) { throw "'$After' in $me has gone from GitHub's record" }
+    $line += "; place $number of $($queue.Count)"
     Write-Host "::notice title=${me}::$line" # a notice can be read without a login
     Add-Content (Join-Path $PSScriptRoot '../../artifacts/github/queue.txt') $line
 }
-if ($place -le $Parts) { $place }
+if ($number -le $Parts) { $number }
 exit 0

@@ -106,6 +106,24 @@ jobs:
           path: C:\wsl-ready
           key: ${{ steps.code.outputs.ubuntu }}
 
+      # A fetch that failed can leave a part of the folder, which would be taken for all of it.
+      - name: Nothing half fetched
+        if: >-
+          steps.processor.outputs.usable == 'true' &&
+          (steps.sshnet.outcome != 'success' || steps.nuget.outcome != 'success' || steps.ubuntu.outcome != 'success')
+        env:
+          SSHNET: ${{ steps.sshnet.outcome }}
+          NUGET: ${{ steps.nuget.outcome }}
+          UBUNTU: ${{ steps.ubuntu.outcome }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folders = @{ SSHNET = "$env:USERPROFILE\glitchpipe\external\sshnet\packages"; NUGET = "$env:USERPROFILE\.nuget\packages"; UBUNTU = 'C:\wsl-ready' }
+          foreach ($name in $folders.Keys) {
+              if ((Get-Item "env:$name").Value -eq 'success' -or -not (Test-Path $folders[$name])) { continue }
+              Write-Host "thrown away, half fetched: $($folders[$name])"
+              Remove-Item $folders[$name] -Recurse -Force
+          }
+
       - name: Setup
         id: setup
         if: steps.processor.outputs.usable == 'true'

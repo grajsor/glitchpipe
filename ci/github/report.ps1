@@ -12,13 +12,13 @@ $ErrorActionPreference = 'Stop'
 $summary = [Collections.Generic.List[string]]::new()
 $problems = [Collections.Generic.List[object]]::new()
 
-# A row of a data test is listed as "Name (values)".
-function Get-TestName([string]$Text) { ($Text.Trim() -split '[ (]')[0] }
+# A row of a data test is listed as "Name (values)", or by a text of its own.
+function Get-TestName([string]$Text) { $Text.Trim() -replace '^(\w+) ?\(.*$', '$1' }
 
 function Format-Command([string]$Text) { $Text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A') }
 
 $expected = @{} # test -> how often the list has it: rows, or two classes with the same name
-$ran = @{}      # test -> how many results
+$ran = @{}      # test -> result file -> how many results; a part that ran twice counts once
 $takenBy = @{}  # result file -> machines
 $summary.Add('| Machine | Processor | Results | Tests | Not passed |')
 $summary.Add('|---|---|---|---|---|')
@@ -34,9 +34,19 @@ foreach ($machine in Get-ChildItem $Folder -Directory | Sort-Object { [int]($_.N
         $takenBy[$trx.BaseName] = @($takenBy[$trx.BaseName]) + $machine.Name | Where-Object { $_ }
         $xml = [xml]::new()
         $xml.Load($trx.FullName)
+        # A hang or a crash ends the run: every test after it has no result, so this comes first.
+        $ended = @($xml.SelectNodes("//*[local-name()='RunInfo'][@outcome='Error']") | ForEach-Object { $_.InnerText.Trim() })
+        if ($ended) {
+            $running = foreach ($file in Get-ChildItem $machine.FullName -Recurse -Filter 'Sequence*.xml') {
+                ([xml](Get-Content -Raw $file.FullName)).SelectNodes("//*[local-name()='Test'][@Completed='False']") | ForEach-Object { $_.GetAttribute('Name') }
+            }
+            if ($running) { $ended += "running then: $($running -join ', ')" }
+            $problems.Insert(0, [pscustomobject]@{ Test = "$($trx.BaseName) was ended"; Message = $ended -join "`n"; Where = $machine.Name })
+        }
+        $here = @{}
         foreach ($result in $xml.SelectNodes("//*[local-name()='UnitTestResult']")) {
             $test = Get-TestName $result.GetAttribute('testName')
-            $ran[$test] += 1
+            $here[$test] += 1
             $count++
             $outcome = $result.GetAttribute('outcome')
             if ($outcome -eq 'Passed') { continue }
@@ -46,14 +56,19 @@ foreach ($machine in Get-ChildItem $Folder -Directory | Sort-Object { [int]($_.N
             if ($outcome -in 'NotExecuted', 'Inconclusive') { $message = "skipped, which no test may be here: $message" }
             $problems.Add([pscustomobject]@{ Test = $test; Message = $message; Where = "$($machine.Name), $($trx.BaseName)" })
         }
+        foreach ($test in $here.Keys) {
+            if (-not $ran.ContainsKey($test)) { $ran[$test] = @{} }
+            $ran[$test][$trx.BaseName] = [Math]::Max([int]$ran[$test][$trx.BaseName], $here[$test])
+        }
     }
     $name = if (Test-Path $processor) { (Get-Content -Raw $processor).Trim() } else { 'unknown' }
     $summary.Add("| $($machine.Name) | $name | $(if ($files) { $files -join ', ' } else { 'none' }) | $count | $bad |")
 }
 
 foreach ($test in $expected.Keys | Sort-Object) {
-    if ([int]$ran[$test] -lt $expected[$test]) {
-        $problems.Add([pscustomobject]@{ Test = $test; Message = "no result: $([int]$ran[$test]) of $($expected[$test])"; Where = 'no machine' })
+    $count = if ($ran.ContainsKey($test)) { ($ran[$test].Values | Measure-Object -Sum).Sum } else { 0 }
+    if ($count -lt $expected[$test]) {
+        $problems.Add([pscustomobject]@{ Test = $test; Message = "no result: $count of $($expected[$test])"; Where = 'no machine' })
     }
 }
 if ($expected.Count -eq 0) { $problems.Add([pscustomobject]@{ Test = 'the list of tests'; Message = 'no machine got as far as listing them'; Where = 'no machine' }) }

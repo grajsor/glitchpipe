@@ -56,11 +56,15 @@ try {
         $first = @($mine | Where-Object { $_ -notin $restart })
         $last = @($mine | Where-Object { $_ -in $restart })
         if ($first) { Invoke-Tests "part$Part" "TestCategory=Acceptance&(Name=$($first -join '|Name='))" }
-        if ($last) { Invoke-Tests "part$Part-restart" "TestCategory=Acceptance&(Name=$($last -join '|Name='))" }
+        if ($last) {
+            Invoke-Tests "part$Part-restart" "TestCategory=Acceptance&(Name=$($last -join '|Name='))"
+            # One that failed can leave the server down for this machine's next part.
+            try { Invoke-Timed 'up-again' { wsl.exe -e bash tests/sshd/up.sh } } catch { Say 'the test server did not come back' }
+        }
     }
     else {
         Say "part ${Part}: the SSH, unit and terminal tests"
-        Invoke-Tests "part$Part-ssh" 'FullyQualifiedName~LiveTests|FullyQualifiedName~AgentKeyringTests'
+        Invoke-Tests "part$Part-ssh" "$counted&(FullyQualifiedName~LiveTests|FullyQualifiedName~AgentKeyringTests)"
         Invoke-Tests "part$Part-unit" "$counted&TestCategory!=Acceptance&FullyQualifiedName!~LiveTests&FullyQualifiedName!~AgentKeyringTests&FullyQualifiedName!~TerminalNativeTests"
         Invoke-Tests "part$Part-terminal" "$counted&FullyQualifiedName~TerminalNativeTests"
     }
