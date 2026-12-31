@@ -1782,6 +1782,9 @@ changes the desktop", and only where nobody is.
 It leaves `Host` (the second session's window) alone as well: minimizing it
 stops Windows drawing that session, so when `Host` is in front the desktop is
 brought forward instead.
+In the second session itself `worker.ps1` closes the message boxes of Windows'
+own shell before the tests: one comes at every login there, for a Store
+program that may not start in such a session.
 
 ### Focused runs on the build VM
 

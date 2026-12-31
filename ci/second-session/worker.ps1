@@ -140,7 +140,8 @@ namespace SecondSessionWorker
 
         private const uint WmClose = 0x0010;
 
-        private static bool IsOwnExplorerMessageBox(IntPtr hWnd, int ownSession)
+        // explorer's, and sihost's: it starts a program at every login that may not run in a second session.
+        private static bool IsOwnShellMessageBox(IntPtr hWnd, int ownSession)
         {
             if (!IsWindowVisible(hWnd))
             {
@@ -165,7 +166,8 @@ namespace SecondSessionWorker
                 using (Process process = Process.GetProcessById((int)processId))
                 {
                     return process.SessionId == ownSession
-                        && string.Equals(process.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase);
+                        && (string.Equals(process.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(process.ProcessName, "sihost", StringComparison.OrdinalIgnoreCase));
                 }
             }
             catch (Exception)
@@ -174,7 +176,7 @@ namespace SecondSessionWorker
             }
         }
 
-        public static int CloseExplorerMessageBoxes(int ownSession)
+        public static int CloseShellMessageBoxes(int ownSession)
         {
             HashSet<IntPtr> counted = new HashSet<IntPtr>();
             int closed = 0;
@@ -184,7 +186,7 @@ namespace SecondSessionWorker
                 EnumWindows(
                     delegate(IntPtr hWnd, IntPtr lParam)
                     {
-                        if (IsOwnExplorerMessageBox(hWnd, ownSession))
+                        if (IsOwnShellMessageBox(hWnd, ownSession))
                         {
                             boxes.Add(hWnd);
                         }
@@ -278,7 +280,7 @@ function Invoke-PreTestChecks {
     $ownSession = [int][System.Diagnostics.Process]::GetCurrentProcess().SessionId
     $closed = 0
     try {
-        $closed = [SecondSessionWorker.Native]::CloseExplorerMessageBoxes($ownSession)
+        $closed = [SecondSessionWorker.Native]::CloseShellMessageBoxes($ownSession)
     }
     catch {
         Write-Lane "closing message boxes failed: $($_.Exception.Message)"
@@ -304,6 +306,8 @@ function Invoke-PreTestChecks {
 function Invoke-TestRun {
     param([string[]]$DotnetArgs)
     $consoleLog = Join-Path $ResultsFull 'console.log'
+    # Under 'Stop', Windows PowerShell 5.1 ends the run at the first line dotnet writes to stderr.
+    $ErrorActionPreference = 'Continue'
     Push-Location -LiteralPath $Repo
     try {
         & dotnet @DotnetArgs *> $consoleLog

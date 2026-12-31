@@ -46,8 +46,9 @@ $AllowedEnvironment = @(
 function Write-Lane {
     param([string]$Text)
     try {
+        # None where no second session is set up: every run on such a machine calls "close" too.
         if (-not (Test-Path -LiteralPath $N -PathType Container)) {
-            $null = New-Item -ItemType Directory -Force -Path $N
+            return
         }
         $stamp = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss', $Inv)
         [System.IO.File]::AppendAllText($LaneLog, "$stamp $Text`n", $Utf8)
@@ -703,19 +704,11 @@ function Invoke-OpenLane {
             $baselineLines = 0
             if (Test-Path -LiteralPath $HostLog) {
                 $moved = $false
-                for ($attempt = 1; $attempt -le 20; $attempt++) {
-                    $suffix = if ($attempt -eq 1) { '' } else { "-$attempt" }
-                    $dest = Join-Path $N ("host-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + $suffix + '.log')
-                    if (Test-Path -LiteralPath $dest) {
-                        continue
-                    }
-                    try {
-                        Move-Item -LiteralPath $HostLog -Destination $dest -Force -ErrorAction Stop
-                        $moved = $true
-                        break
-                    }
-                    catch {
-                    }
+                try {
+                    Move-Item -LiteralPath $HostLog -Destination (Join-Path $N 'host-before.log') -Force -ErrorAction Stop
+                    $moved = $true
+                }
+                catch {
                 }
                 if (-not $moved) {
                     try {
@@ -1164,6 +1157,8 @@ function Invoke-StartLane {
         if (-not $startedSeen -and $workerTaskLaunched -and $null -ne $fullResults) {
             try {
                 Stop-StartedWorkerIfAny $fullResults
+                # One that comes up only now finds nothing to run: the normal session runs its tests.
+                Remove-Item -LiteralPath $fullArgs -Force -ErrorAction SilentlyContinue
             }
             catch {
                 Write-Lane "start: stopping an unstarted worker raised: $($_.Exception.Message)"
@@ -1276,7 +1271,8 @@ try {
         'close' {
             $code = 1
             try {
-                if (Invoke-CloseLane -DeadlineUtc ([DateTime]::UtcNow.AddSeconds(60))) {
+                # The watchdog of a cancelled run gives this 45 s, and the startup programs come back last.
+                if (Invoke-CloseLane -DeadlineUtc ([DateTime]::UtcNow.AddSeconds(30))) {
                     $code = 0
                 }
             }
