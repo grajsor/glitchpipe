@@ -1196,10 +1196,6 @@ function Invoke-WaitLane {
         $wait = [Math]::Max(0.0, $LimitMinutes)
         $deadline = [DateTime]::UtcNow.AddMinutes($wait)
         while ($true) {
-            if (Test-Path -LiteralPath $donePath -PathType Leaf) {
-                Write-Lane 'wait: done'
-                return 0
-            }
             $state = Read-State
             if ($null -eq $state -or $state.loggedIn -ne $true) {
                 Write-Lane 'wait: no open session'
@@ -1223,6 +1219,12 @@ function Invoke-WaitLane {
             if ($sessionId -le 0 -or -not (Test-SessionHasProcesses $sessionId)) {
                 Write-Lane 'wait: session gone'
                 return 2
+            }
+            # A dead Host or session is a break-off even if the disconnected
+            # worker wrote failed results and done.txt first.
+            if (Test-Path -LiteralPath $donePath -PathType Leaf) {
+                Write-Lane 'wait: done'
+                return 0
             }
             $workerState = Read-WorkerState
             if ($null -eq $workerState -or -not $workerState.pid -or -not $workerState.start -or
