@@ -1858,7 +1858,7 @@ public sealed partial class LiveTests
                         return true;
                     };
                     string hop =
-                        "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                        "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                         $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 ";
                     await WriteAsync(shared, hop + "'echo both-$((6+7))'\r");
                     Assert.IsTrue(
@@ -1920,15 +1920,16 @@ public sealed partial class LiveTests
             {
                 Assert.IsTrue(session.AgentForwarded);
                 Assert.AreEqual(0, session.AgentSignatures, "nothing has signed yet");
+                // -n: or ssh could take the next line typed here as its own input.
                 // ssh on the server logs in to the server again with the forwarded key
                 // (client_rsa3072 is authorised; the session itself used client_ed25519).
                 await WriteAsync(session,
-                    "ssh-add -l; ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh-add -l; ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo hop-$((6*7))'\r");
                 Assert.IsTrue(await output.WaitForAsync("hop-42", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(1, session.AgentSignatures, "one signature was asked for through the forwarded agent");
                 await WriteAsync(session,
-                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo twice-$((3*9))'\r");
                 Assert.IsTrue(await output.WaitForAsync("twice-27", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(2, session.AgentSignatures, "the second signature counts too");
@@ -1960,7 +1961,7 @@ public sealed partial class LiveTests
                 Assert.AreEqual(1, asked, "it is asked about on the channel that was open already");
                 Assert.AreEqual(3, session.AgentSignatures, "and counts");
                 await WriteAsync(session,
-                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo denied-$((5*5))'; echo after-$((4*4))\r");
                 Assert.IsTrue(await output.WaitForAsync("after-16", TimeSpan.FromSeconds(20)), "a refused signature ends the hop:\n" + output.Text);
                 Assert.IsFalse(output.Text.Contains("denied-25", StringComparison.Ordinal), "the refused hop never ran");
@@ -1968,7 +1969,7 @@ public sealed partial class LiveTests
                 Assert.AreEqual(4, session.AgentSignatures, "a refused signature counts");
                 allow = true;
                 await WriteAsync(session,
-                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo allowed-$((6*7))'\r");
                 Assert.IsTrue(await output.WaitForAsync("allowed-42", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(3, asked, "the allowed signature was asked too");
@@ -1981,7 +1982,7 @@ public sealed partial class LiveTests
                 int from = output.Text.Length;
                 int signed = agent.Signed.Count;
                 await WriteAsync(session,
-                    "ssh-add -l; ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh-add -l; ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo off-$((3*3))'; echo still-$((5*4))\r");
                 Assert.IsTrue(await output.WaitForAsync("still-20", TimeSpan.FromSeconds(20)), output.Text);
                 string off = output.Text[from..];
@@ -1990,7 +1991,7 @@ public sealed partial class LiveTests
                 Assert.AreEqual(signed, agent.Signed.Count, "switched off, the agent signs nothing");
                 on = true;
                 await WriteAsync(session,
-                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo again-$((7*3))'\r");
                 Assert.IsTrue(await output.WaitForAsync("again-21", TimeSpan.FromSeconds(20)), "switched on again, it signs:\n" + output.Text);
                 return output.Text;
@@ -2013,12 +2014,12 @@ public sealed partial class LiveTests
                 Assert.IsTrue(session.AgentForwardedHasKey, "the agent holds the session's key");
                 Assert.AreEqual(0, session.AgentSignatures);
                 await WriteAsync(session,
-                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo hop-$((6*7))'\r");
                 Assert.IsTrue(await output.WaitForAsync("hop-42", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(1, session.AgentSignatures, "the scoped agent counts its one signature");
                 await WriteAsync(session,
-                    "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
+                    "ssh -n -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null " +
                     $"-o PreferredAuthentications=publickey -p {ModernPort} sshtest@127.0.0.1 'echo twice-$((3*9))'\r");
                 Assert.IsTrue(await output.WaitForAsync("twice-27", TimeSpan.FromSeconds(20)), output.Text);
                 Assert.AreEqual(2, session.AgentSignatures, "the second scoped signature counts too");
@@ -2468,7 +2469,7 @@ public sealed partial class LiveTests
         // the lines are grouped by the client's port: one connection must have
         // exactly one refused and one accepted password.
         string log = FixtureHost.ReadLog("modern.log", logOffset);
-        var connections = log.Split('\n')
+        static bool OneRefusedOneAccepted(string log) => log.Split('\n')
             .Select(line => System.Text.RegularExpressions.Regex.Match(
                 line, @"(Failed|Accepted) password for sshtest from \S+ port (\d+)"))
             .Where(match => match.Success)
@@ -2476,9 +2477,18 @@ public sealed partial class LiveTests
             .Select(group => (
                 Failed: group.Count(match => match.Groups[1].Value == "Failed"),
                 Accepted: group.Count(match => match.Groups[1].Value == "Accepted")))
-            .ToList();
+            .Any(connection => connection is { Failed: 1, Accepted: 1 });
+
+        // sshd can log the accepted password a moment after the client is in.
+        var wait = Stopwatch.StartNew();
+        while (!OneRefusedOneAccepted(log) && wait.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Thread.Sleep(50);
+            log = FixtureHost.ReadLog("modern.log", logOffset);
+        }
+
         Assert.IsTrue(
-            connections.Any(connection => connection is { Failed: 1, Accepted: 1 }),
+            OneRefusedOneAccepted(log),
             $"one connection with one refused and one accepted password:\n{log}");
     }
 
