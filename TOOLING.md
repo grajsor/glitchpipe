@@ -1493,43 +1493,52 @@ drawer's edit, row menu and filter, the in-place passphrase, the session drag,
 
 **The nightly's two lanes.** Only the nightly (the scheduled one, or a by-hand
 run in mode `nightly`, and only when the ref has `ci\second-session\lane.ps1`)
-runs its window tests in two Windows sessions at once. `ci\vm-gate.ps1` first
-calls `lane.ps1 open`, a second session of the same user, and passes
-`-SecondLane` to `build.ps1` when it reports `second lane: open`; `lane.ps1
-close` in `finally` and at the start of every run works off a leftover. A
-release, a `full` run, `build-only`, a focused run and a ref without
-`ci\second-session` run one lane as before. One lane, with a warning, also
-whenever `open` fails or says so — no `<home>\second-session.json`, child
-sessions off, an earlier run that cannot be worked off, `Host.exe` missing,
-`settings.ps1` failing, no login within 30 s, the Host or session ending while
-it watches, or a `mustNotRun` program starting while `open` watches or `start`
-looks once more — and when `start` fails (no open session, or the tests not
-starting in 30 s). The warning carries the reason.
+runs its window tests in two Windows sessions at once. `ci\vm-gate.ps1` starts
+`lane.ps1 open`, a second session of the same user, beside `build.ps1
+-SecondLane`: opening takes two minutes, most of them watching, so the app is
+built meanwhile, and `lane.ps1 start` waits for its end before the tests.
+`lane.ps1 close` in `finally`, never while `open` still runs, and at the start
+of every run works off a leftover. A release, a `full` run, `build-only`, a
+focused run and a ref without `ci\second-session` run one lane as before. One
+lane, with a warning, also whenever `open` fails or says so — no
+`<home>\second-session.json`, child sessions off, an earlier run that cannot be
+worked off, `Host.exe` missing, `settings.ps1` failing, no login within 30 s,
+the Host or session ending while it watches, or a `mustNotRun` program starting
+while `open` watches or `start` looks once more — and when `start` fails (no
+open session, or the tests not starting in 30 s). The warning carries the
+reason.
 
-The list in `ci\second-session\second-lane.txt`, one name a line, sorted, is
-the tests that go to the second session; every other acceptance test, new
-ones too, stays in the normal session. To move a test, add or remove its name
-there (any acceptance test except the four that stop and restart the fixture,
-which always run after both lanes): a name not in `--list-tests` is a warning
-and that test stays in the normal session. `-LaneTry <folder>` replaces the two
-lists with `console.txt`
-and `second.txt` there, for trying a split; it leaves out the terminal-native,
-unit/live, Windows host and fixture tests. In `tests (overlap)` the second lane
-is started with its own argument file, and its filter's names are left out of
-the normal session; `second lane` then waits for it and prints its log as one
-block. A non-zero `done.txt` exit fails the run, naming the failed tests. If
-`wait` says the lane broke off (Host, session or worker gone, or the time up),
-it closes the lane, deletes its TRX and reruns the whole second-lane list in
-the normal session as `second-lane-again`, with a warning. A failure in the
-first two phases is kept while the second lane finishes, and thrown after it.
-At the end of a normal `-SecondLane` run every acceptance test must appear
-exactly once in the TRX files of `acceptance`, `second-lane`,
-`second-lane-again` and `fixture-tests`; a missing or doubled name, or a
-skipped second-lane test, fails and is named (`-LaneTry` compares only against
-its `console.txt` and `second.txt` and leaves the fixture tests out).
-Warnings from `vm-gate.ps1` and `build.ps1` go to
-`artifacts\second-lane-warnings.txt`; after the summary is written each is
-appended to `gate-summary.txt` as `::warning::<text>`.
+The list in `ci\second-session\second-lane.txt`, one name a line, sorted, is the
+tests that go to the second session; every other acceptance test, new ones too,
+stays in the normal session. To move a test, add or remove its name there (any
+acceptance test except those that always run after both lanes: the four that
+stop and restart the fixture and, with `-SecondLane`, the three that read the
+taskbar's jump list, which Windows keeps per user and an app in the other lane
+writes over): a name not in `--list-tests` is a warning and that test stays in
+the normal session. `-LaneTry <folder>` replaces the two lists with
+`console.txt` and `second.txt` there, for trying a split; it leaves out the
+terminal-native, unit/live, Windows host and fixture tests. In `tests (overlap)`
+the second lane is started with its own argument file, and its filter's names
+are left out of the normal session; `second lane` then waits for it and prints
+its log as one block. A non-zero `done.txt` exit fails the run, naming the
+failed tests. If `wait` says the lane broke off (Host, session or worker gone,
+or the time up), it closes the lane, deletes its TRX and reruns the whole
+second-lane list in the normal session as `second-lane-again`, with a warning. A
+failure in the first two phases is kept while the second lane finishes, and
+thrown after it. At the end of a normal `-SecondLane` run every acceptance test
+must appear exactly once in the TRX files of `acceptance`, `second-lane`,
+`second-lane-again` and `fixture-tests`; a missing or doubled name, or a skipped
+second-lane test, fails and is named (`-LaneTry` compares only against its
+`console.txt` and `second.txt` and leaves the fixture tests out). Warnings from
+`vm-gate.ps1` and `build.ps1` go to `artifacts\second-lane-warnings.txt`; after
+the summary is written each is appended to `gate-summary.txt` as
+`::warning::<text>`.
+
+Windows runs a process with no window in front on the processor's economy cores,
+in either session: a calculation took 1.6 s on the build laptop instead of 0.33
+s, and an app of the second session 3.1 s to its window instead of 0.55 s
+(nightly run 1193). The test host lifts that for itself and for every app it
+starts (`FullSpeed`); builds are still slowed.
 
 **Triggers** (`.forgejo/workflows/gate.yml`):
 

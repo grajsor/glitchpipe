@@ -48,20 +48,7 @@ function Invoke-LaneScript {
     $out = @(& $pwshExe -NoProfile -NonInteractive -File $laneScript @LaneArgs 2>&1 | ForEach-Object { "$_" })
     return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $out }
 }
-function Get-LaneReason {
-    param([string[]]$Output)
-    foreach ($line in $Output) {
-        if ($line -match '^\s*one lane:\s*(.+?)\s*$') { return $Matches[1] }
-    }
-    return $null
-}
-function Add-LaneWarning {
-    param([string]$Text)
-    $line = ($Text -replace '\s+', ' ').Trim()
-    if (-not $line) { return }
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $warningsFile) | Out-Null
-    [IO.File]::AppendAllText($warningsFile, $line + "`n", [Text.UTF8Encoding]::new($false))
-}
+$opening = $null
 if ($hasLane) {
     try { $null = Invoke-LaneScript @('close') } catch { }
 }
@@ -84,19 +71,13 @@ try {
     # measure the VM, not the app.
     if ($Mode -ne 'build-only') { & (Join-Path $repo 'ci\assert-no-vbs.ps1') }
     if ($Mode -eq 'nightly' -and $hasLane) {
+        # Beside the build: it takes two minutes, most of them watching. build.ps1 waits for its end before the
+        # tests, and runs one lane, with a warning, when it says no.
         $openLog = Join-Path $artifacts 'faster-suite\second-lane-open.log'
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $openLog) | Out-Null
-        $open = $null
-        try { $open = Invoke-LaneScript @('open') }
-        catch { $open = [pscustomobject]@{ Code = 1; Output = @("$($_.Exception.Message)") } }
-        @($open.Output) | Where-Object { $null -ne $_ } | Out-File -LiteralPath $openLog -Encoding utf8
-        if ($open.Code -eq 0) {
-            $buildArgs.SecondLane = $true
-        }
-        else {
-            $why = Get-LaneReason $open.Output
-            Add-LaneWarning $(if ($why) { "no second session: one lane ($why)" } else { 'no second session: one lane' })
-        }
+        $opening = Start-Process -FilePath $pwshExe -ArgumentList "-NoProfile -NonInteractive -File `"$laneScript`" open" `
+            -NoNewWindow -PassThru -RedirectStandardOutput $openLog -RedirectStandardError "$openLog.err"
+        $buildArgs.SecondLane = $true
     }
     $global:LASTEXITCODE = 0
     & (Join-Path $repo 'build.ps1') @buildArgs *>&1 | Hide-Private | Tee-Object $log
@@ -110,6 +91,8 @@ catch {
 finally {
     if ($fg) { Stop-Job $fg; Remove-Job $fg -Force }
     $watch.Stop()
+    # Never while "open" still runs, after a build that failed early: it would open the session behind the close.
+    if ($opening -and -not $opening.WaitForExit(160000)) { try { $opening.Kill($true) } catch { } }
     if ($hasLane) { try { $null = Invoke-LaneScript @('close') } catch { } }
     # gate-summary.txt is what the CI run prints (ci\run-summary.ps1): the
     # results, each failed test with its message, the phases beside the last

@@ -26,6 +26,8 @@ $WorkerStatePath = Join-Path $N 'worker.json'
 $WorkerEnvPath = Join-Path $N 'worker-env.json'
 $SessionPath = Join-Path $N 'session.txt'
 $HostLog = Join-Path $N 'host.log'
+# "opening <time>" while "open" runs, then the line it ended with.
+$OpeningPath = Join-Path $N 'opening.txt'
 $HostExe = Join-Path $N 'host\Host.exe'
 $Settings = Join-Path $PSScriptRoot 'settings.ps1'
 $Worker = Join-Path $PSScriptRoot 'worker.ps1'
@@ -600,6 +602,46 @@ function Invoke-CloseLane {
     return $false
 }
 
+function Set-Opening {
+    param([string]$Text)
+    try {
+        if (Test-Path -LiteralPath $N -PathType Container) {
+            [System.IO.File]::WriteAllText($OpeningPath, $Text, $Utf8)
+        }
+    }
+    catch {
+        Write-Lane "opening.txt could not be written: $($_.Exception.Message)"
+    }
+}
+
+# The nightly builds while "open" runs. Waits for its end, at most as long as it may take, and returns why there is
+# no second session, or nothing.
+function Wait-Opening {
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $text = ''
+        try {
+            $text = [System.IO.File]::ReadAllText($OpeningPath).Trim()
+        }
+        catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
+            return $null
+        }
+        catch {
+        }
+        if ($text -match '^one lane: ') {
+            return $text
+        }
+        if ($text -and $text -notmatch '^opening (\S+)$') {
+            return $null
+        }
+        if ($waited.Elapsed.TotalSeconds -gt 160 -or ($text -and [DateTime]::UtcNow -gt (Parse-Utc $Matches[1]).AddSeconds(160))) {
+            Write-Lane 'start: open did not end'
+            return 'one lane: the session did not open'
+        }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
 function Invoke-OpenLane {
     $openStart = [DateTime]::UtcNow
     $watchLimit = $openStart.AddSeconds(135)
@@ -1005,6 +1047,10 @@ function Invoke-StartLane {
             return @{ Code = 1; Message = 'one lane: the tests could not be started' }
         }
 
+        $notOpened = Wait-Opening
+        if ($notOpened) {
+            return @{ Code = 1; Message = $notOpened }
+        }
         $state = Read-State
         $fileSession = Get-SessionFileId
         $sessionOpen = ($null -ne $state) -and ($state.loggedIn -eq $true) -and ($fileSession -gt 0) -and
@@ -1251,8 +1297,10 @@ $line = $null
 try {
     switch ($Action.ToLowerInvariant()) {
         'open' {
+            Set-Opening "opening $(Format-Utc ([DateTime]::UtcNow))"
             $result = Invoke-OpenLane
             $line = $result.Message
+            Set-Opening $line
             $exitCode = [int]$result.Code
         }
         'start' {

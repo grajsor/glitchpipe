@@ -748,6 +748,11 @@ if ($Acceptance) {
         # no live test is connecting. None is in the release set.
         $restartTests = 'Five_tabs_and_a_server_going_away', 'A_lost_connection_retries_then_waits_for_r',
             'The_form_connects_refuses_and_asks', 'Reconnect_asks_for_the_proxy_password'
+        if ($SecondLane) {
+            # The taskbar's jump list is one per user: an app in the other lane writes over it.
+            $restartTests += 'The_taskbar_jump_list_lists_recent_sessions_and_opens_one', 'A_renamed_session_leaves_the_jump_list',
+                'A_favorite_is_starred_listed_and_kept_by_an_edit'
+        }
         $restartFilter = 'Name=' + ($restartTests -join '|Name=')
         if ($SecondLane) {
             # Only this run's TRX may reach the count.

@@ -280,6 +280,7 @@ internal sealed partial class AppDriver : IAsyncDisposable
         }
 
         using Process second = Process.Start(info) ?? throw new InvalidOperationException("the second copy did not start");
+        FullSpeed.For(second);
         EndWithTheTests(second);
         try
         {
@@ -390,6 +391,7 @@ internal sealed partial class AppDriver : IAsyncDisposable
         // A test writes reports itself, and an app before this one may have left one.
         string[] reportsBefore = Reports(info);
         Process process = Process.Start(info) ?? throw new InvalidOperationException("app did not start");
+        FullSpeed.For(process);
         EndWithTheTests(process);
         // The app answers its message queue before the first window is up; that
         // is sooner than a 250 ms poll would notice, and the short first poll

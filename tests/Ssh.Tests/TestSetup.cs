@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -19,6 +20,10 @@ public static class TestSetup
     public static void Initialize(TestContext context)
     {
         _ = SetProcessDpiAwarenessContext(new IntPtr(-4)); // PER_MONITOR_AWARE_V2
+        using (Process self = Process.GetCurrentProcess())
+        {
+            FullSpeed.For(self);
+        }
 
         // No test asks the user's own SSH agent for its keys: one that needs an agent names its own (TestAgent) and puts this back.
         Environment.SetEnvironmentVariable("SSH_AUTH_SOCK", $@"\\.\pipe\fkshh-no-agent-{Guid.NewGuid():N}");
