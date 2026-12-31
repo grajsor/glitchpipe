@@ -1410,7 +1410,7 @@ public sealed partial class AcceptanceTests
             "the folder without a colour again");
 
         // A session's own menu sets its colour too: violet, then none.
-        await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
+        await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("other"), "the other row"));
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("violet", Short));
         await AppDriver.WaitAsync(
@@ -1423,7 +1423,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("violet", otherRowJson.GetProperty("colour").GetString(), "the row menu saves the colour");
         }
 
-        await app.OpenContextMenuAsync(app.DrawerSessionRow("other")!);
+        await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("other"), "the other row"));
         ((ExpandCollapsePattern)(await app.WaitMenuItemAsync("Colour", Short)).GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         AppDriver.Click(await app.WaitMenuItemAsync("none", Short));
         await AppDriver.WaitAsync(

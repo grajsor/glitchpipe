@@ -1709,9 +1709,7 @@ public sealed partial class AcceptanceTests
         Assert.IsTrue(app.IsShown("DrawerLayoutNameField"), "the field keeps the bad name");
         app.SetValue("DrawerLayoutNameField", "pair");
         app.Invoke("DrawerLayoutSave");
-        await AppDriver.WaitAsync(() => app.DrawerLayoutRow("pair") is not null, Short, "Save saves the pair layout");
-
-        AutomationElement pair = app.DrawerLayoutRow("pair")!;
+        AutomationElement pair = await app.ShowDrawerRowAsync(() => app.DrawerLayoutRow("pair"), "the saved pair layout");
         AutomationElement count = pair.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerLayoutCount"))
             ?? throw new InvalidOperationException("the pair row has no tab count");
         Assert.AreEqual("2", count.Current.Name, "the row counts its tabs");
@@ -1819,6 +1817,7 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual("delete the layout quad?", app.Text("DrawerLayoutMessage"));
         app.Invoke("DrawerLayoutYes");
         await AppDriver.WaitAsync(() => !app.IsShown("DrawerLayoutsSection"), Short, "the section goes with the last layout");
+        app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerLayoutsSection"), "the section is gone, not the drawer"));
         await AppDriver.WaitAsync(() => LayoutNames(layoutsPath) == string.Empty, Short, "layouts.json has no layouts");
 
         static string LayoutNames(string path)
@@ -1889,8 +1888,7 @@ public sealed partial class AcceptanceTests
             app.BringToFront();
             await AppDriver.WaitAsync(() => AppDriver.ForegroundWindow() == app.MainWindowHandle, Short, "the first window is in front");
             await app.SaveLayoutAsync("both");
-            await AppDriver.WaitAsync(() => app.DrawerLayoutRow("both") is not null, Short, "the layout is saved");
-            AutomationElement row = app.DrawerLayoutRow("both")!;
+            AutomationElement row = await app.ShowDrawerRowAsync(() => app.DrawerLayoutRow("both"), "the saved layout");
             AutomationElement count = row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "DrawerLayoutCount"));
             Assert.AreEqual("2 in 2 windows", count.Current.Name, "the row counts the tabs of every window");
             Assert.AreEqual("plain\nown", row.Current.HelpText, "the tooltip has a line for each window");

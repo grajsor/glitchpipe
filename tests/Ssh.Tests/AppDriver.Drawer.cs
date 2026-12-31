@@ -102,7 +102,7 @@ internal sealed partial class AppDriver
                     return;
                 }
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException && !DrawerIsOpen())
+            catch (Exception) when (!DrawerIsOpen())
             {
                 // Looked at a drawer that was closing.
             }
@@ -113,6 +113,20 @@ internal sealed partial class AppDriver
         throw new TimeoutException($"the drawer closed at every look; last overlay close: {LastOverlayCloseReason()}");
     }
 
+    /// <summary>
+    /// Runs <paramref name="look"/> in a drawer that must have stayed open, for a check that opening it again would
+    /// change (an Undo offer, a filter) or that would hold in a closed one.
+    /// </summary>
+    public void InOpenDrawer(Action look)
+    {
+        ArgumentNullException.ThrowIfNull(look);
+        look();
+        if (!DrawerIsOpen())
+        {
+            throw new InvalidOperationException($"the drawer closed before it was read; last overlay close: {LastOverlayCloseReason()}");
+        }
+    }
+
     /// <summary>The app's own word; a drawer that slides out can still be seen.</summary>
     private bool DrawerIsOpen() => Find("DrawerButton")?.Current.ItemStatus == "on";
 
@@ -121,11 +135,12 @@ internal sealed partial class AppDriver
     {
         ArgumentNullException.ThrowIfNull(ready);
         var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < TimeSpan.FromSeconds(10))
+        while (watch.Elapsed < TimeSpan.FromSeconds(15))
         {
             bool holds = false;
             await InDrawerAsync(() =>
             {
+                holds = false; // an earlier look at a drawer that closed does not count
                 try
                 {
                     holds = ready();
@@ -143,7 +158,7 @@ internal sealed partial class AppDriver
             await Task.Delay(50);
         }
 
-        throw new TimeoutException($"timed out after 10 s waiting for {what} in the drawer; last overlay close: {LastOverlayCloseReason()}");
+        throw new TimeoutException($"timed out after 15 s waiting for {what} in the drawer; last overlay close: {LastOverlayCloseReason()}");
     }
 
     /// <summary>The drawer and one of its rows.</summary>

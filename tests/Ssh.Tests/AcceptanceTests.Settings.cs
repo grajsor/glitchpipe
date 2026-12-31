@@ -360,10 +360,10 @@ public sealed partial class AcceptanceTests
     {
         File.WriteAllText(Path.Combine(_directory, "sessions.json"), OneSession("a", "sshtest", "key", Out("client_ed25519")));
         await using AppDriver app = await StartAsync();
-        await AppDriver.WaitAsync(() => app.DrawerSessionRow("a") is not null, Short, "the session row");
+        AutomationElement rowOfA = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("a"), "the session row");
 
         IntPtr[] before = app.TopLevelWindows();
-        await app.OpenContextMenuAsync(app.DrawerSessionRow("a")!);
+        await app.OpenContextMenuAsync(rowOfA);
         AutomationElement edit = await app.WaitMenuItemAsync("Edit…", Short);
         AutomationElement delete = await app.WaitMenuItemAsync("Delete", Short);
         Assert.AreEqual("F2", edit.Current.AcceleratorKey, "the row menu names Edit's shortcut");
@@ -387,7 +387,7 @@ public sealed partial class AcceptanceTests
 
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("WindowColoursCombo"), Short, "Settings closed");
-        AutomationElement rowOfA = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("a"), "a's row");
+        rowOfA = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("a"), "a's row");
         before = app.TopLevelWindows();
         await app.OpenContextMenuAsync(rowOfA);
         _ = await app.WaitMenuItemAsync("Edit…", Short);

@@ -61,7 +61,7 @@ public sealed partial class AcceptanceTests
             Assert.AreEqual("blue", colour, "undo brings the folder's colour back");
         }
 
-        Assert.IsFalse(app.IsShown("DrawerUndo"), "the offer is over");
+        app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerUndo"), "the offer is over"));
 
         await app.DrawerMenuAsync("nas", "Delete");
         app.Invoke("DrawerQuestionYes");
@@ -87,13 +87,18 @@ public sealed partial class AcceptanceTests
         app.Invoke("DrawerQuestionYes");
         await AppDriver.WaitAsync(() => app.Text("DrawerMessage") == "deleted box", Short, "box is deleted");
         Assert.IsTrue(app.IsShown("DrawerUndo"), "box's delete offers Undo");
-        await app.DrawerMoreAsync("DrawerNewFolder");
+        app.Invoke("DrawerMore"); // not DrawerMoreAsync: a drawer opened again has no offer left to end
+        await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolder"), Short, "the drawer's ⋯ menu");
+        app.Invoke("DrawerNewFolder");
         await AppDriver.WaitAsync(() => app.IsShown("DrawerNewFolderField"), Short, "the new-folder field");
         app.SetValue("DrawerNewFolderField", "tmp");
         await app.TypeIntoFocusAsync(string.Empty, enter: true);
         await AppDriver.WaitAsync(() => app.DrawerFolderRow("tmp") is not null, Short, "the tmp folder");
-        Assert.IsFalse(app.IsShown("DrawerUndo"), "a new folder ends the offer");
-        Assert.IsNull(app.DrawerSessionRow("box"), "and box is not brought back");
+        app.InOpenDrawer(() =>
+        {
+            Assert.IsFalse(app.IsShown("DrawerUndo"), "a new folder ends the offer");
+            Assert.IsNull(app.DrawerSessionRow("box"), "and box is not brought back");
+        });
 
         await app.DrawerMenuAsync("nas", "Delete");
         app.Invoke("DrawerQuestionYes");
@@ -126,7 +131,7 @@ public sealed partial class AcceptanceTests
         await app.WaitSavedAsync("nas");
         Assert.AreEqual("backup in use · the unreadable file is kept as sessions.json.bad", app.Text("DrawerMessage"), "the backup's message");
         Assert.AreEqual("not json", File.ReadAllText(Path.Combine(_directory, "sessions.json.bad")), "the bad file is kept");
-        Assert.IsFalse(app.IsShown("DrawerUseBackup"), "the offer is over");
+        app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerUseBackup"), "the offer is over"));
     }
 
     private static void ToggleFolder(AppDriver app, string name)
@@ -349,12 +354,15 @@ public sealed partial class AcceptanceTests
             () => app.DrawerSessionRow("work1") is null && app.DrawerSessionRow("pi") is not null,
             Short,
             "the filter to narrow to pi");
-        Assert.IsNull(app.DrawerFolderRow("work"), "a folder without matches hides");
-        Assert.IsNull(app.DrawerFolderRow("misc"), "a folder without matches hides");
+        app.InOpenDrawer(() =>
+        {
+            Assert.IsNull(app.DrawerFolderRow("work"), "a folder without matches hides");
+            Assert.IsNull(app.DrawerFolderRow("misc"), "a folder without matches hides");
+        });
 
         app.SetValue("DrawerFilter", "bmr home");
         await AppDriver.WaitAsync(() => app.DrawerSessionRow("nas") is not null, Short, "both words");
-        Assert.IsNull(app.DrawerSessionRow("none1"), "the folder must match too");
+        app.InOpenDrawer(() => Assert.IsNull(app.DrawerSessionRow("none1"), "the folder must match too"));
 
         // A collapsed folder with a match opens while filtering; clearing the
         // filter brings the collapse state back.
@@ -370,7 +378,7 @@ public sealed partial class AcceptanceTests
         app.SetValue("DrawerFilter", "zzz");
         await AppDriver.WaitAsync(() => app.IsShown("DrawerEmpty"), Short, "the no-match state");
         StringAssert.Contains(app.Text("DrawerEmpty"), "no session matches");
-        Assert.AreEqual(0, app.DrawerRows().Length);
+        app.InOpenDrawer(() => Assert.AreEqual(0, app.DrawerRows().Length));
 
         // A refused target says why in the drawer's own words, and Enter opens nothing.
         int pills = app.PillCount();
@@ -658,10 +666,10 @@ public sealed partial class AcceptanceTests
         await using AppDriver app = await StartAsync();
         await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("home"), "the home folder"));
         AppDriver.Click(await app.WaitMenuItemAsync("Sort A–Z", Short));
-        await AppDriver.WaitAsync(() => HomeNames(app) == "alpha,Mid,zeta", Short, "the A–Z sort");
-        await app.OpenContextMenuAsync(app.DrawerFolderRow("home")!);
+        await app.ShowDrawerAsync(() => HomeNames(app) == "alpha,Mid,zeta", "the A–Z sort");
+        await app.OpenContextMenuAsync(await app.ShowDrawerRowAsync(() => app.DrawerFolderRow("home"), "the home folder"));
         AppDriver.Click(await app.WaitMenuItemAsync("Sort Z–A", Short));
-        await AppDriver.WaitAsync(() => HomeNames(app) == "zeta,Mid,alpha", Short, "the Z–A sort");
+        await app.ShowDrawerAsync(() => HomeNames(app) == "zeta,Mid,alpha", "the Z–A sort");
         await AppDriver.WaitAsync(() => SavedNames(app) == "scratch,zeta,Mid,alpha,dc,lab1", Short, "the top level and the other folders are unchanged");
 
         // A filtered row does not move, and nothing is written.
@@ -1187,7 +1195,7 @@ public sealed partial class AcceptanceTests
             await DragPiToAsync(() => new Rect(tree.X + (tree.Width / 2) - 1, tree.Bottom - 12, 2, 2));
             await AppDriver.PauseAsync(300);
             Assert.AreEqual("home", SessionFolder(app, "pi"), "letting go below the rows moves nothing");
-            Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "the bar is gone after the drag");
+            app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerNoFolderBar"), "the bar is gone after the drag"));
 
             await DragPiToAsync(
                 () => app.Get("DrawerFilter").Current.BoundingRectangle,
@@ -1297,7 +1305,7 @@ public sealed partial class AcceptanceTests
 
             // Delete Folder ungroups without a question, and no session is lost.
             await app.DrawerFolderMenuAsync("home", "Delete Folder");
-            Assert.IsFalse(app.IsShown("DrawerQuestionCancel"), "Delete Folder asks nothing");
+            app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerQuestionCancel"), "Delete Folder asks nothing"));
             await AppDriver.WaitAsync(
                 () => app.Text("DrawerMessage") == "home removed · 4 sessions moved to the top level",
                 Short,
@@ -1451,7 +1459,7 @@ public sealed partial class AcceptanceTests
 
             // Both sheets open and say why they cannot do anything.
             await app.OpenDrawerMoreAsync();
-            Assert.IsFalse(app.IsShown("DrawerNewFolder"), "nothing writes: no New Folder");
+            app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerNewFolder"), "nothing writes: no New Folder"));
             app.Invoke("DrawerImport");
             await AppDriver.WaitAsync(() => app.IsShown("ImportSheet"), Short, "the import sheet");
             Assert.AreEqual("saved sessions could not be read · fix sessions.json first", app.Text("ImportMessage"));

@@ -419,7 +419,7 @@ public sealed partial class AcceptanceTests
         drawer = app.Get("SessionDrawer").Current.BoundingRectangle;
         Assert.IsTrue(Math.Abs(drawer.Left - leftGroup.Left) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
         Assert.IsTrue(Math.Abs(drawer.Height - leftGroup.Height) <= tolerance, $"the drawer button opens the classic drawer: drawer {drawer}, left {leftGroup}");
-        Assert.IsFalse(app.IsShown("DrawerTarget"), "the drawer button marks no group");
+        app.InOpenDrawer(() => Assert.IsFalse(app.IsShown("DrawerTarget"), "the drawer button marks no group"));
         await app.EscapeAsync();
         await AppDriver.WaitAsync(() => !app.IsShown("SessionDrawer"), Short, "the drawer closed");
 
@@ -1294,7 +1294,7 @@ public sealed partial class AcceptanceTests
             Assert.IsTrue(File.Exists(openedFolder), "the notice's action wrote the seam file, not Explorer");
             Assert.AreEqual(newest + "\n", AppDriver.ReadShared(openedFolder), "the action showed the newest report");
             await AppDriver.WaitAsync(() => app.IsShown("SessionDrawer"), Short, "the launcher after the notice");
-            AutomationElement row = app.DrawerSessionRow("a") ?? throw new InvalidOperationException("the a row");
+            AutomationElement row = await app.ShowDrawerRowAsync(() => app.DrawerSessionRow("a"), "the a row");
             ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             row.SetFocus();
             await app.DrawerMenuAsync("a", "Delete");
