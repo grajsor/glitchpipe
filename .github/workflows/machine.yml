@@ -136,6 +136,7 @@ jobs:
       - name: Share 1
         id: share1
         if: steps.processor.outputs.usable == 'true'
+        timeout-minutes: 25 # its own: a run that ends at the job's limit is grey, not red
         env:
           JOBS_TOKEN: ${{ github.token }}
         run: &share |
@@ -150,6 +151,7 @@ jobs:
       - name: Share 2
         id: share2
         if: steps.share1.outputs.part
+        timeout-minutes: 25
         env:
           JOBS_TOKEN: ${{ github.token }}
           AFTER: Share 1
@@ -158,6 +160,7 @@ jobs:
       - name: Share 3
         id: share3
         if: steps.share2.outputs.part
+        timeout-minutes: 25
         env:
           JOBS_TOKEN: ${{ github.token }}
           AFTER: Share 2
@@ -165,6 +168,7 @@ jobs:
 
       - name: Share 4
         if: steps.share3.outputs.part
+        timeout-minutes: 25
         env:
           JOBS_TOKEN: ${{ github.token }}
           AFTER: Share 3
