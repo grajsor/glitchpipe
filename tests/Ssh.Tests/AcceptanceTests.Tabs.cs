@@ -2340,7 +2340,6 @@ public sealed partial class AcceptanceTests
     /// window's own question hangs at the right, under the caption buttons
     /// (SCREENS.md 7.10). Needs the fixture.
     /// </summary>
-    [TestCategory("Release")]
     [TestMethod]
     public async Task A_tab_question_hangs_under_its_pill_and_names_it()
     {

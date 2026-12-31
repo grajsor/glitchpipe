@@ -301,7 +301,6 @@ public sealed partial class AcceptanceTests
         }
     }
 
-    [TestCategory("Release")]
     [TestMethod]
     public async Task Keywords_are_coloured_in_the_output()
     {

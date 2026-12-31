@@ -322,6 +322,7 @@ public sealed partial class AcceptanceTests
         return false;
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task A_reconnect_restarts_the_tabs_set()
     {

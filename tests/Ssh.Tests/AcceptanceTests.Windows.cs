@@ -83,6 +83,7 @@ public sealed partial class AcceptanceTests
         await AppDriver.WaitAsync(() => app.HasExited, Short, "Exit closes every window and the app");
     }
 
+    [TestCategory("Release")]
     [TestMethod]
     public async Task Closing_the_only_window_saves_its_place_and_tabs()
     {
