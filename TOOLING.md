@@ -1778,8 +1778,8 @@ After changing the script: `.\ci\focus.ps1 -Install`.
 - Without a browser: `GET /api/v1/repos/bmr/glitchpipe/actions/runs/<id>/artifacts`, then the artifact's `archive_download_url`, with the release token. Forgejo's own e-mail on a failed scheduled run is not
 verified yet: check the run list after a red nightly until it is.
 
-**What is in front.** The UI test phase starts with one line naming the
-process whose window is in front (`foreground before the UI tests: …`, with
+**What is in front.** Right before the window tests, not before the build, one
+line names the process whose window is in front (`foreground before the UI tests: …`, with
 `pinned on top` when it is), never the window's title. Another program's
 window there keeps the app's windows from the front and fails every focus
 test (nightly 786 lost ten tests to a Windows Terminal left open on the

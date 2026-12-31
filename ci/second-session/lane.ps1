@@ -1236,6 +1236,7 @@ function Invoke-WaitLane {
         $donePath = Join-Path $fullResults 'done.txt'
         $wait = [Math]::Max(0.0, $LimitMinutes)
         $deadline = [DateTime]::UtcNow.AddMinutes($wait)
+        $nextNews = [DateTime]::MinValue
         while ($true) {
             $state = Read-State
             if ($null -eq $state -or $state.loggedIn -ne $true) {
@@ -1281,6 +1282,13 @@ function Invoke-WaitLane {
             if ($now -ge $deadline) {
                 Write-Lane 'wait: time up'
                 return 2
+            }
+            if ($now -ge $nextNews) {
+                $nextNews = $now.AddSeconds(20)
+                $done = @(Get-Content -LiteralPath (Join-Path $fullResults 'console.log') -ErrorAction SilentlyContinue |
+                    Where-Object { $_ -match '^\s+(Passed|Failed|Skipped) \w' }).Count
+                # To the host: what this function returns is its exit code.
+                Write-Host "second session: $done window tests done there, still running"
             }
             $sleep = [int][Math]::Min(500, [Math]::Max(10, ($deadline - $now).TotalMilliseconds))
             Start-Sleep -Milliseconds $sleep

@@ -737,7 +737,6 @@ function Assert-TestsOnce {
 }
 
 if ($Acceptance) {
-    Write-Foreground
     $env:SSH_ACCEPTANCE = '1'
     $env:SSH_ACCEPTANCE_EXE = $script:target
     try {
@@ -766,6 +765,7 @@ if ($Acceptance) {
                 # and the restart tests stop it (down.sh): the run lock
                 # first, released in the finally below.
                 Enter-RunFixtureLock
+                Write-Foreground
                 $trx = @(Get-TestArgs 'acceptance')
                 Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $filter $trx
                 if ($LASTEXITCODE -ne 0) { throw "acceptance tests failed ($LASTEXITCODE)" }
@@ -831,6 +831,7 @@ if ($Acceptance) {
                     # A filter that selects nothing, or names a test that is not
                     # there, is not a green run (vetting K-4).
                     Assert-FilterSelects 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only 'the focused run'
+                    Write-Foreground
                     $trx = @(Get-TestArgs 'only')
                     Invoke-DotnetTest 'tests\Ssh.Tests\Ssh.Tests.csproj' $Only (@('--no-build') + $trx)
                     if ($LASTEXITCODE -ne 0) { throw "the focused tests failed ($LASTEXITCODE)" }
@@ -898,6 +899,7 @@ if ($Acceptance) {
                                     New-Item -ItemType Directory -Force -Path $script:secondLaneResults | Out-Null
                                     $laneTestArgs = @('test', 'tests\Ssh.Tests\Ssh.Tests.csproj', '-c', 'Release', '--no-build', '--filter', $laneFilter) + @(Get-TestArgs 'second-lane')
                                     [IO.File]::WriteAllText($laneArgsFile, (($laneTestArgs -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+                                    Write-Host 'waiting for the second session'
                                     $started = Invoke-LaneScript @('start', '-Arguments', $laneArgsFile, '-Results', $script:secondLaneResults)
                                     if ($started.Code -eq 0) {
                                         $script:secondLaneStarted = $true
@@ -922,6 +924,8 @@ if ($Acceptance) {
                                 }
                             }
 
+                            # Only now: until here the run's own window shows that the computer is busy.
+                            Write-Foreground
                             if ($LaneTry) {
                                 if ($overlapFilterHere) {
                                     $trx = @(Get-TestArgs 'acceptance')
@@ -998,10 +1002,12 @@ if ($Acceptance) {
                             if (-not $script:secondLaneStarted) { return }
                             $minutes = if ($LaneTry) { 20 } else { 10 }
                             $wait = [System.Diagnostics.Stopwatch]::StartNew()
-                            $waited = Invoke-LaneScript @('wait', '-Results', $script:secondLaneResults, '-Minutes', "$minutes")
+                            & $pwshExe -NoProfile -NonInteractive -File $secondLaneScript wait -Results $script:secondLaneResults -Minutes "$minutes" 2>&1 |
+                                ForEach-Object { Write-Host "$_" }
+                            $waitedCode = $LASTEXITCODE
                             $wait.Stop()
                             $laneConsole = Join-Path $script:secondLaneResults 'console.log'
-                            if ($waited.Code -eq 0) {
+                            if ($waitedCode -eq 0) {
                                 Show-SecondLaneLog $laneConsole
                                 $doneCode = Get-DoneExitCode (Join-Path $script:secondLaneResults 'done.txt')
                                 if ($null -eq $doneCode) { throw "the second lane's done.txt has no exit code" }
