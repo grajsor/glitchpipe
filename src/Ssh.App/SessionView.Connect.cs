@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
@@ -480,117 +481,16 @@ public partial class SessionView
         _loginCommandsRun?.Cancel();
         _loginCommands = advanced.LoginCommands;
 
-        // The typed password wins over the saved one.
-        string? proxyPassword = null;
-        bool typedProxyPassword = false;
-        bool askProxyInTerminal = false;
-        if (proxy is { User.Length: > 0 })
+        if (!TryReadProxyPassword(proxy, out string? proxyPassword, out bool typedProxyPassword))
         {
-            typedProxyPassword = ProxyPasswordField.Password.Length > 0;
-            proxyPassword = typedProxyPassword ? ProxyPasswordField.Password : SavedPasswords.Read(proxy.CredentialTarget);
-            if (string.IsNullOrEmpty(proxyPassword))
-            {
-                if (!_connectFromForm)
-                {
-                    askProxyInTerminal = true;
-                }
-                else
-                {
-                    ShowAdvanced(true);
-                    ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
-                    AskIn(ProxyPasswordField);
-                    return false;
-                }
-            }
-        }
-
-        _agentWanted = wanted.ForwardAgent;
-        ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
-        TakeSavedForwards();
-        List<PortForward> forwards = [.. options.Forwards];
-        if (retrying && _tabForwards is { } tabForwards)
-        {
-            // An automatic retry has no form to ask. It restarts the tab's live forwards, except those a Duplicate
-            // leaves to the first tab.
-            forwards = tabForwards;
-            options = options with
-            {
-                Forwards = [.. GroupForwardsAreElsewhere() ? tabForwards.Except(_groupForwards) : tabForwards],
-            };
-        }
-        _x11Asked = options.X11;
-
-        if (target.StartsWith('@') && _connectFromForm)
-        {
-            // This is PuTTY's "login as:" in the form: Enter then connects with the name.
-            ShowMessage("login as: enter the user name", "Warn");
-            AskIn(UserField);
             return false;
         }
 
-        AuthRequest auth;
-        bool usedSavedPassword = false;
-        if (_passphraseMode)
-        {
-            string passphrase = PasswordField.Password;
-            if (passphrase.Length == 0)
-            {
-                ShowMessage("key is encrypted — enter passphrase", "Warn");
-                AskIn(PasswordField);
-                return false;
-            }
+        ConnectOptions options = TakeOptions(wanted, advanced, jump, retrying, out List<PortForward> forwards);
 
-            auth = new AuthRequest
-            {
-                Kind = AuthKind.Key,
-                KeyPath = _keyPath,
-                Passphrase = passphrase,
-                PasswordAfterKeyOnly = _connectFromForm,
-            };
-        }
-        else if (wanted.Auth == SavedSessionAuth.Kerberos)
+        if (!TryMakeLogin(wanted, target, out AuthRequest? auth, out bool usedSavedPassword))
         {
-            auth = new AuthRequest { Kind = AuthKind.Kerberos, DelegateKerberos = wanted.DelegateKerberos };
-        }
-        else if (wanted.Auth == SavedSessionAuth.Agent)
-        {
-            auth = new AuthRequest { Kind = AuthKind.Agent };
-        }
-        else if (wanted.Auth == SavedSessionAuth.Password)
-        {
-            // A typed password wins over the linked session's saved one (PLAN.md 2.4). A connect from the form reads
-            // the saved one here and asks if there is none. Other connects read it when the server asks.
-            string password = PasswordField.Password;
-            if (password.Length == 0 && _connectFromForm && SavedPasswordTarget(wanted) is { } saved &&
-                SavedPasswords.Read(saved) is { } stored)
-            {
-                password = stored;
-                usedSavedPassword = true;
-            }
-
-            if (password.Length == 0 && _connectFromForm)
-            {
-                ShowMessage("password is empty", "Warn");
-                AskIn(PasswordField);
-                return false;
-            }
-
-            auth = new AuthRequest
-            {
-                Kind = AuthKind.Password,
-                Password = password,
-            };
-        }
-        else
-        {
-            string keyPath = wanted.KeyPath;
-            _keyPath = keyPath;
-            auth = new AuthRequest
-            {
-                Kind = AuthKind.Key,
-                KeyPath = keyPath,
-                PasswordAfterKeyOnly = _connectFromForm,
-            };
+            return false;
         }
 
         // The reconnect stops only now, so it keeps running if the form asked for something above.
@@ -616,6 +516,11 @@ public partial class SessionView
         var attempt = new SshAttempt(target, loginUser, LoginLines(hostForLogin, loginUser), cancel)
         {
             UsedSavedPassword = usedSavedPassword,
+            Wanted = wanted,
+            Auth = auth,
+            Jump = jump,
+            Proxy = proxy,
+            Retrying = retrying,
         };
         CancellationToken cancellationToken = attempt.Cancel.Token;
 
@@ -627,14 +532,7 @@ public partial class SessionView
         auth.ShowLoginText = ShowServerText;
         auth.LoggedIn = _login.End;
 
-        ShowTerminalSurface();
-        BeginConnect();
-        _askedField = null;
-        _olderRefusal = string.Empty;
-        SetBadge("connecting", AccBrush);
-        ShowMessage(string.Empty, "Dim");
-        SetStatus($"connecting to {(attempt.Target.StartsWith('@') ? attempt.Target[1..] : attempt.Target)}", DimBrush);
-        StartBusy();
+        ShowSshConnecting(attempt);
 
         if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
         {
@@ -664,17 +562,7 @@ public partial class SessionView
         FocusTerminalByItself();
 
         // The saved password is the session's own, else one for exactly this user, host and port.
-        string? savedTarget = SavedPasswordTarget(wanted);
-        string? SavedPassword()
-        {
-            if (string.Equals(savedTarget, attempt.Target, StringComparison.OrdinalIgnoreCase))
-            {
-                return SavedPasswords.Read(attempt.Target);
-            }
-
-            (string user, string host, int port) = Session.ParseTarget(attempt.Target);
-            return SavedPasswords.ReadForLogin(user, host, port);
-        }
+        attempt.SavedTarget = SavedPasswordTarget(wanted);
 
         // A question that is still open ends with its connection. Else it takes the next key, and the next connect
         // cannot ask.
@@ -858,7 +746,7 @@ public partial class SessionView
             return await ConnectFailedAsync(new SshConnectException(awake) { Retryable = true }, null);
         }
 
-        if (askProxyInTerminal)
+        if (proxy is { User.Length: > 0 } && string.IsNullOrEmpty(proxyPassword))
         {
             proxyPassword = await Task.Run(
                 () => AskLogin($"Password for proxy {proxy!.User}@{proxy.Host}: ", hidden: true, cancellationToken));
@@ -970,7 +858,7 @@ public partial class SessionView
             // The password saved for this user, host and port answers first (PLAN.md 2.4).
             auth.AskPassword = _ => AskThePassword("Password: ");
             auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
-            auth.SavedPassword = SavedPassword;
+            auth.SavedPassword = attempt.SavedPassword;
             KeepSavedPasswordRules(attempt.Own, auth, () =>
             {
                 attempt.UsedSavedPassword = true;
@@ -1213,7 +1101,7 @@ public partial class SessionView
         // For a retry after a lost connection (PLAN.md 3.7). A password typed and saved in the same connect counts as
         // saved.
         bool passwordSaved = session.PasswordUsed is { } used && (attempt.PasswordAsked || !attempt.UsedSavedPassword) &&
-            string.Equals(SavedPassword(), used.Reveal(), StringComparison.Ordinal);
+            string.Equals(attempt.SavedPassword(), used.Reveal(), StringComparison.Ordinal);
         bool proxyPasswordSaved = typedProxyPassword &&
             string.Equals(SavedPasswords.Read(proxy!.CredentialTarget), proxyPassword, StringComparison.Ordinal);
         _typedOnceSaved = session.PassphraseUsed is not null || attempt.JumpTypedPassphrase ? TypedSecretKind.Passphrase
@@ -1254,6 +1142,139 @@ public partial class SessionView
         }
 
         return true;
+    }
+
+    private bool TryReadProxyPassword(ProxySetting? proxy, out string? proxyPassword, out bool typedProxyPassword)
+    {
+        // The typed password wins over the saved one.
+        proxyPassword = null;
+        typedProxyPassword = false;
+        if (proxy is { User.Length: > 0 })
+        {
+            typedProxyPassword = ProxyPasswordField.Password.Length > 0;
+            proxyPassword = typedProxyPassword ? ProxyPasswordField.Password : SavedPasswords.Read(proxy.CredentialTarget);
+            if (string.IsNullOrEmpty(proxyPassword) && _connectFromForm)
+            {
+                ShowAdvanced(true);
+                ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
+                AskIn(ProxyPasswordField);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private ConnectOptions TakeOptions(SavedSession wanted, SavedSession advanced, JumpHost? jump, bool retrying,
+        out List<PortForward> forwards)
+    {
+        _agentWanted = wanted.ForwardAgent;
+        ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
+        TakeSavedForwards();
+        forwards = [.. options.Forwards];
+        if (retrying && _tabForwards is { } tabForwards)
+        {
+            // An automatic retry has no form to ask. It restarts the tab's live forwards, except those a Duplicate
+            // leaves to the first tab.
+            forwards = tabForwards;
+            options = options with
+            {
+                Forwards = [.. GroupForwardsAreElsewhere() ? tabForwards.Except(_groupForwards) : tabForwards],
+            };
+        }
+        _x11Asked = options.X11;
+        return options;
+    }
+
+    private bool TryMakeLogin(SavedSession wanted, string target, [NotNullWhen(true)] out AuthRequest? auth,
+        out bool usedSavedPassword)
+    {
+        auth = null;
+        usedSavedPassword = false;
+        if (target.StartsWith('@') && _connectFromForm)
+        {
+            // This is PuTTY's "login as:" in the form: Enter then connects with the name.
+            ShowMessage("login as: enter the user name", "Warn");
+            AskIn(UserField);
+            return false;
+        }
+
+        if (_passphraseMode)
+        {
+            string passphrase = PasswordField.Password;
+            if (passphrase.Length == 0)
+            {
+                ShowMessage("key is encrypted — enter passphrase", "Warn");
+                AskIn(PasswordField);
+                return false;
+            }
+
+            auth = new AuthRequest
+            {
+                Kind = AuthKind.Key,
+                KeyPath = _keyPath,
+                Passphrase = passphrase,
+                PasswordAfterKeyOnly = _connectFromForm,
+            };
+        }
+        else if (wanted.Auth == SavedSessionAuth.Kerberos)
+        {
+            auth = new AuthRequest { Kind = AuthKind.Kerberos, DelegateKerberos = wanted.DelegateKerberos };
+        }
+        else if (wanted.Auth == SavedSessionAuth.Agent)
+        {
+            auth = new AuthRequest { Kind = AuthKind.Agent };
+        }
+        else if (wanted.Auth == SavedSessionAuth.Password)
+        {
+            // A typed password wins over the linked session's saved one (PLAN.md 2.4). A connect from the form reads
+            // the saved one here and asks if there is none. Other connects read it when the server asks.
+            string password = PasswordField.Password;
+            if (password.Length == 0 && _connectFromForm && SavedPasswordTarget(wanted) is { } saved &&
+                SavedPasswords.Read(saved) is { } stored)
+            {
+                password = stored;
+                usedSavedPassword = true;
+            }
+
+            if (password.Length == 0 && _connectFromForm)
+            {
+                ShowMessage("password is empty", "Warn");
+                AskIn(PasswordField);
+                return false;
+            }
+
+            auth = new AuthRequest
+            {
+                Kind = AuthKind.Password,
+                Password = password,
+            };
+        }
+        else
+        {
+            string keyPath = wanted.KeyPath;
+            _keyPath = keyPath;
+            auth = new AuthRequest
+            {
+                Kind = AuthKind.Key,
+                KeyPath = keyPath,
+                PasswordAfterKeyOnly = _connectFromForm,
+            };
+        }
+
+        return true;
+    }
+
+    private void ShowSshConnecting(SshAttempt attempt)
+    {
+        ShowTerminalSurface();
+        BeginConnect();
+        _askedField = null;
+        _olderRefusal = string.Empty;
+        SetBadge("connecting", AccBrush);
+        ShowMessage(string.Empty, "Dim");
+        SetStatus($"connecting to {(attempt.Target.StartsWith('@') ? attempt.Target[1..] : attempt.Target)}", DimBrush);
+        StartBusy();
     }
 
     private static string KnownHostsPath =>
