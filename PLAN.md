@@ -1353,7 +1353,10 @@ spaces around it do not count; `DOMAIN\user`, `user@domain` and `user` are three
 tick is greyed and the message line says `saved only for <user>`; back at that
 user the tick is as it was. It
 opens when its tab is shown; a background RDP tab waits with the `Warn` `!` on
-its pill. Cancel, Escape and × all end the tab as `login cancelled` with
+its pill. While the computer's or the gateway's login is asked for and nothing
+connects, the status line says `not connected`. When the computer refuses the
+password and the dialog comes back at once, or the jump host's connection ends
+meanwhile, it says why. Cancel, Escape and × all end the tab as `login cancelled` with
 Reconnect, which has the keyboard (Edit Session… opens the form); the password is written under the
 `ssh:rdp:` credential target only after the RDP login succeeds. A Connect pressed
 in the form keeps the form's password question. The real signal is the
