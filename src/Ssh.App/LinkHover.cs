@@ -120,6 +120,7 @@ internal sealed class LinkHover
         }
     }
 
+    /// <summary>The pointer moved. True when it came to another cell with a link, and Windows is to say when it leaves.</summary>
     public bool Follow(int column, int row, bool inGrid, IntPtr point, bool buttonHeld)
     {
         if (_terminal() is not { } control)

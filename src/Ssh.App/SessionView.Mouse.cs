@@ -1,8 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using static Ssh.App.MouseOwner;
@@ -89,7 +87,7 @@ public partial class SessionView
     /// <summary>
     /// Sees every input message for the terminal before the control does. The control neither reports the mouse to
     /// programs nor filters or brackets a paste, and WPF would use Tab and the arrows to move the focus: that is all
-    /// handled here, each case at its own branch.
+    /// handled here, and the order of the looks matters.
     /// </summary>
     private void FilterTerminalMessage(ref MSG msg, ref bool handled)
     {
@@ -340,9 +338,10 @@ public partial class SessionView
         }
     }
 
+    /// <summary>What a press ends. True for a right press that is to copy the text marked with the keyboard. Any other message passes.</summary>
     private bool StartPress(MSG msg)
     {
-        // A press in another group's tab gives that group the keyboard first: FocusTerminal below needs the tab active.
+        // A press in another group's tab gives that group the keyboard first: FocusTerminal needs the tab active.
         if ((msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk) &&
             IsShown && !IsActive)
         {
