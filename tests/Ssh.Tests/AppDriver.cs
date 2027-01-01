@@ -295,6 +295,14 @@ internal sealed partial class AppDriver : IAsyncDisposable
         return second.ExitCode;
     }
 
+    /// <summary>
+    /// Between the end of an app and the next start: in the second Windows session an app started at once sometimes
+    /// stays behind the desktop. Waiting until the desktop is in front is not enough.
+    /// </summary>
+    private static readonly TimeSpan RestartPause = TimeSpan.FromMilliseconds(20);
+
+    private static long s_lastEnd;
+
     public static async Task<AppDriver> StartAsync(
         string exe,
         string directory,
@@ -390,6 +398,12 @@ internal sealed partial class AppDriver : IAsyncDisposable
 
         // A test writes reports itself, and an app before this one may have left one.
         string[] reportsBefore = Reports(info);
+        TimeSpan sinceLastEnd = Stopwatch.GetElapsedTime(s_lastEnd);
+        if (sinceLastEnd < RestartPause)
+        {
+            await Task.Delay(RestartPause - sinceLastEnd);
+        }
+
         Process process = Process.Start(info) ?? throw new InvalidOperationException("app did not start");
         FullSpeed.For(process);
         EndWithTheTests(process);
@@ -1694,6 +1708,7 @@ internal sealed partial class AppDriver : IAsyncDisposable
                 }
             }
 
+            s_lastEnd = Stopwatch.GetTimestamp();
             KeepCrash(_process, ended, _reportsBefore, _test);
             _process.Dispose();
             DeleteCredentials(CredentialPrefix);
