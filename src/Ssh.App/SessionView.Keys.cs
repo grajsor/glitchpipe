@@ -13,6 +13,9 @@ public partial class SessionView
     /// does not wait.
     /// </summary>
     private readonly HashSet<string> _openedShareKeys = new(StringComparer.Ordinal);
+
+    /// <summary>Removes the open question about a key on a share, unanswered, when its connect is cancelled.</summary>
+    private Action? _dropKeyQuestion;
     private NewKeyPage? _newKeyPage;
     private ModalDialog? _installDialog;
 
@@ -64,35 +67,45 @@ public partial class SessionView
     }
 
     /// <summary>Asks before a key on a network share is opened. Cancel is the default.</summary>
-    private Task<bool> AskNetworkKeyAsync(string path)
+    private async Task<bool> AskNetworkKeyAsync(string path)
     {
         if (Window.GetWindow(this) is not MainWindow window)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
-        SuspendDialogForPrompt();
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Done(bool opened)
         {
+            _dropKeyQuestion = null;
             ResumeDialogAfterPrompt();
             answer.TrySetResult(opened);
         }
 
-        if (!window.Ask(
-                $"{TabTitle}: the key is on a network share ({path}) · open it?",
-                "Open",
-                () => Done(true),
-                () => Done(false),
-                near: this,
-                source: QuestionSource.App))
+        var asked = new Question
+        {
+            Text = $"{TabTitle}: the key is on a network share ({path}) · open it?",
+            Action = "Open",
+            OnYes = () => Done(true),
+            OnCancel = () => Done(false),
+            Tab = this,
+            Source = QuestionSource.App,
+        };
+        _dropKeyQuestion = () =>
+        {
+            // Its window now: a tab that moves takes its question along.
+            (Window.GetWindow(this) as MainWindow)?.RemoveQuestion(asked, keepsKeyboard: true);
+            Done(false);
+        };
+        SuspendDialogForPrompt();
+        if (!window.Ask(asked))
         {
             // The same question is already waiting for this tab and answers for both. This attempt ends now, or it
             // would wait for ever.
             Done(false);
         }
 
-        return answer.Task;
+        return await answer.Task;
     }
 
     /// <summary>The first entry: the keys OpenSSH tries without -i.</summary>

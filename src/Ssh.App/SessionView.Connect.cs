@@ -200,6 +200,7 @@ public partial class SessionView
         // Cancel() would run the rest of the connect on this thread, including closing a jump host's connection.
         _connectCancel?.CancelByUser();
         _dropRdpCertificateQuestion?.Invoke(); // the attempt waits for the answer, not the token
+        _dropKeyQuestion?.Invoke();
         if (IsRdp && _rdpView is not null)
         {
             OnRdpEnded(new RdpEnd("connect cancelled", Failed: false));
