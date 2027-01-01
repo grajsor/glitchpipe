@@ -524,14 +524,6 @@ public partial class SessionView
         };
         CancellationToken cancellationToken = attempt.Cancel.Token;
 
-        // The server's keyboard-interactive prompts are asked in this tab's terminal, also when the form started the
-        // connect.
-        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
-
-        auth.ShowLoginText = ShowServerText;
-        auth.LoggedIn = _login.End;
-
         ShowSshConnecting(attempt);
 
         if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
@@ -564,21 +556,9 @@ public partial class SessionView
         // The saved password is the session's own, else one for exactly this user, host and port.
         attempt.SavedTarget = SavedPasswordTarget(wanted);
 
-        // A sleeping host is woken before anything is asked (PLAN.md 3.14).
-        string? awake = null;
-        try
+        if (!await WakeFirstAsync(attempt, pendingReuse))
         {
-            (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + attempt.Target);
-            awake = await WakeIfAsleepAsync(advanced, wakeHost, wakePort, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return EndCancelledConnect();
-        }
-
-        if (awake is not null)
-        {
-            return await ConnectFailedAsync(attempt, new SshConnectException(awake) { Retryable = true }, null, pendingReuse);
+            return false;
         }
 
         if (proxy is { User.Length: > 0 } && string.IsNullOrEmpty(proxyPassword))
@@ -593,42 +573,9 @@ public partial class SessionView
             typedProxyPassword = true;
         }
 
-        // The user name is asked for before the connection opens, so a plain TCP connect first settles whether the port
-        // answers.
-        if (!_connectFromForm && attempt.User.Length == 0 && jump is null && proxy is null)
+        if (!await AskUserNameAsync(attempt, pendingReuse))
         {
-            var (_, probeHost, probePort) = Session.ParseTarget("probe" + attempt.Target);
-            string? unreachable = await Session.ProbeAsync(probeHost, probePort, Session.ProbeTimeout, cancellationToken);
-            if (unreachable is not null)
-            {
-                return await ConnectFailedAsync(attempt, new SshConnectException(unreachable) { Retryable = true }, null, pendingReuse);
-            }
-        }
-
-        if (!_connectFromForm && attempt.User.Length == 0)
-        {
-            _bridge.Show(LoginLines(hostForLogin, string.Empty));
-            do
-            {
-                string? asked = await Task.Run(() => AskLogin("Username: ", hidden: false, cancellationToken));
-                if (asked is null)
-                {
-                    return CancelLogin();
-                }
-
-                string name = asked.Trim();
-                if (name.Length == 0)
-                {
-                    continue;
-                }
-
-                attempt.Named(name, LoginLines(hostForLogin, name));
-            }
-            while (attempt.User.Length == 0);
-
-            _own = _own with { Form = _own.Form with { User = attempt.User }, Filled = _own.Filled with { User = attempt.User } };
-
-            _login.Named(attempt.Own.Lines);
+            return false;
         }
 
         bool reusedPassword = pendingReuse?.GiveTo(attempt.Target, auth, jump) == true;
@@ -637,127 +584,9 @@ public partial class SessionView
             attempt.UsedSavedPassword = false;
         }
 
-        // The password was typed in the form before a Replace, so the terminal says when it is sent.
-        bool typedBefore = !_connectFromForm && auth.Kind == AuthKind.Password &&
-            !string.IsNullOrEmpty(auth.Password) && !reusedPassword;
-        auth.MaySendPassword = key =>
-        {
-            bool? may = MaySendPassword(key, attempt.Target, attempt.Own.Lines, cancellationToken);
-            if (may == true && typedBefore)
-            {
-                _login.Say("Password: \r\n", attempt.Own.Lines);
-            }
-            else if (may == false && auth.AskPassword is null)
-            {
-                // The form's password is held back, so the terminal asks for one, as for any other login.
-                attempt.UsedSavedPassword = false;
-                auth.AskPassword = _ => AskThePassword("Password: ");
-                auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
-            }
+        SetQuestions(attempt, reusedPassword);
 
-            return may;
-        };
-
-        string? AskThePassword(string question, bool serversWords = false)
-        {
-            attempt.PasswordAsked = true;
-            SuspendDialogForPrompt();
-            if (_dialogSuspendedForPrompt)
-            {
-                FocusTerminalOnUi();
-            }
-
-            try
-            {
-                return AskLogin(question, hidden: true, cancellationToken, attempt.Own.Lines, serversWords);
-            }
-            finally
-            {
-                ResumeDialogAfterPrompt();
-            }
-        }
-
-        if (!_connectFromForm)
-        {
-            auth.AskPassphrase = (name, tries) => AskLogin(
-                tries == 0
-                    ? $"Enter passphrase for {name}: "
-                    : $"Bad passphrase, try again for {name}: ",
-                hidden: true,
-                cancellationToken);
-        }
-
-        // A server may want a password after it accepted the key, also on a form connect. The dialog then steps aside.
-        if (!_connectFromForm || auth.Kind != AuthKind.Password)
-        {
-            // The password saved for this user, host and port answers first (PLAN.md 2.4).
-            auth.AskPassword = _ => AskThePassword("Password: ");
-            auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
-            auth.SavedPassword = attempt.SavedPassword;
-            KeepSavedPasswordRules(attempt.Own, auth, () =>
-            {
-                attempt.UsedSavedPassword = true;
-                _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", attempt.Own.Lines);
-            });
-        }
-
-        // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9).
-        for (JumpHost? hop = jump; hop is not null; hop = hop.Via)
-        {
-            AskJumpInTerminal(hop);
-        }
-
-        void AskJumpInTerminal(JumpHost hop)
-        {
-            // The jump host's login asks in this terminal first, also on a form connect, as it has no form (PLAN.md
-            // 3.9). A saved password is used without asking.
-            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
-            var login = new SavedLogin(hop.Target, hop) { Lines = LoginLines(jumpLoginHost, jumpLoginUser) };
-            attempt.AddHop(login);
-
-            hop.Auth.AskPassphrase = (name, tries) =>
-            {
-                attempt.JumpTypedPassphrase = true;
-                SuspendDialogForPrompt();
-                FocusTerminalOnUi();
-                try
-                {
-                    return AskLogin(
-                        tries == 0
-                            ? $"Enter passphrase for {name}: "
-                            : $"Bad passphrase, try again for {name}: ",
-                        hidden: true,
-                        cancellationToken);
-                }
-                finally
-                {
-                    ResumeDialogAfterPrompt();
-                }
-            };
-            hop.Auth.AskPassword = _ => AskThePassword("Password: ");
-            hop.Auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
-            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
-            hop.Auth.ShowLoginText = ShowServerText;
-            hop.Auth.LoggedIn = _login.End;
-            hop.Auth.MaySendPassword = key => MaySendPassword(key, login.Target, login.Lines, cancellationToken);
-            KeepSavedPasswordRules(login, hop.Auth);
-
-            string? AskThePassword(string question, bool serversWords = false)
-            {
-                attempt.JumpTypedPassword = true;
-                SuspendDialogForPrompt();
-                FocusTerminalOnUi();
-                try
-                {
-                    return AskLogin(question, hidden: true, cancellationToken, login.Lines, serversWords);
-                }
-                finally
-                {
-                    ResumeDialogAfterPrompt();
-                }
-            }
-        }
+        SetJumpQuestions(attempt);
 
         auth.ProxyPassword = proxyPassword;
         _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
@@ -1070,6 +899,30 @@ public partial class SessionView
         StartBusy();
     }
 
+    private async Task<bool> WakeFirstAsync(SshAttempt attempt, LoginReuse? pendingReuse)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+
+        // A sleeping host is woken before anything is asked (PLAN.md 3.14).
+        string? awake = null;
+        try
+        {
+            (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + attempt.Target);
+            awake = await WakeIfAsleepAsync(attempt.Wanted, wakeHost, wakePort, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return EndCancelledConnect();
+        }
+
+        if (awake is not null)
+        {
+            return await ConnectFailedAsync(attempt, new SshConnectException(awake) { Retryable = true }, null, pendingReuse);
+        }
+
+        return true;
+    }
+
     private bool EndCancelledConnect()
     {
         _life.Ended();
@@ -1243,6 +1096,191 @@ public partial class SessionView
         }
 
         AfterFailure();
+    }
+
+    private async Task<bool> AskUserNameAsync(SshAttempt attempt, LoginReuse? pendingReuse)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+        JumpHost? jump = attempt.Jump;
+        ProxySetting? proxy = attempt.Proxy;
+        string hostForLogin = attempt.Wanted.Host;
+
+        // The user name is asked for before the connection opens, so a plain TCP connect first settles whether the port
+        // answers.
+        if (!_connectFromForm && attempt.User.Length == 0 && jump is null && proxy is null)
+        {
+            var (_, probeHost, probePort) = Session.ParseTarget("probe" + attempt.Target);
+            string? unreachable = await Session.ProbeAsync(probeHost, probePort, Session.ProbeTimeout, cancellationToken);
+            if (unreachable is not null)
+            {
+                return await ConnectFailedAsync(attempt, new SshConnectException(unreachable) { Retryable = true }, null, pendingReuse);
+            }
+        }
+
+        if (!_connectFromForm && attempt.User.Length == 0)
+        {
+            _bridge.Show(LoginLines(hostForLogin, string.Empty));
+            do
+            {
+                string? asked = await Task.Run(() => AskLogin("Username: ", hidden: false, cancellationToken));
+                if (asked is null)
+                {
+                    return CancelLogin();
+                }
+
+                string name = asked.Trim();
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                attempt.Named(name, LoginLines(hostForLogin, name));
+            }
+            while (attempt.User.Length == 0);
+
+            _own = _own with { Form = _own.Form with { User = attempt.User }, Filled = _own.Filled with { User = attempt.User } };
+
+            _login.Named(attempt.Own.Lines);
+        }
+
+        return true;
+    }
+
+    private void SetQuestions(SshAttempt attempt, bool reusedPassword)
+    {
+        AuthRequest auth = attempt.Auth;
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+
+        // The server's keyboard-interactive prompts are asked in this tab's terminal, also when the form started the
+        // connect.
+        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+
+        auth.ShowLoginText = ShowServerText;
+        auth.LoggedIn = _login.End;
+
+        // The password was typed in the form before a Replace, so the terminal says when it is sent.
+        bool typedBefore = !_connectFromForm && auth.Kind == AuthKind.Password &&
+            !string.IsNullOrEmpty(auth.Password) && !reusedPassword;
+        auth.MaySendPassword = key =>
+        {
+            bool? may = MaySendPassword(key, attempt.Target, attempt.Own.Lines, cancellationToken);
+            if (may == true && typedBefore)
+            {
+                _login.Say("Password: \r\n", attempt.Own.Lines);
+            }
+            else if (may == false && auth.AskPassword is null)
+            {
+                // The form's password is held back, so the terminal asks for one, as for any other login.
+                attempt.UsedSavedPassword = false;
+                auth.AskPassword = _ => AskThePassword("Password: ");
+                auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            }
+
+            return may;
+        };
+
+        string? AskThePassword(string question, bool serversWords = false)
+        {
+            attempt.PasswordAsked = true;
+            SuspendDialogForPrompt();
+            if (_dialogSuspendedForPrompt)
+            {
+                FocusTerminalOnUi();
+            }
+
+            try
+            {
+                return AskLogin(question, hidden: true, cancellationToken, attempt.Own.Lines, serversWords);
+            }
+            finally
+            {
+                ResumeDialogAfterPrompt();
+            }
+        }
+
+        if (!_connectFromForm)
+        {
+            auth.AskPassphrase = (name, tries) => AskLogin(
+                tries == 0
+                    ? $"Enter passphrase for {name}: "
+                    : $"Bad passphrase, try again for {name}: ",
+                hidden: true,
+                cancellationToken);
+        }
+
+        // A server may want a password after it accepted the key, also on a form connect. The dialog then steps aside.
+        if (!_connectFromForm || auth.Kind != AuthKind.Password)
+        {
+            // The password saved for this user, host and port answers first (PLAN.md 2.4).
+            auth.AskPassword = _ => AskThePassword("Password: ");
+            auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            auth.SavedPassword = attempt.SavedPassword;
+            KeepSavedPasswordRules(attempt.Own, auth, () =>
+            {
+                attempt.UsedSavedPassword = true;
+                _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", attempt.Own.Lines);
+            });
+        }
+    }
+
+    private void SetJumpQuestions(SshAttempt attempt)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+        JumpHost? jump = attempt.Jump;
+
+        // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9).
+        for (JumpHost? hop = jump; hop is not null; hop = hop.Via)
+        {
+            // The jump host's login asks in this terminal first, also on a form connect, as it has no form (PLAN.md
+            // 3.9). A saved password is used without asking.
+            (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
+            var login = new SavedLogin(hop.Target, hop) { Lines = LoginLines(jumpLoginHost, jumpLoginUser) };
+            attempt.AddHop(login);
+
+            hop.Auth.AskPassphrase = (name, tries) =>
+            {
+                attempt.JumpTypedPassphrase = true;
+                SuspendDialogForPrompt();
+                FocusTerminalOnUi();
+                try
+                {
+                    return AskLogin(
+                        tries == 0
+                            ? $"Enter passphrase for {name}: "
+                            : $"Bad passphrase, try again for {name}: ",
+                        hidden: true,
+                        cancellationToken);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
+            };
+            hop.Auth.AskPassword = _ => AskThePassword("Password: ");
+            hop.Auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
+            hop.Auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+            hop.Auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+            hop.Auth.ShowLoginText = ShowServerText;
+            hop.Auth.LoggedIn = _login.End;
+            hop.Auth.MaySendPassword = key => MaySendPassword(key, login.Target, login.Lines, cancellationToken);
+            KeepSavedPasswordRules(login, hop.Auth);
+
+            string? AskThePassword(string question, bool serversWords = false)
+            {
+                attempt.JumpTypedPassword = true;
+                SuspendDialogForPrompt();
+                FocusTerminalOnUi();
+                try
+                {
+                    return AskLogin(question, hidden: true, cancellationToken, login.Lines, serversWords);
+                }
+                finally
+                {
+                    ResumeDialogAfterPrompt();
+                }
+            }
+        }
     }
 
     private async Task<bool> ConnectBrokeAsync(SshAttempt attempt, Exception ex, Session session)
