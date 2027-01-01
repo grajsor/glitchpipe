@@ -30,88 +30,6 @@ public partial class SessionView
         }
     }
 
-    private void ClearHover()
-    {
-        if (_hoverCell is not null && _terminal is not null)
-        {
-            TerminalNative.ClearHoveredCell(_terminal);
-        }
-
-        _hoverCell = null;
-        _hoverLink = HoveredLink.None;
-        _hoverOpenable = false;
-        HideLinkTip();
-    }
-
-    private void HideLinkTip()
-    {
-        DetachLinkTipWindow();
-        _linkTipTimer.Stop();
-        LinkTip.IsOpen = false;
-    }
-
-    private void DetachLinkTipWindow()
-    {
-        if (_linkTipWindow is { } window)
-        {
-            window.Deactivated -= HideLinkTipOnDeactivated;
-            _linkTipWindow = null;
-        }
-    }
-
-    private void HideLinkTipOnDeactivated(object? sender, EventArgs e) => HideLinkTip();
-
-    private void ShowLinkTip()
-    {
-        _linkTipTimer.Stop();
-        if (_hoverLink != HoveredLink.Osc8 || !_hoverOpenable ||
-            _hoverCell is not { } cell || _terminal is null)
-        {
-            return;
-        }
-
-        string? address = TerminalNative.HyperlinkAt(_terminal, cell.Column, cell.Row);
-        if (address is null || !LinkOpener.IsOpenable(address))
-        {
-            return;
-        }
-
-        // The link as the tip shows it: a program may have written another there since the pointer came.
-        _hoverTipAddress = address;
-        string text = $"{LinkOpener.Shown(address)} · Ctrl+click to open";
-        LinkTipText.Text = text;
-        AutomationProperties.SetName(LinkTipText, text);
-        LinkTipText.Measure(new Size(560, double.PositiveInfinity));
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        double pointerX = (short)((long)_hoverPoint & 0xFFFF) / scale;
-        double pointerY = (short)(((long)_hoverPoint >> 16) & 0xFFFF) / scale;
-        double width = Math.Min(560, LinkTipText.DesiredSize.Width) + 16 + 2;
-        double height = LinkTipText.DesiredSize.Height + 16 + 2;
-        double left = Math.Clamp(pointerX, 0, Math.Max(0, TerminalHost.ActualWidth - width));
-
-        // Never over the link's own row: the tip is a window and would take the mouse. 2 clear of it, since the tip's
-        // size is rounded up to whole pixels.
-        double below = pointerY + 20;
-        double above = pointerY - 8;
-        if (_cells.Pixels is { } size)
-        {
-            below = Math.Max(below, ((cell.Row + 1) * size.Height / scale) + 2);
-            above = Math.Min(above, (cell.Row * size.Height / scale) - 2);
-        }
-
-        double top = below + height > TerminalHost.ActualHeight ? above - height : below;
-        LinkTip.HorizontalOffset = left;
-        LinkTip.VerticalOffset = Math.Max(0, top);
-        LinkTip.IsOpen = true;
-        DetachLinkTipWindow();
-        _linkTipWindow = Window.GetWindow(this);
-        if (_linkTipWindow is { } window)
-        {
-            window.Deactivated -= HideLinkTipOnDeactivated;
-            window.Deactivated += HideLinkTipOnDeactivated;
-        }
-    }
-
     private static bool IsModifierKey(int virtualKey) =>
         virtualKey is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5);
 
@@ -156,7 +74,7 @@ public partial class SessionView
             return IntPtr.Zero;
         }
 
-        if (_hoverLink != HoveredLink.None && _hoverOpenable)
+        if (_hover.OverOpenable)
         {
             _ = SetCursor(LoadCursor(IntPtr.Zero, (IntPtr)IdcHand));
             TraceHover("cursor hand");
@@ -202,7 +120,7 @@ public partial class SessionView
         // The pointer left. This message is outside the mouse range below.
         if (msg.message == WmMouseLeave)
         {
-            ClearHover();
+            _hover.Clear();
             return;
         }
 
@@ -231,7 +149,7 @@ public partial class SessionView
             // Typing ends the hover, but a modifier must not: Ctrl+click needs it.
             if (!IsModifierKey((int)(long)msg.wParam))
             {
-                ClearHover();
+                _hover.Clear();
             }
 
             KeyMap map = AppSettings.Current.KeyMap;
@@ -334,42 +252,16 @@ public partial class SessionView
         if (msg.message == WmMouseMove && _terminal is not null)
         {
             (int column, int row) = CellAt(msg, out bool inGrid);
-            _hoverPoint = msg.lParam;
-            if (!inGrid)
+            if (_hover.Follow(column, row, inGrid, msg.lParam, ((long)msg.wParam & MkAnyButton) != 0) &&
+                TerminalCells.PointerOver(_terminalHwnd))
             {
-                ClearHover();
-            }
-            else if (_hoverCell != (column, row))
-            {
-                bool sameRow = _hoverCell?.Row == row;
-                _hoverCell = (column, row);
-                _hoverLink = TerminalNative.SetHoveredCell(_terminal, column, row);
-                string? address = _hoverLink == HoveredLink.None ? null : TerminalNative.HyperlinkAt(_terminal, column, row);
-                _hoverOpenable = LinkOpener.IsOpenable(address);
-
-                // The tip belongs to the link, not the cell: it stays on the same link in the same row. On the link's
-                // next row it would cover what is pointed at. With a button held the pointer selects: no tip.
-                string? tip = _hoverLink == HoveredLink.Osc8 && _hoverOpenable ? address : null;
-                if (tip is null || !sameRow || tip != _hoverTipAddress || !(LinkTip.IsOpen || _linkTipTimer.IsEnabled))
+                var track = new TrackMouseEventStruct
                 {
-                    HideLinkTip();
-                    if (tip is not null && ((long)msg.wParam & MkAnyButton) == 0)
-                    {
-                        _linkTipTimer.Start();
-                    }
-                }
-
-                _hoverTipAddress = tip;
-                if (_hoverLink != HoveredLink.None && TerminalCells.PointerOver(_terminalHwnd))
-                {
-                    var track = new TrackMouseEventStruct
-                    {
-                        Size = Marshal.SizeOf<TrackMouseEventStruct>(),
-                        Flags = TmeLeave,
-                        Track = _terminalHwnd,
-                    };
-                    _ = TrackMouseEvent(ref track);
-                }
+                    Size = Marshal.SizeOf<TrackMouseEventStruct>(),
+                    Flags = TmeLeave,
+                    Track = _terminalHwnd,
+                };
+                _ = TrackMouseEvent(ref track);
             }
         }
 
@@ -401,7 +293,7 @@ public partial class SessionView
 
         if (msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)
         {
-            HideLinkTip();
+            _hover.HideTip();
         }
 
         if (_findOpen && msg.message is WmLButtonDown or WmRButtonDown or WmMButtonDown)

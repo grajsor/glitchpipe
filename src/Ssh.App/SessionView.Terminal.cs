@@ -379,7 +379,7 @@ public partial class SessionView
             terminal,
             () =>
             {
-                ClearHover();
+                _hover.Clear();
                 if (_scrollHelpQueued)
                 {
                     // The queued update reads the current position, so one per burst of scroll changes is enough.
