@@ -385,7 +385,7 @@ public partial class SessionView
 
             if (cancel.IsCancellationRequested)
             {
-                return EndCancelledRdp();
+                return EndCancelledRdp(); // just as the host was awake
             }
         }
 
@@ -488,9 +488,11 @@ public partial class SessionView
             RdpPinResult pin;
             (pin, credSsp) = await ReadRdpServerAsync(session, jump, tunnel, cancel);
 
+            // No await from here until the control connects: the password goes out on what these looks have just seen.
+            // They stay here, as awaiting a step lets other work run before its caller goes on.
             if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
-                return false; // as above
+                return false; // with its tunnel gone the attempt has ended, and the tab may be in its next one
             }
 
             if (cancel.IsCancellationRequested)
