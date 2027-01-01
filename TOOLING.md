@@ -1909,7 +1909,7 @@ the window tests, dealt out by name; part 7 is the rest. The last job, `count` (
   first run after a change to `tests/sshd/up.sh`, `ci/github/ubuntu.sh` or `linux.ps1` makes a new Ubuntu and takes about two minutes longer. A broken one is
   replaced by itself. To throw it all away: Actions, Caches, on GitHub.
 
-**Reading a red run.** The run's page names the first ten problems and can be read without a login; `count`'s summary has all of them, and each
+**Reading a red run.** The run's page names the first ten problems and can be read without a login; `count`'s summary has all of them, the slowest tests and the time per test class; each
 machine's logs are its artifact `machine-<place>-<try>` for 14 days.
 - "no result" means that the test never ran to its end: its machine was lost or hung, or nobody took its part. A test that hangs is named first, as the one
   that was running then.
