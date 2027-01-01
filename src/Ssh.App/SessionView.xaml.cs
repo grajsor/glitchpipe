@@ -192,7 +192,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         ProxyPassword,
     }
 
-    private CancellationTokenSource? _connectCancel;
+    private ConnectCancel? _connectCancel;
     private bool _passphraseMode;
     private string _passphraseChoice = string.Empty; // the key the list showed when its passphrase was asked
     private ModalDialog? _dialog;
@@ -744,7 +744,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
 
         // Cancel() would run the rest of the connect on this thread, including closing a jump host's connection.
-        _ = _connectCancel?.CancelAsync();
+        _connectCancel?.End();
         _connectCancel = null;
         CancelConnectButton.Visibility = Visibility.Collapsed;
         StopReconnect();

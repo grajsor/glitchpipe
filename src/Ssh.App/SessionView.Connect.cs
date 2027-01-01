@@ -197,7 +197,7 @@ public partial class SessionView
     private void CancelConnect()
     {
         // Cancel() would run the rest of the connect on this thread, including closing a jump host's connection.
-        _ = _connectCancel?.CancelAsync();
+        _connectCancel?.CancelByUser();
         _dropRdpCertificateQuestion?.Invoke(); // the attempt waits for the answer, not the token
         if (IsRdp && _rdpView is not null)
         {
@@ -399,9 +399,8 @@ public partial class SessionView
             string reason = $"connecting did not work, because of {Faults.Words(Faults.Report(ex))}";
 
             // Dropped first, so this does not look like the user's cancel. An open question ends with it.
-            CancellationTokenSource? attempt = _connectCancel;
+            _connectCancel?.End();
             _connectCancel = null;
-            _ = attempt?.CancelAsync();
             if (_session is not null)
             {
                 await DropLiveConnectionAsync();
@@ -609,8 +608,8 @@ public partial class SessionView
             return false;
         }
 
-        _ = _connectCancel?.CancelAsync();
-        var thisConnect = new CancellationTokenSource();
+        _connectCancel?.End();
+        var thisConnect = new ConnectCancel();
         _connectCancel = thisConnect;
         CancellationToken cancellationToken = thisConnect.Token;
 
@@ -679,15 +678,10 @@ public partial class SessionView
         }
 
         // A question that is still open ends with its connection. Else it takes the next key, and the next connect
-        // cannot ask. _connectCancel is dropped first, so this does not look like the user's cancel.
+        // cannot ask.
         void EndQuestion()
         {
-            if (!thisConnect.IsCancellationRequested && ReferenceEquals(_connectCancel, thisConnect))
-            {
-                _connectCancel = null;
-            }
-
-            _ = thisConnect.CancelAsync();
+            thisConnect.End();
         }
 
         async Task<bool> ConnectFailedAsync(SshConnectException ex, Session? session)
