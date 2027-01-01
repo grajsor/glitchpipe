@@ -432,86 +432,14 @@ public partial class SessionView
             else
             {
                 DisposeRdpTunnel();
-                var opening = new Session { IsOnScreen = () => _isShown, LoginWaits = LoginTurnLine(cancel) };
-                try
+                if (await OpenRdpTunnelAsync(session, jump, wanted, logins, cancel) is not { } opened)
                 {
-                    // Run off the UI thread: the passphrase page waits for an answer, and it could never open while the
-                    // UI thread is blocked.
-                    _rdpQuestions.JumpMayAsk();
-                    try
-                    {
-                        connectPort = await Task.Run(() => opening.OpenTunnelAsync(
-                            jump,
-                            session.Host,
-                            session.Port,
-                            KnownHostsPath,
-                            question => _rdpQuestions.AskHostKey(question, cancel),
-                            new ConnectOptions { KeepAlive = session.OptionsWith(AppSettings.Current).KeepAlive },
-                            cancel));
-                    }
-                    finally
-                    {
-                        _rdpQuestions.JumpDone(); // a question that is still open ends with its connection
-                    }
-
-                    connectHost = "127.0.0.1";
-                    tunnel = new RdpTunnel(opening, wanted, connectPort, $"{jump.Name} (:{connectPort})");
-                    _ = JudgeSavedPasswords(logins, null);
-                }
-                catch (OperationCanceledException)
-                {
-                    await DisposeSessionAsync(opening);
-                    if (IsClosed)
-                    {
-                        return false; // the tab was closed meanwhile: nothing of it is shown or opened again
-                    }
-
-                    _life.Ended();
-                    ClearBadge();
-                    ShowMessage("connect cancelled", "Dim");
-                    SetStatus("not connected", DimBrush);
-                    ShowConnectScreen();
                     return false;
                 }
-                catch (SshConnectException ex)
-                {
-                    await DisposeSessionAsync(opening);
-                    if (IsClosed)
-                    {
-                        return false;
-                    }
 
-                    _life.Ended();
-                    ClearBadge();
-                    _ = JudgeSavedPasswords(logins, ex);
-                    if (ex.Cancelled)
-                    {
-                        // Cancel or Escape on the jump host's password page is a cancelled login (PLAN.md 3.9).
-                        CancelLogin();
-                        return false;
-                    }
-
-                    if (cancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
-                    {
-                        // The cancel arrived wrapped in another exception; answer it as in the direct case.
-                        ShowMessage("connect cancelled", "Dim");
-                        SetStatus("not connected", DimBrush);
-                        ShowConnectScreen();
-                        return false;
-                    }
-
-                    SetStatus("not connected", DimBrush);
-                    ShowMessage(ex.Message, "Bad");
-                    ShowConnectScreen();
-                    return false;
-                }
-                catch (Exception)
-                {
-                    // Any other exception (a bug) must still close the half-built tunnel and jump connections.
-                    // ConnectRdpAsync then ends the attempt.
-                    await DisposeSessionAsync(opening);
-                    throw;
-                }
+                tunnel = opened;
+                connectHost = "127.0.0.1";
+                connectPort = tunnel.Port;
             }
         }
         else
@@ -555,32 +483,11 @@ public partial class SessionView
         _rdpClipboard = session.Rdp.Clipboard;
         bool credSsp = false;
 
-        if (jump is not null)
+        if (jump is not null && tunnel is not null)
         {
-            // The control would only check 127.0.0.1, so the tab checks the real target through the tunnel before the
-            // control connects (PLAN.md 3.13).
-            RdpProbeResult read = await RdpProbe.ReadAsync(connectPort, session.Host, cancel);
-            credSsp = read.CredSsp;
+            RdpPinResult pin;
+            (pin, credSsp) = await ReadRdpServerAsync(session, jump, tunnel, cancel);
 
-            // With its tunnel gone the attempt has ended, and the tab may be in its next one.
-            if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
-            {
-                return false;
-            }
-
-            if (cancel.IsCancellationRequested)
-            {
-                return EndCancelledRdp();
-            }
-
-            RdpPinResult pin = await RdpPinCheck.RunAsync(
-                read,
-                session,
-                jump,
-                new RdpPins(RdpPins.DefaultPath),
-                (question, action) => AskRdpCertificateAsync($"{TabTitle}: {question}", action),
-                () => !IsClosed && ReferenceEquals(tunnel, _rdpTunnel),
-                cancel);
             if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
             {
                 return false; // as above
@@ -855,6 +762,125 @@ public partial class SessionView
         }
 
         return true;
+    }
+
+    /// <summary>Null when the connect has ended.</summary>
+    private async Task<RdpTunnel?> OpenRdpTunnelAsync(SavedSession session, JumpHost jump, RdpTunnelFor wanted,
+        List<SavedLogin> logins, CancellationToken cancel)
+    {
+        int connectPort = session.Port;
+        var opening = new Session { IsOnScreen = () => _isShown, LoginWaits = LoginTurnLine(cancel) };
+        try
+        {
+            // Run off the UI thread: the passphrase page waits for an answer, and it could never open while the
+            // UI thread is blocked.
+            _rdpQuestions.JumpMayAsk();
+            try
+            {
+                connectPort = await Task.Run(() => opening.OpenTunnelAsync(
+                    jump,
+                    session.Host,
+                    session.Port,
+                    KnownHostsPath,
+                    question => _rdpQuestions.AskHostKey(question, cancel),
+                    new ConnectOptions { KeepAlive = session.OptionsWith(AppSettings.Current).KeepAlive },
+                    cancel));
+            }
+            finally
+            {
+                _rdpQuestions.JumpDone(); // a question that is still open ends with its connection
+            }
+
+            RdpTunnel tunnel = new RdpTunnel(opening, wanted, connectPort, $"{jump.Name} (:{connectPort})");
+            _ = JudgeSavedPasswords(logins, null);
+            return tunnel;
+        }
+        catch (OperationCanceledException)
+        {
+            await DisposeSessionAsync(opening);
+            if (IsClosed)
+            {
+                return null; // the tab was closed meanwhile: nothing of it is shown or opened again
+            }
+
+            _life.Ended();
+            ClearBadge();
+            ShowMessage("connect cancelled", "Dim");
+            SetStatus("not connected", DimBrush);
+            ShowConnectScreen();
+            return null;
+        }
+        catch (SshConnectException ex)
+        {
+            await DisposeSessionAsync(opening);
+            if (IsClosed)
+            {
+                return null;
+            }
+
+            _life.Ended();
+            ClearBadge();
+            _ = JudgeSavedPasswords(logins, ex);
+            if (ex.Cancelled)
+            {
+                // Cancel or Escape on the jump host's password page is a cancelled login (PLAN.md 3.9).
+                CancelLogin();
+                return null;
+            }
+
+            if (cancel.IsCancellationRequested && ex.InnerException is OperationCanceledException)
+            {
+                // The cancel arrived wrapped in another exception; answer it as in the direct case.
+                ShowMessage("connect cancelled", "Dim");
+                SetStatus("not connected", DimBrush);
+                ShowConnectScreen();
+                return null;
+            }
+
+            SetStatus("not connected", DimBrush);
+            ShowMessage(ex.Message, "Bad");
+            ShowConnectScreen();
+            return null;
+        }
+        catch (Exception)
+        {
+            // Any other exception (a bug) must still close the half-built tunnel and jump connections.
+            // ConnectRdpAsync then ends the attempt.
+            await DisposeSessionAsync(opening);
+            throw;
+        }
+    }
+
+    /// <summary>Stopped when the connect has ended.</summary>
+    private async Task<(RdpPinResult Pin, bool CredSsp)> ReadRdpServerAsync(SavedSession session, JumpHost jump,
+        RdpTunnel tunnel, CancellationToken cancel)
+    {
+        // The control would only check 127.0.0.1, so the tab checks the real target through the tunnel before the
+        // control connects (PLAN.md 3.13).
+        RdpProbeResult read = await RdpProbe.ReadAsync(tunnel.Port, session.Host, cancel);
+        bool credSsp = read.CredSsp;
+
+        // With its tunnel gone the attempt has ended, and the tab may be in its next one.
+        if (IsClosed || !ReferenceEquals(tunnel, _rdpTunnel))
+        {
+            return (new RdpPinResult(RdpPinAnswer.Stopped), false);
+        }
+
+        if (cancel.IsCancellationRequested)
+        {
+            EndCancelledRdp();
+            return (new RdpPinResult(RdpPinAnswer.Stopped), false);
+        }
+
+        RdpPinResult pin = await RdpPinCheck.RunAsync(
+            read,
+            session,
+            jump,
+            new RdpPins(RdpPins.DefaultPath),
+            (question, action) => AskRdpCertificateAsync($"{TabTitle}: {question}", action),
+            () => !IsClosed && ReferenceEquals(tunnel, _rdpTunnel),
+            cancel);
+        return (pin, credSsp);
     }
 
     /// <summary>
