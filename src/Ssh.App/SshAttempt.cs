@@ -48,6 +48,7 @@ internal sealed class SshAttempt(string target, string user, string lines, Conne
         Own = new SavedLogin(Target) { Lines = lines };
     }
 
+    /// <summary>The session's own, else one for exactly this user, host and port.</summary>
     public string? SavedPassword()
     {
         if (string.Equals(SavedTarget, Target, StringComparison.OrdinalIgnoreCase))

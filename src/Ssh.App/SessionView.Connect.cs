@@ -553,7 +553,7 @@ public partial class SessionView
 
         FocusTerminalByItself();
 
-        // The saved password is the session's own, else one for exactly this user, host and port.
+        // Only now, as the session may have been renamed while the terminal was prepared.
         attempt.SavedTarget = SavedPasswordTarget(wanted);
 
         if (!await WakeFirstAsync(attempt, pendingReuse))
@@ -606,6 +606,8 @@ public partial class SessionView
                 cancellationToken: cancellationToken);
             _login.End(); // one that was still printing when the login finished
 
+            // No await from this look to _life.Connected() in TakeSession: a tab closed in between would leave its
+            // connection behind.
             if (IsClosed || cancellationToken.IsCancellationRequested)
             {
                 _bridge.Shell = null;
@@ -650,6 +652,7 @@ public partial class SessionView
         return true;
     }
 
+    /// <summary>False when the form asks for it first.</summary>
     private bool TryReadProxyPassword(ProxySetting? proxy, out string? proxyPassword, out bool typedProxyPassword)
     {
         // The typed password wins over the saved one.
@@ -692,6 +695,7 @@ public partial class SessionView
         return options;
     }
 
+    /// <summary>False when the form asks for something first.</summary>
     private bool TryMakeLogin(SavedSession wanted, string target, [NotNullWhen(true)] out AuthRequest? auth,
         out bool usedSavedPassword)
     {
@@ -783,6 +787,7 @@ public partial class SessionView
         StartBusy();
     }
 
+    /// <summary>False when the connect has ended.</summary>
     private async Task<bool> WakeFirstAsync(SshAttempt attempt, LoginReuse? pendingReuse)
     {
         CancellationToken cancellationToken = attempt.Cancel.Token;
@@ -982,6 +987,7 @@ public partial class SessionView
         AfterFailure();
     }
 
+    /// <summary>False when the connect has ended.</summary>
     private async Task<bool> AskUserNameAsync(SshAttempt attempt, LoginReuse? pendingReuse)
     {
         CancellationToken cancellationToken = attempt.Cancel.Token;
