@@ -526,7 +526,6 @@ public partial class SessionView
         _retryFailure = null;
         _attemptAsked = false;
         _connectFromForm = false; // missing things are asked in the terminal
-        _connectCancel?.Dispose();
         _connectCancel = null; // an earlier attempt's cancel does not apply
         SetStatus($"reconnecting · attempt {_retryAttempt}", WarnBrush);
         long started = Stopwatch.GetTimestamp();
@@ -549,7 +548,7 @@ public partial class SessionView
         }
 
         // Cancel or Escape while connecting ends the reconnect (PLAN.md 2.3, 3.7). r or Reconnect starts it again.
-        if (_retryFailure is { Cancelled: true } || _connectCancel?.IsCancellationRequested == true)
+        if (_retryFailure is { Cancelled: true } || _connectCancel?.ByUser == true)
         {
             _bridge.Show("[reconnect cancelled · press r to retry]\r\n");
             ShowEnded("connect cancelled", "failed", BadBrush);

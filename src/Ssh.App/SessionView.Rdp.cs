@@ -386,8 +386,7 @@ public partial class SessionView
         // This attempt shows its own end reason, not the last one's. A fresh token lets Cancel and Escape end it
         // wherever it is.
         _rdpEndReason = string.Empty;
-        _connectCancel?.Dispose();
-        _connectCancel = new CancellationTokenSource();
+        _connectCancel = new ConnectCancel();
         CancellationToken cancel = _connectCancel.Token;
 
         // The jump host is looked up before the tab says "connecting": a missing or non-ssh jump host is no connection
