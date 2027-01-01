@@ -69,23 +69,7 @@ public sealed partial class Session
 
         login.OfferPassword();
 
-        var connectionInfo = new ConnectionInfo(
-            connectHost,
-            connectPort,
-            user,
-            proxy?.Kind ?? ProxyTypes.None,
-            proxy?.Host,
-            proxy?.Port ?? 0,
-            proxy is { User.Length: > 0 } ? proxy.User : null,
-            proxy is { User.Length: > 0 } ? proxyPassword : null,
-            login.Methods)
-        {
-            Timeout = _options.Timeout,
-            ChannelCloseTimeout = TimeSpan.FromSeconds(5),
-            MaxSessions = 100,
-            RetryAttempts = 1, // a refused channel is not asked for again
-        };
-        AllowList.Apply(connectionInfo, _options.Compression, older);
+        ConnectionInfo connectionInfo = MakeConnectionInfo(login, user, connectHost, connectPort, proxy, proxyPassword, older);
         // known_hosts is read off the UI thread. A cancel here must dispose what was loaded.
         try
         {
@@ -99,47 +83,11 @@ public sealed partial class Session
             throw;
         }
 
-        var client = new SshClient(connectionInfo)
-        {
-            KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
-        };
-        byte[]? hostKey = null;
-        client.HostKeyReceived += (_, e) =>
-        {
-            if (hostKey is not null)
-            {
-                VerifyRenewal(e, hostKey, host, port, knownHosts);
-                return;
-            }
-
-            VerifyHostKey(e, host, port, knownHosts, askHostKey);
-            hostKey = e.CanTrust ? [.. e.HostKey] : null;
-        };
-        client.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
-        int bannerLines = KeyboardInteractivePolicy.MaxBannerLines;
-        connectionInfo.AuthenticationBanner += (_, e) =>
-        {
-            // The line limit is shared by all banners.
-            if (bannerLines > 0)
-            {
-                bannerLines -= login.ShowServerText(e.BannerMessage, bannerLines);
-            }
-        };
+        SshClient client = MakeClient(connectionInfo, login, host, port, knownHosts, askHostKey);
 
         // Unlike Connect(), ConnectAsync lets a cancel close the socket while connecting, during key exchange and
         // during login. The place at the server is held until the connect really ends (PLAN.md 3.6).
-        Task connect = Task.Run(
-            async () =>
-            {
-                using IDisposable place = await LoginTurns.TakeAsync(
-                    string.Create(CultureInfo.InvariantCulture, $"{host}:{port}"),
-                    _order,
-                    IsOnScreen,
-                    waits => LoginWaits?.Invoke(waits ? host : null),
-                    cancellationToken).ConfigureAwait(false);
-                await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
-            },
-            CancellationToken.None);
+        Task connect = Task.Run(() => ConnectInTurnAsync(client, host, port, cancellationToken), CancellationToken.None);
         try
         {
             await connect.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -179,6 +127,73 @@ public sealed partial class Session
         (kerberos as IDisposable)?.Dispose();
         auth.ForgetSecrets();
         return (client, connectionInfo, keyFiles, passphraseUsed, login.TakePassword());
+    }
+
+    private ConnectionInfo MakeConnectionInfo(
+        ServerLogin login, string user, string connectHost, int connectPort, ProxySetting? proxy, string? proxyPassword, bool older)
+    {
+        var connectionInfo = new ConnectionInfo(
+            connectHost,
+            connectPort,
+            user,
+            proxy?.Kind ?? ProxyTypes.None,
+            proxy?.Host,
+            proxy?.Port ?? 0,
+            proxy is { User.Length: > 0 } ? proxy.User : null,
+            proxy is { User.Length: > 0 } ? proxyPassword : null,
+            login.Methods)
+        {
+            Timeout = _options.Timeout,
+            ChannelCloseTimeout = TimeSpan.FromSeconds(5),
+            MaxSessions = 100,
+            RetryAttempts = 1, // a refused channel is not asked for again
+        };
+        AllowList.Apply(connectionInfo, _options.Compression, older);
+        return connectionInfo;
+    }
+
+    /// <summary>The client with its host-key check, its reason for a loss and its banner. It is not connected yet.</summary>
+    private SshClient MakeClient(
+        ConnectionInfo connectionInfo, ServerLogin login, string host, int port, string knownHosts, Func<HostKeyQuestion, bool> askHostKey)
+    {
+        var client = new SshClient(connectionInfo)
+        {
+            KeepAliveInterval = _options.KeepAlive > TimeSpan.Zero ? _options.KeepAlive : Timeout.InfiniteTimeSpan,
+        };
+        byte[]? hostKey = null;
+        client.HostKeyReceived += (_, e) =>
+        {
+            if (hostKey is not null)
+            {
+                VerifyRenewal(e, hostKey, host, port, knownHosts);
+                return;
+            }
+
+            VerifyHostKey(e, host, port, knownHosts, askHostKey);
+            hostKey = e.CanTrust ? [.. e.HostKey] : null;
+        };
+        client.ErrorOccurred += (_, e) => _lastError = DescribeLoss(e.Exception);
+        int bannerLines = KeyboardInteractivePolicy.MaxBannerLines;
+        connectionInfo.AuthenticationBanner += (_, e) =>
+        {
+            // The line limit is shared by all banners.
+            if (bannerLines > 0)
+            {
+                bannerLines -= login.ShowServerText(e.BannerMessage, bannerLines);
+            }
+        };
+        return client;
+    }
+
+    private async Task ConnectInTurnAsync(SshClient client, string host, int port, CancellationToken cancellationToken)
+    {
+        using IDisposable place = await LoginTurns.TakeAsync(
+            string.Create(CultureInfo.InvariantCulture, $"{host}:{port}"),
+            _order,
+            IsOnScreen,
+            waits => LoginWaits?.Invoke(waits ? host : null),
+            cancellationToken).ConfigureAwait(false);
+        await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The methods the server takes when the login has none of them, otherwise null.</summary>

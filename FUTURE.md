@@ -24,11 +24,6 @@ file. Git has the history.
   be fetched or read in parts; copying out only, or also into it; what F3 does
   on a file inside; what Enter on a zip does then, and how it is still opened in
   its own program.
-- **Splitting up `ConnectClientAsync`** (2026-12-27): one method of about 500
-  lines in `Session.Login.cs`, with the login, the host keys and the proxy in it,
-  can be cut into its steps. Only moves, no change in what the app does.
-  `SessionView` is larger than `Session.cs` was and is still to be split.
-
 - **The old folders' take-over goes** (2026-12-27), once no copy of 261227.1 or
   older is left to update: `OldFolders.cs`, but for its part that fetches crash
   reports and unsent edits from `%LOCALAPPDATA%\GlitchPipe` (a crash before the
