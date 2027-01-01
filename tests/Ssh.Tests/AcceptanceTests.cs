@@ -829,12 +829,15 @@ public sealed partial class AcceptanceTests
         return $"[{FixtureHost.Address}]:{port} {parts[0]} {parts[1]}\n";
     }
 
-    /// <summary>The host field is an editable combo box: the focus is in its text box.</summary>
+    /// <summary>
+    /// The host field is an editable combo box: the focus is in its text box. That box is asked, as
+    /// <see cref="AutomationElement.FocusedElement"/> finds nothing in an app that is not in front.
+    /// </summary>
     private static Task WaitHostFieldFocusAsync(AppDriver app) =>
         AppDriver.WaitAsync(
-            () => AutomationElement.FocusedElement is { } focused &&
-                (focused.Current.AutomationId == "TargetField" ||
-                 TreeWalker.ControlViewWalker.GetParent(focused)?.Current.AutomationId == "TargetField"),
+            () => app.Find("TargetField")?.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))?.Current.HasKeyboardFocus == true,
             Short,
             "the host field to have the focus");
 

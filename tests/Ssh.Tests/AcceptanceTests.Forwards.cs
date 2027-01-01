@@ -299,29 +299,6 @@ public sealed partial class AcceptanceTests
                 new PropertyCondition(AutomationElement.AutomationIdProperty, "ForwardRow"),
                 new PropertyCondition(AutomationElement.NameProperty, line))).Cast<AutomationElement>()];
 
-    private static bool IsInsideRow(AutomationElement child, AutomationElement row)
-    {
-        AutomationElement? current = child;
-        while (current is not null)
-        {
-            if (AutomationElement.Equals(current, row))
-            {
-                return true;
-            }
-
-            try
-            {
-                current = TreeWalker.ControlViewWalker.GetParent(current);
-            }
-            catch (ElementNotAvailableException)
-            {
-                return false;
-            }
-        }
-
-        return false;
-    }
-
     [TestCategory("Release")]
     [TestMethod]
     public async Task A_reconnect_restarts_the_tabs_set()
@@ -476,11 +453,10 @@ public sealed partial class AcceptanceTests
                 "the row says target refused");
         }
 
-        AutomationElement focused = AutomationElement.FocusedElement
-            ?? throw new InvalidOperationException("no focused element");
-        AutomationElement? now = ForwardRow(app, forwardLine);
-        Assert.AreEqual("ForwardRemove", focused.Current.AutomationId, "the keyboard stayed on the row's Remove");
-        Assert.IsTrue(now is not null && IsInsideRow(focused, now), "the keyboard stayed on the row's Remove");
+        // The button is asked, as AutomationElement.FocusedElement finds nothing in an app that is not in front.
+        Assert.IsTrue(
+            ForwardRow(app, forwardLine) is { } now && ForwardButton(now, "ForwardRemove").Current.HasKeyboardFocus,
+            "the keyboard stayed on the row's Remove");
         app.Invoke("ForwardClose");
         await AppDriver.WaitAsync(() => !app.IsShown("ForwardAdd"), Short, "the card closes");
 
