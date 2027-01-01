@@ -75,6 +75,20 @@ public static class GitHubDesktop
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+
+    // The process whose window is in front. 0, which is Idle, for none.
+    public static int InFront()
+    {
+        int process;
+        GetWindowThreadProcessId(GetForegroundWindow(), out process);
+        return process;
+    }
+
     private static DevMode Current()
     {
         var mode = new DevMode();

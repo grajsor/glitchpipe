@@ -8,6 +8,7 @@ param([Parameter(Mandatory)][ValidateRange(1, 7)][int]$Part)
 
 $logName = 'tests.txt'
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot '..\test-lines.ps1')
 Set-Location $repo
 $project = 'tests\Ssh.Tests\Ssh.Tests.csproj'
 $windowParts = 6
@@ -20,14 +21,18 @@ function Get-Tests([string]$Filter) {
 }
 
 function Invoke-Tests([string]$Label, [string]$Filter) {
+    $total = @(Get-Tests $Filter).Count
     # The real pointer over the app would send it mouse moves between a test's own.
     if (-not [GitHubDesktop]::ParkPointer()) { Say 'the pointer could not be parked' }
+    # Another program's window there keeps the app's windows from the front and fails the focus tests.
+    $front = Get-Process -Id ([GitHubDesktop]::InFront()) -ErrorAction Ignore
+    Say "${Label}: in front before the tests: $(if ($front -and $front.Id) { $front.ProcessName } else { 'nothing' })"
     $results = Join-Path $out 'results'
     $watch = [Diagnostics.Stopwatch]::StartNew()
     dotnet test $project -c Release --no-build --filter $Filter --results-directory $results `
         --blame-hang-timeout 5m --blame-hang-dump-type none `
         --logger "trx;LogFileName=$Label.trx" --logger 'console;verbosity=normal' `
-        -- RunConfiguration.TreatNoTestsAsError=true 2>&1 | Tee-Object -FilePath (Join-Path $out "$Label.txt") | Out-Host
+        -- RunConfiguration.TreatNoTestsAsError=true 2>&1 | Tee-Object -FilePath (Join-Path $out "$Label.txt") | Format-TestLine -Total $total
     Say ('{0}: exit code {1} after {2:0} s' -f $Label, $LASTEXITCODE, $watch.Elapsed.TotalSeconds)
     if (-not (Test-Path (Join-Path $results "$Label.trx"))) { $script:trouble += $Label }
 }

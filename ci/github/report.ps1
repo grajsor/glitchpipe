@@ -20,6 +20,8 @@ function Format-Command([string]$Text) { $Text.Replace('%', '%25').Replace("`r",
 $expected = @{} # test -> how often the list has it: rows, or two classes with the same name
 $ran = @{}      # test -> result file -> how many results; a part that ran twice counts once
 $takenBy = @{}  # result file -> machines
+$times = [Collections.Generic.List[object]]::new()
+$inv = [Globalization.CultureInfo]::InvariantCulture
 $summary.Add('| Machine | Processor | Results | Tests | Not passed |')
 $summary.Add('|---|---|---|---|---|')
 foreach ($machine in Get-ChildItem $Folder -Directory | Sort-Object { [int]($_.Name -replace '\D') }) {
@@ -43,10 +45,19 @@ foreach ($machine in Get-ChildItem $Folder -Directory | Sort-Object { [int]($_.N
             if ($running) { $ended += "running then: $($running -join ', ')" }
             $problems.Insert(0, [pscustomobject]@{ Test = "$($trx.BaseName) was ended"; Message = $ended -join "`n"; Where = $machine.Name })
         }
+        $classes = @{}
+        foreach ($definition in $xml.SelectNodes("//*[local-name()='UnitTest']")) {
+            $method = $definition.SelectSingleNode("*[local-name()='TestMethod']")
+            if ($method) { $classes[$definition.GetAttribute('id')] = ($method.GetAttribute('className') -split '\.')[-1] }
+        }
         $here = @{}
         foreach ($result in $xml.SelectNodes("//*[local-name()='UnitTestResult']")) {
             $test = Get-TestName $result.GetAttribute('testName')
             $here[$test] += 1
+            $span = [TimeSpan]::Zero
+            $null = [TimeSpan]::TryParse($result.GetAttribute('duration'), $inv, [ref]$span)
+            $class = $classes[$result.GetAttribute('testId')]
+            $times.Add([pscustomobject]@{ Class = $(if ($class) { $class } else { '?' }); Test = $result.GetAttribute('testName'); Part = $trx.BaseName; Seconds = $span.TotalSeconds })
             $count++
             $outcome = $result.GetAttribute('outcome')
             if ($outcome -eq 'Passed') { continue }
@@ -83,6 +94,18 @@ foreach ($problem in $problems) {
     $summary.Add('')
     $summary.Add("**$($problem.Test)** ($($problem.Where))")
     $summary.Add('```text'); $summary.Add($problem.Message); $summary.Add('```')
+}
+if ($times.Count -gt 0) {
+    $summary.Add('')
+    $summary.Add("<details><summary>Slowest 25 tests</summary>`n`n| Seconds | Test | Part |`n|---:|---|---|")
+    foreach ($test in $times | Sort-Object Seconds -Descending | Select-Object -First 25) {
+        $summary.Add([string]::Format($inv, '| {0:0.0} | {1}.{2} | {3} |', $test.Seconds, $test.Class, $test.Test.Replace('|', '\|'), $test.Part))
+    }
+    $summary.Add("`n</details>`n`n<details><summary>Time per test class</summary>`n`n| Seconds | Tests | Class |`n|---:|---:|---|")
+    foreach ($group in $times | Group-Object Class | Sort-Object { ($_.Group | Measure-Object Seconds -Sum).Sum } -Descending) {
+        $summary.Add([string]::Format($inv, '| {0:0.0} | {1} | {2} |', ($group.Group | Measure-Object Seconds -Sum).Sum, $group.Count, $group.Name))
+    }
+    $summary.Add("`n</details>")
 }
 $summary | Write-Output
 if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
