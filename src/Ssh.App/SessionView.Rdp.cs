@@ -335,49 +335,14 @@ public partial class SessionView
             _refusedSaved.TryGetValue(GatewayLoginTarget(session), out int writes) && writes == SavedPasswords.Writes;
         bool sameRefused = gatewayRefused && gatewayTarget.Length == 0;
 
-        // A typed password wins. Else the linked session's password is used, only while the form has its target.
-        string? credentialTarget = SavedRdpPasswordTarget(session);
-        string password = PasswordField.Password.Length > 0
-            ? PasswordField.Password
-            : typedPassword ?? string.Empty;
-        if (password.Length == 0 && credentialTarget is not null && !sameRefused)
+        if (!TryReadRdpPassword(session, user, typedPassword, sameRefused, out string? credentialTarget, out string password))
         {
-            password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
-        }
-
-        // A saved session without a user never fails: with no password the login dialog opens (PLAN.md 3.13).
-        if (user.Length == 0)
-        {
-            password = string.Empty;
-        }
-
-        // The form's own password question comes before anything is opened.
-        if (password.Length == 0 && _connectFromForm)
-        {
-            ShowMessage("enter password", "Warn");
-            ShowConnectScreen();
-            AskIn(PasswordField);
-            DisposeRdpTunnel();
             return false;
         }
 
-        // A gateway with a user of its own needs that one's password: typed, else the saved one, as a proxy does.
-        string gatewayPassword = string.Empty;
-        if (gatewayTarget.Length > 0)
+        if (!TryReadGatewayPassword(session, gatewayTarget, gatewayRefused, out string gatewayPassword))
         {
-            gatewayPassword = GatewayPasswordField.Password.Length > 0 ? GatewayPasswordField.Password
-                : _rdpGatewayLogin is { } typed && string.Equals(typed.Target, gatewayTarget, StringComparison.OrdinalIgnoreCase) ? typed.Password.Reveal()
-                : gatewayRefused ? string.Empty
-                : SavedPasswords.Read(gatewayTarget) ?? string.Empty;
-            if (gatewayPassword.Length == 0 && _connectFromForm)
-            {
-                ShowAdvanced(true);
-                ShowMessage($"enter the password for gateway {session.Rdp.Gateway}", "Warn");
-                ShowConnectScreen();
-                AskIn(GatewayPasswordField);
-                DisposeRdpTunnel();
-                return false;
-            }
+            return false;
         }
 
         bool savePassword = _rdpLoginSave && session.Name.Length > 0 && user.Length > 0;
@@ -391,26 +356,14 @@ public partial class SessionView
 
         // The jump host is looked up before the tab says "connecting": a missing or non-ssh jump host is no connection
         // attempt.
-        JumpHost? jump = null;
-        var logins = new List<SavedLogin>(); // the jump hosts', nearest first
-        if (session.Jump.Length > 0)
+        if (!TryFindRdpJump(session, out JumpHost? jump))
         {
-            if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
-            {
-                ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
-                ShowConnectScreen();
-                DisposeRdpTunnel();
-                return false;
-            }
+            return false;
+        }
 
-            if (!session.TryAsJump(_savedSessions, out jump, out string jumpError) || jump is null)
-            {
-                ShowMessage(jumpError, "Bad");
-                ShowConnectScreen();
-                DisposeRdpTunnel();
-                return false;
-            }
-
+        var logins = new List<SavedLogin>(); // the jump hosts', nearest first
+        if (jump is not null)
+        {
             if (!await KeyPathsAllowedAsync(null, jump))
             {
                 _life.Ended();
@@ -419,64 +372,20 @@ public partial class SessionView
                 return false;
             }
 
-            // Every hop of a chain asks in this dialog, nearest first and before the target, because a jump host has no
-            // form or terminal. It asks for passwords, key passphrases and whatever else its server wants, such as a
-            // code (PLAN.md 3.9).
-            for (JumpHost? next = jump; next is not null; next = next.Via)
-            {
-                JumpHost hop = next;
-                var login = new SavedLogin(hop.Target, hop);
-                logins.Insert(0, login);
-                string? refused = null;
-                hop.Auth.AskPassword = _ => AskServersQuestion(null);
-                hop.Auth.AskPasswordPrompt = text => AskServersQuestion(text);
-                hop.Auth.AskPassphrase = (name, attempt) => _rdpQuestions.AskJumpLogin(done => new(hop, attempt, done) { Key = name }, cancel);
-                hop.Auth.AskKeyboardPrompt = text => AskServersQuestion(text);
-                hop.Auth.AskEchoedPrompt = text => AskServersQuestion(text, echoed: true);
-                hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, _rdpQuestions.EndObsoleteJumpLogin);
-                hop.Auth.TryRefused = what => refused = SavedPasswordRefused(login) ? "the server refused the saved password" : $"the server refused {what}";
-                hop.Auth.MaySendPassword = key =>
-                {
-                    bool held = NewHostKeys.Holds(key);
-                    if (held)
-                    {
-                        (_, string host, int port) = Session.ParseTarget(hop.Target);
-                        refused = $"the host key of {Session.DisplayHost(host, port)} is new · the saved password is not sent by itself";
-                    }
-
-                    return !held; // then the page asks for it: there is no terminal for a y/n question
-                };
-                KeepSavedPasswordRules(login, hop.Auth);
-
-                // The first page after a refusal, or after a password was held back, says so.
-                string? AskServersQuestion(string? question, bool echoed = false)
-                {
-                    string? said = refused;
-                    refused = null;
-                    return _rdpQuestions.AskJumpLogin(done => new(hop, 0, done) { Refused = said, Question = question, Echoed = echoed }, cancel);
-                }
-            }
+            SetRdpJumpQuestions(jump, logins, cancel);
         }
 
         // A sleeping direct host is woken before its login is asked (PLAN.md 3.14).
         if (session.IsDirect && session.WakeMac.Length > 0)
         {
-            ShowConnecting(); // the look whether it is awake takes seconds
-            string? awake;
-            try
+            if (!await WakeRdpHostAsync(session, jump, cancel))
             {
-                awake = await WakeIfAsleepAsync(session, session.Host, session.Port, cancel);
-                cancel.ThrowIfCancellationRequested();
-            }
-            catch (OperationCanceledException)
-            {
-                return EndCancelledRdp();
+                return false;
             }
 
-            if (awake is not null)
+            if (cancel.IsCancellationRequested)
             {
-                OnRdpEnded(new RdpEnd(awake, Failed: true));
-                return false;
+                return EndCancelledRdp();
             }
         }
 
@@ -505,19 +414,7 @@ public partial class SessionView
 
         // The tunnel can take seconds, so the tab shows "connecting" now: a second click cannot start a second tunnel.
         // A tab closed meanwhile is caught after the await.
-        ShowConnecting();
-        void ShowConnecting()
-        {
-            BeginConnect();
-            _askedField = null;
-            SetBadge("connecting", AccBrush);
-            ShowMessage(string.Empty, "Dim");
-            SetStatus(
-                jump is not null ? $"connecting to {session.Host} via {session.Jump}"
-                    : session.Rdp.Gateway.Length > 0 ? $"connecting to {session.Host} via gateway {session.Rdp.Gateway}"
-                    : $"connecting to {session.Host}",
-                DimBrush);
-        }
+        ShowRdpConnecting(session, jump);
 
         string connectHost = session.Host;
         int connectPort = session.Port;
@@ -790,6 +687,171 @@ public partial class SessionView
         if (session.IsDirect)
         {
             _ = CheckRdpRefusalAsync(view, connectHost, connectPort);
+        }
+
+        return true;
+    }
+
+    /// <summary>False when the connect has ended.</summary>
+    private bool TryReadRdpPassword(SavedSession session, string user, string? typedPassword, bool sameRefused,
+        out string? credentialTarget, out string password)
+    {
+        // A typed password wins. Else the linked session's password is used, only while the form has its target.
+        credentialTarget = SavedRdpPasswordTarget(session);
+        password = PasswordField.Password.Length > 0
+            ? PasswordField.Password
+            : typedPassword ?? string.Empty;
+        if (password.Length == 0 && credentialTarget is not null && !sameRefused)
+        {
+            password = SavedPasswords.Read(credentialTarget) ?? string.Empty;
+        }
+
+        // A saved session without a user never fails: with no password the login dialog opens (PLAN.md 3.13).
+        if (user.Length == 0)
+        {
+            password = string.Empty;
+        }
+
+        // The form's own password question comes before anything is opened.
+        if (password.Length == 0 && _connectFromForm)
+        {
+            ShowMessage("enter password", "Warn");
+            ShowConnectScreen();
+            AskIn(PasswordField);
+            DisposeRdpTunnel();
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>False when the connect has ended.</summary>
+    private bool TryReadGatewayPassword(SavedSession session, string gatewayTarget, bool gatewayRefused,
+        out string gatewayPassword)
+    {
+        // A gateway with a user of its own needs that one's password: typed, else the saved one, as a proxy does.
+        gatewayPassword = string.Empty;
+        if (gatewayTarget.Length > 0)
+        {
+            gatewayPassword = GatewayPasswordField.Password.Length > 0 ? GatewayPasswordField.Password
+                : _rdpGatewayLogin is { } typed && string.Equals(typed.Target, gatewayTarget, StringComparison.OrdinalIgnoreCase) ? typed.Password.Reveal()
+                : gatewayRefused ? string.Empty
+                : SavedPasswords.Read(gatewayTarget) ?? string.Empty;
+            if (gatewayPassword.Length == 0 && _connectFromForm)
+            {
+                ShowAdvanced(true);
+                ShowMessage($"enter the password for gateway {session.Rdp.Gateway}", "Warn");
+                ShowConnectScreen();
+                AskIn(GatewayPasswordField);
+                DisposeRdpTunnel();
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>False when the connect has ended.</summary>
+    private bool TryFindRdpJump(SavedSession session, out JumpHost? jump)
+    {
+        jump = null;
+        if (session.Jump.Length == 0)
+        {
+            return true;
+        }
+
+        if (_savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) is not { } jumpSession)
+        {
+            ShowMessage($"jump host {session.Jump} is not a saved session", "Bad");
+            ShowConnectScreen();
+            DisposeRdpTunnel();
+            return false;
+        }
+
+        if (!session.TryAsJump(_savedSessions, out jump, out string jumpError) || jump is null)
+        {
+            ShowMessage(jumpError, "Bad");
+            ShowConnectScreen();
+            DisposeRdpTunnel();
+            return false;
+        }
+
+        return true;
+    }
+
+    private void SetRdpJumpQuestions(JumpHost jump, List<SavedLogin> logins, CancellationToken cancel)
+    {
+        // Every hop of a chain asks in this dialog, nearest first and before the target, because a jump host has no
+        // form or terminal. It asks for passwords, key passphrases and whatever else its server wants, such as a
+        // code (PLAN.md 3.9).
+        for (JumpHost? next = jump; next is not null; next = next.Via)
+        {
+            JumpHost hop = next;
+            var login = new SavedLogin(hop.Target, hop);
+            logins.Insert(0, login);
+            string? refused = null;
+            hop.Auth.AskPassword = _ => AskServersQuestion(null);
+            hop.Auth.AskPasswordPrompt = text => AskServersQuestion(text);
+            hop.Auth.AskPassphrase = (name, attempt) => _rdpQuestions.AskJumpLogin(done => new(hop, attempt, done) { Key = name }, cancel);
+            hop.Auth.AskKeyboardPrompt = text => AskServersQuestion(text);
+            hop.Auth.AskEchoedPrompt = text => AskServersQuestion(text, echoed: true);
+            hop.Auth.LoggedIn = () => Dispatcher.BeginInvoke(DispatcherPriority.Normal, _rdpQuestions.EndObsoleteJumpLogin);
+            hop.Auth.TryRefused = what => refused = SavedPasswordRefused(login) ? "the server refused the saved password" : $"the server refused {what}";
+            hop.Auth.MaySendPassword = key =>
+            {
+                bool held = NewHostKeys.Holds(key);
+                if (held)
+                {
+                    (_, string host, int port) = Session.ParseTarget(hop.Target);
+                    refused = $"the host key of {Session.DisplayHost(host, port)} is new · the saved password is not sent by itself";
+                }
+
+                return !held; // then the page asks for it: there is no terminal for a y/n question
+            };
+            KeepSavedPasswordRules(login, hop.Auth);
+
+            // The first page after a refusal, or after a password was held back, says so.
+            string? AskServersQuestion(string? question, bool echoed = false)
+            {
+                string? said = refused;
+                refused = null;
+                return _rdpQuestions.AskJumpLogin(done => new(hop, 0, done) { Refused = said, Question = question, Echoed = echoed }, cancel);
+            }
+        }
+    }
+
+    private void ShowRdpConnecting(SavedSession session, JumpHost? jump)
+    {
+        BeginConnect();
+        _askedField = null;
+        SetBadge("connecting", AccBrush);
+        ShowMessage(string.Empty, "Dim");
+        SetStatus(
+            jump is not null ? $"connecting to {session.Host} via {session.Jump}"
+                : session.Rdp.Gateway.Length > 0 ? $"connecting to {session.Host} via gateway {session.Rdp.Gateway}"
+                : $"connecting to {session.Host}",
+            DimBrush);
+    }
+
+    /// <summary>True when the host is awake; false when the connect has ended.</summary>
+    private async Task<bool> WakeRdpHostAsync(SavedSession session, JumpHost? jump, CancellationToken cancel)
+    {
+        ShowRdpConnecting(session, jump); // the look whether it is awake takes seconds
+        string? awake;
+        try
+        {
+            awake = await WakeIfAsleepAsync(session, session.Host, session.Port, cancel);
+            cancel.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            return EndCancelledRdp();
+        }
+
+        if (awake is not null)
+        {
+            OnRdpEnded(new RdpEnd(awake, Failed: true));
+            return false;
         }
 
         return true;
