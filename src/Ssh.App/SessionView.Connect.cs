@@ -636,6 +636,7 @@ public partial class SessionView
             _life.Ended();
             StopBusy();
             SetBadge("failed", BadBrush);
+            SetStatus("not connected", DimBrush);
             ShowMessage(problem, "Bad");
             ShowConnectScreen();
             AfterFailure();
@@ -805,6 +806,7 @@ public partial class SessionView
                 EnterPassphraseMode();
                 ShowMessage(ex.Message, "Warn");
                 SetBadge("failed", BadBrush);
+                SetStatus("not connected", DimBrush);
             }
             else
             {
@@ -1162,6 +1164,7 @@ public partial class SessionView
 
             _life.Ended();
             SetBadge("failed", BadBrush);
+            SetStatus("not connected", DimBrush);
             ShowMessage(ex.Message, "Bad");
             ShowConnectScreen();
             AfterFailure();
