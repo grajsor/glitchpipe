@@ -131,12 +131,8 @@ review notes there (`docs/vetting/G.md`).
   workflow with the filter `TestCategory=RealInput`.
 - **The development machine** builds, runs the unit tests and drives LAN hosts,
   but cannot start the WSL fixture, so live and acceptance tests are skipped
-  there (Inconclusive, not failed). Its outbound firewall blocks by default;
-  allowed are `dotnet.exe`, `pwsh.exe`, Windows' and Git's `ssh.exe`, the
-  published `GlitchPipe.exe` at the repository root (not the `bin\` build) and
-  `tests\Ssh.Tests\bin\Release\net11.0-windows\testhost.exe`. Loopback is
-  exempt. Publish with `.\build.ps1 -NoTest -NoUpdateCheck` before anything
-  that leaves the machine.
+  there (Inconclusive, not failed). Its firewall lets every program out, so a
+  build or a test from any folder reaches the LAN hosts.
 - **Test hosts on the LAN:** a Windows 11 Enterprise VM (`RDP_VM_HOST`,
   computer `wintest`, a local test account) for the
   [Windows host tests](#windows-host-tests), and a Raspberry Pi
