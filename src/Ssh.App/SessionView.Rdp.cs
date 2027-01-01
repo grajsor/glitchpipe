@@ -161,6 +161,15 @@ public partial class SessionView
         return false;
     }
 
+    /// <summary>Nothing connects while the login is asked for.</summary>
+    private void PauseForRdpLogin()
+    {
+        _life.Paused();
+        SetStatus("not connected", DimBrush);
+        ShowPhase();
+        ClearBadge();
+    }
+
     /// <summary>Asks for the RDP user and password in a modal dialog. A background tab asks once it is shown (PLAN.md 3.13).</summary>
     private void AskRdpLogin(SavedSession session, string? message, bool save = false, bool gateway = false)
     {
@@ -392,9 +401,7 @@ public partial class SessionView
         // The gateway comes first on the way, so its login is asked for first.
         if (gatewayTarget.Length > 0 && gatewayPassword.Length == 0)
         {
-            _life.Paused();
-            ShowPhase();
-            ClearBadge();
+            PauseForRdpLogin();
             DisposeRdpTunnel();
             AskRdpLogin(session, gatewayRefused ? RdpLifecycle.GatewayRefused : null, gateway: true);
             return false;
@@ -404,9 +411,7 @@ public partial class SessionView
         // contact: ask the target's login before the tab says it is connecting.
         if (jump is null && password.Length == 0)
         {
-            _life.Paused(); // the wake step had begun the connect
-            ShowPhase();
-            ClearBadge();
+            PauseForRdpLogin(); // the wake step had begun the connect
             DisposeRdpTunnel();
             AskRdpLogin(session, sameRefused ? RdpLifecycle.GatewayRefused : null);
             return false;
@@ -473,9 +478,7 @@ public partial class SessionView
         if (password.Length == 0)
         {
             // The tunnel is kept while the tab waits for the login.
-            _life.Paused();
-            ShowPhase();
-            ClearBadge();
+            PauseForRdpLogin();
             AskRdpLogin(session, message: null);
             return false;
         }
