@@ -1327,8 +1327,8 @@ public sealed partial class LiveTests
     }
 
     /// <summary>
-    /// The plain password the target's login closure still holds: the password
-    /// method's delegate keeps the closure for the connection's life.
+    /// The plain password the target's login still holds: the password method's
+    /// delegate keeps the login for the connection's life.
     /// </summary>
     private static string? LastPasswordHeldBy(Session session)
     {
@@ -1336,14 +1336,14 @@ public sealed partial class LiveTests
         var client = (Renci.SshNet.SshClient)typeof(Session).GetField("_client", Instance)!.GetValue(session)!;
         foreach (Renci.SshNet.AuthenticationMethod method in client.ConnectionInfo.AuthenticationMethods)
         {
-            if (method.GetType().GetField("_askPassword", Instance)?.GetValue(method) is Delegate { Target: { } closure } &&
-                closure.GetType().GetField("lastPassword") is { } field)
+            if (method.GetType().GetField("_askPassword", Instance)?.GetValue(method) is Delegate { Target: { } login } &&
+                login.GetType().GetField("_lastPassword", Instance) is { } field)
             {
-                return (string?)field.GetValue(closure);
+                return (string?)field.GetValue(login);
             }
         }
 
-        Assert.Fail("no password method holds the login's closure");
+        Assert.Fail("no password method holds the login");
         return null;
     }
 

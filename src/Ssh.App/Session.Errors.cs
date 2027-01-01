@@ -143,7 +143,7 @@ public sealed partial class Session
             case SshPassPhraseNullOrEmptyException:
                 return "key is encrypted — enter passphrase";
 
-            // Other logins' refusals are worded in ConnectClientAsync, which knows their steps.
+            // Other logins' refusals are worded in ServerLogin, which knows their steps.
             case SshAuthenticationException when MethodsTaken(ex) is not null:
                 failure = ConnectFailure.NotOffered;
                 return "the server does not offer kerberos (gssapi-with-mic)";
