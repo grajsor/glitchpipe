@@ -154,9 +154,10 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private readonly SharedPace _beside = new();
     private TaskCompletionSource _idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _running;
+    private volatile bool _stopped;
+
     /// <summary>The tab closed, so this queue takes no more work; set for good under <see cref="_gate"/>.</summary>
     private bool _takesNoMore;
-    private volatile bool _stopped;
 
     private long _stoppedAt;
     private SftpClient? _copy;

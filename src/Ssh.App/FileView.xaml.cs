@@ -983,8 +983,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             drag.Stop();
         }
 
-        // Queue() would otherwise start a new one for late work, and nobody would close it. A closed tab has no
-        // window, and this queue never runs anything.
+        // It stays, closed: otherwise Queue() would start a new one for late work, and nobody would close that.
         CopyQueue queue = _queue ??= new CopyQueue(_local, _files, _continued);
         _queueFiles = _files;
 
