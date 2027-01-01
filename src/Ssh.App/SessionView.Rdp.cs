@@ -571,53 +571,6 @@ public partial class SessionView
         return true;
     }
 
-    private RdpView TakeRdpView()
-    {
-        var view = new RdpView();
-        view.StatusChanged += OnRdpStatus;
-        view.RoundTripMeasured += OnRdpRoundTrip;
-        view.Ended += OnRdpControlEnded;
-        view.LoggedOn += OnRdpLoggedOn;
-        view.LogonAssumed += OnRdpLogonAssumed;
-        view.DesktopShown += GiveDesktopKeyboard;
-        view.DesktopLeft += HoldDesktopKeyboard;
-        RdpView? previous = _rdpView;
-        _rdpView = view;
-        _rdpRecorded = false;
-        view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
-        view.LeaveRequested += side => LeaveRequested?.Invoke(side);
-        ShowRdpSurface(view);
-        previous?.Dispose();
-        return view;
-    }
-
-    /// <summary>False when it was cancelled or could not start.</summary>
-    private async Task<bool> StartRdpControlAsync(RdpView view, RdpConnection connection)
-    {
-        try
-        {
-            await view.ConnectAsync(connection);
-            if (!ReferenceEquals(view, _rdpView))
-            {
-                return false; // cancelled while it started: the end has run
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
-        {
-            ForgetRdpPendingSave();
-            _life.Ended();
-            SetBadge("failed", BadBrush);
-            ShowMessage($"rdp could not start: {ex.Message}", "Bad");
-            SetStatus("not connected", DimBrush);
-            ShowConnectScreen();
-            DisposeRdpTunnel();
-            DisposeRdpView();
-            return false;
-        }
-
-        return true;
-    }
-
     /// <summary>False when the connect has ended.</summary>
     private bool TryReadRdpPassword(SavedSession session, string user, string? typedPassword, bool sameRefused,
         out string? credentialTarget, out string password)
@@ -900,6 +853,53 @@ public partial class SessionView
             () => !IsClosed && ReferenceEquals(tunnel, _rdpTunnel),
             cancel);
         return (pin, credSsp);
+    }
+
+    private RdpView TakeRdpView()
+    {
+        var view = new RdpView();
+        view.StatusChanged += OnRdpStatus;
+        view.RoundTripMeasured += OnRdpRoundTrip;
+        view.Ended += OnRdpControlEnded;
+        view.LoggedOn += OnRdpLoggedOn;
+        view.LogonAssumed += OnRdpLogonAssumed;
+        view.DesktopShown += GiveDesktopKeyboard;
+        view.DesktopLeft += HoldDesktopKeyboard;
+        RdpView? previous = _rdpView;
+        _rdpView = view;
+        _rdpRecorded = false;
+        view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
+        view.LeaveRequested += side => LeaveRequested?.Invoke(side);
+        ShowRdpSurface(view);
+        previous?.Dispose();
+        return view;
+    }
+
+    /// <summary>False when the connect has ended.</summary>
+    private async Task<bool> StartRdpControlAsync(RdpView view, RdpConnection connection)
+    {
+        try
+        {
+            await view.ConnectAsync(connection);
+            if (!ReferenceEquals(view, _rdpView))
+            {
+                return false; // cancelled while it started: the end has run
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception)
+        {
+            ForgetRdpPendingSave();
+            _life.Ended();
+            SetBadge("failed", BadBrush);
+            ShowMessage($"rdp could not start: {ex.Message}", "Bad");
+            SetStatus("not connected", DimBrush);
+            ShowConnectScreen();
+            DisposeRdpTunnel();
+            DisposeRdpView();
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
