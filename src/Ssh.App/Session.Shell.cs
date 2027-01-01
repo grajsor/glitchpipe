@@ -1,10 +1,7 @@
 using System.Diagnostics;
 using System.IO;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
 using Renci.SshNet;
 using Renci.SshNet.Common;
-using Renci.SshNet.Messages.Connection;
 
 namespace Ssh.App;
 
@@ -26,109 +23,43 @@ public sealed partial class Session
             [TerminalModes.VERASE] = 0x7F,
         };
 
-        try
+        // This runs on its own thread: if the server closes the channel between two requests, SSH.NET waits out its
+        // time limit. "Closed" is checked twice, so an answer from before the close still counts.
+        ShellStream? asked = null;
+        Task<ShellStream?> opening = Task.Factory.StartNew(
+            () => OpenShellWithEnvironment(client, modes, made => asked = made),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        for (bool closed = false; Task.WaitAny([opening], 250) < 0;)
         {
-            // This runs on its own thread: if the server closes the channel between two requests, SSH.NET waits out its
-            // time limit. "Closed" is checked twice, so an answer from before the close still counts.
-            ShellStream? asked = null;
-            Task<ShellStream?> opening = Task.Factory.StartNew(
-                () => OpenShellWithEnvironment(client, modes, made => asked = made),
-                CancellationToken.None,
-                TaskCreationOptions.LongRunning,
-                TaskScheduler.Default);
-            for (bool closed = false; Task.WaitAny([opening], 250) < 0;)
+            if (closed)
             {
-                if (closed)
-                {
-                    // Its later timeout error does not matter.
-                    _ = opening.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                    WithoutShell();
-                    return null;
-                }
-
-                closed = Volatile.Read(ref asked) is { CanWrite: false } && client.IsConnected;
+                // Its later timeout error does not matter.
+                _ = opening.ContinueWith(static late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                WithoutShell();
+                return null;
             }
 
-            return opening.GetAwaiter().GetResult();
+            closed = Volatile.Read(ref asked) is { CanWrite: false } && client.IsConnected;
         }
-        catch (MissingMemberException)
-        {
-            // SSH.NET 2026.0.1 has no public way to send an `env` request. If the internals ever move, the public path
-            // still opens the shell, without the environment.
-            ColorTermAdvertised = false;
-            RefusedEnvironment = [.. _options.Environment.Select(pair => pair.Key)];
-            return client.CreateShellStream(
-                TerminalType,
-                Columns,
-                Rows,
-                Columns * CellPixelWidth,
-                Rows * CellPixelHeight,
-                ShellBufferSize,
-                modes);
-        }
+
+        return opening.GetAwaiter().GetResult();
     }
 
     /// <summary>
-    /// SSH.NET has no public way to send <c>env</c> requests, and OpenSSH takes them only before the shell request. So
-    /// this drives ShellStream's channel through pinned internals: open and pty, then the rest together
-    /// (<c>RequestShell</c>, fkshh).
+    /// OpenSSH takes <c>env</c> requests only before the shell request, so the shell is opened in steps (fkshh): the
+    /// terminal, then the rest together.
     /// </summary>
     private ShellStream? OpenShellWithEnvironment(SshClient client, IDictionary<TerminalModes, uint> modes, Action<ShellStream> made)
     {
-        PropertyInfo? sessionProperty = typeof(SshClient).GetProperty(
-            "Session",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        object? sshSession = sessionProperty?.GetValue(client);
-        if (sshSession is null)
-        {
-            throw new MissingMemberException(typeof(SshClient).FullName, "Session");
-        }
-
-        ConstructorInfo? constructor = typeof(ShellStream)
-            .GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
-            .FirstOrDefault(c =>
-            {
-                ParameterInfo[] parameters = c.GetParameters();
-                return parameters.Length == 3 &&
-                    parameters[1].ParameterType == typeof(int) &&
-                    parameters[2].ParameterType == typeof(bool);
-            });
-        if (constructor is null)
-        {
-            throw new MissingMemberException(typeof(ShellStream).FullName, ".ctor(ISession, int, bool)");
-        }
-
-        var shell = (ShellStream)constructor.Invoke([sshSession, ShellBufferSize, false]);
+        ShellStream shell = client.PrepareShellStream(ShellBufferSize);
         made(shell);
         try
         {
             shell.PaceReceiveWindow(ReceiveWindow);
-
-            FieldInfo? channelField = typeof(ShellStream).GetField(
-                "_channel",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            object? channel = channelField?.GetValue(shell);
-            if (channel is null)
-            {
-                throw new MissingMemberException(typeof(ShellStream).FullName, "_channel");
-            }
-
-            Type channelType = channel.GetType();
-            EventInfo requests = channelType.GetEvent("RequestReceived") ?? throw new MissingMemberException(channelType.FullName, "RequestReceived");
-            requests.AddEventHandler(channel, Delegate.CreateDelegate(requests.EventHandlerType!, this, ((Action<object?, EventArgs>)OnShellRequest).Method));
-            _ = InvokeChannel(channelType, channel, "Open");
-
-            bool pseudoTerminal = (bool)InvokeChannel(
-                channelType,
-                channel,
-                "SendPseudoTerminalRequest",
-                TerminalType,
-                Columns,
-                Rows,
-                Columns * CellPixelWidth,
-                Rows * CellPixelHeight,
-                modes)!;
-            if (!pseudoTerminal)
+            shell.ProgramFailed += OnProgramFailed;
+            if (!shell.OpenTerminal(TerminalType, Columns, Rows, Columns * CellPixelWidth, Rows * CellPixelHeight, modes))
             {
                 return NoShell();
             }
@@ -272,40 +203,12 @@ public sealed partial class Session
     /// Comes on SSH.NET's receive thread before the channel closes. A failure right after the start, with nothing sent,
     /// means the account has no shell (PLAN.md 3.16).
     /// </summary>
-    private void OnShellRequest(object? sender, EventArgs e)
+    private void OnProgramFailed(object? sender, EventArgs e)
     {
-        if (e.GetType().GetProperty("Info")?.GetValue(e) is not RequestInfo info)
-        {
-            return;
-        }
-
-        bool failed = info.RequestName == "exit-signal" ||
-            (info.RequestName == "exit-status" && info.GetType().GetProperty("ExitStatus")?.GetValue(info) is uint and not 0);
-        if (failed && !_shellWrittenTo &&
+        if (!_shellWrittenTo &&
             (_shellStartedAt == 0 || Stopwatch.GetElapsedTime(_shellStartedAt) < TimeSpan.FromSeconds(5)))
         {
             _shellFailedAtOnce = true;
-        }
-    }
-
-    private static object? InvokeChannel(Type channelType, object channel, string name, params object?[] args)
-    {
-        MethodInfo? method = channelType
-            .GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == args.Length);
-        if (method is null)
-        {
-            throw new MissingMemberException(channelType.FullName, name);
-        }
-
-        try
-        {
-            return method.Invoke(channel, args);
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-            throw;
         }
     }
 }

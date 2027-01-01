@@ -52,7 +52,3 @@ Connection/Socks5Connector.cs | SOCKS5: No acceptable authentication methods
 Connection/Socks5Connector.cs | SOCKS5: SOCKS 5 cannot support host names
 Connection/Socks5Connector.cs | Proxy username is too long
 Connection/Socks5Connector.cs | Proxy password is too long
-
-# Session.Shell.cs, by reflection; what else it reaches throws by itself when it is gone
-Common/ChannelRequestEventArgs.cs | public RequestInfo Info
-Messages/Connection/ChannelRequest/ExitStatusRequestInfo.cs | public uint ExitStatus

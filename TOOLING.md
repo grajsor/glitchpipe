@@ -534,9 +534,7 @@ It stops at each commit that conflicts, and git remembers the answers for the
 next time (`rerere`). The commit says when it can be dropped. Then steps 2 to 4,
 with the new tag's commit in `$Commit` and `<new>-fkshh.1` as the version, and
 the whole suite. `build.ps1` stops when a sentence or name that the app relies on is gone
-(`external/sshnet/relied-on.txt`); it looks when it packs, so an edit of the list alone is not checked. The app also reaches SSH.NET internals by reflection
-(`Session.OpenShellWithEnvironment`), which no conflict shows:
-`Shell_advertises_xterm_256color_and_truecolor` must pass.
+(`external/sshnet/relied-on.txt`); it looks when it packs, so an edit of the list alone is not checked.
 
 **Tried on 2026-12-27** on upstream's development branch (`39551916`,
 2026-12-19), not built or tested: 3 of the 13 commits conflict, in
@@ -1993,7 +1991,7 @@ connected tabs running `top` use about 264 MB, all in one process.
 **SSH.NET with a patch.** SSH.NET has neither GSS-API nor agent or X11
 forwarding, and keeps what they would need internal.
 `external/sshnet/build.ps1` fetches upstream's 2026.0.1 tag by commit, applies
-`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.42` into
+`external/sshnet/fkshh.patch` and packs `SSH.NET 2026.0.1-fkshh.43` into
 `external/sshnet/packages` (gitignored), which `nuget.config` makes the only
 source for SSH.NET. The patch's parts are listed under
 [The SSH.NET patch, change by change](#the-sshnet-patch-change-by-change), and
@@ -2009,23 +2007,21 @@ shown after 758 and 674 ms, startup tabs done after 1,076 and 956 ms. With one p
 second start that only hands over spends about 110 ms of processor time on it. Generated JSON code
 (`JsonSerializerContext`) was tried too and gained nothing.
 
-**Environment variables need SSH.NET's internals.** SSH.NET has no public
+**A shell is opened in steps.** SSH.NET has no public
 `env` request, and an OpenSSH server only accepts `env` before the shell
-request. `Session.OpenShellWithEnvironment` therefore drives the library's own
-channel through `ShellStream`'s non-public constructor: open, pty, and then
-the patch's `ShellStream.RequestShell`, which sends `env`
+request. `Session.OpenShellWithEnvironment` therefore uses the patch's own
+methods: `SshClient.PrepareShellStream`, `ShellStream.OpenTerminal` (the
+channel and the pty), and then `ShellStream.RequestShell`, which sends `env`
 (`COLORTERM=truecolor`, then the session's variables), agent and X11
 forwarding and the shell request together and reads the answers in their
-order. If those internals move, it falls back to the public `CreateShellStream`: the shell
-still opens, but without the variables, without agent and X11 forwarding, and
-without the paced window that lets a slow terminal slow the server.
+order.
 
 **Telling an exit from a loss.** SSH.NET raises `ShellStream.Closed` only for
 the server's channel close, never for a broken connection, so that is the
 signal. After an `exit` OpenSSH drops TCP at once and SSH.NET raises `Closed`
 on another thread, so `Session` waits up to 500 ms for it before calling the
-end a loss. Before the close comes the shell's exit status, which `Session` reads
-from the shell's channel (`OnShellRequest`): a shell that failed within 5 s of its
+end a loss. Before the close comes the shell's exit status, and `ShellStream.ProgramFailed`
+tells `Session` when it is not 0 or a signal: a shell that failed within 5 s of its
 start, with nothing sent to it, on a connection that is still up 500 ms later is an
 account without a shell, not an exit (PLAN.md 3.16).
 
