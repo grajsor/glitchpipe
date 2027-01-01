@@ -133,82 +133,7 @@ public partial class SessionView
 
         if (msg.message is WmKeyDown or WmSysKeyDown)
         {
-            // The Enter or Escape that ended the marking, still held, is not for the shell either.
-            if ((int)(long)msg.wParam != _markingEndedBy || ((long)msg.lParam & KeyRepeated) == 0)
-            {
-                _markingEndedBy = 0;
-            }
-
-            if (_markingEndedBy != 0 || (_marking && MarkingKey(msg)))
-            {
-                handled = true;
-                TraceTerminalKey("filter", msg, "handled-marking", before, ScrolledBack());
-                return;
-            }
-
-            // Typing ends the hover, but a modifier must not: Ctrl+click needs it.
-            if (!IsModifierKey((int)(long)msg.wParam))
-            {
-                _hover.Clear();
-            }
-
-            KeyMap map = AppSettings.Current.KeyMap;
-            int virtualKey = (int)(long)msg.wParam;
-            bool scrollUp = map.Matches(KeyCommand.ScrollPageUp, virtualKey, Keyboard.Modifiers);
-            bool scrolls = scrollUp || map.Matches(KeyCommand.ScrollPageDown, virtualKey, Keyboard.Modifiers);
-
-            // On Shift+Insert and Ctrl+Shift+V the control would paste by itself, unfiltered.
-            if (IsConnected && (map.Matches(KeyCommand.Paste, virtualKey, Keyboard.Modifiers) ||
-                map.Matches(KeyCommand.PasteAlso, virtualKey, Keyboard.Modifiers)))
-            {
-                handled = true;
-                Paste();
-                TraceTerminalKey("filter", msg, "handled-paste", before, ScrolledBack());
-            }
-
-            // On the alternate screen these keys are the program's.
-            else if (scrolls && CanScrollHistory)
-            {
-                handled = true;
-                ScrollPage(scrollUp);
-                TraceTerminalKey("filter", msg, "handled-scroll", before, ScrolledBack());
-            }
-
-            // The app's own keys (PLAN.md 5): left unhandled, they go to the window, never the shell. Before Tab and
-            // the arrows, which the user may have put on a command.
-            else if (!scrolls && map.IsEverywhere(virtualKey, Keyboard.Modifiers))
-            {
-                TraceTerminalKey("filter", msg, "pass-app-key", before, ScrolledBack());
-            }
-
-            // WPF would move the focus with Tab, which the shell needs for completion: sent as HT, or CSI Z with Shift.
-            // Ctrl+Tab stays with the window. Ctrl+I is the same character, but the control drops it, taking it for a
-            // Tab it has sent.
-            else if (IsConnected && msg.message == WmKeyDown &&
-                ((virtualKey == VkTab && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None) ||
-                    (virtualKey == VkI && Keyboard.Modifiers == ModifierKeys.Control)))
-            {
-                handled = true;
-                ScrollToBottomIfNeeded(); // the control's own jump never sees this key
-                _bridge.SendUserText(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
-                TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
-            }
-
-            // WPF would move the focus with these keys too. Dispatched here, the control encodes them itself
-            // (application cursor mode, modifiers). Also while not connected: an arrow must never move the focus.
-            else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
-            {
-                handled = true;
-                _ = TranslateMessage(ref msg);
-                _ = DispatchMessage(ref msg);
-                TraceTerminalKey("filter", msg, "handled-arrow", before, ScrolledBack());
-            }
-
-            else
-            {
-                TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
-            }
-
+            FilterKeyDown(ref msg, ref handled, before);
             return;
         }
 
@@ -251,18 +176,7 @@ public partial class SessionView
         // Never marks the move as handled: a selection drag or a program that tracks the mouse needs it too.
         if (msg.message == WmMouseMove && _terminal is not null)
         {
-            (int column, int row) = CellAt(msg, out bool inGrid);
-            if (_hover.Follow(column, row, inGrid, msg.lParam, ((long)msg.wParam & MkAnyButton) != 0) &&
-                TerminalCells.PointerOver(_terminalHwnd))
-            {
-                var track = new TrackMouseEventStruct
-                {
-                    Size = Marshal.SizeOf<TrackMouseEventStruct>(),
-                    Flags = TmeLeave,
-                    Track = _terminalHwnd,
-                };
-                _ = TrackMouseEvent(ref track);
-            }
+            FollowPointer(msg);
         }
 
         bool picked = _pickMessages.TryPeek(out var pick) &&
@@ -279,6 +193,155 @@ public partial class SessionView
             return; // a generated click pair, let through
         }
 
+        bool confirms = StartPress(msg);
+
+        if (_linkPressSwallowed && msg.message == WmLButtonUp)
+        {
+            _linkPressSwallowed = false;
+            handled = true;
+            return;
+        }
+
+        int keys = (int)((long)msg.wParam & 0xFFFF);
+        bool shift = (keys & MkShift) != 0;
+        MouseTracking tracking = _bridge.Modes.Mouse;
+
+        // Ctrl+click on a link opens it: the one click that a program tracking the mouse never sees.
+        if (OpensLink(msg, keys, shift))
+        {
+            handled = true;
+            return;
+        }
+
+        // A move with no button down while the program holds one is let go before Decide: ReleaseCapture sends
+        // WM_CAPTURECHANGED before it returns, and the hook takes the selection and the own left button, so Decide reads
+        // what is really left.
+        if (msg.message == WmMouseMove && (keys & MkAnyButton) == 0 && _mouse.ProgramButtons != 0)
+        {
+            // No button is down any more: the release never came here.
+            ReleaseProgramsButtons();
+            _ = ReleaseCapture();
+        }
+
+        MouseTurn turn = _mouse.Decide(msg.message, keys, tracking, _bridge.Modes.AlternateScreen, HasShell, confirms);
+        if (turn.Target == MouseTarget.Nobody)
+        {
+            if (turn.ReleaseCapture)
+            {
+                _ = ReleaseCapture();
+            }
+
+            handled = true;
+            return;
+        }
+
+        if (turn.Target == MouseTarget.Program)
+        {
+            handled = true;
+            GiveToProgram(msg, keys, tracking, turn.Turns);
+            return;
+        }
+
+        TakeForApp(ref msg, ref handled, turn, keys, shift, tracking);
+    }
+
+    private void FilterKeyDown(ref MSG msg, ref bool handled, int before)
+    {
+        // The Enter or Escape that ended the marking, still held, is not for the shell either.
+        if ((int)(long)msg.wParam != _markingEndedBy || ((long)msg.lParam & KeyRepeated) == 0)
+        {
+            _markingEndedBy = 0;
+        }
+
+        if (_markingEndedBy != 0 || (_marking && MarkingKey(msg)))
+        {
+            handled = true;
+            TraceTerminalKey("filter", msg, "handled-marking", before, ScrolledBack());
+            return;
+        }
+
+        // Typing ends the hover, but a modifier must not: Ctrl+click needs it.
+        if (!IsModifierKey((int)(long)msg.wParam))
+        {
+            _hover.Clear();
+        }
+
+        KeyMap map = AppSettings.Current.KeyMap;
+        int virtualKey = (int)(long)msg.wParam;
+        bool scrollUp = map.Matches(KeyCommand.ScrollPageUp, virtualKey, Keyboard.Modifiers);
+        bool scrolls = scrollUp || map.Matches(KeyCommand.ScrollPageDown, virtualKey, Keyboard.Modifiers);
+
+        // On Shift+Insert and Ctrl+Shift+V the control would paste by itself, unfiltered.
+        if (IsConnected && (map.Matches(KeyCommand.Paste, virtualKey, Keyboard.Modifiers) ||
+            map.Matches(KeyCommand.PasteAlso, virtualKey, Keyboard.Modifiers)))
+        {
+            handled = true;
+            Paste();
+            TraceTerminalKey("filter", msg, "handled-paste", before, ScrolledBack());
+        }
+
+        // On the alternate screen these keys are the program's.
+        else if (scrolls && CanScrollHistory)
+        {
+            handled = true;
+            ScrollPage(scrollUp);
+            TraceTerminalKey("filter", msg, "handled-scroll", before, ScrolledBack());
+        }
+
+        // The app's own keys (PLAN.md 5): left unhandled, they go to the window, never the shell. Before Tab and
+        // the arrows, which the user may have put on a command.
+        else if (!scrolls && map.IsEverywhere(virtualKey, Keyboard.Modifiers))
+        {
+            TraceTerminalKey("filter", msg, "pass-app-key", before, ScrolledBack());
+        }
+
+        // WPF would move the focus with Tab, which the shell needs for completion: sent as HT, or CSI Z with Shift.
+        // Ctrl+Tab stays with the window. Ctrl+I is the same character, but the control drops it, taking it for a
+        // Tab it has sent.
+        else if (IsConnected && msg.message == WmKeyDown &&
+            ((virtualKey == VkTab && (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None) ||
+                (virtualKey == VkI && Keyboard.Modifiers == ModifierKeys.Control)))
+        {
+            handled = true;
+            ScrollToBottomIfNeeded(); // the control's own jump never sees this key
+            _bridge.SendUserText(Keyboard.Modifiers == ModifierKeys.Shift ? "\u001b[Z" : "\t");
+            TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
+        }
+
+        // WPF would move the focus with these keys too. Dispatched here, the control encodes them itself
+        // (application cursor mode, modifiers). Also while not connected: an arrow must never move the focus.
+        else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
+        {
+            handled = true;
+            _ = TranslateMessage(ref msg);
+            _ = DispatchMessage(ref msg);
+            TraceTerminalKey("filter", msg, "handled-arrow", before, ScrolledBack());
+        }
+
+        else
+        {
+            TraceTerminalKey("filter", msg, "pass", before, ScrolledBack());
+        }
+    }
+
+    private void FollowPointer(MSG msg)
+    {
+        (int column, int row) = CellAt(msg, out bool inGrid);
+        if (_hover.Follow(column, row, inGrid, msg.lParam, ((long)msg.wParam & MkAnyButton) != 0) &&
+            TerminalCells.PointerOver(_terminalHwnd))
+        {
+            var track = new TrackMouseEventStruct
+            {
+                Size = Marshal.SizeOf<TrackMouseEventStruct>(),
+                Flags = TmeLeave,
+                Track = _terminalHwnd,
+            };
+            _ = TrackMouseEvent(ref track);
+        }
+    }
+
+    private bool StartPress(MSG msg)
+    {
         // A press in another group's tab gives that group the keyboard first: FocusTerminal below needs the tab active.
         if ((msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk) &&
             IsShown && !IsActive)
@@ -316,70 +379,42 @@ public partial class SessionView
             _linkPressSwallowed = false;
         }
 
-        if (_linkPressSwallowed && msg.message == WmLButtonUp)
-        {
-            _linkPressSwallowed = false;
-            handled = true;
-            return;
-        }
+        return confirms;
+    }
 
-        int keys = (int)((long)msg.wParam & 0xFFFF);
-        bool shift = (keys & MkShift) != 0;
-        MouseTracking tracking = _bridge.Modes.Mouse;
-
-        // Ctrl+click on a link opens it: the one click that a program tracking the mouse never sees.
+    private bool OpensLink(MSG msg, int keys, bool shift)
+    {
         if (msg.message == WmLButtonDown && (keys & MkControl) != 0 && !shift && _terminal is not null)
         {
             (int column, int row) = CellAt(msg, out bool inGrid);
             string? link = inGrid ? TerminalNative.HyperlinkAt(_terminal, column, row) : null;
             if (LinkOpener.IsOpenable(link))
             {
-                handled = true;
                 _linkPressSwallowed = true;
                 _ = OpenLinkAsync(link!);
-                return;
+                return true;
             }
         }
 
-        // A move with no button down while the program holds one is let go before Decide: ReleaseCapture sends
-        // WM_CAPTURECHANGED before it returns, and the hook takes the selection and the own left button, so Decide reads
-        // what is really left.
-        if (msg.message == WmMouseMove && (keys & MkAnyButton) == 0 && _mouse.ProgramButtons != 0)
+        return false;
+    }
+
+    private void GiveToProgram(MSG msg, int keys, MouseTracking tracking, int turns)
+    {
+        if (msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk)
         {
-            // No button is down any more: the release never came here.
-            ReleaseProgramsButtons();
-            _ = ReleaseCapture();
+            _singleShiftClick?.Stop(); // its pick would take the mouse in the middle of this press
         }
 
-        MouseTurn turn = _mouse.Decide(msg.message, keys, tracking, _bridge.Modes.AlternateScreen, HasShell, confirms);
-        if (turn.Target == MouseTarget.Nobody)
+        int reports = msg.message == WmMouseWheel ? Math.Abs(_wheel.Notches(msg)) * turns : 1;
+        for (int sent = 0; sent < reports; sent++)
         {
-            if (turn.ReleaseCapture)
-            {
-                _ = ReleaseCapture();
-            }
-
-            handled = true;
-            return;
+            ReportMouse(msg, keys, tracking);
         }
+    }
 
-        if (turn.Target == MouseTarget.Program)
-        {
-            if (msg.message is WmLButtonDown or WmLButtonDblClk or WmMButtonDown or WmMButtonDblClk or WmRButtonDown or WmRButtonDblClk)
-            {
-                _singleShiftClick?.Stop(); // its pick would take the mouse in the middle of this press
-            }
-
-            handled = true;
-            int reports = msg.message == WmMouseWheel ? Math.Abs(_wheel.Notches(msg)) * turn.Turns : 1;
-            for (int sent = 0; sent < reports; sent++)
-            {
-                ReportMouse(msg, keys, tracking);
-            }
-
-            return;
-        }
-
+    private void TakeForApp(ref MSG msg, ref bool handled, MouseTurn turn, int keys, bool shift, MouseTracking tracking)
+    {
         bool doubleClick = msg.message == WmLButtonDblClk;
         if (doubleClick)
         {
@@ -437,28 +472,7 @@ public partial class SessionView
                 return;
 
             case WmLButtonDown:
-                FocusTerminal();
-                _markCopiedAt = null;
-                _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
-                _ = _mouse.CountClicks(msg.time, msg.lParam, doubleClick, GetDoubleClickTime(), AppSettings.Current.ClickDriftPixels);
-                _gestureStart = msg.lParam;
-                _gestureDragged = false;
-                if (_mouse.Clicks >= 2)
-                {
-                    // The control selects the word, by the settings' delimiters, and drags word by word. It counts only
-                    // presses on the same pixel, so each gets the first one's place.
-                    msg.lParam = _mouse.FirstDownPoint;
-                    _mouse.BeginSelection();
-                    GestureShift(ref msg, tracking);
-                    return;
-                }
-
-                if (shift)
-                {
-                    _mouse.BeginSelection();
-                    GestureShift(ref msg, tracking);
-                }
-
+                StartGesture(ref msg, doubleClick, shift, tracking);
                 return;
 
             case WmMouseMove:
@@ -474,54 +488,84 @@ public partial class SessionView
                 return;
 
             case WmLButtonUp:
-                if (!turn.PressedHere)
-                {
-                    // Pressed somewhere else: nothing is copied, and the control must not report the release either.
-                    handled = tracking != MouseTracking.None;
-                    return;
-                }
-
-                bool shiftGesture = _mouse.EndSelection();
-                GestureShift(ref msg, tracking);
-
-                IntPtr point = msg.lParam;
-                int drift = AppSettings.Current.ClickDriftPixels;
-                int clicks = _mouse.Clicks;
-                bool copy = clicks >= 2 || Distance(point, _gestureStart) > drift;
-                if (copy)
-                {
-                    string why = $"mouse-up copy=True clicks={clicks} drift={drift} distance={Distance(point, _gestureStart)}";
-                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection(why));
-                }
-                else if (_gestureDragged && _terminal is not null)
-                {
-                    _ = TerminalNative.TakeSelection(_terminal); // dragged out and back: a click after all
-                }
-
-                TraceGesture(
-                    $"mouse-up copy={copy} clicks={clicks} drift={drift} " +
-                    $"distance={Distance(point, _gestureStart)} shift={shiftGesture}");
-
-                if (shiftGesture && clicks == 1 && Distance(point, _gestureStart) <= drift)
-                {
-                    // The word is picked once no second click can follow. A double-click has picked its word already: a
-                    // second pick would mark it again later and copy over the clipboard.
-                    _singleShiftClick?.Stop();
-                    _singleShiftClick = new DispatcherTimer(
-                        // past the control's own double-click window, so our pick starts fresh
-                        TimeSpan.FromMilliseconds(GetDoubleClickTime() + 100),
-                        DispatcherPriority.Input,
-                        (timer, _) =>
-                        {
-                            ((DispatcherTimer)timer!).Stop();
-                            DoubleClickAt(point);
-                        },
-                        Dispatcher);
-                }
-
-                _mouse.GestureEnded(Distance(point, _gestureStart) <= drift);
+                EndGesture(ref msg, ref handled, turn, tracking);
                 return;
         }
+    }
+
+    private void StartGesture(ref MSG msg, bool doubleClick, bool shift, MouseTracking tracking)
+    {
+        FocusTerminal();
+        _markCopiedAt = null;
+        _singleShiftClick?.Stop(); // a second click: not a single Shift+click after all
+        _ = _mouse.CountClicks(msg.time, msg.lParam, doubleClick, GetDoubleClickTime(), AppSettings.Current.ClickDriftPixels);
+        _gestureStart = msg.lParam;
+        _gestureDragged = false;
+        if (_mouse.Clicks >= 2)
+        {
+            // The control selects the word, by the settings' delimiters, and drags word by word. It counts only
+            // presses on the same pixel, so each gets the first one's place.
+            msg.lParam = _mouse.FirstDownPoint;
+            _mouse.BeginSelection();
+            GestureShift(ref msg, tracking);
+            return;
+        }
+
+        if (shift)
+        {
+            _mouse.BeginSelection();
+            GestureShift(ref msg, tracking);
+        }
+    }
+
+    private void EndGesture(ref MSG msg, ref bool handled, MouseTurn turn, MouseTracking tracking)
+    {
+        if (!turn.PressedHere)
+        {
+            // Pressed somewhere else: nothing is copied, and the control must not report the release either.
+            handled = tracking != MouseTracking.None;
+            return;
+        }
+
+        bool shiftGesture = _mouse.EndSelection();
+        GestureShift(ref msg, tracking);
+
+        IntPtr point = msg.lParam;
+        int drift = AppSettings.Current.ClickDriftPixels;
+        int clicks = _mouse.Clicks;
+        bool copy = clicks >= 2 || Distance(point, _gestureStart) > drift;
+        if (copy)
+        {
+            string why = $"mouse-up copy=True clicks={clicks} drift={drift} distance={Distance(point, _gestureStart)}";
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => CopySelection(why));
+        }
+        else if (_gestureDragged && _terminal is not null)
+        {
+            _ = TerminalNative.TakeSelection(_terminal); // dragged out and back: a click after all
+        }
+
+        TraceGesture(
+            $"mouse-up copy={copy} clicks={clicks} drift={drift} " +
+            $"distance={Distance(point, _gestureStart)} shift={shiftGesture}");
+
+        if (shiftGesture && clicks == 1 && Distance(point, _gestureStart) <= drift)
+        {
+            // The word is picked once no second click can follow. A double-click has picked its word already: a
+            // second pick would mark it again later and copy over the clipboard.
+            _singleShiftClick?.Stop();
+            _singleShiftClick = new DispatcherTimer(
+                // past the control's own double-click window, so our pick starts fresh
+                TimeSpan.FromMilliseconds(GetDoubleClickTime() + 100),
+                DispatcherPriority.Input,
+                (timer, _) =>
+                {
+                    ((DispatcherTimer)timer!).Stop();
+                    DoubleClickAt(point);
+                },
+                Dispatcher);
+        }
+
+        _mouse.GestureEnded(Distance(point, _gestureStart) <= drift);
     }
 
     /// <summary>
