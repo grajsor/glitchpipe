@@ -590,21 +590,7 @@ public partial class SessionView
 
         auth.ProxyPassword = proxyPassword;
         _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
-        var session = new Session();
-        session.AgentSignQuestion = question => AskAgentSign(session, question);
-        session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
-        session.MayForwardAgent = () => AppSettings.Current.AgentForwarding;
-        session.IsOnScreen = () => _isShown;
-        session.LoginWaits = LoginTurnLine(cancellationToken);
-        _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _bridge.HoldForLog(logWanted);
-        session.DataReceived += _bridge.Output;
-        session.DataReceived += NoteShellFirstOutput;
-        session.ShellStarting += () => _bridge.Shell = session;
-        _closedInConnect = null;
-        session.Closed += reason => OnSessionClosed(session, reason);
-        session.ShellEndedAtOnce += OnShellEndedAtOnce;
-        session.Backlog.Full += OnBacklogFull;
+        var session = MakeSession(attempt, logWanted);
 
         try
         {
@@ -650,111 +636,9 @@ public partial class SessionView
             return await ConnectBrokeAsync(attempt, ex, session);
         }
 
-        _sharedWith = string.Empty;
-        _session = session;
-        session.AgentSignatureUsed += OnAgentSignatureUsed;
-        session.ChannelRefused += OnChannelRefused;
-        session.SharedLeft += OnSharedLeft;
-        session.ForwardsChanged += OnForwardsChanged;
-        _tabForwards = forwards;
-        _connectedAt = Stopwatch.GetTimestamp();
-        if (!retrying)
-        {
-            LeaveForwardsGroup();
-            _retrySpent = TimeSpan.Zero;
-            _retryAttempt = 0;
-        }
+        TakeSession(session, attempt, forwards, logWanted);
 
-        if (!_forwardsBaselineSet)
-        {
-            // A linked tab is compared with the saved session on disk. A Duplicate has a changed copy in memory, and
-            // its live changes must still show as unsaved.
-            string baselineText = _linkedSession is { Name.Length: > 0 } linked
-                ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
-                    ?? linked.Forwards
-                : CurrentForwardsText;
-            _forwardsBaseline = CanonicalForwards(baselineText);
-            _forwardsBaselineSet = true;
-        }
-
-        SendSize(session);
-        _life.Connected();
-        HasConnected = true;
-        StartLatencyTimer();
-        ShowPhase();
-        ResetActivity();
-        RefreshActivityMark();
-        StopBusy();
-        NoteMissingShell(session);
-        StartLoginCommands(session, _loginCommands);
-        if (!FormStays)
-        {
-            PasswordField.Clear();
-            _passphraseMode = false;
-            ApplyAuthVisibility();
-            _formIsEdit = false;
-            if (IsFormShown)
-            {
-                TakeForm(); // the tab is connected with what the form holds, so Cancel has nothing to put back
-            }
-        }
-
-        SetTitleParts(session.User, session.Host, session.Port);
-        RecordChanged?.Invoke();
-        ClearBadge();
-        ShowMessage(string.Empty, "Dim");
-        AddRecent(attempt.Target);
-        // A reconnect keeps the tab's own Log to File choice. Only a fresh connect takes the form's.
-        if (!retrying)
-        {
-            _logWanted = logWanted;
-        }
-        _logFailure = string.Empty;
-        _clipboardBlocked = false;
-        StartLogIfWanted();
-        UpdateConnectedStatus();
-        TabForwardsChanged?.Invoke();
-        CloseConnectedForm();
-        if (!IsFormShown)
-        {
-            FocusTerminalByItself();
-        }
-
-        // For a retry after a lost connection (PLAN.md 3.7). A password typed and saved in the same connect counts as
-        // saved.
-        bool passwordSaved = session.PasswordUsed is { } used && (attempt.PasswordAsked || !attempt.UsedSavedPassword) &&
-            string.Equals(attempt.SavedPassword(), used.Reveal(), StringComparison.Ordinal);
-        bool proxyPasswordSaved = typedProxyPassword &&
-            string.Equals(SavedPasswords.Read(proxy!.CredentialTarget), proxyPassword, StringComparison.Ordinal);
-        _typedOnceSaved = session.PassphraseUsed is not null || attempt.JumpTypedPassphrase ? TypedSecretKind.Passphrase
-            : attempt.JumpTypedPassword ? TypedSecretKind.Password
-            : typedProxyPassword && !proxyPasswordSaved ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
-        _typedSecret = session.PassphraseUsed is null && session.PasswordUsed is not null &&
-                       (attempt.PasswordAsked || !attempt.UsedSavedPassword) && !passwordSaved
-            ? TypedSecretKind.Password
-            : _typedOnceSaved;
-        _ = JudgeSavedPasswords(attempt.Logins, null);
-        if (!attempt.PasswordAsked || passwordSaved)
-        {
-            _ = _refusedSaved.TryRemove(attempt.Target, out _);
-        }
-
-        ShowSaveOfferIfNeeded(session, attempt.PasswordAsked && !passwordSaved);
-        _loginReuse?.Dispose();
-        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
-                      session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
-            ? new LoginReuse(
-                SavedSession.TargetOf(session.User, session.Host, session.Port),
-                LoginReuse.CopyOf(session.PassphraseUsed),
-                LoginReuse.CopyOf(session.PasswordUsed),
-                jump?.Target,
-                LoginReuse.CopyOf(session.JumpPassphraseUsed),
-                LoginReuse.CopyOf(session.JumpPasswordUsed))
-            : null;
-        if (!IsFormShown)
-        {
-            ProxyPasswordField.Clear();
-        }
+        RememberSecrets(session, attempt, proxyPassword, typedProxyPassword);
 
         // Not when it was the connection before this one that ended late.
         if (_closedInConnect is { } ended && session.HasClosed)
@@ -1283,6 +1167,29 @@ public partial class SessionView
         }
     }
 
+    private Session MakeSession(SshAttempt attempt, bool logWanted)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+
+        var session = new Session();
+        session.AgentSignQuestion = question => AskAgentSign(session, question);
+        session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
+        session.MayForwardAgent = () => AppSettings.Current.AgentForwarding;
+        session.IsOnScreen = () => _isShown;
+        session.LoginWaits = LoginTurnLine(cancellationToken);
+        _firstOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _bridge.HoldForLog(logWanted);
+        session.DataReceived += _bridge.Output;
+        session.DataReceived += NoteShellFirstOutput;
+        session.ShellStarting += () => _bridge.Shell = session;
+        _closedInConnect = null;
+        session.Closed += reason => OnSessionClosed(session, reason);
+        session.ShellEndedAtOnce += OnShellEndedAtOnce;
+        session.Backlog.Full += OnBacklogFull;
+
+        return session;
+    }
+
     private async Task<bool> ConnectBrokeAsync(SshAttempt attempt, Exception ex, Session session)
     {
         // An unexpected error ends this tab, not the app with all its other tabs.
@@ -1316,6 +1223,123 @@ public partial class SessionView
         ShowConnectScreen();
         AfterFailure();
         return false;
+    }
+
+    private void TakeSession(Session session, SshAttempt attempt, List<PortForward> forwards, bool logWanted)
+    {
+        bool retrying = attempt.Retrying;
+
+        _sharedWith = string.Empty;
+        _session = session;
+        session.AgentSignatureUsed += OnAgentSignatureUsed;
+        session.ChannelRefused += OnChannelRefused;
+        session.SharedLeft += OnSharedLeft;
+        session.ForwardsChanged += OnForwardsChanged;
+        _tabForwards = forwards;
+        _connectedAt = Stopwatch.GetTimestamp();
+        if (!retrying)
+        {
+            LeaveForwardsGroup();
+            _retrySpent = TimeSpan.Zero;
+            _retryAttempt = 0;
+        }
+
+        if (!_forwardsBaselineSet)
+        {
+            // A linked tab is compared with the saved session on disk. A Duplicate has a changed copy in memory, and
+            // its live changes must still show as unsaved.
+            string baselineText = _linkedSession is { Name.Length: > 0 } linked
+                ? _savedSessions.FirstOrDefault(saved => string.Equals(saved.Name, linked.Name, StringComparison.OrdinalIgnoreCase))?.Forwards
+                    ?? linked.Forwards
+                : CurrentForwardsText;
+            _forwardsBaseline = CanonicalForwards(baselineText);
+            _forwardsBaselineSet = true;
+        }
+
+        SendSize(session);
+        _life.Connected();
+        HasConnected = true;
+        StartLatencyTimer();
+        ShowPhase();
+        ResetActivity();
+        RefreshActivityMark();
+        StopBusy();
+        NoteMissingShell(session);
+        StartLoginCommands(session, _loginCommands);
+        if (!FormStays)
+        {
+            PasswordField.Clear();
+            _passphraseMode = false;
+            ApplyAuthVisibility();
+            _formIsEdit = false;
+            if (IsFormShown)
+            {
+                TakeForm(); // the tab is connected with what the form holds, so Cancel has nothing to put back
+            }
+        }
+
+        SetTitleParts(session.User, session.Host, session.Port);
+        RecordChanged?.Invoke();
+        ClearBadge();
+        ShowMessage(string.Empty, "Dim");
+        AddRecent(attempt.Target);
+        // A reconnect keeps the tab's own Log to File choice. Only a fresh connect takes the form's.
+        if (!retrying)
+        {
+            _logWanted = logWanted;
+        }
+        _logFailure = string.Empty;
+        _clipboardBlocked = false;
+        StartLogIfWanted();
+        UpdateConnectedStatus();
+        TabForwardsChanged?.Invoke();
+        CloseConnectedForm();
+        if (!IsFormShown)
+        {
+            FocusTerminalByItself();
+        }
+    }
+
+    private void RememberSecrets(Session session, SshAttempt attempt, string? proxyPassword, bool typedProxyPassword)
+    {
+        ProxySetting? proxy = attempt.Proxy;
+        JumpHost? jump = attempt.Jump;
+
+        // For a retry after a lost connection (PLAN.md 3.7). A password typed and saved in the same connect counts as
+        // saved.
+        bool passwordSaved = session.PasswordUsed is { } used && (attempt.PasswordAsked || !attempt.UsedSavedPassword) &&
+            string.Equals(attempt.SavedPassword(), used.Reveal(), StringComparison.Ordinal);
+        bool proxyPasswordSaved = typedProxyPassword &&
+            string.Equals(SavedPasswords.Read(proxy!.CredentialTarget), proxyPassword, StringComparison.Ordinal);
+        _typedOnceSaved = session.PassphraseUsed is not null || attempt.JumpTypedPassphrase ? TypedSecretKind.Passphrase
+            : attempt.JumpTypedPassword ? TypedSecretKind.Password
+            : typedProxyPassword && !proxyPasswordSaved ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
+        _typedSecret = session.PassphraseUsed is null && session.PasswordUsed is not null &&
+                       (attempt.PasswordAsked || !attempt.UsedSavedPassword) && !passwordSaved
+            ? TypedSecretKind.Password
+            : _typedOnceSaved;
+        _ = JudgeSavedPasswords(attempt.Logins, null);
+        if (!attempt.PasswordAsked || passwordSaved)
+        {
+            _ = _refusedSaved.TryRemove(attempt.Target, out _);
+        }
+
+        ShowSaveOfferIfNeeded(session, attempt.PasswordAsked && !passwordSaved);
+        _loginReuse?.Dispose();
+        _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
+                      session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
+            ? new LoginReuse(
+                SavedSession.TargetOf(session.User, session.Host, session.Port),
+                LoginReuse.CopyOf(session.PassphraseUsed),
+                LoginReuse.CopyOf(session.PasswordUsed),
+                jump?.Target,
+                LoginReuse.CopyOf(session.JumpPassphraseUsed),
+                LoginReuse.CopyOf(session.JumpPasswordUsed))
+            : null;
+        if (!IsFormShown)
+        {
+            ProxyPasswordField.Clear();
+        }
     }
 
     private static string KnownHostsPath =>
