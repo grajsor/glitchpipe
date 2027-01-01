@@ -1889,7 +1889,8 @@ keep the final say. Not there: the real-Windows RDP tests (`TestCategory=Windows
 **How it runs** (`.github/workflows`, `ci/github`). `tests.yml` has seven places, and `machine.yml` is one of them: `setup.ps1` builds the app
 while `linux.ps1` starts Ubuntu with the test server in WSL, then `tests.ps1` runs one part of the tests after another. Parts 1 to 6 are
 the window tests, dealt out by name; part 7 is the rest. The last job, `count` (`report.ps1`), is red unless every test that
-`--list-tests` names has run and passed. A skipped test counts as failed.
+`--list-tests` names has run and passed. A skipped test counts as failed. The places build without the code analyzers, which take a third of
+the build; the job `checks` builds once with them, so a warning still makes the run red.
 
 - **The processor comes first.** Starting WSL 2 can freeze a machine with an AMD EPYC 9V45 for good
   ([runner-images#14938](https://github.com/actions/runner-images/issues/14938)). Such a machine stops before that, green, and a new one
