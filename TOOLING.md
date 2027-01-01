@@ -473,7 +473,7 @@ newer stable release of a package the app ships without naming it
 (`BouncyCastle.Cryptography`, which SSH.NET brings along at the lowest version
 it accepts), a newer Forgejo runner than `ci/runner/install.sh` pins (the
 newest by version: an older line still gets releases), a newer release of a
-workflow action within its pinned major, and the state of dotnet/wpf#11842.
+workflow action within its pinned major (in `.forgejo/workflows` and `.github/workflows`), and the state of dotnet/wpf#11842.
 A workflow action is pinned by its release's 40-digit commit, with `# v3.x.y`
 behind it, never `@v3`: a tag can be moved to other code, and that code runs
 as the user that holds the build machine's key. So its fixes come only when
@@ -1890,7 +1890,7 @@ keep the final say. Not there: the real-Windows RDP tests (`TestCategory=Windows
 while `linux.ps1` starts Ubuntu with the test server in WSL, then `tests.ps1` runs one part of the tests after another. Parts 1 to 6 are
 the window tests, dealt out by name; part 7 is the rest. The last job, `count` (`report.ps1`), is red unless every test that
 `--list-tests` names has run and passed. A skipped test counts as failed. The places build without the code analyzers, which take a third of
-the build; the job `checks` builds once with them, so a warning still makes the run red.
+the build; the job `code checks` builds once with them, so a warning still makes the run red.
 
 - **The processor comes first.** Starting WSL 2 can freeze a machine with an AMD EPYC 9V45 for good
   ([runner-images#14938](https://github.com/actions/runner-images/issues/14938)). Such a machine stops before that, green, and a new one

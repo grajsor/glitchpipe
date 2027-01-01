@@ -383,44 +383,49 @@ catch {
     Unknown "could not check the Forgejo runner: $($_.Exception.Message)"
 }
 
-# --- Workflow actions (.forgejo/workflows) -----------------------------------
+# --- Workflow actions ---------------------------------------------------------
 # Pinned by commit, because a tag can be moved to other code; the comment behind
 # the pin names the release. A newer one of that major is an [update]; another
-# major is only noted: moving to it is a decision (it has to work on Forgejo).
+# major is only noted: moving to it is a decision (it has to work there).
 Heading 'Workflow actions'
-try {
-    $uses = @(Get-ChildItem (Join-Path $root '.forgejo\workflows') -Filter *.yml -File |
-        Select-String -Pattern 'uses:\s*https://code\.forgejo\.org/([^@\s]+)@(\S+)(?:\s+#\s*(v\d+\.\d+\.\d+))?' |
-        ForEach-Object { "$($_.Matches[0].Groups[1].Value)@$($_.Matches[0].Groups[2].Value)@$($_.Matches[0].Groups[3].Value)" } | Sort-Object -Unique)
-    if (-not $uses.Count) { Note 'no actions from code.forgejo.org' }
-    foreach ($use in $uses) {
-        $name, $pin, $release = $use -split '@', 3
-        if ($pin -notmatch '^[0-9a-f]{40}$' -or -not $release) {
-            Want "$name is pinned @${pin}: pin it in .forgejo\workflows by its release's 40-digit commit, with '# vX.Y.Z' behind it"
-            continue
-        }
-        # Newest first, 50 at most: the releases of the pinned major that matter are there.
-        $commits = @{}
-        foreach ($tag in (Get-Json "https://code.forgejo.org/api/v1/repos/$name/tags?limit=50")) { $commits[$tag.name] = $tag.commit.sha }
-        $majors = @($commits.Keys | ForEach-Object { if ($_ -match '^v(\d+)') { [int]$Matches[1] } } | Sort-Object -Unique)
-        $newestMajor = if ($majors.Count) { "v$($majors[-1])" } else { 'unknown' }
-        Note "$name pinned $release ($pin); newest major $newestMajor"
-        $major = ($release -split '\.')[0]
-        $stable = @(Get-StableVersions @($commits.Keys | Where-Object { $_ -like "$major.*" } | ForEach-Object { $_ -replace '^v', '' }))
-        if (-not $stable.Count) {
-            Unknown "$name has no $major release among its newest tags"
-        } elseif ([version]$stable[-1] -gt [version]($release -replace '^v', '')) {
-            $latest = "v$($stable[-1])"
-            Want "$name $latest is out (pinned $release): see what it changes, then put its commit $($commits[$latest]) and '# $latest' in .forgejo\workflows (every file that uses it)"
-        } elseif ($commits[$release] -ne $pin) {
-            Want "$name's tag $release names $($commits[$release]), not the pinned ${pin}: the tag was moved or the pin is mistyped; find out which before changing the pin"
-        } else {
-            Ok "$name $release is the newest $major release"
+foreach ($place in
+    @{ Folder = '.forgejo\workflows'; From = 'code.forgejo.org'; Uses = 'https://code\.forgejo\.org/([^@\s]+)'; Tags = 'https://code.forgejo.org/api/v1/repos/{0}/tags?limit=50' },
+    @{ Folder = '.github\workflows'; From = 'github.com'; Uses = '([\w.-]+/[\w.-]+)(?:/[^@\s]+)?'; Tags = 'https://api.github.com/repos/{0}/tags?per_page=100' }) {
+    $folder = $place.Folder
+    try {
+        $uses = @(Get-ChildItem (Join-Path $root $folder) -Filter *.yml -File |
+            Select-String -Pattern "uses:\s*$($place.Uses)@(\S+)(?:\s+#\s*(v\d+\.\d+\.\d+))?" |
+            ForEach-Object { "$($_.Matches[0].Groups[1].Value)@$($_.Matches[0].Groups[2].Value)@$($_.Matches[0].Groups[3].Value)" } | Sort-Object -Unique)
+        if (-not $uses.Count) { Note "no actions from $($place.From) in $folder" }
+        foreach ($use in $uses) {
+            $name, $pin, $release = $use -split '@', 3
+            if ($pin -notmatch '^[0-9a-f]{40}$' -or -not $release) {
+                Want "$name is pinned @${pin}: pin it in $folder by its release's 40-digit commit, with '# vX.Y.Z' behind it"
+                continue
+            }
+            # Newest first: the releases of the pinned major that matter are there.
+            $commits = @{}
+            foreach ($tag in (Get-Json ($place.Tags -f $name))) { $commits[$tag.name] = $tag.commit.sha }
+            $majors = @($commits.Keys | ForEach-Object { if ($_ -match '^v(\d+)') { [int]$Matches[1] } } | Sort-Object -Unique)
+            $newestMajor = if ($majors.Count) { "v$($majors[-1])" } else { 'unknown' }
+            Note "$name pinned $release ($pin); newest major $newestMajor"
+            $major = ($release -split '\.')[0]
+            $stable = @(Get-StableVersions @($commits.Keys | Where-Object { $_ -like "$major.*" } | ForEach-Object { $_ -replace '^v', '' }))
+            if (-not $stable.Count) {
+                Unknown "$name has no $major release among its newest tags"
+            } elseif ([version]$stable[-1] -gt [version]($release -replace '^v', '')) {
+                $latest = "v$($stable[-1])"
+                Want "$name $latest is out (pinned $release): see what it changes, then put its commit $($commits[$latest]) and '# $latest' in $folder (every file that uses it)"
+            } elseif ($commits[$release] -ne $pin) {
+                Want "$name's tag $release names $($commits[$release]), not the pinned ${pin}: the tag was moved or the pin is mistyped; find out which before changing the pin"
+            } else {
+                Ok "$name $release is the newest $major release"
+            }
         }
     }
-}
-catch {
-    Unknown "could not list the workflow actions: $($_.Exception.Message)"
+    catch {
+        Unknown "could not list the workflow actions in ${folder}: $($_.Exception.Message)"
+    }
 }
 
 # --- WPF single-file bug ----------------------------------------------------
