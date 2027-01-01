@@ -398,7 +398,7 @@ public partial class SessionView
         {
             string reason = $"connecting did not work, because of {Faults.Words(Faults.Report(ex))}";
 
-            // Dropped first, so this does not look like the user's cancel. An open question ends with it.
+            // An open question ends with it. Dropped, so the fault is told also when the user had cancelled before it.
             _connectCancel?.End();
             _connectCancel = null;
             if (_session is not null)
