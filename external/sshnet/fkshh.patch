@@ -7408,7 +7408,7 @@ index 947139f..9a6ff54 100644
                  return sftpSession;
              }
 diff --git a/src/Renci.SshNet/ShellStream.cs b/src/Renci.SshNet/ShellStream.cs
-index 2c7c52b..e60768e 100644
+index 2c7c52b..ef49ec8 100644
 --- a/src/Renci.SshNet/ShellStream.cs
 +++ b/src/Renci.SshNet/ShellStream.cs
 @@ -11,6 +11,8 @@
@@ -7420,10 +7420,51 @@ index 2c7c52b..e60768e 100644
  
  namespace Renci.SshNet
  {
-@@ -170,6 +172,85 @@ private ShellStream(ISession session, int bufferSize, bool noTerminal)
+@@ -50,6 +52,13 @@ public sealed class ShellStream : Stream
+         /// </summary>
+         public event EventHandler<EventArgs>? Closed;
+ 
++        /// <summary>
++        /// Occurs when the server says that the shell's program ended with a signal or with a status other than 0 (fkshh).
++        /// It comes on the thread that receives, before the channel closes, and only for a shell from
++        /// <see cref="SshClient.PrepareShellStream"/>.
++        /// </summary>
++        public event EventHandler<EventArgs>? ProgramFailed;
++
+         /// <summary>
+         /// Gets a value indicating whether data is available on the <see cref="ShellStream"/> to be read.
+         /// </summary>
+@@ -170,6 +179,112 @@ private ShellStream(ISession session, int bufferSize, bool noTerminal)
              _noTerminal = noTerminal;
          }
  
++        internal static ShellStream Prepare(ISession session, int bufferSize)
++        {
++            var shell = new ShellStream(session, bufferSize, noTerminal: false);
++            shell._channel.RequestReceived += shell.Channel_RequestReceived;
++            return shell;
++        }
++
++        /// <summary>
++        /// Opens the channel of a shell from <see cref="SshClient.PrepareShellStream"/> and asks for its
++        /// pseudo-terminal (fkshh). Call once, before <see cref="RequestShell"/>.
++        /// </summary>
++        /// <param name="terminalName">The <c>TERM</c> environment variable.</param>
++        /// <param name="columns">The terminal width in columns.</param>
++        /// <param name="rows">The terminal height in rows.</param>
++        /// <param name="width">The terminal width in pixels.</param>
++        /// <param name="height">The terminal height in pixels.</param>
++        /// <param name="terminalModeValues">The terminal mode values.</param>
++        /// <returns><see langword="true"/> if the server gave the pseudo-terminal; otherwise, <see langword="false"/>.</returns>
++        /// <exception cref="SshException">The channel could not be opened.</exception>
++        /// <exception cref="SshConnectionException">The connection is lost.</exception>
++        public bool OpenTerminal(string terminalName, uint columns, uint rows, uint width, uint height, IDictionary<TerminalModes, uint> terminalModeValues)
++        {
++            _channel.Open();
++
++            return _channel.SendPseudoTerminalRequest(terminalName, columns, rows, width, height, terminalModeValues);
++        }
++
 +        // fkshh.36: what a paced shell keeps for a reader that is behind; 0 is no limit.
 +        private long _mostUnread;
 +
@@ -7506,7 +7547,7 @@ index 2c7c52b..e60768e 100644
          /// <summary>
          /// Gets a value indicating whether the current stream supports reading.
          /// </summary>
-@@ -401,7 +482,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
+@@ -401,7 +516,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
  
                          var returnText = GetString(readLength);
  
@@ -7515,7 +7556,7 @@ index 2c7c52b..e60768e 100644
  
                          return returnText;
                      }
-@@ -494,7 +575,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
+@@ -494,7 +609,7 @@ public void Expect(TimeSpan timeout, int lookback, params ExpectAction[] expectA
                          {
                              var returnText = bufferText.Substring(0, match.Index + match.Length);
  #endif
@@ -7524,7 +7565,7 @@ index 2c7c52b..e60768e 100644
  
                              expectAction.Action(returnText);
  
-@@ -670,7 +751,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -670,7 +785,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              // If there is \n before the \r, then return up to the \n
                              var returnText = GetString(indexOfLf);
  
@@ -7533,7 +7574,7 @@ index 2c7c52b..e60768e 100644
  
                              return returnText;
                          }
-@@ -679,7 +760,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -679,7 +794,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              // If we have \r\n, then consume both
                              var returnText = GetString(indexOfCr);
  
@@ -7542,7 +7583,7 @@ index 2c7c52b..e60768e 100644
  
                              return returnText;
                          }
-@@ -688,7 +769,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -688,7 +803,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              // Return up to the \r
                              var returnText = GetString(indexOfCr);
  
@@ -7551,7 +7592,7 @@ index 2c7c52b..e60768e 100644
  
                              return returnText;
                          }
-@@ -702,7 +783,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -702,7 +817,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                          {
                              var returnText = GetString(indexOfLf);
  
@@ -7560,7 +7601,7 @@ index 2c7c52b..e60768e 100644
  
                              return returnText;
                          }
-@@ -714,7 +795,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
+@@ -714,7 +829,7 @@ public IAsyncResult BeginExpect(TimeSpan timeout, int lookback, AsyncCallback? c
                              ? null
                              : GetString(_readBuffer.ActiveLength);
  
@@ -7569,7 +7610,7 @@ index 2c7c52b..e60768e 100644
  
                          return lastLine;
                      }
-@@ -764,7 +845,7 @@ public string Read()
+@@ -764,7 +879,7 @@ public string Read()
              {
                  var text = GetString(_readBuffer.ActiveLength);
  
@@ -7578,7 +7619,7 @@ index 2c7c52b..e60768e 100644
  
                  return text;
              }
-@@ -799,7 +880,7 @@ private int Read(Span<byte> buffer)
+@@ -799,7 +914,7 @@ private int Read(Span<byte> buffer)
  
                  _readBuffer.ActiveReadOnlySpan.Slice(0, bytesRead).CopyTo(buffer);
  
@@ -7587,7 +7628,7 @@ index 2c7c52b..e60768e 100644
  
                  return bytesRead;
              }
-@@ -983,11 +1064,14 @@ protected override void Dispose(bool disposing)
+@@ -983,11 +1098,14 @@ protected override void Dispose(bool disposing)
                  // But we do own _channel
                  _channel.DataReceived -= Channel_DataReceived;
                  _channel.Closed -= Channel_Closed;
@@ -7603,7 +7644,19 @@ index 2c7c52b..e60768e 100644
              base.Dispose(disposing);
          }
  
-@@ -1016,6 +1100,17 @@ private void Channel_DataReceived(object? sender, ChannelDataEventArgs e)
+@@ -1012,10 +1130,29 @@ private void Channel_Closed(object? sender, ChannelEventArgs e)
+             }
+         }
+ 
++        private void Channel_RequestReceived(object? sender, ChannelRequestEventArgs e)
++        {
++            if (e.Info is ExitSignalRequestInfo or ExitStatusRequestInfo { ExitStatus: not 0 })
++            {
++                ProgramFailed?.Invoke(this, EventArgs.Empty);
++            }
++        }
++
+         private void Channel_DataReceived(object? sender, ChannelDataEventArgs e)
          {
              lock (_sync)
              {
@@ -7622,7 +7675,7 @@ index 2c7c52b..e60768e 100644
  
                  e.Data.AsSpan().CopyTo(_readBuffer.AvailableSpan);
 diff --git a/src/Renci.SshNet/SshClient.cs b/src/Renci.SshNet/SshClient.cs
-index 331ccaf..b6b1fcd 100644
+index 331ccaf..515726c 100644
 --- a/src/Renci.SshNet/SshClient.cs
 +++ b/src/Renci.SshNet/SshClient.cs
 @@ -4,8 +4,11 @@
@@ -7820,7 +7873,29 @@ index 331ccaf..b6b1fcd 100644
          }
  
          private void AttachForwardedPort(ForwardedPort port)
-@@ -298,11 +454,17 @@ protected override void OnDisconnected()
+@@ -291,6 +447,21 @@ public ShellStream CreateShellStreamNoTerminal(int bufferSize = -1)
+             return ServiceFactory.CreateShellStreamNoTerminal(Session, bufferSize);
+         }
+ 
++        /// <summary>
++        /// Makes a shell whose channel is not open yet (fkshh), for a caller that opens it in steps:
++        /// <see cref="ShellStream.PaceReceiveWindow"/>, <see cref="ShellStream.OpenTerminal"/>, then
++        /// <see cref="ShellStream.RequestShell"/>.
++        /// </summary>
++        /// <param name="bufferSize">The size of the buffer.</param>
++        /// <returns>The shell. The caller disposes it, also when a step fails.</returns>
++        /// <exception cref="SshConnectionException">The client was never connected, or was disconnected here. A lost connection shows when the terminal is opened.</exception>
++        public ShellStream PrepareShellStream(int bufferSize)
++        {
++            EnsureSessionIsOpen();
++
++            return ShellStream.Prepare(Session!, bufferSize);
++        }
++
+         /// <summary>
+         /// Stops forwarded ports.
+         /// </summary>
+@@ -298,11 +469,17 @@ protected override void OnDisconnected()
          {
              base.OnDisconnected();
  
@@ -8109,14 +8184,14 @@ index 3185cf5..00448b0 100644
                      throw new SshOperationTimeoutException("Operation has timed out.");
                  default:
 diff --git a/version.json b/version.json
-index 47fd8a1..c9ea248 100644
+index 47fd8a1..e0effac 100644
 --- a/version.json
 +++ b/version.json
 @@ -1,6 +1,6 @@
  {
    "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
 -  "version": "2026.0.1",
-+  "version": "2026.0.1-fkshh.42",
++  "version": "2026.0.1-fkshh.43",
    "assemblyVersion": {
      "precision": "revision"
    },
