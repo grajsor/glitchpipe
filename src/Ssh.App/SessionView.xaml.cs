@@ -80,6 +80,48 @@ public sealed class LoginReuse : IDisposable
     }
 
     /// <summary>
+    /// Gives this tab's typed secrets to one attempt's login and its jump host when their addresses still match; true
+    /// when the login's password was given.
+    /// </summary>
+    internal bool GiveTo(string target, AuthRequest auth, JumpHost? jump)
+    {
+        bool gavePassword = false;
+        if (string.Equals(Target, target, StringComparison.OrdinalIgnoreCase))
+        {
+            if (Passphrase?.Reveal() is { Length: > 0 } passphrase && auth.Kind == AuthKind.Key &&
+                string.IsNullOrEmpty(auth.Passphrase)) // one typed since wins
+            {
+                auth.Passphrase = passphrase;
+            }
+
+            if (Password?.Reveal() is { Length: > 0 } password && auth.Kind is AuthKind.Key or AuthKind.Password &&
+                string.IsNullOrEmpty(auth.Password))
+            {
+                auth.Password = password;
+                gavePassword = true;
+            }
+        }
+
+        if (jump is not null &&
+            JumpTarget is { Length: > 0 } jumpTarget &&
+            string.Equals(jumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
+        {
+            // A duplicate reuses the jump host's typed secret too.
+            if (JumpPassphrase?.Reveal() is { Length: > 0 } jumpPassphrase && jump.Auth.Kind == AuthKind.Key)
+            {
+                jump.Auth.Passphrase = jumpPassphrase;
+            }
+
+            if (JumpPassword?.Reveal() is { Length: > 0 } jumpPassword && jump.Auth.Kind == AuthKind.Password)
+            {
+                jump.Auth.Password = jumpPassword;
+            }
+        }
+
+        return gavePassword;
+    }
+
+    /// <summary>
     /// Copies one secret for a Duplicate. Null if the original tab closed and disposed it meanwhile, and then the copy
     /// asks.
     /// </summary>
@@ -397,7 +439,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private int _inputToTabs;
     private string _terminalType = TerminalTypes.Default;
     private bool _openingSaved;
-    private bool _usedSavedPassword;
 
     private Session? _session;
 

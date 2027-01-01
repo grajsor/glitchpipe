@@ -529,7 +529,7 @@ public partial class SessionView
         }
 
         AuthRequest auth;
-        _usedSavedPassword = false;
+        bool usedSavedPassword = false;
         if (_passphraseMode)
         {
             string passphrase = PasswordField.Password;
@@ -565,7 +565,7 @@ public partial class SessionView
                 SavedPasswords.Read(saved) is { } stored)
             {
                 password = stored;
-                _usedSavedPassword = true;
+                usedSavedPassword = true;
             }
 
             if (password.Length == 0 && _connectFromForm)
@@ -609,9 +609,15 @@ public partial class SessionView
         }
 
         _connectCancel?.End();
-        var thisConnect = new ConnectCancel();
-        _connectCancel = thisConnect;
-        CancellationToken cancellationToken = thisConnect.Token;
+        ConnectCancel cancel = new();
+        _connectCancel = cancel;
+        string hostForLogin = wanted.Host;
+        string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
+        var attempt = new SshAttempt(target, loginUser, LoginLines(hostForLogin, loginUser), cancel)
+        {
+            UsedSavedPassword = usedSavedPassword,
+        };
+        CancellationToken cancellationToken = attempt.Cancel.Token;
 
         // The server's keyboard-interactive prompts are asked in this tab's terminal, also when the form started the
         // connect.
@@ -627,7 +633,7 @@ public partial class SessionView
         _olderRefusal = string.Empty;
         SetBadge("connecting", AccBrush);
         ShowMessage(string.Empty, "Dim");
-        SetStatus($"connecting to {(target.StartsWith('@') ? target[1..] : target)}", DimBrush);
+        SetStatus($"connecting to {(attempt.Target.StartsWith('@') ? attempt.Target[1..] : attempt.Target)}", DimBrush);
         StartBusy();
 
         if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
@@ -655,25 +661,18 @@ public partial class SessionView
             return false;
         }
 
-        string hostForLogin = wanted.Host;
-        string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
-        bool passwordAsked = false;
-        bool jumpTypedPassword = false;
-        bool jumpTypedPassphrase = false;
-        SavedLogin own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
-        List<SavedLogin> logins = [own]; // in the order they are made, this tab's own last
         FocusTerminalByItself();
 
         // The saved password is the session's own, else one for exactly this user, host and port.
         string? savedTarget = SavedPasswordTarget(wanted);
         string? SavedPassword()
         {
-            if (string.Equals(savedTarget, target, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(savedTarget, attempt.Target, StringComparison.OrdinalIgnoreCase))
             {
-                return SavedPasswords.Read(target);
+                return SavedPasswords.Read(attempt.Target);
             }
 
-            (string user, string host, int port) = Session.ParseTarget(target);
+            (string user, string host, int port) = Session.ParseTarget(attempt.Target);
             return SavedPasswords.ReadForLogin(user, host, port);
         }
 
@@ -681,7 +680,7 @@ public partial class SessionView
         // cannot ask.
         void EndQuestion()
         {
-            thisConnect.End();
+            attempt.Cancel.End();
         }
 
         async Task<bool> ConnectFailedAsync(SshConnectException ex, Session? session)
@@ -692,7 +691,7 @@ public partial class SessionView
                 await session.DisposeAsync();
             }
 
-            if (ex.Retryable && !passwordAsked && !IsClosed)
+            if (ex.Retryable && !attempt.PasswordAsked && !IsClosed)
             {
                 _pendingReuse = pendingReuse?.Copy(); // the reused secrets were not refused
             }
@@ -714,7 +713,7 @@ public partial class SessionView
             ForgetRdpPendingSave();
             _olderRefusal = ex.OlderWouldHelp ? ex.Message : string.Empty;
 
-            if (JudgeSavedPasswords(logins, ex) is { StepAsked: false } failed &&
+            if (JudgeSavedPasswords(attempt.Logins, ex) is { StepAsked: false } failed &&
                 ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused or ConnectFailure.StepRefused or
                     ConnectFailure.NotOffered or ConnectFailure.ClosedOverLogin)
             {
@@ -764,7 +763,7 @@ public partial class SessionView
             }
 
             if (!_connectFromForm &&
-                (auth.Kind == AuthKind.Password || passwordAsked || ex.Hop is not null) &&
+                (auth.Kind == AuthKind.Password || attempt.PasswordAsked || ex.Hop is not null) &&
                 ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused)
             {
                 // Three refused passwords end the tab, also after a refused key or at a jump host, which is named. A
@@ -806,7 +805,7 @@ public partial class SessionView
             {
                 SetBadge("failed", BadBrush);
                 ShowMessage(
-                    _usedSavedPassword && ex is { Failure: ConnectFailure.PasswordRefused, Hop: null }
+                    attempt.UsedSavedPassword && ex is { Failure: ConnectFailure.PasswordRefused, Hop: null }
                         ? "authentication failed: the server refused the saved password"
                         : ex.Message,
                     "Bad");
@@ -835,7 +834,7 @@ public partial class SessionView
         string? awake = null;
         try
         {
-            (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + target);
+            (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + attempt.Target);
             awake = await WakeIfAsleepAsync(advanced, wakeHost, wakePort, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -873,9 +872,9 @@ public partial class SessionView
 
         // The user name is asked for before the connection opens, so a plain TCP connect first settles whether the port
         // answers.
-        if (!_connectFromForm && loginUser.Length == 0 && jump is null && proxy is null)
+        if (!_connectFromForm && attempt.User.Length == 0 && jump is null && proxy is null)
         {
-            var (_, probeHost, probePort) = Session.ParseTarget("probe" + target);
+            var (_, probeHost, probePort) = Session.ParseTarget("probe" + attempt.Target);
             string? unreachable = await Session.ProbeAsync(probeHost, probePort, Session.ProbeTimeout, cancellationToken);
             if (unreachable is not null)
             {
@@ -883,7 +882,7 @@ public partial class SessionView
             }
         }
 
-        if (!_connectFromForm && loginUser.Length == 0)
+        if (!_connectFromForm && attempt.User.Length == 0)
         {
             _bridge.Show(LoginLines(hostForLogin, string.Empty));
             do
@@ -894,49 +893,25 @@ public partial class SessionView
                     return CancelLogin();
                 }
 
-                loginUser = asked.Trim();
+                string name = asked.Trim();
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                attempt.Named(name, LoginLines(hostForLogin, name));
             }
-            while (loginUser.Length == 0);
+            while (attempt.User.Length == 0);
 
-            _own = _own with { Form = _own.Form with { User = loginUser }, Filled = _own.Filled with { User = loginUser } };
+            _own = _own with { Form = _own.Form with { User = attempt.User }, Filled = _own.Filled with { User = attempt.User } };
 
-            target = loginUser + target[target.IndexOf('@')..];
-            logins[0] = own = new(target) { Lines = LoginLines(hostForLogin, loginUser) };
-            _login.Named(own.Lines);
+            _login.Named(attempt.Own.Lines);
         }
 
-        bool reusedPassword = false;
-        if (pendingReuse is { } reuse && string.Equals(reuse.Target, target, StringComparison.OrdinalIgnoreCase))
+        bool reusedPassword = pendingReuse?.GiveTo(attempt.Target, auth, jump) == true;
+        if (reusedPassword)
         {
-            if (reuse.Passphrase?.Reveal() is { Length: > 0 } passphrase && auth.Kind == AuthKind.Key &&
-                string.IsNullOrEmpty(auth.Passphrase)) // one typed since wins
-            {
-                auth.Passphrase = passphrase;
-            }
-
-            if (reuse.Password?.Reveal() is { Length: > 0 } password && auth.Kind is AuthKind.Key or AuthKind.Password &&
-                string.IsNullOrEmpty(auth.Password))
-            {
-                auth.Password = password;
-                reusedPassword = true;
-                _usedSavedPassword = false;
-            }
-        }
-
-        if (pendingReuse is { } jumpReuse && jump is not null &&
-            jumpReuse.JumpTarget is { Length: > 0 } reusedJumpTarget &&
-            string.Equals(reusedJumpTarget, jump.Target, StringComparison.OrdinalIgnoreCase))
-        {
-            // A duplicate reuses the jump host's typed secret too.
-            if (jumpReuse.JumpPassphrase?.Reveal() is { Length: > 0 } reusedJumpPassphrase && jump.Auth.Kind == AuthKind.Key)
-            {
-                jump.Auth.Passphrase = reusedJumpPassphrase;
-            }
-
-            if (jumpReuse.JumpPassword?.Reveal() is { Length: > 0 } reusedJumpPassword && jump.Auth.Kind == AuthKind.Password)
-            {
-                jump.Auth.Password = reusedJumpPassword;
-            }
+            attempt.UsedSavedPassword = false;
         }
 
         // The password was typed in the form before a Replace, so the terminal says when it is sent.
@@ -944,15 +919,15 @@ public partial class SessionView
             !string.IsNullOrEmpty(auth.Password) && !reusedPassword;
         auth.MaySendPassword = key =>
         {
-            bool? may = MaySendPassword(key, own.Target, own.Lines, cancellationToken);
+            bool? may = MaySendPassword(key, attempt.Target, attempt.Own.Lines, cancellationToken);
             if (may == true && typedBefore)
             {
-                _login.Say("Password: \r\n", own.Lines);
+                _login.Say("Password: \r\n", attempt.Own.Lines);
             }
             else if (may == false && auth.AskPassword is null)
             {
                 // The form's password is held back, so the terminal asks for one, as for any other login.
-                _usedSavedPassword = false;
+                attempt.UsedSavedPassword = false;
                 auth.AskPassword = _ => AskThePassword("Password: ");
                 auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
             }
@@ -962,7 +937,7 @@ public partial class SessionView
 
         string? AskThePassword(string question, bool serversWords = false)
         {
-            passwordAsked = true;
+            attempt.PasswordAsked = true;
             SuspendDialogForPrompt();
             if (_dialogSuspendedForPrompt)
             {
@@ -971,7 +946,7 @@ public partial class SessionView
 
             try
             {
-                return AskLogin(question, hidden: true, cancellationToken, own.Lines, serversWords);
+                return AskLogin(question, hidden: true, cancellationToken, attempt.Own.Lines, serversWords);
             }
             finally
             {
@@ -981,8 +956,8 @@ public partial class SessionView
 
         if (!_connectFromForm)
         {
-            auth.AskPassphrase = (name, attempt) => AskLogin(
-                attempt == 0
+            auth.AskPassphrase = (name, tries) => AskLogin(
+                tries == 0
                     ? $"Enter passphrase for {name}: "
                     : $"Bad passphrase, try again for {name}: ",
                 hidden: true,
@@ -996,10 +971,10 @@ public partial class SessionView
             auth.AskPassword = _ => AskThePassword("Password: ");
             auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
             auth.SavedPassword = SavedPassword;
-            KeepSavedPasswordRules(own, auth, () =>
+            KeepSavedPasswordRules(attempt.Own, auth, () =>
             {
-                _usedSavedPassword = true;
-                _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", own.Lines);
+                attempt.UsedSavedPassword = true;
+                _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", attempt.Own.Lines);
             });
         }
 
@@ -1015,17 +990,17 @@ public partial class SessionView
             // 3.9). A saved password is used without asking.
             (string jumpLoginUser, string jumpLoginHost, _) = Session.ParseTarget(hop.Target);
             var login = new SavedLogin(hop.Target, hop) { Lines = LoginLines(jumpLoginHost, jumpLoginUser) };
-            logins.Insert(0, login);
+            attempt.AddHop(login);
 
-            hop.Auth.AskPassphrase = (name, attempt) =>
+            hop.Auth.AskPassphrase = (name, tries) =>
             {
-                jumpTypedPassphrase = true;
+                attempt.JumpTypedPassphrase = true;
                 SuspendDialogForPrompt();
                 FocusTerminalOnUi();
                 try
                 {
                     return AskLogin(
-                        attempt == 0
+                        tries == 0
                             ? $"Enter passphrase for {name}: "
                             : $"Bad passphrase, try again for {name}: ",
                         hidden: true,
@@ -1047,7 +1022,7 @@ public partial class SessionView
 
             string? AskThePassword(string question, bool serversWords = false)
             {
-                jumpTypedPassword = true;
+                attempt.JumpTypedPassword = true;
                 SuspendDialogForPrompt();
                 FocusTerminalOnUi();
                 try
@@ -1082,7 +1057,7 @@ public partial class SessionView
         try
         {
             await session.ConnectAsync(
-                target,
+                attempt.Target,
                 auth,
                 _columns,
                 _rows,
@@ -1218,7 +1193,7 @@ public partial class SessionView
         RecordChanged?.Invoke();
         ClearBadge();
         ShowMessage(string.Empty, "Dim");
-        AddRecent(target);
+        AddRecent(attempt.Target);
         // A reconnect keeps the tab's own Log to File choice. Only a fresh connect takes the form's.
         if (!retrying)
         {
@@ -1237,24 +1212,24 @@ public partial class SessionView
 
         // For a retry after a lost connection (PLAN.md 3.7). A password typed and saved in the same connect counts as
         // saved.
-        bool passwordSaved = session.PasswordUsed is { } used && (passwordAsked || !_usedSavedPassword) &&
+        bool passwordSaved = session.PasswordUsed is { } used && (attempt.PasswordAsked || !attempt.UsedSavedPassword) &&
             string.Equals(SavedPassword(), used.Reveal(), StringComparison.Ordinal);
         bool proxyPasswordSaved = typedProxyPassword &&
             string.Equals(SavedPasswords.Read(proxy!.CredentialTarget), proxyPassword, StringComparison.Ordinal);
-        _typedOnceSaved = session.PassphraseUsed is not null || jumpTypedPassphrase ? TypedSecretKind.Passphrase
-            : jumpTypedPassword ? TypedSecretKind.Password
+        _typedOnceSaved = session.PassphraseUsed is not null || attempt.JumpTypedPassphrase ? TypedSecretKind.Passphrase
+            : attempt.JumpTypedPassword ? TypedSecretKind.Password
             : typedProxyPassword && !proxyPasswordSaved ? TypedSecretKind.ProxyPassword : TypedSecretKind.None;
         _typedSecret = session.PassphraseUsed is null && session.PasswordUsed is not null &&
-                       (passwordAsked || !_usedSavedPassword) && !passwordSaved
+                       (attempt.PasswordAsked || !attempt.UsedSavedPassword) && !passwordSaved
             ? TypedSecretKind.Password
             : _typedOnceSaved;
-        _ = JudgeSavedPasswords(logins, null);
-        if (!passwordAsked || passwordSaved)
+        _ = JudgeSavedPasswords(attempt.Logins, null);
+        if (!attempt.PasswordAsked || passwordSaved)
         {
-            _ = _refusedSaved.TryRemove(target, out _);
+            _ = _refusedSaved.TryRemove(attempt.Target, out _);
         }
 
-        ShowSaveOfferIfNeeded(session, passwordAsked && !passwordSaved);
+        ShowSaveOfferIfNeeded(session, attempt.PasswordAsked && !passwordSaved);
         _loginReuse?.Dispose();
         _loginReuse = session.PassphraseUsed is not null || session.PasswordUsed is not null ||
                       session.JumpPassphraseUsed is not null || session.JumpPasswordUsed is not null
