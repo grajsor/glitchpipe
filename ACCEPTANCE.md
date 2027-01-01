@@ -518,8 +518,9 @@ WSL or write `%TEMP%` (a Low integrity label): [TOOLING.md](TOOLING.md#tests).
 
 `WindowsRdpTests` (`TestCategory=WindowsRdp`) check what only a real Windows
 RDP host shows. Nightly only (slow; the fixture's xrdp tests cover RDP): the
-nightly gate runs them with `build.ps1 -WindowsRdp`; they are skipped unless a
-host is named. How to run them: [TOOLING.md](TOOLING.md#windows-host-tests).
+nightly gate runs them with `build.ps1 -WindowsRdp`, and the build on GitHub
+against its own machine; they are skipped unless a host is named. How to run
+them: [TOOLING.md](TOOLING.md#windows-host-tests).
 Last run: 2026-12-01, Windows 11 Enterprise (`wintest`), through a Raspberry Pi
 as the jump host.
 
