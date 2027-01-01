@@ -7,6 +7,18 @@ internal sealed class SshAttempt(string target, string user, string lines, Conne
 
     public ConnectCancel Cancel { get; } = cancel;
 
+    public required SavedSession Wanted { get; init; }
+
+    public required AuthRequest Auth { get; init; }
+
+    public JumpHost? Jump { get; init; }
+
+    public ProxySetting? Proxy { get; init; }
+
+    public bool Retrying { get; init; }
+
+    public string? SavedTarget { get; set; }
+
     public string Target { get; private set; } = target;
 
     public string User { get; private set; } = user;
@@ -34,5 +46,17 @@ internal sealed class SshAttempt(string target, string user, string lines, Conne
         Target = user + Target[Target.IndexOf('@')..];
         User = user;
         Own = new SavedLogin(Target) { Lines = lines };
+    }
+
+    /// <summary>The session's own, else one for exactly this user, host and port.</summary>
+    public string? SavedPassword()
+    {
+        if (string.Equals(SavedTarget, Target, StringComparison.OrdinalIgnoreCase))
+        {
+            return SavedPasswords.Read(Target);
+        }
+
+        (string user, string host, int port) = Session.ParseTarget(Target);
+        return SavedPasswords.ReadForLogin(user, host, port);
     }
 }

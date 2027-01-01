@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
@@ -480,34 +481,206 @@ public partial class SessionView
         _loginCommandsRun?.Cancel();
         _loginCommands = advanced.LoginCommands;
 
+        if (!TryReadProxyPassword(proxy, out string? proxyPassword, out bool typedProxyPassword))
+        {
+            return false;
+        }
+
+        ConnectOptions options = TakeOptions(wanted, advanced, jump, retrying, out List<PortForward> forwards);
+
+        if (!TryMakeLogin(wanted, target, out AuthRequest? auth, out bool usedSavedPassword))
+        {
+            return false;
+        }
+
+        // The reconnect stops only now, so it keeps running if the form asked for something above.
+        if (!retrying)
+        {
+            StopReconnect();
+        }
+
+        HideSaveOffer();
+        if (!await KeyPathsAllowedAsync(auth, jump))
+        {
+            _life.Ended();
+            ShowConnectScreen();
+            AfterFailure();
+            return false;
+        }
+
+        _connectCancel?.End();
+        ConnectCancel cancel = new();
+        _connectCancel = cancel;
+        string hostForLogin = wanted.Host;
+        string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
+        var attempt = new SshAttempt(target, loginUser, LoginLines(hostForLogin, loginUser), cancel)
+        {
+            UsedSavedPassword = usedSavedPassword,
+            Wanted = wanted,
+            Auth = auth,
+            Jump = jump,
+            Proxy = proxy,
+            Retrying = retrying,
+        };
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+
+        ShowSshConnecting(attempt);
+
+        if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
+        {
+            _life.Ended();
+            StopBusy();
+            SetBadge("failed", BadBrush);
+            SetStatus("not connected", DimBrush);
+            ShowMessage(problem, "Bad");
+            ShowConnectScreen();
+            AfterFailure();
+            return false;
+        }
+
+        if (IsClosed || cancellationToken.IsCancellationRequested)
+        {
+            _life.Ended();
+            StopBusy();
+            if (!IsClosed)
+            {
+                ShowMessage("connect cancelled", "Dim");
+                ShowConnectScreen();
+            }
+
+            return false;
+        }
+
+        FocusTerminalByItself();
+
+        // Only now, as the session may have been renamed while the terminal was prepared.
+        attempt.SavedTarget = SavedPasswordTarget(wanted);
+
+        if (!await WakeFirstAsync(attempt, pendingReuse))
+        {
+            return false;
+        }
+
+        if (proxy is { User.Length: > 0 } && string.IsNullOrEmpty(proxyPassword))
+        {
+            proxyPassword = await Task.Run(
+                () => AskLogin($"Password for proxy {proxy!.User}@{proxy.Host}: ", hidden: true, cancellationToken));
+            if (proxyPassword is null)
+            {
+                return CancelLogin();
+            }
+
+            typedProxyPassword = true;
+        }
+
+        if (!await AskUserNameAsync(attempt, pendingReuse))
+        {
+            return false;
+        }
+
+        bool reusedPassword = pendingReuse?.GiveTo(attempt.Target, auth, jump) == true;
+        if (reusedPassword)
+        {
+            attempt.UsedSavedPassword = false;
+        }
+
+        SetQuestions(attempt, reusedPassword);
+
+        SetJumpQuestions(attempt);
+
+        auth.ProxyPassword = proxyPassword;
+        _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
+        var session = MakeSession(attempt, logWanted);
+
+        try
+        {
+            await session.ConnectAsync(
+                attempt.Target,
+                auth,
+                _columns,
+                _rows,
+                KnownHostsPath,
+                question => AskHostKeyInTerminal(question, cancellationToken),
+                terminal: wanted.Terminal,
+                options: options,
+                cancellationToken: cancellationToken);
+            _login.End(); // one that was still printing when the login finished
+
+            // No await from this look to _life.Connected() in TakeSession: a tab closed in between would leave its
+            // connection behind.
+            if (IsClosed || cancellationToken.IsCancellationRequested)
+            {
+                _bridge.Shell = null;
+                await session.DisposeAsync();
+                _life.Ended();
+                StopBusy();
+                if (!IsClosed)
+                {
+                    ShowMessage("connect cancelled", "Dim");
+                    ShowConnectScreen();
+                    AfterFailure();
+                }
+
+                return false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await session.DisposeAsync();
+            return EndCancelledConnect();
+        }
+        catch (SshConnectException ex)
+        {
+            return await ConnectFailedAsync(attempt, ex, session, pendingReuse);
+        }
+        catch (Exception ex)
+        {
+            return await ConnectBrokeAsync(attempt, ex, session);
+        }
+
+        TakeSession(session, attempt, forwards, logWanted);
+
+        RememberSecrets(session, attempt, proxyPassword, typedProxyPassword);
+
+        // Not when it was the connection before this one that ended late.
+        if (_closedInConnect is { } ended && session.HasClosed)
+        {
+            _closedInConnect = null;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSessionClosed(session, ended)); // after what is waiting for this connect has run
+        }
+
+        return true;
+    }
+
+    /// <summary>False when the form asks for it first.</summary>
+    private bool TryReadProxyPassword(ProxySetting? proxy, out string? proxyPassword, out bool typedProxyPassword)
+    {
         // The typed password wins over the saved one.
-        string? proxyPassword = null;
-        bool typedProxyPassword = false;
-        bool askProxyInTerminal = false;
+        proxyPassword = null;
+        typedProxyPassword = false;
         if (proxy is { User.Length: > 0 })
         {
             typedProxyPassword = ProxyPasswordField.Password.Length > 0;
             proxyPassword = typedProxyPassword ? ProxyPasswordField.Password : SavedPasswords.Read(proxy.CredentialTarget);
-            if (string.IsNullOrEmpty(proxyPassword))
+            if (string.IsNullOrEmpty(proxyPassword) && _connectFromForm)
             {
-                if (!_connectFromForm)
-                {
-                    askProxyInTerminal = true;
-                }
-                else
-                {
-                    ShowAdvanced(true);
-                    ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
-                    AskIn(ProxyPasswordField);
-                    return false;
-                }
+                ShowAdvanced(true);
+                ShowMessage($"enter the password for proxy {proxy.Display}", "Warn");
+                AskIn(ProxyPasswordField);
+                return false;
             }
         }
 
+        return true;
+    }
+
+    private ConnectOptions TakeOptions(SavedSession wanted, SavedSession advanced, JumpHost? jump, bool retrying,
+        out List<PortForward> forwards)
+    {
         _agentWanted = wanted.ForwardAgent;
         ConnectOptions options = advanced.OptionsWith(AppSettings.Current) with { Jump = jump };
         TakeSavedForwards();
-        List<PortForward> forwards = [.. options.Forwards];
+        forwards = [.. options.Forwards];
         if (retrying && _tabForwards is { } tabForwards)
         {
             // An automatic retry has no form to ask. It restarts the tab's live forwards, except those a Duplicate
@@ -519,7 +692,15 @@ public partial class SessionView
             };
         }
         _x11Asked = options.X11;
+        return options;
+    }
 
+    /// <summary>False when the form asks for something first.</summary>
+    private bool TryMakeLogin(SavedSession wanted, string target, [NotNullWhen(true)] out AuthRequest? auth,
+        out bool usedSavedPassword)
+    {
+        auth = null;
+        usedSavedPassword = false;
         if (target.StartsWith('@') && _connectFromForm)
         {
             // This is PuTTY's "login as:" in the form: Enter then connects with the name.
@@ -528,8 +709,6 @@ public partial class SessionView
             return false;
         }
 
-        AuthRequest auth;
-        bool usedSavedPassword = false;
         if (_passphraseMode)
         {
             string passphrase = PasswordField.Password;
@@ -593,40 +772,11 @@ public partial class SessionView
             };
         }
 
-        // The reconnect stops only now, so it keeps running if the form asked for something above.
-        if (!retrying)
-        {
-            StopReconnect();
-        }
+        return true;
+    }
 
-        HideSaveOffer();
-        if (!await KeyPathsAllowedAsync(auth, jump))
-        {
-            _life.Ended();
-            ShowConnectScreen();
-            AfterFailure();
-            return false;
-        }
-
-        _connectCancel?.End();
-        ConnectCancel cancel = new();
-        _connectCancel = cancel;
-        string hostForLogin = wanted.Host;
-        string loginUser = target.StartsWith('@') ? string.Empty : target[..target.IndexOf('@')];
-        var attempt = new SshAttempt(target, loginUser, LoginLines(hostForLogin, loginUser), cancel)
-        {
-            UsedSavedPassword = usedSavedPassword,
-        };
-        CancellationToken cancellationToken = attempt.Cancel.Token;
-
-        // The server's keyboard-interactive prompts are asked in this tab's terminal, also when the form started the
-        // connect.
-        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
-        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
-
-        auth.ShowLoginText = ShowServerText;
-        auth.LoggedIn = _login.End;
-
+    private void ShowSshConnecting(SshAttempt attempt)
+    {
         ShowTerminalSurface();
         BeginConnect();
         _askedField = null;
@@ -635,240 +785,215 @@ public partial class SessionView
         ShowMessage(string.Empty, "Dim");
         SetStatus($"connecting to {(attempt.Target.StartsWith('@') ? attempt.Target[1..] : attempt.Target)}", DimBrush);
         StartBusy();
+    }
 
-        if (await TryPrepareAsync(SessionProtocol.Ssh) is { } problem)
-        {
-            _life.Ended();
-            StopBusy();
-            SetBadge("failed", BadBrush);
-            SetStatus("not connected", DimBrush);
-            ShowMessage(problem, "Bad");
-            ShowConnectScreen();
-            AfterFailure();
-            return false;
-        }
-
-        if (IsClosed || cancellationToken.IsCancellationRequested)
-        {
-            _life.Ended();
-            StopBusy();
-            if (!IsClosed)
-            {
-                ShowMessage("connect cancelled", "Dim");
-                ShowConnectScreen();
-            }
-
-            return false;
-        }
-
-        FocusTerminalByItself();
-
-        // The saved password is the session's own, else one for exactly this user, host and port.
-        string? savedTarget = SavedPasswordTarget(wanted);
-        string? SavedPassword()
-        {
-            if (string.Equals(savedTarget, attempt.Target, StringComparison.OrdinalIgnoreCase))
-            {
-                return SavedPasswords.Read(attempt.Target);
-            }
-
-            (string user, string host, int port) = Session.ParseTarget(attempt.Target);
-            return SavedPasswords.ReadForLogin(user, host, port);
-        }
-
-        // A question that is still open ends with its connection. Else it takes the next key, and the next connect
-        // cannot ask.
-        void EndQuestion()
-        {
-            attempt.Cancel.End();
-        }
-
-        async Task<bool> ConnectFailedAsync(SshConnectException ex, Session? session)
-        {
-            EndQuestion();
-            if (session is not null)
-            {
-                await session.DisposeAsync();
-            }
-
-            if (ex.Retryable && !attempt.PasswordAsked && !IsClosed)
-            {
-                _pendingReuse = pendingReuse?.Copy(); // the reused secrets were not refused
-            }
-
-            // With no form open, a typed password is not kept for a later attempt to send. A changed host key is
-            // different: Replace connects again with what was just typed.
-            if (!IsFormShown && ex.ChangedHostKey is null)
-            {
-                PasswordField.Clear();
-                ProxyPasswordField.Clear();
-            }
-
-            if (!retrying) // else RetryAsync decides what comes next
-            {
-                _life.Ended();
-            }
-
-            StopBusy();
-            ForgetRdpPendingSave();
-            _olderRefusal = ex.OlderWouldHelp ? ex.Message : string.Empty;
-
-            if (JudgeSavedPasswords(attempt.Logins, ex) is { StepAsked: false } failed &&
-                ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused or ConnectFailure.StepRefused or
-                    ConnectFailure.NotOffered or ConnectFailure.ClosedOverLogin)
-            {
-                _bridge.Show($"{(failed.Hop is { } hop ? $"jump host {hop.Name}: " : string.Empty)}the server refused the saved password\r\n");
-            }
-
-            // A changed key ends the tab, and then asks. The form never stays in the tab. On a retry, RetryAsync does
-            // the asking (PLAN.md 2.1). An RDP tab's jump host never gets here.
-            if (ex.ChangedHostKey is { } changed)
-            {
-                _askedField = null;
-                _retryFailure = ex;
-                if (FormStays && _formIsEdit)
-                {
-                    // Replace connects with what the tab had, so the form's edits are dropped.
-                    _rdpSession = _own.Rdp;
-                    PasswordField.Clear();
-                    ProxyPasswordField.Clear();
-                    GatewayPasswordField.Clear();
-                }
-                else if (IsFormShown)
-                {
-                    TakeForm(); // Replace connects with what was just tried
-                }
-
-                HideForm();
-                RecordChanged?.Invoke();
-                if (!retrying)
-                {
-                    EndWithoutDialog(ex.Message);
-                    AskReplaceChangedHostKey(changed);
-                }
-
-                return false;
-            }
-
-            if (retrying)
-            {
-                _retryFailure = ex;
-                return false;
-            }
-
-            if (ex.Cancelled)
-            {
-                ShowEnded("login cancelled", "failed", BadBrush);
-                return false;
-            }
-
-            if (!_connectFromForm &&
-                (auth.Kind == AuthKind.Password || attempt.PasswordAsked || ex.Hop is not null) &&
-                ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused)
-            {
-                // Three refused passwords end the tab, also after a refused key or at a jump host, which is named. A
-                // timeout, a cancel or a later login step keeps its own message.
-                string reason = ex.Hop is null ? "login failed" : ex.Message;
-                ShowNotice($"[{reason} · press r to retry]\r\n");
-                ShowEnded(reason, "failed", BadBrush);
-                return false;
-            }
-
-            if (!IsFormShown)
-            {
-                EndWithoutDialog(ex.Message);
-                return false;
-            }
-
-            // The connect screen comes first, as a hidden field cannot take the focus.
-            ShowConnectScreen();
-
-            if (auth.Kind == AuthKind.Key && ex.PasswordAllowed)
-            {
-                // The key was refused, so the form asks for the password, like ssh(1).
-                AuthCombo.SelectedIndex = 1;
-                _formFilled = _formFilled with { Auth = SavedSessionAuth.Password, KeyPath = string.Empty };
-                SetBadge("failed", BadBrush);
-                ShowMessage($"{ex.Message} · enter the password", "Warn");
-                SetStatus("not connected", DimBrush);
-                AskIn(PasswordField);
-            }
-            else if (auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } barKey)
-            {
-                _keyPath = barKey;
-                EnterPassphraseMode();
-                ShowMessage(ex.Message, "Warn");
-                SetBadge("failed", BadBrush);
-                SetStatus("not connected", DimBrush);
-            }
-            else
-            {
-                SetBadge("failed", BadBrush);
-                ShowMessage(
-                    attempt.UsedSavedPassword && ex is { Failure: ConnectFailure.PasswordRefused, Hop: null }
-                        ? "authentication failed: the server refused the saved password"
-                        : ex.Message,
-                    "Bad");
-                if (ex.OlderWouldHelp)
-                {
-                    // The box gets the focus, but only the user ticks it.
-                    ShowAdvanced(true);
-                    ConnectScreen.UpdateLayout(); // the box must be laid out before it can scroll into view
-                    AskIn(OlderAlgorithmsCheck);
-                }
-                else if (_passphraseMode || auth.Kind == AuthKind.Password)
-                {
-                    // A refused password or a wrong passphrase is typed again right away.
-                    PasswordField.SelectAll();
-                    AskIn(PasswordField);
-                }
-
-                SetStatus("not connected", DimBrush);
-            }
-
-            AfterFailure();
-            return false;
-        }
+    /// <summary>False when the connect has ended.</summary>
+    private async Task<bool> WakeFirstAsync(SshAttempt attempt, LoginReuse? pendingReuse)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
 
         // A sleeping host is woken before anything is asked (PLAN.md 3.14).
         string? awake = null;
         try
         {
             (_, string wakeHost, int wakePort) = Session.ParseTarget("probe" + attempt.Target);
-            awake = await WakeIfAsleepAsync(advanced, wakeHost, wakePort, cancellationToken);
+            awake = await WakeIfAsleepAsync(attempt.Wanted, wakeHost, wakePort, cancellationToken);
         }
         catch (OperationCanceledException)
         {
-            _life.Ended();
-            StopBusy();
-            if (!IsClosed)
-            {
-                ClearBadge();
-                SetStatus("not connected", DimBrush);
-                ShowMessage("connect cancelled", "Dim");
-                ShowConnectScreen();
-                AfterFailure();
-            }
-
-            return false;
+            return EndCancelledConnect();
         }
 
         if (awake is not null)
         {
-            return await ConnectFailedAsync(new SshConnectException(awake) { Retryable = true }, null);
+            return await ConnectFailedAsync(attempt, new SshConnectException(awake) { Retryable = true }, null, pendingReuse);
         }
 
-        if (askProxyInTerminal)
+        return true;
+    }
+
+    private bool EndCancelledConnect()
+    {
+        _life.Ended();
+        StopBusy();
+        if (!IsClosed)
         {
-            proxyPassword = await Task.Run(
-                () => AskLogin($"Password for proxy {proxy!.User}@{proxy.Host}: ", hidden: true, cancellationToken));
-            if (proxyPassword is null)
+            ClearBadge();
+            SetStatus("not connected", DimBrush);
+            ShowMessage("connect cancelled", "Dim");
+            ShowConnectScreen();
+            AfterFailure();
+        }
+
+        return false;
+    }
+
+    private async Task<bool> ConnectFailedAsync(SshAttempt attempt, SshConnectException ex, Session? session,
+        LoginReuse? pendingReuse)
+    {
+        // A question that is still open ends with its connection. Else it takes the next key, and the next connect
+        // cannot ask.
+        attempt.Cancel.End();
+        if (session is not null)
+        {
+            await session.DisposeAsync();
+        }
+
+        if (ex.Retryable && !attempt.PasswordAsked && !IsClosed)
+        {
+            _pendingReuse = pendingReuse?.Copy(); // the reused secrets were not refused
+        }
+
+        // With no form open, a typed password is not kept for a later attempt to send. A changed host key is
+        // different: Replace connects again with what was just typed.
+        if (!IsFormShown && ex.ChangedHostKey is null)
+        {
+            PasswordField.Clear();
+            ProxyPasswordField.Clear();
+        }
+
+        if (!attempt.Retrying) // else RetryAsync decides what comes next
+        {
+            _life.Ended();
+        }
+
+        StopBusy();
+        ForgetRdpPendingSave();
+        _olderRefusal = ex.OlderWouldHelp ? ex.Message : string.Empty;
+
+        if (JudgeSavedPasswords(attempt.Logins, ex) is { StepAsked: false } failed &&
+            ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused or ConnectFailure.StepRefused or
+                ConnectFailure.NotOffered or ConnectFailure.ClosedOverLogin)
+        {
+            _bridge.Show($"{(failed.Hop is { } hop ? $"jump host {hop.Name}: " : string.Empty)}the server refused the saved password\r\n");
+        }
+
+        // A changed key ends the tab, and then asks. The form never stays in the tab. On a retry, RetryAsync does
+        // the asking (PLAN.md 2.1). An RDP tab's jump host never gets here.
+        if (ex.ChangedHostKey is { } changed)
+        {
+            EndWithChangedKey(ex, changed, attempt.Retrying);
+            return false;
+        }
+
+        if (attempt.Retrying)
+        {
+            _retryFailure = ex;
+            return false;
+        }
+
+        if (ex.Cancelled)
+        {
+            ShowEnded("login cancelled", "failed", BadBrush);
+            return false;
+        }
+
+        if (!_connectFromForm &&
+            (attempt.Auth.Kind == AuthKind.Password || attempt.PasswordAsked || ex.Hop is not null) &&
+            ex.Failure is ConnectFailure.Refused or ConnectFailure.PasswordRefused)
+        {
+            // Three refused passwords end the tab, also after a refused key or at a jump host, which is named. A
+            // timeout, a cancel or a later login step keeps its own message.
+            string reason = ex.Hop is null ? "login failed" : ex.Message;
+            ShowNotice($"[{reason} · press r to retry]\r\n");
+            ShowEnded(reason, "failed", BadBrush);
+            return false;
+        }
+
+        if (!IsFormShown)
+        {
+            EndWithoutDialog(ex.Message);
+            return false;
+        }
+
+        AskAgainInForm(attempt, ex);
+        return false;
+    }
+
+    private void EndWithChangedKey(SshConnectException ex, ChangedHostKey changed, bool retrying)
+    {
+        _askedField = null;
+        _retryFailure = ex;
+        if (FormStays && _formIsEdit)
+        {
+            // Replace connects with what the tab had, so the form's edits are dropped.
+            _rdpSession = _own.Rdp;
+            PasswordField.Clear();
+            ProxyPasswordField.Clear();
+            GatewayPasswordField.Clear();
+        }
+        else if (IsFormShown)
+        {
+            TakeForm(); // Replace connects with what was just tried
+        }
+
+        HideForm();
+        RecordChanged?.Invoke();
+        if (!retrying)
+        {
+            EndWithoutDialog(ex.Message);
+            AskReplaceChangedHostKey(changed);
+        }
+    }
+
+    private void AskAgainInForm(SshAttempt attempt, SshConnectException ex)
+    {
+        // The connect screen comes first, as a hidden field cannot take the focus.
+        ShowConnectScreen();
+
+        if (attempt.Auth.Kind == AuthKind.Key && ex.PasswordAllowed)
+        {
+            // The key was refused, so the form asks for the password, like ssh(1).
+            AuthCombo.SelectedIndex = 1;
+            _formFilled = _formFilled with { Auth = SavedSessionAuth.Password, KeyPath = string.Empty };
+            SetBadge("failed", BadBrush);
+            ShowMessage($"{ex.Message} · enter the password", "Warn");
+            SetStatus("not connected", DimBrush);
+            AskIn(PasswordField);
+        }
+        else if (attempt.Auth.Kind == AuthKind.Key && ex.KeyPath is { Length: > 0 } barKey)
+        {
+            _keyPath = barKey;
+            EnterPassphraseMode();
+            ShowMessage(ex.Message, "Warn");
+            SetBadge("failed", BadBrush);
+            SetStatus("not connected", DimBrush);
+        }
+        else
+        {
+            SetBadge("failed", BadBrush);
+            ShowMessage(
+                attempt.UsedSavedPassword && ex is { Failure: ConnectFailure.PasswordRefused, Hop: null }
+                    ? "authentication failed: the server refused the saved password"
+                    : ex.Message,
+                "Bad");
+            if (ex.OlderWouldHelp)
             {
-                return CancelLogin();
+                // The box gets the focus, but only the user ticks it.
+                ShowAdvanced(true);
+                ConnectScreen.UpdateLayout(); // the box must be laid out before it can scroll into view
+                AskIn(OlderAlgorithmsCheck);
+            }
+            else if (_passphraseMode || attempt.Auth.Kind == AuthKind.Password)
+            {
+                // A refused password or a wrong passphrase is typed again right away.
+                PasswordField.SelectAll();
+                AskIn(PasswordField);
             }
 
-            typedProxyPassword = true;
+            SetStatus("not connected", DimBrush);
         }
+
+        AfterFailure();
+    }
+
+    /// <summary>False when the connect has ended.</summary>
+    private async Task<bool> AskUserNameAsync(SshAttempt attempt, LoginReuse? pendingReuse)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+        JumpHost? jump = attempt.Jump;
+        ProxySetting? proxy = attempt.Proxy;
+        string hostForLogin = attempt.Wanted.Host;
 
         // The user name is asked for before the connection opens, so a plain TCP connect first settles whether the port
         // answers.
@@ -878,7 +1003,7 @@ public partial class SessionView
             string? unreachable = await Session.ProbeAsync(probeHost, probePort, Session.ProbeTimeout, cancellationToken);
             if (unreachable is not null)
             {
-                return await ConnectFailedAsync(new SshConnectException(unreachable) { Retryable = true }, null);
+                return await ConnectFailedAsync(attempt, new SshConnectException(unreachable) { Retryable = true }, null, pendingReuse);
             }
         }
 
@@ -908,11 +1033,21 @@ public partial class SessionView
             _login.Named(attempt.Own.Lines);
         }
 
-        bool reusedPassword = pendingReuse?.GiveTo(attempt.Target, auth, jump) == true;
-        if (reusedPassword)
-        {
-            attempt.UsedSavedPassword = false;
-        }
+        return true;
+    }
+
+    private void SetQuestions(SshAttempt attempt, bool reusedPassword)
+    {
+        AuthRequest auth = attempt.Auth;
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+
+        // The server's keyboard-interactive prompts are asked in this tab's terminal, also when the form started the
+        // connect.
+        auth.AskKeyboardPrompt = text => AskTimed(text, hidden: true, cancellationToken);
+        auth.AskEchoedPrompt = text => AskTimed(text, hidden: false, cancellationToken);
+
+        auth.ShowLoginText = ShowServerText;
+        auth.LoggedIn = _login.End;
 
         // The password was typed in the form before a Replace, so the terminal says when it is sent.
         bool typedBefore = !_connectFromForm && auth.Kind == AuthKind.Password &&
@@ -970,21 +1105,22 @@ public partial class SessionView
             // The password saved for this user, host and port answers first (PLAN.md 2.4).
             auth.AskPassword = _ => AskThePassword("Password: ");
             auth.AskPasswordPrompt = text => AskThePassword(TerminalQuestion(text), serversWords: true);
-            auth.SavedPassword = SavedPassword;
+            auth.SavedPassword = attempt.SavedPassword;
             KeepSavedPasswordRules(attempt.Own, auth, () =>
             {
                 attempt.UsedSavedPassword = true;
                 _login.Say((auth.WhySavedPassword is { Length: > 0 } why ? why : "Password: ") + "\r\n", attempt.Own.Lines);
             });
         }
+    }
+
+    private void SetJumpQuestions(SshAttempt attempt)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+        JumpHost? jump = attempt.Jump;
 
         // Every hop of a chain asks its own login, nearest first (PLAN.md 3.9).
         for (JumpHost? hop = jump; hop is not null; hop = hop.Via)
-        {
-            AskJumpInTerminal(hop);
-        }
-
-        void AskJumpInTerminal(JumpHost hop)
         {
             // The jump host's login asks in this terminal first, also on a form connect, as it has no form (PLAN.md
             // 3.9). A saved password is used without asking.
@@ -1035,9 +1171,12 @@ public partial class SessionView
                 }
             }
         }
+    }
 
-        auth.ProxyPassword = proxyPassword;
-        _delegationAsked = auth is { Kind: AuthKind.Kerberos, DelegateKerberos: true };
+    private Session MakeSession(SshAttempt attempt, bool logWanted)
+    {
+        CancellationToken cancellationToken = attempt.Cancel.Token;
+
         var session = new Session();
         session.AgentSignQuestion = question => AskAgentSign(session, question);
         session.AsksBeforeAgentSigns = () => AppSettings.Current.AskBeforeAgentSigns;
@@ -1054,91 +1193,47 @@ public partial class SessionView
         session.ShellEndedAtOnce += OnShellEndedAtOnce;
         session.Backlog.Full += OnBacklogFull;
 
-        try
+        return session;
+    }
+
+    private async Task<bool> ConnectBrokeAsync(SshAttempt attempt, Exception ex, Session session)
+    {
+        // An unexpected error ends this tab, not the app with all its other tabs.
+        bool expected = ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException;
+        if (!expected)
         {
-            await session.ConnectAsync(
-                attempt.Target,
-                auth,
-                _columns,
-                _rows,
-                KnownHostsPath,
-                question => AskHostKeyInTerminal(question, cancellationToken),
-                terminal: wanted.Terminal,
-                options: options,
-                cancellationToken: cancellationToken);
-            _login.End(); // one that was still printing when the login finished
-
-            if (IsClosed || cancellationToken.IsCancellationRequested)
-            {
-                _bridge.Shell = null;
-                await session.DisposeAsync();
-                _life.Ended();
-                StopBusy();
-                if (!IsClosed)
-                {
-                    ShowMessage("connect cancelled", "Dim");
-                    ShowConnectScreen();
-                    AfterFailure();
-                }
-
-                return false;
-            }
+            _ = Faults.Report(ex);
         }
-        catch (OperationCanceledException)
-        {
-            await session.DisposeAsync();
-            _life.Ended();
-            StopBusy();
-            if (IsClosed)
-            {
-                return false;
-            }
 
-            ClearBadge();
-            SetStatus("not connected", DimBrush);
-            ShowMessage("connect cancelled", "Dim");
-            ShowConnectScreen();
-            AfterFailure();
+        attempt.Cancel.End();
+        await session.DisposeAsync();
+        StopBusy();
+        ForgetRdpPendingSave();
+        if (!IsFormShown)
+        {
+            // Not kept for a later r to send, as in ConnectFailedAsync.
+            PasswordField.Clear();
+            ProxyPasswordField.Clear();
+        }
+
+        if (attempt.Retrying)
+        {
+            _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = expected };
             return false;
         }
-        catch (SshConnectException ex)
-        {
-            return await ConnectFailedAsync(ex, session);
-        }
-        catch (Exception ex)
-        {
-            // An unexpected error ends this tab, not the app with all its other tabs.
-            bool expected = ex is InvalidOperationException or IOException or System.Net.Sockets.SocketException;
-            if (!expected)
-            {
-                _ = Faults.Report(ex);
-            }
 
-            EndQuestion();
-            await session.DisposeAsync();
-            StopBusy();
-            ForgetRdpPendingSave();
-            if (!IsFormShown)
-            {
-                // Not kept for a later r to send, as in ConnectFailedAsync.
-                PasswordField.Clear();
-                ProxyPasswordField.Clear();
-            }
+        _life.Ended();
+        SetBadge("failed", BadBrush);
+        SetStatus("not connected", DimBrush);
+        ShowMessage(ex.Message, "Bad");
+        ShowConnectScreen();
+        AfterFailure();
+        return false;
+    }
 
-            if (retrying)
-            {
-                _retryFailure = new SshConnectException(ex.Message, ex) { Retryable = expected };
-                return false;
-            }
-
-            _life.Ended();
-            SetBadge("failed", BadBrush);
-            SetStatus("not connected", DimBrush);
-            ShowMessage(ex.Message, "Bad");
-            ShowConnectScreen();
-            AfterFailure();
-            return false;
-        }
+    private void TakeSession(Session session, SshAttempt attempt, List<PortForward> forwards, bool logWanted)
+    {
+        bool retrying = attempt.Retrying;
 
         _sharedWith = string.Empty;
         _session = session;
@@ -1209,11 +1304,17 @@ public partial class SessionView
         {
             FocusTerminalByItself();
         }
+    }
+
+    private void RememberSecrets(Session session, SshAttempt attempt, string? proxyPassword, bool typedProxyPassword)
+    {
+        ProxySetting? proxy = attempt.Proxy;
+        JumpHost? jump = attempt.Jump;
 
         // For a retry after a lost connection (PLAN.md 3.7). A password typed and saved in the same connect counts as
         // saved.
         bool passwordSaved = session.PasswordUsed is { } used && (attempt.PasswordAsked || !attempt.UsedSavedPassword) &&
-            string.Equals(SavedPassword(), used.Reveal(), StringComparison.Ordinal);
+            string.Equals(attempt.SavedPassword(), used.Reveal(), StringComparison.Ordinal);
         bool proxyPasswordSaved = typedProxyPassword &&
             string.Equals(SavedPasswords.Read(proxy!.CredentialTarget), proxyPassword, StringComparison.Ordinal);
         _typedOnceSaved = session.PassphraseUsed is not null || attempt.JumpTypedPassphrase ? TypedSecretKind.Passphrase
@@ -1245,15 +1346,6 @@ public partial class SessionView
         {
             ProxyPasswordField.Clear();
         }
-
-        // Not when it was the connection before this one that ended late.
-        if (_closedInConnect is { } ended && session.HasClosed)
-        {
-            _closedInConnect = null;
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSessionClosed(session, ended)); // after what is waiting for this connect has run
-        }
-
-        return true;
     }
 
     private static string KnownHostsPath =>
