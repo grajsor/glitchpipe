@@ -19,11 +19,6 @@ file. Git has the history.
   every start. Worth another look when the WPF bug is fixed and the plain
   in-memory single file works.
 
-- **Stepping into a zip file in the file tab**, as into a folder (2026-12-27).
-  To settle first: only a zip on this PC, or one on the server too, which has to
-  be fetched or read in parts; copying out only, or also into it; what F3 does
-  on a file inside; what Enter on a zip does then, and how it is still opened in
-  its own program.
 - **The old folders' take-over goes** (2026-12-27), once no copy of 261227.1 or
   older is left to update: `OldFolders.cs`, but for its part that fetches crash
   reports and unsent edits from `%LOCALAPPDATA%\GlitchPipe` (a crash before the
@@ -40,6 +35,9 @@ None now.
 
 - **A Mark of the Web on files copied from a server** (the user, 2026-12-18): a
   hassle for files the user fetched on purpose.
+- **Stepping into archives in the file tab, or an Extract command** (the user,
+  2027-01-01): too many formats, and a big tar.gz on a server would have to be
+  fetched whole only to show its names.
 - **FIDO2 security keys, and an X server in the app** (the user, 2026-12).
 - **A rewrite in Rust** (the user, 2026-12).
 - **Forgetting typed passwords after a set time** (the user, 2026-12-20): a tab
