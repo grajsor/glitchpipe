@@ -541,21 +541,7 @@ public partial class SessionView
 
         SetRdpSession(session);
         RecordChanged?.Invoke(); // with the user its login asked for
-        var view = new RdpView();
-        view.StatusChanged += OnRdpStatus;
-        view.RoundTripMeasured += OnRdpRoundTrip;
-        view.Ended += OnRdpControlEnded;
-        view.LoggedOn += OnRdpLoggedOn;
-        view.LogonAssumed += OnRdpLogonAssumed;
-        view.DesktopShown += GiveDesktopKeyboard;
-        view.DesktopLeft += HoldDesktopKeyboard;
-        RdpView? previous = _rdpView;
-        _rdpView = view;
-        _rdpRecorded = false;
-        view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
-        view.LeaveRequested += side => LeaveRequested?.Invoke(side);
-        ShowRdpSurface(view);
-        previous?.Dispose();
+        var view = TakeRdpView();
         if (!FormStays)
         {
             PasswordField.Clear();
@@ -571,6 +557,42 @@ public partial class SessionView
             _rdpPendingSave = new RdpPendingSave(credentialTarget ?? string.Empty, new ProtectedSecret(password));
         }
 
+        if (!await StartRdpControlAsync(view, connection))
+        {
+            return false;
+        }
+
+        if (session.IsDirect)
+        {
+            _ = CheckRdpRefusalAsync(view, connectHost, connectPort);
+        }
+
+        return true;
+    }
+
+    private RdpView TakeRdpView()
+    {
+        var view = new RdpView();
+        view.StatusChanged += OnRdpStatus;
+        view.RoundTripMeasured += OnRdpRoundTrip;
+        view.Ended += OnRdpControlEnded;
+        view.LoggedOn += OnRdpLoggedOn;
+        view.LogonAssumed += OnRdpLogonAssumed;
+        view.DesktopShown += GiveDesktopKeyboard;
+        view.DesktopLeft += HoldDesktopKeyboard;
+        RdpView? previous = _rdpView;
+        _rdpView = view;
+        _rdpRecorded = false;
+        view.FullScreenRequested += on => FullScreenRequested?.Invoke(on);
+        view.LeaveRequested += side => LeaveRequested?.Invoke(side);
+        ShowRdpSurface(view);
+        previous?.Dispose();
+        return view;
+    }
+
+    /// <summary>False when it was cancelled or could not start.</summary>
+    private async Task<bool> StartRdpControlAsync(RdpView view, RdpConnection connection)
+    {
         try
         {
             await view.ConnectAsync(connection);
@@ -589,11 +611,6 @@ public partial class SessionView
             DisposeRdpTunnel();
             DisposeRdpView();
             return false;
-        }
-
-        if (session.IsDirect)
-        {
-            _ = CheckRdpRefusalAsync(view, connectHost, connectPort);
         }
 
         return true;
