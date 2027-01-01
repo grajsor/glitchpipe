@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Terminal.Wpf;
+using static Ssh.App.TabNative;
 
 namespace Ssh.App;
 
@@ -247,7 +248,7 @@ public partial class SessionView
                 FollowFind(); // the scroll bar marks use the scheme's yellow
             }
 
-            _cellPixelsKey = default; // a new font can leave the pixels, rows and columns the same
+            _cells.FontChanged(); // a new font can leave the pixels, rows and columns the same
             TerminalSurface.Background = ThemeBackgroundBrush(scheme);
             _appliedFont = font;
             _appliedScheme = scheme;
@@ -378,7 +379,7 @@ public partial class SessionView
             terminal,
             () =>
             {
-                ClearHover();
+                _hover.Clear();
                 if (_scrollHelpQueued)
                 {
                     // The queued update reads the current position, so one per burst of scroll changes is enough.

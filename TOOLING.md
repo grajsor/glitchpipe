@@ -1966,7 +1966,7 @@ Windows Terminal's own parser and renderer in one process
   Shift: the app dispatches a message for each notch, and for Shift's faster wheel all
   of them several times with Shift hidden. It also drops what is over a notch at each
   key and sideways report, so for those the app collects the small steps, as for its
-  own mouse reports and the zoom (`SessionView.WheelNotches`); the history gets them
+  own mouse reports and the zoom (`WheelSteps.Notches`); the history gets them
   as they come.
 
 **Output path.** The session's reader thread drains SSH.NET's `ShellStream`

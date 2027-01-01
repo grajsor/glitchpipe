@@ -300,7 +300,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _findTextChanged;
     private long _findFollowed;
     private TimeSpan _findFollowCost;
-    private readonly DispatcherTimer _linkTipTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly LinkHover _hover;
     private readonly DispatcherTimer _passingTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(5) };
     private bool _findOpen;
     private bool _findForward; // Enter goes the way of the last arrow
@@ -313,15 +313,9 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
     private bool _takingPasteBoxFocus;
     private HwndSource? _pasteBoxSource;
 
-    // The windows that have the Deactivated handlers. In DisposeSession, Window.GetWindow(this) is already null, and a
+    // The window that has the Deactivated handler. In DisposeSession, Window.GetWindow(this) is already null, and a
     // handler left behind keeps the view alive.
     private Window? _pasteBoxWindow;
-    private Window? _linkTipWindow;
-    private (int Column, int Row)? _hoverCell;
-    private HoveredLink _hoverLink;
-    private bool _hoverOpenable;
-    private string? _hoverTipAddress;
-    private IntPtr _hoverPoint;
 
     /// <summary>The waits and attempts since the loss (PLAN.md 3.7). It is not clock time, which runs on while the PC sleeps.</summary>
     private TimeSpan _retrySpent;
@@ -492,7 +486,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         };
         _findFollowTimer.Tick += (_, _) => FollowFindTick();
         _markingTimer.Tick += (_, _) => FollowMarking();
-        _linkTipTimer.Tick += (_, _) => ShowLinkTip();
+        _hover = new LinkHover(LinkTip, LinkTipText, TerminalHost, () => _terminal, _cells);
         Overlay.OnWindowsClose(PasteBox, () => PasteBox.IsOpen = false);
         _passingTimer.Tick += (_, _) => EndPassingWord();
         WindowsUserItem.Content = $"Windows user ({Environment.UserName})";
@@ -602,7 +596,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
                 if (!value)
                 {
                     PasteBox.IsOpen = false;
-                    ClearHover();
+                    _hover.Clear();
                     _rdpQuestions.DeferLogin();
                 }
                 else
@@ -684,7 +678,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         OwnerWindow = window;
         PasteBox.IsOpen = false;
         DetachPasteBoxWindow();
-        HideLinkTip();
+        _hover.HideTip();
     }
 
     public void RefreshFocus()
@@ -825,7 +819,7 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         _scrollChangedSubscription?.Dispose();
         _scrollChangedSubscription = null;
         _scrollHelpQueued = false;
-        ClearHover();
+        _hover.Clear();
         if (_terminalHost is not null)
         {
             _terminalHost.MessageHook -= TerminalMessageHook;
@@ -881,8 +875,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
             AppWindows.Holding(this)?.ShowFault($"{TabTitle}: {what}", report, this);
         }
     });
-
-    private (int, int, uint, uint) _cellPixelsKey;
 
     /// <summary>Whether the tab connects as RDP next.</summary>
     public bool RecordRdp => _own.Form.Protocol == SessionProtocol.Rdp;
