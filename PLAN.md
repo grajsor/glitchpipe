@@ -152,7 +152,7 @@ A new connection's form opens on `key` when one of the default key files (below)
   the tab with `cannot read the key <file>: the file is damaged`; another one
   SSH.NET cannot read says why. A key path on a network share
   (`\\server\…`, `//server/…`) asks in the header bar first:
-  `the key is on a network share (…) · open it?`, Cancel the default; a yes
+  `the key is on a network share (…) · open it?`, Cancel the default (the tab's own Cancel answers it too); a yes
   holds for that tab, so a reconnect at night does not wait for an answer. A
   device path (`\\?\`, `\\.\`, `\??\`, or a device's bare name, as
   this Windows has them: `COM1`, `NUL` in any folder) is refused with
