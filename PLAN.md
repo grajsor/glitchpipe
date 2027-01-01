@@ -1405,7 +1405,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   on to another one (`TreatAs`): the code of the made control must be in that
   same file, or it is handed nothing, no server, user or password, and the tab
   ends `rdp could not start: ` and the same line. System32 is
-  writable by administrators only; no runtime signature check is needed.
+  writable by administrators only; no runtime signature check is needed. In both
+  cases the status line says the reason; only with the form open does the form
+  say it, and the status line `not connected`.
 - **Risks on screen:** with clipboard sharing on, the status line says
   `clipboard shared`, and beside it `drives shared` when the session shares this
   PC's drives (the line only: no notice, no question). The first connection with

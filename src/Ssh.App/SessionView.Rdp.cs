@@ -534,6 +534,7 @@ public partial class SessionView
             _life.Ended();
             ClearBadge();
             ShowMessage(controlProblem, "Bad");
+            SetStatus("not connected", DimBrush);
             ShowConnectScreen();
             DisposeRdpTunnel();
             return false;
@@ -607,6 +608,7 @@ public partial class SessionView
             _life.Ended();
             SetBadge("failed", BadBrush);
             ShowMessage($"rdp could not start: {ex.Message}", "Bad");
+            SetStatus("not connected", DimBrush);
             ShowConnectScreen();
             DisposeRdpTunnel();
             DisposeRdpView();
