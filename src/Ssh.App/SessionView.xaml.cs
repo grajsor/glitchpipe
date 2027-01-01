@@ -882,8 +882,6 @@ public partial class SessionView : UserControl, INotifyPropertyChanged, IAppTab
         }
     });
 
-    private (int, int, uint, uint) _cellPixelsKey;
-
     /// <summary>Whether the tab connects as RDP next.</summary>
     public bool RecordRdp => _own.Form.Protocol == SessionProtocol.Rdp;
 

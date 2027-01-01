@@ -15,13 +15,12 @@ public partial class SessionView
 {
     // Mouse state, UI thread only.
     private readonly MouseOwner _mouse = new();
-    private int _wheelTurned; // the part of a notch turned so far, up above 0
-    private int _wheelTurnedSideways; // the same sideways, right above 0
+    private readonly TerminalCells _cells = new();
+    private readonly WheelSteps _wheel = new();
     private bool _rightPressShift;
     private (int Column, int Row) _lastMotionCell = (-1, -1);
     private bool _rightPressTookSelection;
     private uint? _markCopiedAt; // ClipboardWatch.Changes after the marked text's copy; null: not copied yet
-    private (int Width, int Height)? _cellPixels;
 
     private async Task OpenLinkAsync(string link)
     {
@@ -94,7 +93,7 @@ public partial class SessionView
         // size is rounded up to whole pixels.
         double below = pointerY + 20;
         double above = pointerY - 8;
-        if (_cellPixels is { } size)
+        if (_cells.Pixels is { } size)
         {
             below = Math.Max(below, ((cell.Row + 1) * size.Height / scale) + 2);
             above = Math.Min(above, (cell.Row * size.Height / scale) - 2);
@@ -361,7 +360,7 @@ public partial class SessionView
                 }
 
                 _hoverTipAddress = tip;
-                if (_hoverLink != HoveredLink.None && PointerOverTerminal())
+                if (_hoverLink != HoveredLink.None && TerminalCells.PointerOver(_terminalHwnd))
                 {
                     var track = new TrackMouseEventStruct
                     {
@@ -480,7 +479,7 @@ public partial class SessionView
             }
 
             handled = true;
-            int reports = msg.message == WmMouseWheel ? Math.Abs(WheelNotches(msg)) * turn.Turns : 1;
+            int reports = msg.message == WmMouseWheel ? Math.Abs(_wheel.Notches(msg)) * turn.Turns : 1;
             for (int sent = 0; sent < reports; sent++)
             {
                 ReportMouse(msg, keys, tracking);
@@ -501,7 +500,7 @@ public partial class SessionView
             // After mouse reporting, as Windows Terminal: a program that asked gets Ctrl+wheel.
             case WmMouseWheel when (keys & MkControl) != 0:
                 handled = true;
-                if (WheelNotches(msg) is int points and not 0)
+                if (_wheel.Notches(msg) is int points and not 0)
                 {
                     Zoom(points);
                 }
@@ -640,26 +639,6 @@ public partial class SessionView
     private static void GestureShift(ref MSG msg, MouseTracking tracking) =>
         msg.wParam = tracking == MouseTracking.None ? msg.wParam & ~MkShift : msg.wParam | MkShift;
 
-    /// <summary>In 120ths of a notch; up or right is above 0.</summary>
-    private static int WheelTurn(MSG msg) => (short)(((long)msg.wParam >> 16) & 0xFFFF);
-
-    /// <summary>
-    /// The whole notches turned, down below 0. A touchpad or a fine wheel sends small steps: a part of a notch waits
-    /// for the next message, and a turn the other way starts over.
-    /// </summary>
-    private int WheelNotches(MSG msg)
-    {
-        int turn = WheelTurn(msg);
-        ref int turned = ref (msg.message == WmMouseHWheel ? ref _wheelTurnedSideways : ref _wheelTurned);
-        if (Math.Sign(turn) == -Math.Sign(turned))
-        {
-            turned = 0;
-        }
-
-        (int notches, turned) = Math.DivRem(turned + turn, WheelNotch);
-        return notches;
-    }
-
     /// <summary>
     /// Hands the control a turn of the wheel. In a full-screen program the control makes arrow keys of it (PLAN.md 6);
     /// nobody typed those, so they are this tab's only. It makes one key or sideways report of a message, however far
@@ -673,8 +652,8 @@ public partial class SessionView
         // For keys and reports the control drops the part of a notch, so it gets whole ones; for the history it adds up
         // the small steps itself.
         int whole = msg.message == WmMouseHWheel || _bridge.Modes is { AlternateScreen: true, Mouse: MouseTracking.None }
-            ? WheelNotches(msg) * WheelNotch
-            : WheelTurn(msg);
+            ? _wheel.Notches(msg) * WheelNotch
+            : WheelSteps.Turn(msg);
         void Turn()
         {
             for (int left = whole; left != 0;)
@@ -768,7 +747,7 @@ public partial class SessionView
             case WmMouseWheel:
                 if (tracking != MouseTracking.X10)
                 {
-                    int wheel = WheelTurn(msg) > 0 ? MouseReport.WheelUp : MouseReport.WheelDown;
+                    int wheel = WheelSteps.Turn(msg) > 0 ? MouseReport.WheelUp : MouseReport.WheelDown;
                     report = MouseReport.Encode(wheel, false, false, column, row, alt, control, sgr);
                 }
 
@@ -808,68 +787,5 @@ public partial class SessionView
         }
     }
 
-    /// <summary>The zero-based cell under the pointer, clamped to the grid; <paramref name="inGrid"/> is false beside it.</summary>
-    private (int Column, int Row) CellAt(MSG msg, out bool inGrid)
-    {
-        var point = new NativePoint { X = (short)((long)msg.lParam & 0xFFFF), Y = (short)(((long)msg.lParam >> 16) & 0xFFFF) };
-        if (msg.message == WmMouseWheel)
-        {
-            // Wheel messages carry screen coordinates.
-            _ = ScreenToClient(_terminalHwnd, ref point);
-        }
-
-        _ = GetClientRect(_terminalHwnd, out NativeRect client);
-        int width = Math.Max(client.Right - client.Left, 1);
-        int height = Math.Max(client.Bottom - client.Top, 1);
-        int columns = (int)Math.Max(_columns, 1);
-        int rows = (int)Math.Max(_rows, 1);
-
-        // The renderer's own cell size (PLAN.md, Links): the strip below the last row is not spread over the rows.
-        (int column, int row) = CellPixels(width, height) is { } cell
-            ? (point.X / cell.Width, point.Y / cell.Height)
-            : (point.X * columns / width, point.Y * rows / height);
-        inGrid = point.X >= 0 && point.Y >= 0 && column < columns && row < rows;
-        return (Math.Clamp(column, 0, columns - 1), Math.Clamp(row, 0, rows - 1));
-    }
-
-    /// <summary>
-    /// The renderer's cell in pixels; null when the control cannot say. Asked again only when the terminal's size in
-    /// pixels or cells changes, which a new font, zoom or DPI does.
-    /// </summary>
-    private (int Width, int Height)? CellPixels(int width, int height)
-    {
-        var key = (width, height, _columns, _rows);
-        if (_cellPixelsKey != key && _terminal is not null)
-        {
-            _cellPixelsKey = key;
-            try
-            {
-                _cellPixels = TerminalNative.CellSize(_terminal) is { Width: > 0, Height: > 0 } size ? size : null;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or EntryPointNotFoundException or DllNotFoundException)
-            {
-                _cellPixels = null;
-            }
-        }
-
-        return _cellPixels;
-    }
-
-    /// <summary>
-    /// For a move that a test posted the real pointer is elsewhere, and Windows would answer a request for the leave
-    /// message at once.
-    /// </summary>
-    private bool PointerOverTerminal()
-    {
-        if (!GetCursorPos(out NativePoint point))
-        {
-            return false;
-        }
-
-        _ = ScreenToClient(_terminalHwnd, ref point);
-        _ = GetClientRect(_terminalHwnd, out NativeRect client);
-        return point.X >= client.Left && point.X < client.Right &&
-               point.Y >= client.Top && point.Y < client.Bottom;
-    }
-
+    private (int Column, int Row) CellAt(MSG msg, out bool inGrid) => _cells.At(msg, _terminalHwnd, _terminal, _columns, _rows, out inGrid);
 }
