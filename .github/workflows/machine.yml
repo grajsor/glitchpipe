@@ -1,0 +1,247 @@
+# One of the places of tests.yml: a machine that takes parts of the tests until
+# none is left. A machine that can't be used is replaced, up to three times.
+name: machine
+
+on:
+  workflow_call:
+    inputs:
+      place:
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  WSL_UTF8: '1'
+  PLACE: ${{ inputs.place }}
+
+jobs:
+  # next-part.ps1 looks for the names of these jobs, and of Setup and Share.
+  try1:
+    name: try 1
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      usable: ${{ steps.processor.outputs.usable }}
+    env:
+      TRY: 1
+    steps: &steps
+      # First of all: starting WSL 2 can freeze a machine with this processor
+      # for good (https://github.com/actions/runner-images/issues/14938). Such a
+      # machine ends green at once, and the next try takes its place. When that
+      # is fixed, this step and the tries 2 to 4 can go.
+      - name: Processor
+        id: processor
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
+          if (-not $name) { throw 'the processor has no name' }
+          $usable = $name -notmatch '9V45'
+          $line = if ($usable) { $name } else { "$name, not used" }
+          $out = New-Item -ItemType Directory -Force "$env:USERPROFILE\glitchpipe\artifacts\github"
+          Set-Content "$out\processor.txt" $line
+          Write-Host "::notice title=place $env:PLACE / try $env:TRY::$line"
+          "usable=$("$usable".ToLowerInvariant())" | Add-Content $env:GITHUB_OUTPUT
+
+      - name: Code
+        id: code
+        if: steps.processor.outputs.usable == 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $code = "$env:USERPROFILE\glitchpipe"
+          git init -q $code
+          git -C $code fetch -q --depth 1 "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "git fetch failed ($LASTEXITCODE)" }
+          git -C $code checkout -q --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "git checkout failed ($LASTEXITCODE)" }
+          # TEMP is a short name there (RUNNER~1), which tests that compare paths trip over.
+          $temp = "$env:USERPROFILE\AppData\Local\Temp"
+          "TEMP=$temp", "TMP=$temp" | Add-Content $env:GITHUB_ENV
+          Set-Location $code
+          function Get-Key([string[]]$Files) {
+              $sums = $Files | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash }
+              $bytes = [Text.Encoding]::ASCII.GetBytes($sums -join '')
+              [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 32).ToLowerInvariant()
+          }
+          "sshnet=sshnet-$(Get-Key external/sshnet/fkshh.patch, external/sshnet/build.ps1)",
+          "nuget=nuget-$(Get-Key src/Ssh.App/Ssh.App.csproj, tests/Ssh.Tests/Ssh.Tests.csproj, Directory.Build.props, global.json, external/sshnet/build.ps1)",
+          "ubuntu=ubuntu-$(Get-Key tests/sshd/up.sh, ci/github/ubuntu.sh, ci/github/linux.ps1)" | Add-Content $env:GITHUB_OUTPUT
+
+      # Without the cache everything is made from scratch, which takes longer.
+      - name: Fetch SSH.NET
+        id: sshnet
+        if: steps.processor.outputs.usable == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~\glitchpipe\external\sshnet\packages
+          key: ${{ steps.code.outputs.sshnet }}
+
+      - name: Fetch NuGet's packages
+        id: nuget
+        if: steps.processor.outputs.usable == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~\.nuget\packages
+          key: ${{ steps.code.outputs.nuget }}
+
+      - name: Fetch Ubuntu
+        id: ubuntu
+        if: steps.processor.outputs.usable == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: C:\wsl-ready
+          key: ${{ steps.code.outputs.ubuntu }}
+
+      # A fetch that failed can leave a part of the folder, which would be taken for all of it.
+      - name: Nothing half fetched
+        if: >-
+          steps.processor.outputs.usable == 'true' &&
+          (steps.sshnet.outcome != 'success' || steps.nuget.outcome != 'success' || steps.ubuntu.outcome != 'success')
+        env:
+          SSHNET: ${{ steps.sshnet.outcome }}
+          NUGET: ${{ steps.nuget.outcome }}
+          UBUNTU: ${{ steps.ubuntu.outcome }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folders = @{ SSHNET = "$env:USERPROFILE\glitchpipe\external\sshnet\packages"; NUGET = "$env:USERPROFILE\.nuget\packages"; UBUNTU = 'C:\wsl-ready' }
+          foreach ($name in $folders.Keys) {
+              if ((Get-Item "env:$name").Value -eq 'success' -or -not (Test-Path $folders[$name])) { continue }
+              Write-Host "thrown away, half fetched: $($folders[$name])"
+              Remove-Item $folders[$name] -Recurse -Force
+          }
+
+      - name: Setup
+        id: setup
+        if: steps.processor.outputs.usable == 'true'
+        env:
+          # More than one, as a place can have bad luck with all its tries.
+          KEEP: ${{ steps.ubuntu.outputs.cache-hit != 'true' && inputs.place <= 3 }}
+        run: |
+          & "$env:USERPROFILE\glitchpipe\ci\github\setup.ps1" -KeepImage:($env:KEEP -eq 'true')
+
+      - name: Share 1
+        id: share1
+        if: steps.processor.outputs.usable == 'true'
+        timeout-minutes: 25 # its own: a run that ends at the job's limit is grey, not red
+        env:
+          JOBS_TOKEN: ${{ github.token }}
+        run: &share |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:USERPROFILE\glitchpipe"
+          $part = ./ci/github/next-part.ps1 -After $(if ($env:AFTER) { $env:AFTER } else { 'Setup' })
+          if (-not $part) { Write-Host 'no part is left'; exit 0 }
+          "part=$part" | Add-Content $env:GITHUB_OUTPUT
+          $env:JOBS_TOKEN = $null
+          ./ci/github/tests.ps1 -Part $part
+
+      - name: Share 2
+        id: share2
+        if: steps.share1.outputs.part
+        timeout-minutes: 25
+        env:
+          JOBS_TOKEN: ${{ github.token }}
+          AFTER: Share 1
+        run: *share
+
+      - name: Share 3
+        id: share3
+        if: steps.share2.outputs.part
+        timeout-minutes: 25
+        env:
+          JOBS_TOKEN: ${{ github.token }}
+          AFTER: Share 2
+        run: *share
+
+      - name: Share 4
+        if: steps.share3.outputs.part
+        timeout-minutes: 25
+        env:
+          JOBS_TOKEN: ${{ github.token }}
+          AFTER: Share 3
+        run: *share
+
+      - name: Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: machine-${{ inputs.place }}-${{ env.TRY }}
+          path: ~\glitchpipe\artifacts\github
+          retention-days: 14
+
+      # What was missing, for the next run; last, so that no test waits for it.
+      - name: Keep SSH.NET
+        if: always() && steps.setup.outcome == 'success' && steps.sshnet.outputs.cache-hit != 'true' && inputs.place <= 3
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~\glitchpipe\external\sshnet\packages
+          key: ${{ steps.code.outputs.sshnet }}
+
+      - name: Keep NuGet's packages
+        if: always() && steps.setup.outcome == 'success' && steps.nuget.outputs.cache-hit != 'true' && inputs.place <= 3
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~\.nuget\packages
+          key: ${{ steps.code.outputs.nuget }}
+
+      - name: Keep Ubuntu
+        if: always() && steps.setup.outcome == 'success' && steps.ubuntu.outputs.cache-hit != 'true' && inputs.place <= 3
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: C:\wsl-ready
+          key: ${{ steps.code.outputs.ubuntu }}
+
+  try2:
+    name: try 2
+    needs: try1
+    if: needs.try1.outputs.usable == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      usable: ${{ steps.processor.outputs.usable }}
+    env:
+      TRY: 2
+    steps: *steps
+
+  try3:
+    name: try 3
+    needs: try2
+    if: needs.try2.outputs.usable == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      usable: ${{ steps.processor.outputs.usable }}
+    env:
+      TRY: 3
+    steps: *steps
+
+  try4:
+    name: try 4
+    needs: try3
+    if: needs.try3.outputs.usable == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      usable: ${{ steps.processor.outputs.usable }}
+    env:
+      TRY: 4
+    steps: *steps

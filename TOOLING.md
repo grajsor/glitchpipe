@@ -1884,6 +1884,45 @@ the run, its log and its timings stay in Forgejo's run list, with the zip
   `(Get-ScheduledTask -TaskName shh-gate).State` before starting anything by
   hand.
 
+### The build on GitHub
+
+Each push to `master` that changes more than documents is built and tested on GitHub's free Windows machines too, in 10 to 12
+minutes: every unit, terminal, SSH and window test. **It only informs.** Nothing waits for it, and the nightly and a release's own run
+keep the final say. Not there: the real-Windows RDP tests (`TestCategory=WindowsRdp`), the benchmarks and the pictures.
+
+**How it runs** (`.github/workflows`, `ci/github`). `tests.yml` has seven places, and `machine.yml` is one of them: `setup.ps1` builds the app
+while `linux.ps1` starts Ubuntu with the test server in WSL, then `tests.ps1` runs one part of the tests after another. Parts 1 to 6 are
+the window tests, dealt out by name; part 7 is the rest. The last job, `count` (`report.ps1`), is red unless every test that
+`--list-tests` names has run and passed. A skipped test counts as failed.
+
+- **The processor comes first.** Starting WSL 2 can freeze a machine with an AMD EPYC 9V45 for good
+  ([runner-images#14938](https://github.com/actions/runner-images/issues/14938)). Such a machine stops before that, green, and a new one
+  takes its place, up to three times. Never put a step that calls `wsl.exe` before that check. When GitHub has
+  fixed it, the check and the tries 2 to 4 can go.
+- **Who takes which part** is read from GitHub's own record of the run, so the workflow needs no right to write: the first machine to end
+  its `Setup` takes part 1, and every later end of a `Setup` or a `Share` the next one (`next-part.ps1`). The names of these steps and jobs are
+  part of that. With only three usable places it takes 18 minutes.
+- **Before the window tests** the exe gets High rights, as Explorer has them there and Windows lets no program drop files onto one with more; the
+  screen becomes 1920 x 1080; GitHub's own windows are minimized; and the real pointer is parked on the taskbar. Without these, tests
+  for dragging, focus and saved layouts fail there.
+- **The cache** holds our SSH.NET build, NuGet's packages and a ready-made Ubuntu, each under a key made from the files it comes from. The
+  first run after a change to `tests/sshd/up.sh`, `ci/github/ubuntu.sh` or `linux.ps1` makes a new Ubuntu and takes about two minutes longer. A broken one is
+  replaced by itself. To throw it all away: Actions, Caches, on GitHub.
+
+**Reading a red run.** The run's page names the first ten problems and can be read without a login; `count`'s summary has all of them, and each
+machine's logs are its artifact `machine-<place>-<try>` for 14 days.
+- "no result" means that the test never ran to its end: its machine was lost or hung, or nobody took its part. A test that hangs is named first, as the one
+  that was running then.
+- **Grey instead of red** is a machine that reached its 40 minutes, most likely frozen. A share that hangs ends after 25 and is red.
+- A lost machine makes the run red or grey even when `count` is green.
+- **Only "Re-run all jobs" helps.** "Re-run failed jobs" counts the same results again.
+
+**What it prints and keeps can be read by everybody:** no private address or name in a workflow or a test's output. No secret, token or key of
+ours goes there, and the workflow never gets a `pull_request` trigger or a right to write.
+
+**To switch it off:** Settings, Actions, on GitHub. Nothing else depends on it. Forgejo takes its workflows from `.forgejo/workflows` and does
+not look at `.github/workflows` while that folder is there.
+
 ## How the app works inside
 
 **The terminal is the Windows Terminal control.** Microsoft.Terminal.Wpf, the

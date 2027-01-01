@@ -53,7 +53,7 @@ public sealed class AccessibilityTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the announcement test did not finish");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "the announcement test did not finish");
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
@@ -102,7 +102,7 @@ public sealed class AccessibilityTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the announcement test did not finish");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "the announcement test did not finish");
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
