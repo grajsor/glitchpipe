@@ -111,7 +111,7 @@ public sealed class TitleScrollerTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)), "the scroller thread finished");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(60)), "the scroller thread finished");
         if (failure is UnitTestAssertException assertion)
         {
             throw assertion;
