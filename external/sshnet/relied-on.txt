@@ -29,9 +29,11 @@ Channels/ChannelDirectTcpip.cs | administratively prohibited
 # CopyQueue.OnServer.cs: a copy within the server that wrote too little
 SftpClient.cs | the server wrote less than it was asked to
 
-# Session.Login.cs: which methods the server takes, an expired password
+# Session.Login.cs: which methods the server takes
 ClientAuthentication.cs | No suitable authentication method found to complete authentication ({0}).
 ClientAuthentication.cs | No authentication methods defined
+
+# Session.ServerLogin.cs: an expired password
 SshMessageFactory.cs | Message type {0} is not valid
 
 # Session.Keys.cs: a wrong passphrase
