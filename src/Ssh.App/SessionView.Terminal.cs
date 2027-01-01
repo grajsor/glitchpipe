@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Terminal.Wpf;
+using static Ssh.App.TabNative;
 
 namespace Ssh.App;
 

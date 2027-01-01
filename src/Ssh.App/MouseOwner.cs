@@ -1,4 +1,4 @@
-using static Ssh.App.SessionView;
+using static Ssh.App.TabNative;
 
 namespace Ssh.App;
 
@@ -154,4 +154,12 @@ internal sealed class MouseOwner
         WmMButtonDown or WmMButtonUp or WmMButtonDblClk => MouseReport.Middle,
         _ => MouseReport.Right,
     };
+
+    /// <summary>Pixels across plus pixels down.</summary>
+    internal static int Distance(IntPtr a, IntPtr b)
+    {
+        int ax = (short)((long)a & 0xFFFF), ay = (short)(((long)a >> 16) & 0xFFFF);
+        int bx = (short)((long)b & 0xFFFF), by = (short)(((long)b >> 16) & 0xFFFF);
+        return Math.Abs(ax - bx) + Math.Abs(ay - by);
+    }
 }

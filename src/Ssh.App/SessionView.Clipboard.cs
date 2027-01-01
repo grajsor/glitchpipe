@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using static Ssh.App.TabNative;
 
 namespace Ssh.App;
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows.Input;
 using System.Windows.Interop;
+using static Ssh.App.TabNative;
 
 namespace Ssh.App;
 

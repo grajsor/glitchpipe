@@ -5,6 +5,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using static Ssh.App.MouseOwner;
+using static Ssh.App.TabNative;
 
 namespace Ssh.App;
 
@@ -870,11 +872,4 @@ public partial class SessionView
                point.Y >= client.Top && point.Y < client.Bottom;
     }
 
-    /// <summary>Pixels across plus pixels down.</summary>
-    internal static int Distance(IntPtr a, IntPtr b)
-    {
-        int ax = (short)((long)a & 0xFFFF), ay = (short)(((long)a >> 16) & 0xFFFF);
-        int bx = (short)((long)b & 0xFFFF), by = (short)(((long)b >> 16) & 0xFFFF);
-        return Math.Abs(ax - bx) + Math.Abs(ay - by);
-    }
 }

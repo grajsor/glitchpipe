@@ -333,7 +333,7 @@ public partial class FileConsole : UserControl
             }
             else if (msg.message == WmMouseMove && ((long)msg.wParam & MkLButton) != 0)
             {
-                _dragged |= SessionView.Distance(msg.lParam, _pressed) > AppSettings.Current.ClickDriftPixels;
+                _dragged |= MouseOwner.Distance(msg.lParam, _pressed) > AppSettings.Current.ClickDriftPixels;
                 handled = !_dragged;
             }
 
