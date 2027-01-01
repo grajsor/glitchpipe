@@ -154,6 +154,8 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     private readonly SharedPace _beside = new();
     private TaskCompletionSource _idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _running;
+    /// <summary>The tab closed, so this queue takes no more work; set for good under <see cref="_gate"/>.</summary>
+    private bool _takesNoMore;
     private volatile bool _stopped;
 
     private long _stoppedAt;
@@ -274,22 +276,38 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
 
     private void Enqueue(Batch[] batches)
     {
+        bool refused;
         lock (_gate)
+        {
+            refused = _takesNoMore;
+            if (!refused)
+            {
+                foreach (Batch batch in batches)
+                {
+                    _queue.Enqueue(batch);
+                }
+
+                if (_running)
+                {
+                    return;
+                }
+
+                _running = true;
+                _stopped = false;
+                _caller = SynchronizationContext.Current;
+                _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        if (refused)
         {
             foreach (Batch batch in batches)
             {
-                _queue.Enqueue(batch);
+                batch.Stopped = true;
+                Complete(batch);
             }
 
-            if (_running)
-            {
-                return;
-            }
-
-            _running = true;
-            _stopped = false;
-            _caller = SynchronizationContext.Current;
-            _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return;
         }
 
         _ = Task.Run(RunAsync);
@@ -430,6 +448,11 @@ public sealed partial class CopyQueue(LocalFiles here, RemoteFiles server, Conti
     /// <summary>Stops, waits up to 5 s for cleanup, and closes the channel.</summary>
     public async Task CloseAsync()
     {
+        lock (_gate)
+        {
+            _takesNoMore = true;
+        }
+
         _closed.Cancel();
         Stop();
         if (IsRunning)
