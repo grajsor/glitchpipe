@@ -39,6 +39,7 @@ jobs:
 
   # The build with all code checks, which the places leave out to start sooner. No WSL, so any processor will do.
   checks:
+    name: code checks
     runs-on: windows-latest
     timeout-minutes: 15
     env:

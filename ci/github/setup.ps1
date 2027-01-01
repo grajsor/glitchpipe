@@ -15,7 +15,7 @@ $linux = Start-Process pwsh -ArgumentList $arguments -NoNewWindow -PassThru `
 $null = $linux.Handle # or its exit code is lost
 try {
     Invoke-Timed 'sshnet' { pwsh -NoProfile -File external/sshnet/build.ps1 }
-    # The code checks take a third of the build. The job checks in tests.yml runs them, for all places.
+    # The code checks take a third of the build. The job "code checks" in tests.yml runs them, for all places.
     $env:RunAnalyzers = 'false'
     Invoke-Timed 'build' { dotnet build ssh.slnx -c Release }
     Invoke-Timed 'publish' { pwsh -NoProfile -File build.ps1 -NoTest -NoUpdateCheck }
