@@ -930,18 +930,37 @@ public sealed class WindowsRdpTests
             () => TraceText()[sentAt..].Contains("keys sent LWin R", StringComparison.Ordinal),
             TimeSpan.FromSeconds(10),
             "Win+R is sent to the remote desktop");
+        // The dialog changes far more than 30,000 pixels; something else on the desktop
+        // once changed 5,341. Escape goes only once it is drawn and still, but for the
+        // caret: one sent too early leaves it open.
         int changed = 0;
         Rect dialog = Rect.Empty;
-        await AppDriver.WaitAsync(
-            () =>
-            {
-                (int width, int _, IReadOnlyList<string> now) = AppDriver.WindowPixels(window);
-                changed = ChangedPixels(beforePixels, now);
-                dialog = ChangedBounds(width, beforePixels, now);
-                return changed > 5000 && dialog.Width >= 80 && dialog.Height >= 40;
-            },
-            TimeSpan.FromSeconds(15),
-            "the remote desktop shows the Run dialog");
+        IReadOnlyList<string> lastPixels = beforePixels;
+        stillSince = Environment.TickCount64;
+        try
+        {
+            await AppDriver.WaitAsync(
+                () =>
+                {
+                    (int width, int _, IReadOnlyList<string> now) = AppDriver.WindowPixels(window);
+                    if (ChangedPixels(lastPixels, now) > 200)
+                    {
+                        stillSince = Environment.TickCount64;
+                    }
+
+                    lastPixels = now;
+                    changed = ChangedPixels(beforePixels, now);
+                    dialog = ChangedBounds(width, beforePixels, now);
+                    return changed > 30_000 && Environment.TickCount64 - stillSince >= 500;
+                },
+                TimeSpan.FromSeconds(15),
+                "the remote desktop shows the Run dialog");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; {changed} pixels changed, in {dialog}", ex);
+        }
+
         Log($"Run dialog pixels: {changed} changed, bounds {dialog}");
         Key(input, 0x1B, down: true);
         Key(input, 0x1B, down: false);
