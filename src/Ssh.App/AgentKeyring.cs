@@ -37,7 +37,7 @@ public static class AgentKeyring
 {
     private const byte Failure = 5;
     private const byte Success = 6;
-    private const byte RequestIdentities = 11;
+    internal const byte RequestIdentities = 11;
     private const byte IdentitiesAnswer = 12;
     private const byte AddIdentity = 17;
     private const byte RemoveIdentity = 18;
@@ -67,9 +67,18 @@ public static class AgentKeyring
         }
 
         byte[] answer = Exchange([RequestIdentities]);
+        return ReadIdentities(answer) ?? throw new SshConnectException("the SSH agent's answer is malformed");
+    }
+
+    /// <summary>
+    /// The keys in an identities answer; null when the answer is of another kind. A list that is cut or has an
+    /// impossible length throws <see cref="SshConnectException"/>.
+    /// </summary>
+    internal static IReadOnlyList<AgentIdentity>? ReadIdentities(byte[] answer)
+    {
         if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
         {
-            throw new SshConnectException("the SSH agent's answer is malformed");
+            return null;
         }
 
         int position = 1;

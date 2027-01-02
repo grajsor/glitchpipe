@@ -16,8 +16,6 @@ namespace Ssh.App;
 /// </summary>
 public static class SshAgent
 {
-    private const byte RequestIdentities = 11;
-    private const byte IdentitiesAnswer = 12;
     private const byte SignRequest = 13;
     private const byte SignResponse = 14;
     private const uint RsaSha2_256 = 2;
@@ -71,7 +69,7 @@ public static class SshAgent
         byte[] answer;
         try
         {
-            answer = ExchangeAsync([RequestIdentities], timeout ?? TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            answer = ExchangeAsync([AgentKeyring.RequestIdentities], timeout ?? TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         }
         catch (UntrustedPipeException ex)
         {
@@ -131,21 +129,18 @@ public static class SshAgent
         ArgumentNullException.ThrowIfNull(blob);
         try
         {
-            byte[] answer = ExchangeAsync([RequestIdentities], TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-            if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
+            byte[] answer = ExchangeAsync([AgentKeyring.RequestIdentities], TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            IReadOnlyList<AgentIdentity>? keys = AgentKeyring.ReadIdentities(answer);
+            if (keys is null)
             {
                 return null;
             }
 
-            var reader = new Reader(answer, 1);
-            uint count = reader.UInt32();
-            for (uint i = 0; i < count; i++)
+            foreach (AgentIdentity identity in keys)
             {
-                byte[] listed = reader.Bytes();
-                byte[] comment = reader.Bytes();
-                if (listed.AsSpan().SequenceEqual(blob))
+                if (identity.Blob.AsSpan().SequenceEqual(blob))
                 {
-                    return Encoding.UTF8.GetString(comment);
+                    return identity.Comment;
                 }
             }
         }
@@ -174,25 +169,19 @@ public static class SshAgent
 
     private static AgentKeys ParseIdentities(byte[] answer)
     {
-        if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
-        {
-            throw new SshConnectException($"the SSH agent at {PipePath} did not list its keys");
-        }
-
-        var reader = new Reader(answer, 1);
-        uint count = reader.UInt32();
+        IReadOnlyList<AgentIdentity> identities = AgentKeyring.ReadIdentities(answer)
+            ?? throw new SshConnectException($"the SSH agent at {PipePath} did not list its keys");
         var algorithms = new List<HostAlgorithm>();
-        for (uint i = 0; i < count; i++)
+        foreach (AgentIdentity identity in identities)
         {
-            byte[] blob = reader.Bytes();
-            _ = reader.Bytes(); // comment
-            string type = Encoding.ASCII.GetString(new Reader(blob, 0).Bytes());
+            int position = 0;
+            string type = Encoding.ASCII.GetString(AgentKeyring.ReadBytes(identity.Blob, ref position));
             algorithms.AddRange(type switch
             {
-                "ssh-rsa" => [new AgentKey("rsa-sha2-512", blob, RsaSha2_512), new AgentKey("rsa-sha2-256", blob, RsaSha2_256)],
-                "ssh-rsa-cert-v01@openssh.com" => [new AgentKey("rsa-sha2-512-cert-v01@openssh.com", blob, RsaSha2_512),
-                    new AgentKey("rsa-sha2-256-cert-v01@openssh.com", blob, RsaSha2_256)],
-                _ => [new AgentKey(type, blob, 0)],
+                "ssh-rsa" => [new AgentKey("rsa-sha2-512", identity.Blob, RsaSha2_512), new AgentKey("rsa-sha2-256", identity.Blob, RsaSha2_256)],
+                "ssh-rsa-cert-v01@openssh.com" => [new AgentKey("rsa-sha2-512-cert-v01@openssh.com", identity.Blob, RsaSha2_512),
+                    new AgentKey("rsa-sha2-256-cert-v01@openssh.com", identity.Blob, RsaSha2_256)],
+                _ => [new AgentKey(type, identity.Blob, 0)],
             });
         }
 
@@ -204,7 +193,7 @@ public static class SshAgent
                 : algorithm.Name.EndsWith("-cert-v01@openssh.com", StringComparison.Ordinal) ? 0 : 1)];
         if (allowed.Length == 0)
         {
-            throw new SshConnectException(count == 0
+            throw new SshConnectException(identities.Count == 0
                 ? "the SSH agent has no keys · add one with ssh-add"
                 : "the SSH agent has no key the allow-list accepts (ed25519, ecdsa, rsa)");
         }
@@ -227,11 +216,13 @@ public static class SshAgent
             throw new SshConnectException("the SSH agent did not sign · is it locked, or was the key removed?");
         }
 
-        byte[] signature = new Reader(answer, 1).Bytes();
+        int position = 1;
+        byte[] signature = AgentKeyring.ReadBytes(answer, ref position);
 
         // Never pass on a signature of another kind than was asked for, such as an ssh-rsa (SHA-1) one for
         // rsa-sha2-512.
-        string kind = Encoding.ASCII.GetString(new Reader(signature, 0).Bytes());
+        position = 0;
+        string kind = Encoding.ASCII.GetString(AgentKeyring.ReadBytes(signature, ref position));
         if (kind != expected || !AllowList.UserKey.Contains(kind, StringComparer.Ordinal))
         {
             throw new SshConnectException($"the SSH agent signed with {kind}, not {expected}");
@@ -416,36 +407,6 @@ public static class SshAgent
         Span<byte> bytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
         stream.Write(bytes);
-    }
-
-    private sealed class Reader(byte[] data, int position)
-    {
-        private int _position = position;
-
-        public uint UInt32()
-        {
-            if (_position + 4 > data.Length)
-            {
-                throw new SshConnectException("the SSH agent's answer is malformed");
-            }
-
-            uint value = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(_position, 4));
-            _position += 4;
-            return value;
-        }
-
-        public byte[] Bytes()
-        {
-            uint length = UInt32();
-            if (length > (uint)(data.Length - _position))
-            {
-                throw new SshConnectException("the SSH agent's answer is malformed");
-            }
-
-            byte[] value = data.AsSpan(_position, (int)length).ToArray();
-            _position += (int)length;
-            return value;
-        }
     }
 
     private sealed class AgentKeys(IReadOnlyCollection<HostAlgorithm> algorithms) : IPrivateKeySource
