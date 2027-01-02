@@ -297,7 +297,7 @@ public partial class SessionView
         }
     }
 
-    /// <summary>A Save waits for its passwords to move.</summary>
+    /// <summary>A Save is under way; a second one while it waits does nothing.</summary>
     private bool _savingForm;
 
     /// <summary>
@@ -501,13 +501,22 @@ public partial class SessionView
 
         string message = $"saved {session.Name}";
         _savingForm = true;
+        bool waitingForPasswords = false;
         try
         {
             try
             {
-                await SaveFormPasswordAsync(
+                Task passwords = SaveFormPasswordAsync(
                     original, session, before, sessions, filled, tickedTarget, savePassword,
                     typedPassword, typedProxyPassword, typedGatewayPassword);
+                // Only a Save that actually waits for passwords locks the form (PLAN.md 3.1).
+                waitingForPasswords = !passwords.IsCompleted;
+                if (waitingForPasswords)
+                {
+                    BeginSaveWait();
+                }
+
+                await passwords;
             }
             catch (Win32Exception ex)
             {
@@ -602,6 +611,10 @@ public partial class SessionView
         finally
         {
             _savingForm = false;
+            if (waitingForPasswords)
+            {
+                EndSaveWait();
+            }
         }
     }
 

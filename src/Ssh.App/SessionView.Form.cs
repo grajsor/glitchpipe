@@ -941,16 +941,103 @@ public partial class SessionView
         }
     }
 
-    /// <summary>A connect from the form locks the fields (PLAN.md 3.1). Enter connects, or saves in the drawer's Edit.</summary>
+    /// <summary>A Save that waits for passwords to move; the form is locked until it ends (PLAN.md 3.1).</summary>
+    private bool _saveWaiting;
+    private ModalDialog? _waitDialog;
+    private bool _formLocked;
+    private ModalDialog? _lockDialog;
+    private IInputElement? _focusBeforeLock;
+    private IInputElement? _focusAfterLock;
+    private int _lockGeneration;
+
+    private const string MovingPasswords = "moving saved passwords …";
+
+    /// <summary>The line says what the wait is doing, and the form is locked as a connect from it is.</summary>
+    private void BeginSaveWait()
+    {
+        _saveWaiting = true;
+        _waitDialog = _dialog;
+        ShowMessage(MovingPasswords, "Dim");
+        RefreshFormButtons();
+    }
+
+    /// <summary>However the Save ended, the form is unlocked again.</summary>
+    private void EndSaveWait()
+    {
+        _saveWaiting = false;
+        _waitDialog = null;
+        RefreshFormButtons();
+        if (MessageText.Text == MovingPasswords)
+        {
+            // Nothing more to say here; a fault's words or the form's next state take the line.
+            ShowMessage(string.Empty, "Dim");
+        }
+    }
+
+    /// <summary>
+    /// A connect from the form, or a Save that waits for passwords to move, locks the fields (PLAN.md 3.1). Enter
+    /// connects, or saves in the drawer's Edit.
+    /// </summary>
     private void RefreshFormButtons()
     {
-        bool locked = IsConnecting && _connectFromForm;
+        bool locked = (IsConnecting && _connectFromForm) || (_saveWaiting && ReferenceEquals(_dialog, _waitDialog));
+        bool wasLocked = _formLocked;
+        if (locked && !wasLocked)
+        {
+            _focusBeforeLock = Keyboard.FocusedElement;
+            _lockDialog = _dialog;
+            _focusAfterLock = _focusBeforeLock;
+        }
+
         FormPanel.IsEnabled = !locked;
-        ConnectButton.IsEnabled = !IsConnecting;
+        ConnectButton.IsEnabled = !locked && !IsConnecting;
         SaveSessionButton.IsEnabled = !locked && !_savedReadOnly;
-        SaveConnectButton.IsEnabled = !IsConnecting && !_savedReadOnly;
+        SaveConnectButton.IsEnabled = !locked && !IsConnecting && !_savedReadOnly;
         SaveSessionButton.IsDefault = _editsSaved;
         ConnectButton.IsDefault = !_editsSaved;
+
+        if (locked && !wasLocked)
+        {
+            // WPF moves the keyboard off a disabled control at Input priority; remember where it went after that.
+            int generation = ++_lockGeneration;
+            ModalDialog? dialog = _dialog;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_formLocked && generation == _lockGeneration && ReferenceEquals(_dialog, dialog))
+                {
+                    _focusAfterLock = Keyboard.FocusedElement;
+                }
+            });
+        }
+        else if (!locked && wasLocked)
+        {
+            RestoreFormFocus();
+        }
+
+        _formLocked = locked;
+    }
+
+    /// <summary>
+    /// The keyboard goes back where it was when the form unlocks, unless the user moved it meanwhile or the form is
+    /// no longer the one that was locked.
+    /// </summary>
+    private void RestoreFormFocus()
+    {
+        IInputElement? before = _focusBeforeLock;
+        IInputElement? after = _focusAfterLock;
+        ModalDialog? dialog = _lockDialog;
+        _focusBeforeLock = null;
+        _focusAfterLock = null;
+        _lockDialog = null;
+        if (dialog is null || !ReferenceEquals(_dialog, dialog) || !IsFormShown || !dialog.IsActive ||
+            !ReferenceEquals(Keyboard.FocusedElement, after) ||
+            before is not UIElement { IsVisible: true, IsEnabled: true } element ||
+            !ReferenceEquals(Window.GetWindow(element), dialog))
+        {
+            return;
+        }
+
+        _ = element.Focus();
     }
 
     /// <summary>
