@@ -146,6 +146,9 @@ public static class KeywordHighlight
             char c = pattern[i];
             if (c == '\\')
             {
+                // An escape inside a class is one item there, so a following ] closes it.
+                justOpened = false;
+                afterCaret = false;
                 if (i + 1 < pattern.Length && pattern[i + 1] == 'Q')
                 {
                     // \Q…\E quotes everything up to \E, so an anchor inside it is literal.
