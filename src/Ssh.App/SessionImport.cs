@@ -1138,7 +1138,10 @@ public static class SessionImport
         Say(forwards.Any(forward => forward.Kind != ForwardKind.Remote && !PortForward.IsLoopback(forward.BindHost)), "opens ports here for your network");
         Say(forwards.Any(forward => forward.Kind == ForwardKind.Remote), "opens ports on the server that lead back here");
         Say(session.Proxy.Length > 0, $"goes through proxy {session.Proxy}");
-        Say(session.X11.Length > 0, "forwards X11");
+        _ = X11Display.TryParse(session.X11, out X11Display? x11, out _);
+        Say(
+            session.X11.Length > 0,
+            x11 is { } display && !PortForward.IsLoopback(display.Host) ? $"forwards X11 to {Shown(display.ToString())}" : "forwards X11");
         Say(session.Environment.Length > 0, "sets environment variables");
         Say(session.OlderAlgorithms, "allows older algorithms");
         Say(session.Log, "logs to a file");

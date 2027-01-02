@@ -2509,7 +2509,7 @@ the first of those. A sessions file, even an empty or unreadable one, means no o
   `delegates the Kerberos ticket`, `runs commands after login`, `runs a
   command for its files`, `opens port forwards` (ones that listen on this PC, for this PC), `opens ports here for
   your network`, `opens ports on the server that lead back here`, `goes
-  through proxy …`, `forwards X11`, `sets environment variables`, `allows older algorithms`, `logs to a
+  through proxy …`, `forwards X11` (`forwards X11 to <host>:0` when the display is not on this PC), `sets environment variables`, `allows older algorithms`, `logs to a
   file`, `wakes a host` and, for RDP, `goes through the gateway gw.example.com, which gets your login`
   (`… with a login of its own` when it has a user), `shares this PC's drives` and `shares
   smart cards` (the clipboard and printers are on by default and not named).
@@ -2672,7 +2672,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   change nothing when an older file has them. The layouts are named as added,
   replaced or skipped at 50, more than three by the first two (`layouts: adds work,
   home and 48 more`), and with them the addresses typed into their tabs, which no row of the table
-  has, what those share and the gateways they go through (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
+  has, what those share and the gateways and proxies they go through (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
   applies only the ticked parts, at once as a Settings save does, in this
   order: sessions (`SavedSessionStore.Save`, merging exactly as a session
   import does, with the file's colour for each imported folder that has none
