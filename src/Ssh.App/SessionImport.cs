@@ -1164,6 +1164,7 @@ public static class SessionImport
         {
             ("name", session.Name), ("folder", session.Folder), ("host", session.Host),
             ("user", session.User), ("jump host", session.Jump), ("proxy", session.Proxy),
+            ("x11 display", session.X11),
             ("gateway", session.Rdp.Gateway), ("gateway user", session.Rdp.GatewayUser),
         })
         {
@@ -1185,6 +1186,7 @@ public static class SessionImport
         User = Shown(session.User),
         Jump = Shown(session.Jump),
         Proxy = Shown(session.Proxy),
+        X11 = Shown(session.X11),
         Rdp = session.Rdp with { Gateway = Shown(session.Rdp.Gateway), GatewayUser = Shown(session.Rdp.GatewayUser) },
         KeyPath = Shown(session.KeyPath),
     };
