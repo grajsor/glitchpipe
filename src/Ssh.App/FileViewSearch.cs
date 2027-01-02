@@ -185,6 +185,13 @@ public partial class FileView
         StopSearch("stopped");
         _searchDialog = null;
         TakeDialog(dialog);
+        if (_viewerOpening is { } opening && !opening.Wanted())
+        {
+            // Closing the window gives up the file that was opening from it.
+            _viewerOpening = null;
+            _searchPage?.ClearNote();
+        }
+
         if (focus)
         {
             RefreshFocus();
@@ -223,7 +230,7 @@ public partial class FileView
     /// <summary>F3 on a found file. A problem is shown in the window, which then stays open.</summary>
     private async Task ViewFoundAsync(FoundFile found)
     {
-        if (_viewerOpen || _viewerOpening || _searchDialog is not { } dialog || _searchPage is not { } page || _searchPane is not { } pane)
+        if (_viewerOpen || _viewerOpening is not null || _searchDialog is not { } dialog || _searchPage is not { } page || _searchPane is not { } pane)
         {
             return;
         }
@@ -258,6 +265,9 @@ public partial class FileView
         {
             _searchAfterViewer = true;
             HideSearch();
+
+            // The opening line must not stand in the window when it comes back after the viewer.
+            _searchPage?.ClearNote();
         }
     }
 

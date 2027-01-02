@@ -815,6 +815,12 @@ public partial class ImportSheet : UserControl
             parts.Add($"goes through the gateway {Named([.. gateways.Select(SessionImport.Shown)])}, which gets your login");
         }
 
+        string[] proxies = [.. preview.Typed.Select(tab => tab.Proxy).Where(proxy => proxy.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (proxies.Length > 0)
+        {
+            parts.Add($"goes through proxy {Named(proxies)}");
+        }
+
         if (preview.Typed.Any(tab => tab.Rdp is { Drives: true }))
         {
             parts.Add("shares this PC's drives");

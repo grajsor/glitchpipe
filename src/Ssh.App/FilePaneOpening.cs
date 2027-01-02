@@ -37,6 +37,9 @@ public partial class FilePane
     /// <summary>The folder the pane will show: the one on its way, else the one it shows; null when it goes to the other side.</summary>
     internal string? GoesTo => !_opening || _coming is not { } coming ? Folder : coming.IsOn(Side) ? coming.Folder : null;
 
+    /// <summary>A path typed by hand is being checked; it is newer than any folder already on its way.</summary>
+    internal bool HasAsked => _asked is not null;
+
     /// <summary>False until the pane has shown a folder.</summary>
     internal bool HasShown => _now.BuiltSide is not null;
 

@@ -19,9 +19,9 @@ public interface IFileDesk
     string ServerFolder { get; }
 
     /// <summary>Why it could not, or null.</summary>
-    Task<string?> GoHereAsync(string folder);
+    Task<string?> GoHereAsync(string folder, CancellationToken cancellationToken);
 
-    Task<string?> GoServerAsync(string folder);
+    Task<string?> GoServerAsync(string folder, CancellationToken cancellationToken);
 
     Task<CopyReport> CopyAsync(IReadOnlyList<CopyItem> items);
 
@@ -117,12 +117,12 @@ public sealed class FileCommands(IFileDesk desk)
             Options = "la",
             Help = "lls [-l] [L…] · list this PC's folder",
         },
-        new("cd", true, Names.Server, (on, call) => on.ChangeFolderAsync(server: true, call.Args))
+        new("cd", true, Names.Server, (on, call) => on.ChangeFolderAsync(server: true, call.Args, call.Stop))
         {
             Most = (1, "one folder · quote a name with a blank"),
             Help = "cd [R] · lcd [L] · move a pane; no folder is the home folder",
         },
-        new("lcd", false, Names.Here, (on, call) => on.ChangeFolderAsync(server: false, call.Args))
+        new("lcd", false, Names.Here, (on, call) => on.ChangeFolderAsync(server: false, call.Args, call.Stop))
         {
             Most = (1, "one folder · quote a name with a blank"),
         },
@@ -721,9 +721,9 @@ public sealed class FileCommands(IFileDesk desk)
             {
                 // `..`, `C:\`, `~` and shares are never in a parent's listing, so a plain word that is a folder, a
                 // junction too, has its own content listed.
-                if (!FileWords.HasWildcard(word) && await HereFolderOfAsync(word.Text).ConfigureAwait(false) is { } folder)
+                if (!FileWords.HasWildcard(word) && await HereFolderOfAsync(word.Text).WaitAsync(stop).ConfigureAwait(false) is { } folder)
                 {
-                    await ListHereFolderAsync(folder, longFormat, all, columns).ConfigureAwait(false);
+                    await ListHereFolderAsync(folder, longFormat, all, columns, stop).ConfigureAwait(false);
                     continue;
                 }
 
@@ -736,7 +736,7 @@ public sealed class FileCommands(IFileDesk desk)
 
                 if (items.Count == 1 && items[0].Kind == FileKind.Folder && !FileWords.HasWildcard(word))
                 {
-                    await ListHereFolderAsync(await HereAsync(word.Text).ConfigureAwait(false), longFormat, all, columns).ConfigureAwait(false);
+                    await ListHereFolderAsync(await HereAsync(word.Text).ConfigureAwait(false), longFormat, all, columns, stop).ConfigureAwait(false);
                 }
                 else
                 {
@@ -755,7 +755,7 @@ public sealed class FileCommands(IFileDesk desk)
         }
         else
         {
-            await ListHereFolderAsync(folder, longFormat, all, columns).ConfigureAwait(false);
+            await ListHereFolderAsync(folder, longFormat, all, columns, stop).ConfigureAwait(false);
         }
     }
 
@@ -775,9 +775,9 @@ public sealed class FileCommands(IFileDesk desk)
         PrintRemoteItems(items, longFormat, columns);
     }
 
-    private async Task ListHereFolderAsync(string folder, bool longFormat, bool all, int columns)
+    private async Task ListHereFolderAsync(string folder, bool longFormat, bool all, int columns, CancellationToken stop)
     {
-        IReadOnlyList<FileEntry> entries = await desk.Here.ListAsync(folder).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> entries = await desk.Here.ListAsync(folder, stop).ConfigureAwait(false);
         PrintLocalItems([.. entries.Select(entry => new LocalItem(Path.Combine(folder, entry.Name), entry.Name, entry.Kind, entry))], longFormat, all, columns);
     }
 
@@ -862,13 +862,15 @@ public sealed class FileCommands(IFileDesk desk)
         return string.Join('\n', lines);
     }
 
-    private async Task ChangeFolderAsync(bool server, FileWord[] args)
+    private async Task ChangeFolderAsync(bool server, FileWord[] args, CancellationToken stop)
     {
         string typed = args.Length == 0 ? string.Empty : args[0].Text;
         string folder = server
             ? LiteralPath(typed)
             : await HereAsync(typed).ConfigureAwait(false);
-        string? refusal = server ? await desk.GoServerAsync(folder).ConfigureAwait(false) : await desk.GoHereAsync(folder).ConfigureAwait(false);
+        string? refusal = server
+            ? await desk.GoServerAsync(folder, stop).WaitAsync(stop).ConfigureAwait(false)
+            : await desk.GoHereAsync(folder, stop).WaitAsync(stop).ConfigureAwait(false);
         if (refusal is not null)
         {
             Say(typed.Length == 0 ? "~" : typed, refusal);

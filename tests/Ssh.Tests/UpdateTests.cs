@@ -62,15 +62,15 @@ public sealed class UpdateTests
     [TestMethod]
     public void Only_a_newer_signed_release_is_offered()
     {
-        static string Latest(string tag, bool withSignature)
+        static string Latest(string tag, bool withSignature, string name = "GlitchPipe")
         {
             var assets = new List<string>
             {
-                $$"""{"name":"Ssh.App-{{tag}}.exe","browser_download_url":"https://example.test/{{tag}}/Ssh.App-{{tag}}.exe"}""",
+                $$"""{"name":"{{name}}-{{tag}}.exe","browser_download_url":"https://example.test/{{tag}}/{{name}}-{{tag}}.exe"}""",
             };
             if (withSignature)
             {
-                assets.Add($$"""{"name":"Ssh.App-{{tag}}.exe.sig","browser_download_url":"https://example.test/{{tag}}/Ssh.App-{{tag}}.exe.sig"}""");
+                assets.Add($$"""{"name":"{{name}}-{{tag}}.exe.sig","browser_download_url":"https://example.test/{{tag}}/{{name}}-{{tag}}.exe.sig"}""");
             }
 
             return $$"""{"tag_name":"{{tag}}","html_url":"https://example.test/{{tag}}/release","assets":[{{string.Join(",", assets)}}]}""";
@@ -78,9 +78,15 @@ public sealed class UpdateTests
 
         UpdateOffer offered = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261213.2");
         Assert.AreEqual("261299.1", offered.Tag, "a newer signed release is offered");
-        Assert.AreEqual("https://example.test/261299.1/Ssh.App-261299.1.exe", offered.ExeUrl, "the exe asset URL");
-        Assert.AreEqual("https://example.test/261299.1/Ssh.App-261299.1.exe.sig", offered.SigUrl, "the signature asset URL");
+        Assert.AreEqual("https://example.test/261299.1/GlitchPipe-261299.1.exe", offered.ExeUrl, "the exe asset URL");
+        Assert.AreEqual("https://example.test/261299.1/GlitchPipe-261299.1.exe.sig", offered.SigUrl, "the signature asset URL");
         Assert.AreEqual("https://example.test/261299.1/release", offered.PageUrl, "the release page URL");
+
+        UpdateOffer earlier = UpdateCheck.Choose(Latest("261299.1", withSignature: true, name: "Ssh.App"), "261213.2");
+        Assert.AreEqual(
+            ("261299.1", "https://example.test/261299.1/Ssh.App-261299.1.exe", "https://example.test/261299.1/Ssh.App-261299.1.exe.sig"),
+            (earlier.Tag, earlier.ExeUrl, earlier.SigUrl),
+            "a release under the earlier name is still offered");
 
         UpdateOffer same = UpdateCheck.Choose(Latest("261299.1", withSignature: true), "261299.1");
         Assert.IsNull(same.Tag, "the same release is not offered");

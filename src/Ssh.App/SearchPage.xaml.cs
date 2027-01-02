@@ -124,6 +124,16 @@ public partial class SearchPage : UserControl
         Live.Announce(CountText);
     }
 
+    /// <summary>Clears a note such as the opening line and puts the counts back.</summary>
+    internal void ClearNote()
+    {
+        if (_noted)
+        {
+            _noted = false;
+            ShowCounts();
+        }
+    }
+
     private void Clear()
     {
         _rows.Clear();

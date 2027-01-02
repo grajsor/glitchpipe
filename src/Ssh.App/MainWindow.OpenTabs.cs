@@ -642,18 +642,27 @@ public partial class MainWindow
         // Same target, auth, key and terminal type. A typed password or unlocked key is reused from memory (never
         // written); RDP asks again. A connected SSH tab shares its connection.
         (SavedSession? settings, LoginReuse? reuse) = view.DuplicateSettings();
+        MainWindow? target = this;
         if (view.CanShareShell)
         {
             (Session? shared, string? refusal) = await view.TryShareShellAsync();
+            // The original may have moved to another window meanwhile; the copy follows it there.
+            target = AppWindows.Holding(view) ?? (AppWindows.All.Contains(this) ? this : null);
             if (shared is not null)
             {
+                if (target is null)
+                {
+                    await shared.DisposeAsync();
+                    return;
+                }
+
                 SessionView? copy = null;
                 try
                 {
-                    copy = AddTab();
+                    copy = target.AddTab();
                     if (copy is not null)
                     {
-                        PlaceDuplicate(copy, view);
+                        target.PlaceDuplicate(copy, view);
                     }
                 }
                 catch (Exception)
@@ -671,11 +680,16 @@ public partial class MainWindow
                 await shared.DisposeAsync();
             }
 
+            if (target is null)
+            {
+                return;
+            }
+
             if (settings is not null && refusal is { Length: > 0 } && refusal != "not connected" && refusal != "the connection is gone")
             {
-                if (AddTab(focusTarget: true) is { } fallback)
+                if (target.AddTab(focusTarget: true) is { } fallback)
                 {
-                    PlaceDuplicate(fallback, view);
+                    target.PlaceDuplicate(fallback, view);
                     await fallback.OpenSavedSessionAsync(settings, reuse);
                     fallback.ShowSharedFallback(refusal);
                     return;
@@ -683,9 +697,9 @@ public partial class MainWindow
             }
         }
 
-        if (AddTab(focusTarget: settings is null) is { } fresh)
+        if (target.AddTab(focusTarget: settings is null) is { } fresh)
         {
-            PlaceDuplicate(fresh, view);
+            target.PlaceDuplicate(fresh, view);
             if (settings is not null)
             {
                 await fresh.OpenSavedSessionAsync(settings, reuse);

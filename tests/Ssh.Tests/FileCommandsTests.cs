@@ -124,9 +124,9 @@ public sealed class FileCommandsTests
 
         public string ServerFolder => "/";
 
-        public Task<string?> GoHereAsync(string folder) => Task.FromResult<string?>(null);
+        public Task<string?> GoHereAsync(string folder, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
-        public Task<string?> GoServerAsync(string folder) => Task.FromResult<string?>(null);
+        public Task<string?> GoServerAsync(string folder, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
         public Task<CopyReport> CopyAsync(IReadOnlyList<CopyItem> items) => throw new NotSupportedException();
 

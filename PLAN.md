@@ -2509,7 +2509,7 @@ the first of those. A sessions file, even an empty or unreadable one, means no o
   `delegates the Kerberos ticket`, `runs commands after login`, `runs a
   command for its files`, `opens port forwards` (ones that listen on this PC, for this PC), `opens ports here for
   your network`, `opens ports on the server that lead back here`, `goes
-  through proxy …`, `forwards X11`, `sets environment variables`, `allows older algorithms`, `logs to a
+  through proxy …`, `forwards X11` (`forwards X11 to <host>:0` when the display is not on this PC), `sets environment variables`, `allows older algorithms`, `logs to a
   file`, `wakes a host` and, for RDP, `goes through the gateway gw.example.com, which gets your login`
   (`… with a login of its own` when it has a user), `shares this PC's drives` and `shares
   smart cards` (the clipboard and printers are on by default and not named).
@@ -2672,7 +2672,7 @@ What `Export…` writes, picked with `Browse…`; sessions keep their folders
   change nothing when an older file has them. The layouts are named as added,
   replaced or skipped at 50, more than three by the first two (`layouts: adds work,
   home and 48 more`), and with them the addresses typed into their tabs, which no row of the table
-  has, what those share and the gateways they go through (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
+  has, what those share and the gateways and proxies they go through (`with tabs to root@10.0.0.1 · shares this PC's drives`). `Import Profile`
   applies only the ticked parts, at once as a Settings save does, in this
   order: sessions (`SavedSessionStore.Save`, merging exactly as a session
   import does, with the file's colour for each imported folder that has none
@@ -3777,7 +3777,8 @@ the defaults; a bad one, as above.
     are absent or greyed while there is one group (rule 11).
   - **New tabs** go to the end of the keyboard group (the drawer, `+`,
     `Ctrl+Shift+T`, the command line); a Duplicate opens right after its
-    original in that group. `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Alt+1…9` and
+    original in that group, also when the original has moved to another
+    window meanwhile. `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Alt+1…9` and
     `Ctrl+Shift+PageUp/PageDown` act within the keyboard group.
     `Send Input to All Tabs` still means every tab of every group. RDP full
     screen from a group covers the monitor as from one strip: the other
@@ -5057,6 +5058,10 @@ the connection is lost or comes back.
 pane; `F3` and `F4` take the row the keyboard is on, whatever is marked (while it is elsewhere, on the command line say, the one marked row, and with several `select a file to view`), and the row menu's `View` and `Edit` the one row the menu is for (grey for
 several); a link to a file shows the file it points to; a folder, a link to
 anything else or `..` says `only a file can be viewed` in `Warn`.
+A file that is not there after half a second says `opening <name> …`, and
+Escape in the panes gives it up. One that comes while the user has gone on to
+type, on the command line or in the name field, stays closed:
+`<name> came while you were typing · F3 shows it`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the command line, in a window of any size (a part of the tab
 since 2026-12-23: WPF cuts a popup at 75 % of the screen, and in a maximised
@@ -5317,7 +5322,7 @@ Completion quotes a name holding `*`, `?` or a blank, starting with `-`, ending
 in `\`, or that would be refused as above. A command keeps the folders it started in, however the panes move
 while it runs. Ctrl+Up goes
 to the pane last used (the keyboard goes back to the part that had it), Ctrl+Down to the command line; the F-keys work from
-either; Ctrl+C stops a running command at once, else drops the line, else stops
+either; Ctrl+C stops a running command at once (a `cd` leaves the pane in its folder), else drops the line, else stops
 the copies; Ctrl+Shift+V and Shift+Insert paste (Ctrl+V does nothing, as in a
 terminal tab), and a paste is filtered and never runs. Right-click copies a selection or
 pastes, as in a terminal (6), and the status line says the same when another program holds the
