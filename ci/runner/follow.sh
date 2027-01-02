@@ -46,7 +46,7 @@ die() { echo "::error::$*"; echo "error: $*" >&2; exit 1; }
 # Run a PowerShell script (stdin) on the VM. Write scripts with printf or a
 # heredoc, never echo: dash's echo turns the \t in C:\Users\test (a VM_HOME) into a tab.
 # PowerShell's progress records and ssh's key-exchange notice go to stderr;
-# they are shown only when the command fails.
+# they are shown only when the command fails, with the loaded names scrubbed.
 #
 # Once this job has started its run (start leaves $FOLLOW_STATE/beat), every
 # call also writes the heartbeat the VM task watches: with no word from the
@@ -62,7 +62,7 @@ vmps() {
         rm -f "$err"
     else
         rc=$?
-        grep -v -e 'CLIXML' -e '<Objs' -e 'post-quantum' -e 'store now' -e 'server may need' "$err" >&2 || true
+        grep -v -e 'CLIXML' -e '<Objs' -e 'post-quantum' -e 'store now' -e 'server may need' "$err" | scrub >&2 || true
         rm -f "$err"
         return $rc
     fi

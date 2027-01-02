@@ -377,6 +377,82 @@ public static class SavedPasswords
         }
     }
 
+    private static readonly object s_turnGate = new();
+    private static Task s_turn = Task.CompletedTask;
+
+    /// <summary>A piece of the work that runs in turn is waiting or running.</summary>
+    public static bool Busy
+    {
+        get
+        {
+            lock (s_turnGate)
+            {
+                return !s_turn.IsCompleted;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether work has to wait its turn: a jump host that remote desktops use changed between the lists, or an earlier
+    /// piece is still running.
+    /// </summary>
+    public static bool NeedsTurn(IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> after, string except = "")
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        if (Busy)
+        {
+            return true;
+        }
+
+        SavedSession[] changed = [.. before.Except(after), .. after.Except(before)];
+        return after.Any(session => SourceOf(session, before, changed, except) is not null);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="piece"/> off the UI thread, once the piece before it has ended, also when that one failed.
+    /// </summary>
+    public static Task InTurn(Action piece)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        return InTurn<object?>(() =>
+        {
+            piece();
+            return null;
+        });
+    }
+
+    /// <summary>The same, for a piece with an answer.</summary>
+    public static Task<T> InTurn<T>(Func<T> piece)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        lock (s_turnGate)
+        {
+            Task<T> next = s_turn.ContinueWith(_ => piece(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            s_turn = next;
+            return next;
+        }
+    }
+
+    /// <summary>At exit, waits at most <paramref name="most"/> for the pieces still to run.</summary>
+    public static void WaitForLeft(TimeSpan most)
+    {
+        Task left;
+        lock (s_turnGate)
+        {
+            left = s_turn;
+        }
+
+        try
+        {
+            _ = left.Wait(most);
+        }
+        catch (AggregateException)
+        {
+            // A refused password was said when it was refused.
+        }
+    }
+
     private static (List<string> Moved, List<string> Failed) Follow(IReadOnlyList<SavedSession> before, IReadOnlyList<SavedSession> after, string except)
     {
         List<string> moved = [];
@@ -384,9 +460,7 @@ public static class SavedPasswords
         SavedSession[] changed = [.. before.Except(after), .. after.Except(before)];
         foreach (SavedSession session in after)
         {
-            if (session is not { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } || Same(session.Name, except) ||
-                !changed.Any(other => Same(other.Name, session.Jump)) ||
-                before.FirstOrDefault(other => Same(other.Name, session.Name)) is not { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } was)
+            if (SourceOf(session, before, changed, except) is not { } was)
             {
                 continue;
             }
@@ -422,6 +496,13 @@ public static class SavedPasswords
         // Two sessions can have one computer.
         return (moved, [.. failed.Distinct(StringComparer.OrdinalIgnoreCase)]);
     }
+
+    private static SavedSession? SourceOf(SavedSession session, IReadOnlyList<SavedSession> before, SavedSession[] changed, string except) =>
+        session is { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } && !Same(session.Name, except) &&
+        changed.Any(other => Same(other.Name, session.Jump)) &&
+        before.FirstOrDefault(other => Same(other.Name, session.Name)) is { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } was
+            ? was
+            : null;
 
     /// <summary>
     /// For a list from an import or the backup: a remote desktop's password that waited under a missing jump host

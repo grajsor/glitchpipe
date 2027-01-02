@@ -73,7 +73,38 @@ public partial class SessionView
     /// A ticked, typed password is saved. A saved one is forgotten if the user unticks a box the app had ticked. Else
     /// it stays, and moves to a changed target that has none.
     /// </summary>
-    private void SaveFormPassword(SavedSession? original, SavedSession session, IReadOnlyList<SavedSession> before, List<SavedSession> sessions)
+    private static async Task SaveFormPasswordAsync(
+        SavedSession? original,
+        SavedSession session,
+        IReadOnlyList<SavedSession> before,
+        List<SavedSession> sessions,
+        SavedSession filled,
+        string tickedTarget,
+        bool save,
+        string typed,
+        string proxyTyped,
+        string gatewayTyped)
+    {
+        if (SavedPasswords.NeedsTurn(before, sessions, except: session.Name))
+        {
+            await SavedPasswords.InTurn(() => SaveFormPassword(original, session, before, sessions, filled, tickedTarget, save, typed, proxyTyped, gatewayTyped));
+            return;
+        }
+
+        SaveFormPassword(original, session, before, sessions, filled, tickedTarget, save, typed, proxyTyped, gatewayTyped);
+    }
+
+    private static void SaveFormPassword(
+        SavedSession? original,
+        SavedSession session,
+        IReadOnlyList<SavedSession> before,
+        List<SavedSession> sessions,
+        SavedSession filled,
+        string tickedTarget,
+        bool save,
+        string typed,
+        string proxyTyped,
+        string gatewayTyped)
     {
         // The others go first, as this session may be their jump host. If one of them is refused, this one is still
         // saved.
@@ -88,15 +119,15 @@ public partial class SessionView
         }
 
         // A typed proxy password is saved with the session's proxy. One that no saved session uses is forgotten.
-        if (session.ParsedProxy is { User.Length: > 0 } proxy && ProxyPasswordField.Password.Length > 0)
+        if (session.ParsedProxy is { User.Length: > 0 } proxy && proxyTyped.Length > 0)
         {
-            SavedPasswords.Write(proxy.CredentialTarget, ProxyPasswordField.Password);
+            SavedPasswords.Write(proxy.CredentialTarget, proxyTyped);
         }
 
         // The same for a gateway's password.
-        if (session.GatewayCredentialTarget is { Length: > 0 } gateway && GatewayPasswordField.Password.Length > 0)
+        if (session.GatewayCredentialTarget is { Length: > 0 } gateway && gatewayTyped.Length > 0)
         {
-            SavedPasswords.Write(gateway, GatewayPasswordField.Password);
+            SavedPasswords.Write(gateway, gatewayTyped);
         }
 
         if (original is not null)
@@ -104,23 +135,21 @@ public partial class SessionView
             SavedPasswords.ForgetUnusedProxy(original, sessions);
         }
 
-        string typed = PasswordField.Password;
-        bool save = SavePasswordCheck.IsChecked == true;
         string target = SavedPasswords.CredentialTargetOf(session, sessions);
 
         // The session's old password target. With another login method it is only an address and has no password.
         string leftTarget = original is null ? string.Empty : SavedPasswords.CredentialTargetOf(original, before);
         string originalTarget = original is { Auth: SavedSessionAuth.Password } ? leftTarget : string.Empty;
-        string filledTarget = SavedPasswords.CredentialTargetOf(_formFilled, before);
+        string filledTarget = SavedPasswords.CredentialTargetOf(filled, before);
         if (session.Auth == SavedSessionAuth.Password)
         {
             if (save && typed.Length > 0)
             {
                 SavedPasswords.Write(target, typed);
             }
-            else if (!save && _tickedTarget.Length > 0)
+            else if (!save && tickedTarget.Length > 0)
             {
-                SavedPasswords.Delete(_tickedTarget);
+                SavedPasswords.Delete(tickedTarget);
                 if (Same(target, originalTarget))
                 {
                     // Another tab may have moved the session and its password in the meantime.

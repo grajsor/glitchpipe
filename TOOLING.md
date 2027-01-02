@@ -162,7 +162,8 @@ address out of logs),
 `TOKEN_FILE` (the release token file). Never put a value in a tracked file, a
 report or a log. A CI run's log and zip are public: `Hide-Private` in `ci/infra.ps1`
 takes the fixture's and the Windows host's address, the computer's name and the user's
-folder out of them (not out of dumps and pictures).
+folder out of them (not out of dumps and pictures). On the CI box `scrub` in
+`ci/runner/infra.sh` does the same for ssh's and scp's error text.
 
 The loaders are `ci/infra.ps1` (dot-sourced; `Get-Infra [-Path]` and
 `Get-InfraValue <name>`) and `ci/runner/infra.sh` (sourced by the runner
@@ -1128,7 +1129,7 @@ spurious, so without the capture no pill or row ever sees the press.
 the capture and `Mouse.LeftButton` state, so a drag that never starts says which
 step it lost.
 
-`SSH_TEST_CRASH=ui|task|thread|action` makes the app fail on purpose one second after
+`SSH_TEST_CRASH=ui|task|thread|action` makes the app fail on purpose three seconds after
 the window appears (the crash-report tests; `action` is a fault that ends only the action); only an app started with it may
 crash without failing its test (`AppDriver.FailOnCrash`). The `SSH_*` variables are
 same-user test seams: the app trusts them like its own files, and same-user
@@ -1494,7 +1495,7 @@ form, where a tab's question hangs and coloured keywords.
 run in mode `nightly`, and only when the ref has `ci\second-session\lane.ps1`)
 runs its window tests in two Windows sessions at once. `ci\vm-gate.ps1` starts
 `lane.ps1 open`, a second session of the same user, beside `build.ps1
--SecondLane`: opening takes two minutes, most of them watching, so the app is
+-SecondLane`: opening takes about a minute and a half, most of them watching, so the app is
 built meanwhile, and `lane.ps1 start` waits for its end before the tests.
 `lane.ps1 close` in `finally`, never while `open` still runs, and at the start
 of every run works off a leftover. A release, a `full` run, `build-only`, a

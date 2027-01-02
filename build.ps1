@@ -879,7 +879,7 @@ if ($Acceptance) {
                                     New-Item -ItemType Directory -Force -Path $script:secondLaneResults | Out-Null
                                     $laneTestArgs = @('test', 'tests\Ssh.Tests\Ssh.Tests.csproj', '-c', 'Release', '--no-build', '--filter', $laneFilter) + @(Get-TestArgs 'second-lane')
                                     [IO.File]::WriteAllText($laneArgsFile, (($laneTestArgs -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
-                                    Write-Host 'waiting for the second session'
+                                    Write-Host 'waiting for the second session (watched after its login, up to 2 minutes)'
                                     $started = Invoke-LaneScript @('start', '-Arguments', $laneArgsFile, '-Results', $script:secondLaneResults)
                                     if ($started.Code -eq 0) {
                                         $script:secondLaneStarted = $true

@@ -42,8 +42,22 @@ server_id() {
 }
 
 # Tells the signing Pi "<tag> <sha256>"; at most a minute, so that a Pi that
-# hangs holds up no release.
-tell_signer() { timeout 60 ssh signer "$1 $2" 2>&1; }
+# hangs holds up no release. Prints its answer scrubbed and returns its code.
+tell_signer() {
+    signer_rc=0
+    signer_text=$(timeout 60 ssh signer "$1 $2" 2>&1) || signer_rc=$?
+    if [ -n "$signer_text" ]; then printf '%s\n' "$signer_text" | scrub; fi
+    return $signer_rc
+}
+
+# Copies a file from the VM with scp; prints scp's error text scrubbed and
+# returns scp's exit code.
+scp_file() {
+    scp_rc=0
+    scp_err=$(scp -q "$@" 2>&1) || scp_rc=$?
+    if [ -n "$scp_err" ]; then printf '%s\n' "$scp_err" | scrub >&2; fi
+    return $scp_rc
+}
 
 # The text of release $1, checked: its tag must sum up every change since the
 # last release (release-notes.sh). Only the history is fetched, no files.
@@ -233,7 +247,7 @@ publish() {
     name="GlitchPipe-$VERSION.exe"
     exe="out/$name"
     mkdir -p out
-    scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/GlitchPipe.exe" "$exe" || die "no exe on the VM"
+    scp_file "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/GlitchPipe.exe" "$exe" || die "no exe on the VM"
     # The exe's SHA-256 as the build VM has it: what the release and the signer get.
     hash=$(vm "(Get-FileHash -Algorithm SHA256 '$REPO_DIR\\artifacts\\publish\\GlitchPipe.exe').Hash.ToLowerInvariant()" | tr -d '\r\n')
     [ "$(sha256sum "$exe" | cut -d' ' -f1)" = "$hash" ] || die "the exe that arrived is not the build VM's (${hash:-it gave no SHA-256})"
@@ -281,7 +295,7 @@ publish() {
         || die "the checksum upload answer did not parse: $attached"
     # What it was built from (ci/build-record.ps1), when that is this exe's. The release goes on without it.
     record="GlitchPipe-$VERSION.build.txt"
-    if scp -q "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/build.txt" "out/$record" && grep -qF "$hash" "out/$record" \
+    if scp_file "$VM:$VM_HOME_FWD/repos/shh/artifacts/publish/build.txt" "out/$record" && grep -qF "$hash" "out/$record" \
         && forgejo -fsS -m 60 -o /dev/null -F "attachment=@out/$record" "$api/releases/$id/assets?name=$record"; then
         echo "attached $record"
     else

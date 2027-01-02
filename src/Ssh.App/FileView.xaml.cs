@@ -2630,6 +2630,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         /// <summary>The command line had the keyboard when the file was asked for.</summary>
         public bool ConsoleHadKeyboard { get; init; }
+
+        /// <summary>The left or right path field had the keyboard when the file was asked for.</summary>
+        public bool LeftPathHadKeyboard { get; init; }
+
+        public bool RightPathHadKeyboard { get; init; }
+
+        /// <summary>The left or right filter field had the keyboard when the file was asked for.</summary>
+        public bool LeftFilterHadKeyboard { get; init; }
+
+        public bool RightFilterHadKeyboard { get; init; }
+
+        /// <summary>The line has said this file is opening.</summary>
+        public bool Announced { get; set; }
     }
 
     /// <summary>A file on its way is said to be opening after this long.</summary>
@@ -2856,7 +2869,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Starts an open of <paramref name="name"/>; the app's viewer says it is opening after half a second if still current.</summary>
     private ViewerOpening BeginViewerOpening(string name, Action<string, string> say, Func<bool> wanted, bool ownViewer)
     {
-        var opening = new ViewerOpening(name, say, wanted, ownViewer) { ConsoleHadKeyboard = CommandLineHasKeyboard() };
+        var opening = new ViewerOpening(name, say, wanted, ownViewer)
+        {
+            ConsoleHadKeyboard = CommandLineHasKeyboard(),
+            LeftPathHadKeyboard = LeftPane.PathField.IsKeyboardFocusWithin,
+            RightPathHadKeyboard = RightPane.PathField.IsKeyboardFocusWithin,
+            LeftFilterHadKeyboard = LeftPane.FilterHasKeyboard,
+            RightFilterHadKeyboard = RightPane.FilterHasKeyboard,
+        };
         _viewerOpening = opening;
         if (ownViewer)
         {
@@ -2871,6 +2891,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         await Task.Delay(ViewerOpeningLateAfter).ConfigureAwait(true);
         if (!_disposed && opening.OwnViewer && ReferenceEquals(_viewerOpening, opening) && opening.Wanted())
         {
+            opening.Announced = true;
             opening.Say($"opening {opening.Name} …", "Dim");
         }
     }
@@ -2917,9 +2938,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return true;
     }
 
-    /// <summary>True when the user went on to type in the name field, or on the command line when it did not have the keyboard for the key.</summary>
+    /// <summary>
+    /// True when the user went on to type in the name field, or in the command line, path or filter field when that
+    /// field did not have the keyboard for the key.
+    /// </summary>
     private bool ViewerTyping(ViewerOpening opening) =>
-        _naming || (CommandLineHasKeyboard() && !opening.ConsoleHadKeyboard);
+        _naming ||
+        (CommandLineHasKeyboard() && !opening.ConsoleHadKeyboard) ||
+        (LeftPane.PathField.IsKeyboardFocusWithin && !opening.LeftPathHadKeyboard) ||
+        (RightPane.PathField.IsKeyboardFocusWithin && !opening.RightPathHadKeyboard) ||
+        (LeftPane.FilterHasKeyboard && !opening.LeftFilterHadKeyboard) ||
+        (RightPane.FilterHasKeyboard && !opening.RightFilterHadKeyboard);
 
     /// <summary>True while the command line's native window, or a child of it, has the keyboard.</summary>
     private bool CommandLineHasKeyboard()
@@ -3086,6 +3115,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Up to this size a file for a program is asked for all at once, which saves round trips on a far line.</summary>
     private const long FetchedWhole = 1024 * 1024;
 
+    /// <summary>A viewer program gets no file of this size or more, by the list or by what comes (PLAN.md 7.1.13).</summary>
+    private const long ViewLimit = 64L * 1024 * 1024;
+
+    /// <summary>The line for a file that is too big for a viewer program.</summary>
+    private const string TooBigToView = "64 MB or more · too big to view in a program";
+
     /// <summary>The folder is SSH_VIEW_DIR, else <c>view</c> in this PC's folder (PLAN.md 4.7).</summary>
     public static string ViewRoot =>
         Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
@@ -3094,9 +3129,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     /// <summary>
     /// A server file's copy for the viewer program. <c>Written</c> is its size and time as the app saved it, or null if
-    /// it did not come whole. <c>Ticks</c> says when it was made.
+    /// it did not come whole. <c>Ticks</c> says when it was made. <c>MayOpen</c> says a program may still be about to
+    /// open it.
     /// </summary>
-    private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks);
+    private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks, bool MayOpen);
 
     /// <summary>Deleted when the tab closes.</summary>
     private readonly List<ViewCopy> _viewCopies = [];
@@ -3108,7 +3144,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private static void DeleteViewCopies(IReadOnlyCollection<ViewCopy> copies)
     {
         long old = Environment.TickCount64 - (long)ViewerStarts.TotalMilliseconds;
-        foreach (IGrouping<bool, ViewCopy> group in copies.GroupBy(copy => copy.Ticks > old))
+        foreach (IGrouping<bool, ViewCopy> group in copies.GroupBy(copy => copy.MayOpen && copy.Ticks > old))
         {
             Task deleting = Task.Run(async () =>
             {
@@ -3156,6 +3192,62 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The server files being fetched for the viewer program.</summary>
     private readonly HashSet<string> _fetching = [];
 
+    /// <summary>Writes a viewer program's copy until <paramref name="limit"/> bytes have come, which is too big.</summary>
+    private sealed class LimitedWrite(Stream inner, long limit) : Stream
+    {
+        private long _written;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            long room = limit - _written;
+            if (buffer.Length >= room)
+            {
+                inner.Write(buffer[..(int)room]);
+                throw new ViewTooBigException();
+            }
+
+            inner.Write(buffer);
+            _written += buffer.Length;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>What comes for a viewer program is 64 MB or more.</summary>
+    private sealed class ViewTooBigException() : Exception("too big to view in a program");
+
     /// <summary>Hands the file to the viewer program on F3 (PLAN.md 5, 7.1).</summary>
     private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer, Action<string, string> say, Func<bool> wanted)
     {
@@ -3173,9 +3265,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (entry.Size >= 64L * 1024 * 1024)
+        if (entry.Size >= ViewLimit)
         {
-            say($"{entry.Name}: 64 MB or more · too big to view in a program", "Bad");
+            say($"{entry.Name}: {TooBigToView}", "Bad");
             return;
         }
 
@@ -3191,13 +3283,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
         string target = Path.Combine(viewFolder, entry.Name);
         (long, DateTime)? written = null;
+        bool tooBig = false;
         try
         {
             Directory.CreateDirectory(viewFolder);
             written = await Task.Run(() =>
             {
                 using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
-                using (FileStream stream = File.Create(target))
+                using (var stream = new LimitedWrite(File.Create(target), ViewLimit))
                 {
                     if (entry.Size <= FetchedWhole)
                     {
@@ -3205,14 +3298,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                     }
                     else
                     {
-                        using MeasuredReads file = MeasuredReads.Alone(channel.OpenRead(remotePath));
-                        file.CopyTo(stream);
+                        using MeasuredReads source = MeasuredReads.Alone(channel.OpenRead(remotePath));
+                        source.CopyTo(stream);
                     }
                 }
 
                 var info = new FileInfo(target);
                 return (info.Length, info.LastWriteTimeUtc);
             }).ConfigureAwait(true);
+        }
+        catch (ViewTooBigException)
+        {
+            tooBig = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or SshException or System.Net.Sockets.SocketException)
         {
@@ -3222,15 +3319,21 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         finally
         {
             _ = _fetching.Remove(remotePath);
-            var copy = new ViewCopy(target, written, Environment.TickCount64);
-            if (_disposed)
+            var copy = new ViewCopy(target, written, Environment.TickCount64, MayOpen: !tooBig && !_disposed);
+            if (_disposed || tooBig)
             {
-                DeleteViewCopies([copy]); // the tab closed while it came
+                DeleteViewCopies([copy]); // too big, or the tab closed while it came
             }
             else
             {
                 _viewCopies.Add(copy);
             }
+        }
+
+        if (tooBig)
+        {
+            say($"{entry.Name}: {TooBigToView}", "Bad");
+            return;
         }
 
         if (!wanted())
@@ -3323,7 +3426,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (_viewerOpening is { OwnViewer: true } opening && _searchDialog is null && opening.Wanted())
+        if (_viewerOpening is { OwnViewer: true, Announced: true } opening && _searchDialog is null && opening.Wanted())
         {
             // The file on its way comes after an opening folder; the search window shows the line in its own place.
             WriteStatus($"opening {opening.Name} …", "Dim");
@@ -3911,9 +4014,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             if (keys.Matches(command, e))
             {
-                if ((inFilter || (e.Key == Key.Delete && e.OriginalSource is TextBox)) && ActsOnRows(command))
+                if ((inFilter || (e.Key == Key.Delete && e.OriginalSource is TextBox)) && ActsOnRows(command) &&
+                    command != KeyCommand.FileView)
                 {
-                    // The key, such as Delete, belongs to the filter or path field and not to the files.
+                    // The key, such as Delete, belongs to the filter or path field and not to the files; F3 still views the row.
                     return;
                 }
 

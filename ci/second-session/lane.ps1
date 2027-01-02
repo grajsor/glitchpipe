@@ -841,7 +841,7 @@ function Invoke-OpenLane {
             Write-Lane "logged in, session $sessionId"
 
             $backDue = $loginAt.AddSeconds(60)
-            $watchEnd = $loginAt.AddSeconds(120)
+            $watchEnd = $loginAt.AddSeconds(75)
             if ($watchEnd -gt $watchLimit) {
                 $watchEnd = $watchLimit
             }
