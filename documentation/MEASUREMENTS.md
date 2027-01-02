@@ -2,7 +2,7 @@
 
 What was measured of RDP connections, the full-screen key and RD Gateway
 failures, against what and when. The rules these measurements support are in
-[PLAN.md](../PLAN.md).
+[PLAN.md](../PLAN.md) 3.13.
 
 ## RDP reconnect and log-off, against the fixture (xrdp 0.10.1, 2026-11-25)
 

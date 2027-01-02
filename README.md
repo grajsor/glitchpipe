@@ -292,7 +292,7 @@ the session logs and, in Credential Manager, the entries that begin with `ssh:`.
 
 | | |
 |---|---|
-| [PLAN.md](PLAN.md) | how the app behaves, in detail |
+| [PLAN.md](PLAN.md) | how the app behaves, in detail: the index of the files in `PLANS/` |
 | [TOOLING.md](TOOLING.md) | building, testing, releases, and how it works inside |
 | [ACCEPTANCE.md](ACCEPTANCE.md) | behaviours and the tests that prove them |
 | [BENCHMARKS.md](documentation/BENCHMARKS.md) | the speed measurements |

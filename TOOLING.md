@@ -3,7 +3,7 @@
 How to work on GlitchPipe: the machines, shells and toolchain, building and
 publishing, running each kind of test, the diagnostics the app and the tests
 offer, and the release checklist. This file is the workshop, not the product:
-behaviour lives in [PLAN.md](PLAN.md), every behaviour's test in
+behaviour lives in `PLANS/` ([PLAN.md](PLAN.md) is its index), every behaviour's test in
 [ACCEPTANCE.md](ACCEPTANCE.md), the look in [DESIGNGUIDE.md](DESIGNGUIDE.md)
 (the design system) and [SCREENS.md](SCREENS.md) (the app's screens),
 and [README.md](README.md) is for people using the app.
@@ -516,7 +516,7 @@ and never edited by hand; the build needs only the patch.
 2. Put the new number into `version.json`, a fixup of the last commit, whose
    message names it too. Then `git rebase -i --autosquash 2026.0.1`.
 3. Here: the same number in `build.ps1` (`$Version`), `Ssh.App.csproj` and
-   PLAN.md, and `external\sshnet\patch.ps1 -From <the clone>`.
+   `PLANS/2.3-authentication.md`, and `external\sshnet\patch.ps1 -From <the clone>`.
 4. When it is merged, tag the branch with the version (`2026.0.1-fkshh.43`) and
    push both. The branch is rewritten each time, so `git push
    --force-with-lease`; the tags keep what every version was made of.
