@@ -400,6 +400,20 @@ public sealed partial class AcceptanceTests
             added.Contains("key=", StringComparison.Ordinal),
             $"keys typed at a hidden question are not traced:\n{added}");
         Assert.IsFalse(term.Text().Contains(Password, StringComparison.Ordinal), "the password is not in the scrollback");
+
+        // The same key at the connected terminal is traced, so the check above
+        // cannot pass on an empty trace. The keyboard trace's line starts with key=.
+        int keyOffset = File.Exists(app.KeyTracePath) ? TraceText(app.KeyTracePath).Length : 0;
+        await term.KeyAsync(0x08, 0x0E);
+        await AppDriver.WaitAsync(
+            () =>
+            {
+                string current = TraceText(app.KeyTracePath);
+                string gained = current.Length > keyOffset ? current[keyOffset..] : string.Empty;
+                return Regex.IsMatch(gained, @"(?:^|\n)key=0x08 ");
+            },
+            Short,
+            "the connected terminal's key is traced");
     }
 
     [TestMethod]

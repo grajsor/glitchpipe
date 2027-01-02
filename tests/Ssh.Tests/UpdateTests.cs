@@ -32,7 +32,9 @@ public sealed class UpdateTests
             File.AppendAllText(exe, "x");
             Assert.IsFalse(UpdateSignature.Verify(exe, signature, publicKey), "a changed byte does not");
             Assert.IsFalse(UpdateSignature.Verify(exe, signature, ""), "no key built in: nothing verifies");
-            Assert.AreNotEqual(0, RunScript("new-update-key.ps1", folder), "an existing key is never written over");
+            string keyBefore = File.ReadAllText(Path.Combine(folder, "glitchpipe-update.key"));
+            Assert.AreNotEqual(0, RunScript("new-update-key.ps1", folder, TestPassphrase), "an existing key is never written over");
+            Assert.AreEqual(keyBefore, File.ReadAllText(Path.Combine(folder, "glitchpipe-update.key")), "an existing key is never written over");
             StringAssert.Contains(File.ReadAllText(Path.Combine(folder, "glitchpipe-update.key")), "ENCRYPTED PRIVATE KEY", "the key file is encrypted");
 
             // An empty passphrase: a plain key, and signing asks nothing, so it can run unattended.

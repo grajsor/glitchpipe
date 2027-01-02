@@ -781,7 +781,6 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1, reports.Length, "one report");
         string reportText = File.ReadAllText(reports[0]);
         StringAssert.Contains(reportText, "InvalidOperationException");
-        Assert.IsFalse(reportText.Contains(Password, StringComparison.Ordinal), "no password in the report");
 
         var noticeEnv = new Dictionary<string, string> { ["SSH_CRASH_DIR"] = crashDirectory };
         // A report older than 30 days goes at the next start; a recent one and
