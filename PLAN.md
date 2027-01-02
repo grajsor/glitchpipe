@@ -234,7 +234,8 @@ A new connection's form opens on `key` when one of the default key files (below)
   lines filled in (`Password: ` then a newline, nothing shown; after a key the reason instead, 2.4) and the login goes on without waiting. A refused
   password prints `Access denied` (a saved one its own words, 2.4) then `Password: ` again, up to three in
   total; then the tab ends
-  `disconnected · login failed` with `Reconnect` and `Edit Session…`. A server that closes the
+  `disconnected · login failed` with `Reconnect` and `Edit Session…`. While a question waits, Tab does nothing: the
+  keyboard stays in the terminal (Shift+Tab still opens the sessions, 5). A server that closes the
   connection before that, at its own limit, has its words shown instead (OpenSSH: `the server closed the
   connection: Too many authentication failures`). Escape
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The

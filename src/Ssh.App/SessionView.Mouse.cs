@@ -306,6 +306,14 @@ public partial class SessionView
             TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
         }
 
+        // At a login question Tab goes nowhere: the password typed next must not land in another field.
+        else if (_login.IsAsking && msg.message == WmKeyDown && virtualKey == VkTab &&
+            (Keyboard.Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)
+        {
+            handled = true;
+            TraceTerminalKey("filter", msg, "handled-tab", before, ScrolledBack());
+        }
+
         // WPF would move the focus with these keys too. Dispatched here, the control encodes them itself
         // (application cursor mode, modifiers). Also while not connected: an arrow must never move the focus.
         else if (msg.message == WmKeyDown && (int)(long)msg.wParam is >= VkPrior and <= VkDown)
