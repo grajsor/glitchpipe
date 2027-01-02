@@ -831,7 +831,8 @@ public partial class SettingsPage : UserControl
             return false;
         }
 
-        var settings = AppSettings.Current with
+        // On top of what the form was filled with: what it does not show must not count as the user's change.
+        var settings = _filled with
         {
             InterfaceFont = InterfaceFontCombo.SelectedItem as string ?? AppSettings.DefaultFont,
             TerminalFont = TerminalFontCombo.SelectedItem as string ?? AppSettings.DefaultFont,
@@ -919,7 +920,7 @@ public partial class SettingsPage : UserControl
             // settings.
             AppSettings form = settings;
             written = AppSettings.Update(
-                latest => AppSettings.WithForm(latest, _filled, form) with { NeverOfferSave = latest.NeverOfferSave }, out settings);
+                latest => AppSettings.WithForm(latest, _filled, form), out settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
