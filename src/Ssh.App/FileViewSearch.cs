@@ -189,7 +189,7 @@ public partial class FileView
         {
             // Closing the window gives up the file that was opening from it.
             _viewerOpening = null;
-            _searchPage?.ShowNote(string.Empty, "Dim");
+            _searchPage?.ClearNote();
         }
 
         if (focus)
@@ -267,7 +267,7 @@ public partial class FileView
             HideSearch();
 
             // The opening line must not stand in the window when it comes back after the viewer.
-            _searchPage?.ShowNote(string.Empty, "Dim");
+            _searchPage?.ClearNote();
         }
     }
 
