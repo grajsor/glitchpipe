@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -2843,8 +2844,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Starts an open of <paramref name="name"/>; the app's viewer says it is opening after half a second if still current.</summary>
     private ViewerOpening BeginViewerOpening(string name, Action<string, string> say, Func<bool> wanted, bool ownViewer)
     {
-        // The command line's native window takes the keyboard from WPF, so IsKeyboardFocusWithin alone misses it.
-        var opening = new ViewerOpening(name, say, wanted, ownViewer) { ConsoleHadKeyboard = _consoleHadFocus || Console.IsKeyboardFocusWithin };
+        var opening = new ViewerOpening(name, say, wanted, ownViewer) { ConsoleHadKeyboard = CommandLineHasKeyboard() };
         _viewerOpening = opening;
         if (ownViewer)
         {
@@ -2907,7 +2907,34 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     /// <summary>True when the user went on to type in the name field, or on the command line when it did not have the keyboard for the key.</summary>
     private bool ViewerTyping(ViewerOpening opening) =>
-        _naming || ((_consoleHadFocus || Console.IsKeyboardFocusWithin) && !opening.ConsoleHadKeyboard);
+        _naming || (CommandLineHasKeyboard() && !opening.ConsoleHadKeyboard);
+
+    /// <summary>True while the command line's native window, or a child of it, has the keyboard.</summary>
+    private bool CommandLineHasKeyboard()
+    {
+        if (Console.IsKeyboardFocusWithin)
+        {
+            return true;
+        }
+
+        if (SessionView.FindHwndHost(Console) is not { } host)
+        {
+            return false;
+        }
+
+        IntPtr handle;
+        try
+        {
+            handle = host.Handle;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        IntPtr focus = GetFocus();
+        return handle != IntPtr.Zero && focus != IntPtr.Zero && (focus == handle || IsChild(handle, focus));
+    }
 
     private void RefuseViewerOpening(ViewerOpening opening)
     {
@@ -3981,4 +4008,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         ActivatePane(to == 0 ? LeftPane : RightPane);
         _activePane.FocusRowInSight();
     }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
 }
