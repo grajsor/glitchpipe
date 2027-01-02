@@ -3086,6 +3086,12 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Up to this size a file for a program is asked for all at once, which saves round trips on a far line.</summary>
     private const long FetchedWhole = 1024 * 1024;
 
+    /// <summary>A viewer program gets no file of this size or more, by the list or by what comes (PLAN.md 7.1.13).</summary>
+    private const long ViewLimit = 64L * 1024 * 1024;
+
+    /// <summary>The line for a file that is too big for a viewer program.</summary>
+    private const string TooBigToView = "64 MB or more · too big to view in a program";
+
     /// <summary>The folder is SSH_VIEW_DIR, else <c>view</c> in this PC's folder (PLAN.md 4.7).</summary>
     public static string ViewRoot =>
         Environment.GetEnvironmentVariable("SSH_VIEW_DIR") is { Length: > 0 } given
@@ -3156,6 +3162,67 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>The server files being fetched for the viewer program.</summary>
     private readonly HashSet<string> _fetching = [];
 
+    /// <summary>Writes a viewer program's copy until <paramref name="limit"/> bytes have come, which is too big.</summary>
+    private sealed class LimitedWrite(Stream inner, long limit) : Stream
+    {
+        private long _written;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            long room = limit - _written;
+            if (buffer.Length >= room)
+            {
+                if (room > 0)
+                {
+                    inner.Write(buffer[..(int)room]);
+                    _written = limit;
+                }
+
+                throw new ViewTooBigException();
+            }
+
+            inner.Write(buffer);
+            _written += buffer.Length;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>What comes for a viewer program is 64 MB or more.</summary>
+    private sealed class ViewTooBigException() : Exception("too big to view in a program");
+
     /// <summary>Hands the file to the viewer program on F3 (PLAN.md 5, 7.1).</summary>
     private async Task OpenWithViewerAsync(IFileSide side, string folder, FileEntry entry, string viewer, Action<string, string> say, Func<bool> wanted)
     {
@@ -3173,9 +3240,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (entry.Size >= 64L * 1024 * 1024)
+        if (entry.Size >= ViewLimit)
         {
-            say($"{entry.Name}: 64 MB or more · too big to view in a program", "Bad");
+            say($"{entry.Name}: {TooBigToView}", "Bad");
             return;
         }
 
@@ -3191,13 +3258,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         string viewFolder = Path.Combine(ViewRoot, Guid.NewGuid().ToString("N")[..8]);
         string target = Path.Combine(viewFolder, entry.Name);
         (long, DateTime)? written = null;
+        bool tooBig = false;
         try
         {
             Directory.CreateDirectory(viewFolder);
             written = await Task.Run(() =>
             {
                 using Renci.SshNet.SftpClient channel = remote.OpenCopyChannel();
-                using (FileStream stream = File.Create(target))
+                using (var stream = new LimitedWrite(File.Create(target), ViewLimit))
                 {
                     if (entry.Size <= FetchedWhole)
                     {
@@ -3205,14 +3273,18 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                     }
                     else
                     {
-                        using MeasuredReads file = MeasuredReads.Alone(channel.OpenRead(remotePath));
-                        file.CopyTo(stream);
+                        using MeasuredReads source = MeasuredReads.Alone(channel.OpenRead(remotePath));
+                        source.CopyTo(stream);
                     }
                 }
 
                 var info = new FileInfo(target);
                 return (info.Length, info.LastWriteTimeUtc);
             }).ConfigureAwait(true);
+        }
+        catch (ViewTooBigException)
+        {
+            tooBig = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or SshException or System.Net.Sockets.SocketException)
         {
@@ -3222,15 +3294,22 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         finally
         {
             _ = _fetching.Remove(remotePath);
-            var copy = new ViewCopy(target, written, Environment.TickCount64);
-            if (_disposed)
+            // Nothing opens a copy that was too big, so it need not wait for a program.
+            var copy = new ViewCopy(target, written, tooBig ? 0 : Environment.TickCount64);
+            if (_disposed || tooBig)
             {
-                DeleteViewCopies([copy]); // the tab closed while it came
+                DeleteViewCopies([copy]); // too big, or the tab closed while it came
             }
             else
             {
                 _viewCopies.Add(copy);
             }
+        }
+
+        if (tooBig)
+        {
+            say($"{entry.Name}: {TooBigToView}", "Bad");
+            return;
         }
 
         if (!wanted())

@@ -5113,7 +5113,7 @@ also for the wrap, and an accent that is a character of its own stands on its le
 are drawn by the app so they reach their cell's edges and NFO art joins. With
 `viewer` set, a file on this PC is handed to it where it is; a server file is
 first copied to `<root>\<8 hex>\<name>` under `SSH_VIEW_DIR`, else
-`view` in the folder of this PC (4.7; 64 MB or more says
+`view` in the folder of this PC (4.7; 64 MB or more, by the list or by what comes, says
 `<name>: 64 MB or more · too big to view in a program` in `Bad`), then handed
 over, and the line says `fetching <name> …` and then `viewing <name> in <program's file name>` (asked for again on the way, it is fetched once); nothing is
 watched and nothing goes back. The file is always an argument to that program
