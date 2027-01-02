@@ -3777,7 +3777,8 @@ the defaults; a bad one, as above.
     are absent or greyed while there is one group (rule 11).
   - **New tabs** go to the end of the keyboard group (the drawer, `+`,
     `Ctrl+Shift+T`, the command line); a Duplicate opens right after its
-    original in that group. `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Alt+1…9` and
+    original in that group, also when the original has moved to another
+    window meanwhile. `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Alt+1…9` and
     `Ctrl+Shift+PageUp/PageDown` act within the keyboard group.
     `Send Input to All Tabs` still means every tab of every group. RDP full
     screen from a group covers the monitor as from one strip: the other
