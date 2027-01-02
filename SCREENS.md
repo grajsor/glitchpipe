@@ -4,7 +4,7 @@ GlitchPipe's screens and the design facts only this app has: its window and
 chrome, its own components, and every screen. The design system they are
 built from (the rules, colour, type, metrics, grid and components any app can
 use) is [DESIGNGUIDE.md](DESIGNGUIDE.md); what the app does is
-[PLAN.md](PLAN.md). PLAN.md has the behaviour and the words, SCREENS.md has
+[PLAN.md](PLAN.md), the index of `PLANS/`. The plan has the behaviour and the words, SCREENS.md has
 pixels, tokens and automation ids. It describes what is built and approved.
 Sections are numbered after the guide's (section 3 here is this app's side of
 the guide's section 3); section 7 is the screens.

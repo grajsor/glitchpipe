@@ -1,6 +1,6 @@
 # ACCEPTANCE.md
 
-The behaviours in [PLAN.md](PLAN.md) that have a test, and the test that proves each.
+The behaviours in the plan ([PLAN.md](PLAN.md) is its index) that have a test, and the test that proves each.
 The two lists at the end need a person. Not every behaviour is here: a small one
 gets no test, by decision (what is in neither place is untested).
 
