@@ -493,7 +493,6 @@ public partial class SessionView
         bool connecting = IsConnecting;
         RdpView? rdpView = _rdpView;
         Session? live = _session;
-        SavedSession? rdpSession = _rdpSession;
         bool baselineSet = _forwardsBaselineSet;
         List<PortForward> formForwards = [.. _formForwards];
         bool passphrase = _passphraseMode;
@@ -590,7 +589,7 @@ public partial class SessionView
             }
             else
             {
-                _own = new(form, _formFilled, _formLogin, rdpSession);
+                TakeForm();
             }
 
             TabForwardsChanged?.Invoke();
