@@ -373,7 +373,7 @@ public partial class App : Application, IDisposable
         // Test seam: fail on purpose after the window is up (TOOLING.md).
         if (Environment.GetEnvironmentVariable("SSH_TEST_CRASH") is { Length: > 0 } crashMode)
         {
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (_, _) =>
             {
                 timer.Stop();

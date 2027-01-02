@@ -5729,7 +5729,7 @@ open (a saved session that still exists, or a typed target) are counted.
 `Only Startup Tabs` goes on as a start without the notice would. `Cancel` and Escape open nothing, no startup session either, as one of them
 may be what ends the app; a session named on the command line still opens. After both the tabs from before stay offered (3.6).
 Every notice whose button does more than close it, such as `Open Folder`, has `OK` beside it, which only closes it. `SSH_TEST_CRASH=ui|task|thread|action` is a test
-seam that fails on purpose one second after the window appears. Crash and fault
+seam that fails on purpose three seconds after the window appears. Crash and fault
 reports older than 30 days, and marks as old whose program is gone, are moved to the Recycle Bin at start, after the
 crash notice has read them; the report it tells of stays until the next start.
 
