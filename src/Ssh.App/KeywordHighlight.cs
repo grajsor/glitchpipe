@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ssh.App;
@@ -103,8 +104,8 @@ public static class KeywordHighlight
 
     /// <summary>
     /// The control's list, with one <c>RRGGBB\tw\ttext</c> or <c>RRGGBB\tr\tpattern</c> per token, red first, then
-    /// yellow, green and cyan. Empty when highlighting is off or there are no tokens. The colours are those of
-    /// <paramref name="scheme"/>, else of the settings' scheme.
+    /// yellow, green and cyan; a regex is in the form the terminal reads. Empty when highlighting is off or there
+    /// are no tokens. The colours are those of <paramref name="scheme"/>, else of the settings' scheme.
     /// </summary>
     public static string Spec(AppSettings settings, ColorScheme? scheme = null)
     {
@@ -120,11 +121,122 @@ public static class KeywordHighlight
             string hex = colour.ToString("X6", CultureInfo.InvariantCulture);
             foreach ((string text, bool regex) in Parse(line))
             {
-                entries.Add($"{hex}\t{(regex ? 'r' : 'w')}\t{text}");
+                entries.Add($"{hex}\t{(regex ? 'r' : 'w')}\t{(regex ? TerminalPattern(text) : text)}");
             }
         }
 
         return string.Join('\n', entries);
+    }
+
+    /// <summary>
+    /// The pattern in the form the terminal reads: its screen is one text whose lines keep their blanks to the edge,
+    /// so an anchored pattern gets <c>(?m)</c> and a lookahead over the trailing blanks for <c>$</c>; escapes,
+    /// <c>\Q…\E</c> and character classes (nested too) hide an anchor. Limit: when the visible top row is the rest
+    /// of a wrapped line, <c>^</c> also fits at its start.
+    /// </summary>
+    private static string TerminalPattern(string pattern)
+    {
+        var rewritten = new StringBuilder(pattern.Length + 8);
+        bool anchored = false;
+        int classDepth = 0;
+        bool justOpened = false;
+        bool afterCaret = false;
+        for (int i = 0; i < pattern.Length;)
+        {
+            char c = pattern[i];
+            if (c == '\\')
+            {
+                if (i + 1 < pattern.Length && pattern[i + 1] == 'Q')
+                {
+                    // \Q…\E quotes everything up to \E, so an anchor inside it is literal.
+                    int end = pattern.IndexOf("\\E", i + 2, StringComparison.Ordinal);
+                    int stop = end < 0 ? pattern.Length : end + 2;
+                    rewritten.Append(pattern, i, stop - i);
+                    i = stop;
+                }
+                else
+                {
+                    int count = Math.Min(2, pattern.Length - i);
+                    rewritten.Append(pattern, i, count);
+                    i += count;
+                }
+
+                continue;
+            }
+
+            if (c == '[')
+            {
+                classDepth++;
+                justOpened = true;
+                afterCaret = false;
+                rewritten.Append(c);
+                i++;
+                continue;
+            }
+
+            if (classDepth > 0)
+            {
+                if (justOpened)
+                {
+                    justOpened = false;
+                    if (c == '^')
+                    {
+                        afterCaret = true;
+                        rewritten.Append(c);
+                        i++;
+                        continue;
+                    }
+
+                    if (c == ']')
+                    {
+                        rewritten.Append(c);
+                        i++;
+                        continue;
+                    }
+                }
+                else if (afterCaret)
+                {
+                    afterCaret = false;
+                    if (c == ']')
+                    {
+                        rewritten.Append(c);
+                        i++;
+                        continue;
+                    }
+                }
+
+                if (c == ']')
+                {
+                    classDepth--;
+                }
+
+                rewritten.Append(c);
+                i++;
+                continue;
+            }
+
+            if (c == '^')
+            {
+                anchored = true;
+                rewritten.Append(c);
+                i++;
+                continue;
+            }
+
+            if (c == '$')
+            {
+                anchored = true;
+                // \x20 rather than a blank: (?x) in the pattern would drop a blank.
+                rewritten.Append("(?=\\x20*$)");
+                i++;
+                continue;
+            }
+
+            rewritten.Append(c);
+            i++;
+        }
+
+        return anchored ? "(?m)" + rewritten : pattern;
     }
 
     /// <summary>
@@ -345,8 +457,9 @@ public static class KeywordHighlight
     {
         try
         {
+            string terminal = TerminalPattern(pattern);
             int status = 0;
-            IntPtr regex = uregex_open(pattern, pattern.Length, IcuCaseInsensitive, IntPtr.Zero, ref status);
+            IntPtr regex = uregex_open(terminal, terminal.Length, IcuCaseInsensitive, IntPtr.Zero, ref status);
             if (regex != IntPtr.Zero)
             {
                 uregex_close(regex);
