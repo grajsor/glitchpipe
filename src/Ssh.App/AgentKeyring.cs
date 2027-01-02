@@ -72,9 +72,10 @@ public static class AgentKeyring
 
     /// <summary>
     /// The keys in an identities answer; null when the answer is of another kind. A list that is cut or has an
-    /// impossible length throws <see cref="SshConnectException"/>.
+    /// impossible length throws <see cref="SshConnectException"/>. With <paramref name="stopAfter"/>, reading stops
+    /// after the first entry it matches, so a cut later in the list goes unseen.
     /// </summary>
-    internal static IReadOnlyList<AgentIdentity>? ReadIdentities(byte[] answer)
+    internal static IReadOnlyList<AgentIdentity>? ReadIdentities(byte[] answer, Func<AgentIdentity, bool>? stopAfter = null)
     {
         if (answer.Length < 5 || answer[0] != IdentitiesAnswer)
         {
@@ -88,7 +89,12 @@ public static class AgentKeyring
         {
             byte[] blob = ReadBytes(answer, ref position);
             string comment = Encoding.UTF8.GetString(ReadBytes(answer, ref position));
-            keys.Add(new AgentIdentity(blob, comment));
+            var identity = new AgentIdentity(blob, comment);
+            keys.Add(identity);
+            if (stopAfter is not null && stopAfter(identity))
+            {
+                break;
+            }
         }
 
         return keys;

@@ -130,7 +130,8 @@ public static class SshAgent
         try
         {
             byte[] answer = ExchangeAsync([AgentKeyring.RequestIdentities], TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-            IReadOnlyList<AgentIdentity>? keys = AgentKeyring.ReadIdentities(answer);
+            IReadOnlyList<AgentIdentity>? keys = AgentKeyring.ReadIdentities(
+                answer, identity => identity.Blob.AsSpan().SequenceEqual(blob));
             if (keys is null)
             {
                 return null;
