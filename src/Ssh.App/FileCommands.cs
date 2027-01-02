@@ -194,6 +194,12 @@ public sealed class FileCommands(IFileDesk desk)
     private string? _serverFolder;
     private string? _hereFolder;
 
+    /// <summary>
+    /// This command's readings of local folders, by resolved path, so every word of it uses one listing. Null between
+    /// commands, when the next command reads again.
+    /// </summary>
+    private Dictionary<string, IReadOnlyList<FileEntry>>? _hereListings;
+
     private string ServerFolder => _serverFolder ?? desk.ServerFolder;
 
     private string HereFolder => _hereFolder ?? desk.HereFolder;
@@ -214,6 +220,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         _serverFolder = desk.ServerFolder;
         _hereFolder = desk.HereFolder;
+        _hereListings = new Dictionary<string, IReadOnlyList<FileEntry>>(StringComparer.OrdinalIgnoreCase);
 
         _stopped = false;
         Command? command = Known(words[0].Text);
@@ -257,6 +264,7 @@ public sealed class FileCommands(IFileDesk desk)
         {
             _serverFolder = null;
             _hereFolder = null;
+            _hereListings = null;
             if (command?.Changes is { } serverSide)
             {
                 await ReadAgainAsync(serverSide).ConfigureAwait(false);
@@ -698,6 +706,7 @@ public sealed class FileCommands(IFileDesk desk)
 
         foreach (FileWord word in paths)
         {
+            stop.ThrowIfCancellationRequested();
             if (server)
             {
                 SftpClient channel = Channel();
@@ -775,9 +784,30 @@ public sealed class FileCommands(IFileDesk desk)
         PrintRemoteItems(items, longFormat, columns);
     }
 
+    /// <summary>
+    /// Reads a local folder once for the running command, so that its words share one listing. A reading that fails is
+    /// not kept, so the next word asks again.
+    /// </summary>
+    private async Task<IReadOnlyList<FileEntry>> ListHereAsync(string folder, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        if (_hereListings?.TryGetValue(folder, out IReadOnlyList<FileEntry>? listed) == true)
+        {
+            return listed;
+        }
+
+        IReadOnlyList<FileEntry> entries = await desk.Here.ListAsync(folder, stop).ConfigureAwait(false);
+        if (_hereListings is { } listings)
+        {
+            listings[folder] = entries;
+        }
+
+        return entries;
+    }
+
     private async Task ListHereFolderAsync(string folder, bool longFormat, bool all, int columns, CancellationToken stop)
     {
-        IReadOnlyList<FileEntry> entries = await desk.Here.ListAsync(folder, stop).ConfigureAwait(false);
+        IReadOnlyList<FileEntry> entries = await ListHereAsync(folder, stop).ConfigureAwait(false);
         PrintLocalItems([.. entries.Select(entry => new LocalItem(Path.Combine(folder, entry.Name), entry.Name, entry.Kind, entry))], longFormat, all, columns);
     }
 
@@ -1033,6 +1063,7 @@ public sealed class FileCommands(IFileDesk desk)
         SftpClient? channel = server ? Channel() : null;
         foreach (FileWord word in words)
         {
+            stop.ThrowIfCancellationRequested();
             bool matched = false;
             if (server)
             {
@@ -1573,7 +1604,7 @@ public sealed class FileCommands(IFileDesk desk)
         IReadOnlyList<FileEntry> entries;
         try
         {
-            entries = await desk.Here.ListAsync(parent, stop).ConfigureAwait(false);
+            entries = await ListHereAsync(parent, stop).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
