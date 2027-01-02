@@ -1346,8 +1346,8 @@ public sealed partial class AcceptanceTests
             html_url = $"{baseUrl}/release/{tag}",
             assets = new object[]
             {
-                new { name = $"Ssh.App-{tag}.exe", browser_download_url = $"{baseUrl}/Ssh.App-{tag}.exe" },
-                new { name = $"Ssh.App-{tag}.exe.sig", browser_download_url = $"{baseUrl}/Ssh.App-{tag}.exe.sig" },
+                new { name = $"GlitchPipe-{tag}.exe", browser_download_url = $"{baseUrl}/GlitchPipe-{tag}.exe" },
+                new { name = $"GlitchPipe-{tag}.exe.sig", browser_download_url = $"{baseUrl}/GlitchPipe-{tag}.exe.sig" },
             },
         });
         byte[] latestBytes = Encoding.UTF8.GetBytes(latest);
@@ -1373,8 +1373,8 @@ public sealed partial class AcceptanceTests
                 {
                     string path = context.Request.Url?.AbsolutePath ?? string.Empty;
                     byte[]? body = path == "/releases/latest" ? latestBytes
-                        : path == $"/Ssh.App-{tag}.exe" ? exeBytes
-                        : path == $"/Ssh.App-{tag}.exe.sig" ? signatureBytes
+                        : path == $"/GlitchPipe-{tag}.exe" ? exeBytes
+                        : path == $"/GlitchPipe-{tag}.exe.sig" ? signatureBytes
                         : null;
                     if (body is null)
                     {
