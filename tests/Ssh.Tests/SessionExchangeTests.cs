@@ -85,7 +85,7 @@ public sealed class SessionExchangeTests
     {
         SavedSession session = Full();
         SavedSession rdp = Rdp();
-        SessionExchangeFile file = SessionExchange.Read(SessionExchange.Write([session, rdp], null, null, When));
+        SessionExchangeFile file = SessionExchange.Read(OldExport.Write([session, rdp], null, null, When));
         CollectionAssert.AreEqual(new[] { session, rdp }, file.Candidates.Select(candidate => candidate.Session).ToArray());
         Assert.IsNull(file.Candidates[0].Refusal);
         Assert.IsNull(file.Candidates[1].Refusal);
@@ -96,7 +96,7 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void Without_passwords_the_file_has_no_secrets_block()
     {
-        string text = SessionExchange.Write([Full()], null, null, When);
+        string text = OldExport.Write([Full()], null, null, When);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         Assert.AreEqual("shh-sessions", (string?)root["format"]);
         Assert.AreEqual(2, (int?)root["version"]);
@@ -107,7 +107,7 @@ public sealed class SessionExchangeTests
     public void Rdp_passwords_travel_under_their_target()
     {
         SavedSession rdp = Rdp() with { Port = 3390 };
-        string text = SessionExchange.Write(
+        string text = OldExport.Write(
             [rdp], new Dictionary<string, string> { ["rdp:CORP\\bmr@dc.lan:3390"] = "pw" }, "correct horse", When, Fast);
         IReadOnlyDictionary<string, string> back = SessionExchange.Read(text).Secrets!.Decrypt("correct horse");
         Assert.AreEqual("pw", back["rdp:CORP\\bmr@dc.lan:3390"]);
@@ -121,7 +121,7 @@ public sealed class SessionExchangeTests
             ["bmr@nas.lan"] = "hunter2-very-secret",
             ["proxy:px@[proxy.lan]:1080"] = "proxy-secret",
         };
-        string text = SessionExchange.Write([Full()], passwords, "correct horse", When, Fast);
+        string text = OldExport.Write([Full()], passwords, "correct horse", When, Fast);
         Assert.IsFalse(text.Contains("hunter2", StringComparison.Ordinal), "no password in the clear");
         Assert.IsFalse(text.Contains("bmr@nas.lan", StringComparison.Ordinal), "nor which targets have one");
 
@@ -135,7 +135,7 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void A_wrong_passphrase_throws()
     {
-        string text = SessionExchange.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
+        string text = OldExport.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
         SessionSecrets secrets = SessionExchange.Read(text).Secrets!;
         Assert.ThrowsExactly<AuthenticationTagMismatchException>(() => secrets.Decrypt("wrong horse"));
     }
@@ -147,7 +147,7 @@ public sealed class SessionExchangeTests
     [DataRow("nonce")]
     public void A_tampered_secret_is_refused(string field)
     {
-        string text = SessionExchange.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
+        string text = OldExport.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         JsonObject secrets = root["secrets"]!.AsObject();
         byte[] bytes = Convert.FromBase64String((string)secrets[field]!);
@@ -178,7 +178,7 @@ public sealed class SessionExchangeTests
             byte[] tag = new byte[16];
             using (var aes = new AesGcm(key, 16))
             {
-                aes.Encrypt(nonce, plain, data, tag, SessionExchange.AssociatedData);
+                aes.Encrypt(nonce, plain, data, tag, OldExport.AssociatedData);
             }
 
             craftedSecrets["data"] = Convert.ToBase64String(data);
@@ -212,7 +212,7 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void Changing_the_iteration_count_is_refused_or_detected()
     {
-        string text = SessionExchange.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
+        string text = OldExport.Write([Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, Fast);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         root["secrets"]!["iterations"] = 1;
         Assert.ThrowsExactly<InvalidDataException>(() => SessionExchange.Read(root.ToJsonString()), "too weak to trust");
@@ -226,17 +226,10 @@ public sealed class SessionExchangeTests
     [TestMethod]
     public void The_ceiling_itself_still_decrypts()
     {
-        string text = SessionExchange.Write(
+        string text = OldExport.Write(
             [Full()], new Dictionary<string, string> { ["a@b"] = "pw" }, "correct horse", When, SessionExchange.MaxIterations);
         SessionSecrets secrets = SessionExchange.Read(text).Secrets!;
         Assert.AreEqual("pw", secrets.Decrypt("correct horse")["a@b"]);
-    }
-
-    [TestMethod]
-    public void A_short_passphrase_is_refused_on_export()
-    {
-        Assert.ThrowsExactly<ArgumentException>(() =>
-            SessionExchange.Write([Full()], new Dictionary<string, string>(), "short", When, Fast));
     }
 
     [TestMethod]
@@ -256,14 +249,14 @@ public sealed class SessionExchangeTests
     {
         IReadOnlyList<SavedSession> many = Enumerable.Range(0, 2001).Select(i => Full() with { Name = $"s{i}" }).ToList();
         InvalidDataException error = Assert.ThrowsExactly<InvalidDataException>(
-            () => SessionExchange.Read(SessionExchange.Write(many, null, null, When)));
+            () => SessionExchange.Read(OldExport.Write(many, null, null, When)));
         StringAssert.Contains(error.Message, "more than 2,000 sessions");
     }
 
     [TestMethod]
     public void An_invalid_session_is_planned_as_a_refused_row()
     {
-        string text = SessionExchange.Write([Full()], null, null, When);
+        string text = OldExport.Write([Full()], null, null, When);
         JsonObject root = JsonNode.Parse(text)!.AsObject();
         root["sessions"]![0]!["host"] = "bad host";
         SessionExchangeFile file = SessionExchange.Read(root.ToJsonString());
@@ -478,7 +471,7 @@ public sealed class SessionExchangeTests
         try
         {
             string path = Path.Combine(directory, "out.json");
-            SessionExchange.WriteFile(path, SessionExchange.Write([Full()], null, null, When));
+            SessionExchange.WriteFile(path, OldExport.Write([Full()], null, null, When));
             Assert.AreEqual(1, SessionExchange.ReadFile(path).Candidates.Count);
             Assert.AreEqual("out.json", string.Join(",", Directory.GetFiles(directory).Select(Path.GetFileName)));
             using JsonDocument _ = JsonDocument.Parse(File.ReadAllText(path));

@@ -241,13 +241,13 @@ public sealed partial class AcceptanceTests
             // Earlier builds' files still import: version 2 with encrypted
             // passwords, and plain version 2 with none.
             string oldFile = Path.Combine(_directory, "old.json");
-            File.WriteAllText(oldFile, SessionExchange.Write(
+            File.WriteAllText(oldFile, OldExport.Write(
                 [new SavedSession { Name = "old", Folder = "legacy", Host = "old.lan", User = "bmr", Auth = SavedSessionAuth.Password }],
                 new Dictionary<string, string> { ["bmr@old.lan"] = "old-secret-1" },
                 "correct horse",
                 DateTimeOffset.Now));
             string plainFile = Path.Combine(_directory, "plain.json");
-            File.WriteAllText(plainFile, SessionExchange.Write(
+            File.WriteAllText(plainFile, OldExport.Write(
                 [new SavedSession { Name = "plain", Host = "plain.lan", User = "bmr", Auth = SavedSessionAuth.Key }],
                 null,
                 null,

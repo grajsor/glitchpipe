@@ -164,7 +164,7 @@ public sealed partial class AcceptanceTests
         {
             string trace = TraceText(tracePath);
             string shotAfter = AppDriver.ScreenShot("after-double-click");
-            throw new TimeoutException($"{ex.Message}; row at {rowRect}, screenshot '{shotAfter}'; status '{app.Text("StatusLine")}', pill '{app.Pills()[0].Current.ItemStatus}'; rdp trace tail:\n{trace[Math.Max(0, trace.Length - 4000)..]}", ex);
+            throw new TimeoutException($"{ex.Message}; row at {rowRect}, screenshot '{shotAfter}'; status '{app.Text("StatusLine")}', {FocusAndPillsReport(app)}; rdp trace tail:\n{trace[Math.Max(0, trace.Length - 4000)..]}; key trace tail:\n{TraceTail(app.KeyTracePath, 20)}", ex);
         }
         await WaitConnectedAsync(app, "the SSH tab connects");
         (menu, _, _) = await TabMenuAsync(app);
@@ -175,7 +175,14 @@ public sealed partial class AcceptanceTests
         // Tab groups (PLAN.md 7): the SSH tab in a group of its own beside the
         // RDP tab, so the last full screen starts from a split window.
         await app.ChordAsync(0x27, ctrl: true, alt: true, shift: true);
-        await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "the SSH tab in a group of its own");
+        try
+        {
+            await AppDriver.WaitAsync(() => app.Find("GroupTabStrip") is not null, Short, "the SSH tab in a group of its own");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message}; {FocusAndPillsReport(app)}; key trace tail:\n{TraceTail(app.KeyTracePath, 20)}", ex);
+        }
         AppDriver.Click(app.Pills()[0]);
 
         // Both groups' status lines are on screen now, so the RDP tab's pill
@@ -209,6 +216,13 @@ public sealed partial class AcceptanceTests
         Assert.AreEqual(1000, saved.Width, 1, "the normal width is saved");
         Assert.AreEqual(600, saved.Height, 1, "the normal height is saved");
         Assert.IsTrue(saved.RdpStripPinned, "the pin is kept at close");
+    }
+
+    /// <summary>What a window wait saw when it timed out: the windows with the keyboard and in front, and each pill's state.</summary>
+    private static string FocusAndPillsReport(AppDriver app)
+    {
+        string pills = string.Join(" | ", app.Pills().Select(pill => $"{pill.Current.Name}: {pill.Current.ItemStatus}"));
+        return $"keyboard 0x{app.FocusedHwnd():X}, in front 0x{AppDriver.ForegroundWindow():X}, pills [{pills}]";
     }
 
     [TestMethod]

@@ -71,7 +71,7 @@ try {
     # measure the VM, not the app.
     if ($Mode -ne 'build-only') { & (Join-Path $repo 'ci\assert-no-vbs.ps1') }
     if ($Mode -eq 'nightly' -and $hasLane) {
-        # Beside the build: it takes two minutes, most of them watching. build.ps1 waits for its end before the
+        # Beside the build: it takes about a minute and a half, most of them watching. build.ps1 waits for its end before the
         # tests, and runs one lane, with a warning, when it says no.
         $openLog = Join-Path $artifacts 'faster-suite\second-lane-open.log'
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $openLog) | Out-Null

@@ -165,12 +165,10 @@ public static class SessionExchange
     public const string Format = "shh-sessions";
     public const int ProfileVersion = 4;
 
-    /// <summary>The oldest version read; <see cref="Write"/> makes it for tests. An export is a <see cref="ProfileVersion"/>.</summary>
+    /// <summary>The oldest version read. An export is a <see cref="ProfileVersion"/>.</summary>
     public const int Version = 2;
     private const int Pbkdf2ProfileVersion = 3;
 
-    /// <summary>The iteration count <see cref="Write"/> uses when a test names none.</summary>
-    public const int Iterations = 600_000;
     public const int MinPassphrase = 8;
 
     /// <summary>True when a part other than sessions and passwords is ticked.</summary>
@@ -646,46 +644,8 @@ public static class SessionExchange
     private const string Pbkdf2 = "pbkdf2-sha256";
     private const string Argon2id = "argon2id";
 
-    /// <summary>The AAD of a version 2 file, for the tests.</summary>
-    internal static byte[] AssociatedData { get; } = AssociatedDataFor(Version);
-
     /// <summary>Each file version has its own AAD, so older files still decrypt.</summary>
     internal static byte[] AssociatedDataFor(int version) => Encoding.UTF8.GetBytes($"{Format}/{version}");
-
-    /// <summary>
-    /// A version 2 file, written only for tests that read old files. <paramref name="passwords"/> (by credential
-    /// target) go encrypted in <c>secrets</c> under <paramref name="passphrase"/>.
-    /// </summary>
-    public static string Write(
-        IReadOnlyList<SavedSession> sessions,
-        IReadOnlyDictionary<string, string>? passwords,
-        string? passphrase,
-        DateTimeOffset exported,
-        int iterations = Iterations)
-    {
-        ArgumentNullException.ThrowIfNull(sessions);
-        SecretsJson? secrets = null;
-        if (passwords is not null)
-        {
-            if (passphrase is null || passphrase.Length < MinPassphrase)
-            {
-                throw new ArgumentException($"the passphrase must be at least {MinPassphrase} characters", nameof(passphrase));
-            }
-
-            secrets = Encrypt(passwords, passphrase, iterations);
-        }
-
-        var file = new ExchangeJson
-        {
-            Format = Format,
-            Version = Version,
-            Exported = exported,
-            Sessions = new JsonArray([.. sessions.Select(session =>
-                JsonSerializer.SerializeToNode(session.Normalized(), SavedSessionStore.JsonOptions))]),
-            Secrets = secrets,
-        };
-        return JsonSerializer.Serialize(file, SavedSessionStore.JsonOptions);
-    }
 
     /// <summary>A failed write leaves no half file: it goes through a unique temporary file.</summary>
     public static void WriteFile(string path, string text)
@@ -809,39 +769,6 @@ public static class SessionExchange
         {
             CryptographicOperations.ZeroMemory(secret);
         }
-    }
-
-    /// <summary>The passwords of a version 2 file, for <see cref="Write"/> only.</summary>
-    private static SecretsJson Encrypt(IReadOnlyDictionary<string, string> passwords, string passphrase, int iterations, int version = Version)
-    {
-        byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
-        byte[] nonce = RandomNumberGenerator.GetBytes(NonceSize);
-        byte[] plain = JsonSerializer.SerializeToUtf8Bytes(
-            new SessionSecrets.PasswordsJson { Passwords = new Dictionary<string, string>(passwords) },
-            SavedSessionStore.JsonOptions);
-        byte[] key = DeriveKey(passphrase, salt, iterations);
-        byte[] data = new byte[plain.Length];
-        byte[] tag = new byte[TagSize];
-        try
-        {
-            using var aes = new AesGcm(key, TagSize);
-            aes.Encrypt(nonce, plain, data, tag, AssociatedDataFor(version));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
-            CryptographicOperations.ZeroMemory(plain);
-        }
-
-        return new SecretsJson
-        {
-            Kdf = Pbkdf2,
-            Iterations = iterations,
-            Salt = Convert.ToBase64String(salt),
-            Nonce = Convert.ToBase64String(nonce),
-            Tag = Convert.ToBase64String(tag),
-            Data = Convert.ToBase64String(data),
-        };
     }
 
     private static SessionSecrets ParseSecrets(SecretsJson json, int version, string damaged)

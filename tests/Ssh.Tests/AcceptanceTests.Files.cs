@@ -1040,8 +1040,8 @@ public sealed partial class AcceptanceTests
             // Skip with Tab, Tab, Enter, quicker than the questions come: a Tab that
             // lands beside a card, or is undone in it, must not make Enter overwrite.
             AppDriver.Click(app.Pills()[0]);
-            await page.RunAsync($"mkdir '{remote}/kept' && for i in 1 2 3 4 5 6; do printf theirs > '{remote}/kept/'$i.txt; done; printf 'kep%s\\n' t");
-            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+            await page.RunAsync($"mkdir '{remote}/kept' && for i in 1 2 3 4 5 6; do printf theirs > '{remote}/kept/'$i.txt; done; printf 'six%s\\n' made");
+            await page.WaitForAsync("sixmade", TimeSpan.FromSeconds(10));
             AppDriver.Click(app.Pills()[1]);
             await WaitRowAsync(app, "RemoteFiles", "kept/");
             SelectRow(app, "RemoteFiles", "kept/");
@@ -1310,8 +1310,8 @@ public sealed partial class AcceptanceTests
             app.ConfirmYes();
             await AppDriver.WaitAsync(() => app.Pills().Length == 1, Short, "the second Save and Close closes the tab");
             AppDriver.Click(app.Pills()[0]);
-            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = local && printf 'ke%st\\n' p");
-            await page.WaitForAsync("kept", TimeSpan.FromSeconds(10));
+            await page.RunAsync($"test \"$(cat '{remote}/keep.txt')\" = local && printf 'sa%s\\n' me-local");
+            await page.WaitForAsync("same-local", TimeSpan.FromSeconds(10));
 
             // Close Without Saving closes the tab, keeps the copy and lists the
             // edit for the next start, as logoff does (F6-1).

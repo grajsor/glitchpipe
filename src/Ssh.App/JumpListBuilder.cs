@@ -12,6 +12,14 @@ namespace Ssh.App;
 /// </summary>
 public static class JumpListBuilder
 {
+    /// <summary>The list set earlier in this update; a removal forces the next refresh to write as before.</summary>
+    private sealed class UpdateInCall
+    {
+        public JumpTask[]? Items { get; set; }
+
+        public bool Removed { get; set; }
+    }
+
     private static readonly object PendingLock = new();
     private static readonly List<string> Pending = [];
     private static bool _updateQueued;
@@ -38,7 +46,15 @@ public static class JumpListBuilder
         RecentSessions recent,
         IReadOnlyList<SavedSession> all,
         IReadOnlyList<string> folders,
-        string applicationPath)
+        string applicationPath) =>
+        Build(recent, all, folders, applicationPath, update: null);
+
+    private static JumpList Build(
+        RecentSessions recent,
+        IReadOnlyList<SavedSession> all,
+        IReadOnlyList<string> folders,
+        string applicationPath,
+        UpdateInCall? update)
     {
         ArgumentNullException.ThrowIfNull(recent);
         ArgumentNullException.ThrowIfNull(all);
@@ -93,6 +109,11 @@ public static class JumpListBuilder
         list.JumpItemsRemovedByUser += (_, e) =>
         {
             recent.Removed(RemovedNames(e.RemovedItems));
+            if (update is not null)
+            {
+                update.Removed = true;
+            }
+
             if (_refreshingRemoved)
             {
                 return;
@@ -151,7 +172,9 @@ public static class JumpListBuilder
     }
 
     /// <summary>False when another program has the recent file: Windows then keeps its list.</summary>
-    public static bool Refresh()
+    public static bool Refresh() => Refresh(update: null);
+
+    private static bool Refresh(UpdateInCall? update)
     {
         if (Application.Current is null)
         {
@@ -177,7 +200,7 @@ public static class JumpListBuilder
                 try
                 {
                     store.Save(cleaned);
-                    Apply(recent, cleaned, store.Folders);
+                    Apply(recent, cleaned, store.Folders, update);
                     return true;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -187,7 +210,7 @@ public static class JumpListBuilder
             }
         }
 
-        Apply(recent, loaded.Sessions, loaded.Folders);
+        Apply(recent, loaded.Sessions, loaded.Folders, update);
         return true;
     }
 
@@ -264,7 +287,8 @@ public static class JumpListBuilder
 
         // Windows reports removals only at the next write, so collect them before recording. Each read of a held file
         // blocks the window's thread: one failure is enough.
-        if (names.Length > 0 && !Refresh())
+        var update = new UpdateInCall();
+        if (names.Length > 0 && !Refresh(update))
         {
             return;
         }
@@ -280,7 +304,8 @@ public static class JumpListBuilder
             recent.Connected(name);
         }
 
-        Refresh();
+        // When connects were recorded, the leading refresh set the list; write again only if the connects changed it.
+        Refresh(update);
     }
 
     /// <summary>
@@ -371,13 +396,53 @@ public static class JumpListBuilder
         return text.ToString();
     }
 
-    private static void Apply(RecentSessions recent, IReadOnlyList<SavedSession> all, IReadOnlyList<string> folders)
+    private static void Apply(
+        RecentSessions recent,
+        IReadOnlyList<SavedSession> all,
+        IReadOnlyList<string> folders,
+        UpdateInCall? update)
     {
         if (Application.Current is null)
         {
             return;
         }
 
-        JumpList.SetJumpList(Application.Current, Build(recent, all, folders, Environment.ProcessPath ?? string.Empty));
+        JumpList list = Build(recent, all, folders, Environment.ProcessPath ?? string.Empty, update);
+        JumpTask[] items = [.. list.JumpItems.OfType<JumpTask>()];
+        if (update is { Removed: false, Items: { } previous } && SameItems(items, previous))
+        {
+            return;
+        }
+
+        JumpList.SetJumpList(Application.Current, list);
+        if (update is not null)
+        {
+            update.Items = items;
+        }
     }
+
+    private static bool SameItems(JumpTask[] items, JumpTask[] previous)
+    {
+        if (items.Length != previous.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (!SameItem(items[i], previous[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SameItem(JumpTask task, JumpTask other) =>
+        string.Equals(task.CustomCategory, other.CustomCategory, StringComparison.Ordinal) &&
+        string.Equals(task.Title, other.Title, StringComparison.Ordinal) &&
+        string.Equals(task.Arguments, other.Arguments, StringComparison.Ordinal) &&
+        string.Equals(task.Description, other.Description, StringComparison.Ordinal) &&
+        string.Equals(task.ApplicationPath, other.ApplicationPath, StringComparison.Ordinal);
 }

@@ -2360,11 +2360,16 @@ public sealed partial class LiveTests
                     desk.Reset();
                     await commands.RunAsync("put sub", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "sub: a folder, use -r");
+                    // The get above left the server's own bytes here; change the local copy so only the put can bring this text across.
+                    File.WriteAllText(Path.Combine(local, "sub", "inner.txt"), "here-in");
                     desk.Reset();
                     await commands.RunAsync("put -r sub", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("put sub: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
-                    Assert.AreEqual("in", RemoteRun($"cat '{remote}/sub/inner.txt'").Trim());
+                    Assert.AreEqual("here-in", RemoteRun($"cat '{remote}/sub/inner.txt'").Trim());
 
+                    // The earlier mget left these here; delete them so only this get can bring them back.
+                    File.Delete(Path.Combine(local, "a.log"));
+                    File.Delete(Path.Combine(local, "b.log"));
                     desk.Reset();
                     await commands.RunAsync("get *.log", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("get *.log: 2 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
@@ -2375,20 +2380,24 @@ public sealed partial class LiveTests
                     await commands.RunAsync("get *.log one.txt", 80, CancellationToken.None);
                     StringAssert.Contains(desk.Printed, "one.txt: not a folder");
 
+                    // The server already holds "down"; give the local copy new text so the put must carry it.
+                    File.WriteAllText(Path.Combine(local, "down.txt"), "down-one");
                     desk.Reset();
                     await commands.RunAsync("put DOWN.TXT", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("put DOWN.TXT: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
-                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/down.txt'").Trim());
+                    Assert.AreEqual("down-one", RemoteRun($"cat '{remote}/down.txt'").Trim());
 
                     desk.Reset();
                     await commands.RunAsync($"put down.txt '{remote}/sub/'", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
-                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/sub/down.txt'").Trim());
+                    Assert.AreEqual("down-one", RemoteRun($"cat '{remote}/sub/down.txt'").Trim());
 
+                    // New text again, so the link's put cannot pass on the file the put above made.
+                    File.WriteAllText(Path.Combine(local, "down.txt"), "down-two");
                     desk.Reset();
                     await commands.RunAsync("put down.txt current/", 80, CancellationToken.None);
                     await desk.WaitAsync(text => text.Contains("put down.txt: 1 copied", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
-                    Assert.AreEqual("down", RemoteRun($"cat '{remote}/sub/down.txt'").Trim(), "the link's folder");
+                    Assert.AreEqual("down-two", RemoteRun($"cat '{remote}/sub/down.txt'").Trim(), "the link's folder");
 
                     File.WriteAllText(Path.Combine(local, "a.log"), "a");
                     File.WriteAllText(Path.Combine(local, "b.log"), "b");

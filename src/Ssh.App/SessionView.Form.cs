@@ -181,12 +181,26 @@ public partial class SessionView
             ShowMessage(SessionsUnread + _savedError, "Bad"); // why Save is off
         }
 
+        if (_saveWaiting)
+        {
+            ShowMessage(MovingPasswords, "Dim"); // a Save's passwords are still moving
+        }
+
         dialog.ShowOver();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (IsFormShown && !IsClosed)
             {
-                (atOlder ? OlderAlgorithmsCheck : FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
+                Control entry = atOlder ? OlderAlgorithmsCheck : FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName;
+                if (_saveWaiting)
+                {
+                    // The form is locked; it takes the keyboard when the wait ends.
+                    _focusBeforeLock = entry;
+                    _focusAfterLock = null;
+                    _lockDialog = _dialog;
+                }
+
+                entry.Focus();
             }
         });
     }
@@ -941,16 +955,178 @@ public partial class SessionView
         }
     }
 
-    /// <summary>A connect from the form locks the fields (PLAN.md 3.1). Enter connects, or saves in the drawer's Edit.</summary>
+    /// <summary>A Save that waits for passwords to move; the form is locked until it ends (PLAN.md 3.1).</summary>
+    private bool _saveWaiting;
+    private bool _formLocked;
+    private ModalDialog? _lockDialog;
+    private IInputElement? _focusBeforeLock;
+    private IInputElement? _focusAfterLock;
+    private int _lockGeneration;
+    private ModalDialog? _pendingFocusDialog;
+
+    private const string MovingPasswords = "moving saved passwords …";
+
+    /// <summary>The line says what the wait is doing, and the form is locked as a connect from it is.</summary>
+    private void BeginSaveWait()
+    {
+        _saveWaiting = true;
+        ShowMessage(MovingPasswords, "Dim");
+        RefreshFormButtons();
+    }
+
+    /// <summary>However the Save ended, the form is unlocked again.</summary>
+    private void EndSaveWait()
+    {
+        _saveWaiting = false;
+        RefreshFormButtons();
+        if (MessageText.Text == MovingPasswords)
+        {
+            // Nothing more to say here; a fault's words or the form's next state take the line.
+            ShowMessage(string.Empty, "Dim");
+        }
+    }
+
+    /// <summary>
+    /// A connect from the form, or a Save that waits for passwords to move, locks the fields (PLAN.md 3.1). Enter
+    /// connects, or saves in the drawer's Edit.
+    /// </summary>
     private void RefreshFormButtons()
     {
-        bool locked = IsConnecting && _connectFromForm;
+        bool locked = (IsConnecting && _connectFromForm) || _saveWaiting;
+        bool wasLocked = _formLocked;
+        if (locked && !wasLocked)
+        {
+            UnhookPendingFocus();
+            _focusBeforeLock = Keyboard.FocusedElement;
+
+            // Only after a Save: a failed connect puts the keyboard in the field it asks for.
+            _lockDialog = _saveWaiting ? _dialog : null;
+            _focusAfterLock = _focusBeforeLock;
+            _lockGeneration++;
+        }
+
         FormPanel.IsEnabled = !locked;
-        ConnectButton.IsEnabled = !IsConnecting;
+        ConnectButton.IsEnabled = !locked && !IsConnecting;
         SaveSessionButton.IsEnabled = !locked && !_savedReadOnly;
-        SaveConnectButton.IsEnabled = !IsConnecting && !_savedReadOnly;
+        SaveConnectButton.IsEnabled = !locked && !IsConnecting && !_savedReadOnly;
         SaveSessionButton.IsDefault = _editsSaved;
         ConnectButton.IsDefault = !_editsSaved;
+
+        if (locked && !wasLocked)
+        {
+            // WPF moves the keyboard off a disabled control at Input priority; remember where it went after that.
+            int generation = _lockGeneration;
+            ModalDialog? dialog = _dialog;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_formLocked && generation == _lockGeneration && ReferenceEquals(_dialog, dialog))
+                {
+                    _focusAfterLock = Keyboard.FocusedElement;
+                }
+            });
+        }
+        else if (!locked && wasLocked)
+        {
+            RestoreFormFocus();
+        }
+
+        _formLocked = locked;
+    }
+
+    /// <summary>
+    /// The keyboard goes back where it was when a Save's wait ends, unless the user moved it meanwhile or the form is
+    /// no longer the one that was locked. A restore while the dialog is not active waits until it is active again.
+    /// </summary>
+    private void RestoreFormFocus()
+    {
+        ModalDialog? dialog = _lockDialog;
+        if (dialog is null || !IsFormShown || !ReferenceEquals(_dialog, dialog))
+        {
+            ClearFocusRestore();
+            return;
+        }
+
+        if (!dialog.IsActive)
+        {
+            if (!ReferenceEquals(_pendingFocusDialog, dialog))
+            {
+                UnhookPendingFocus();
+                _pendingFocusDialog = dialog;
+                dialog.Activated += PendingFocus_Activated;
+                dialog.Closed += PendingFocus_Closed;
+            }
+
+            return;
+        }
+
+        ApplyFocusRestore(dialog, clearedByWindow: false);
+    }
+
+    private void PendingFocus_Activated(object? sender, EventArgs e)
+    {
+        if (sender is not ModalDialog dialog || !ReferenceEquals(_pendingFocusDialog, dialog))
+        {
+            return;
+        }
+
+        if (!IsFormShown || !ReferenceEquals(_dialog, dialog))
+        {
+            ClearFocusRestore();
+            return;
+        }
+
+        ApplyFocusRestore(dialog, clearedByWindow: true);
+    }
+
+    private void PendingFocus_Closed(object? sender, EventArgs e)
+    {
+        if (sender is ModalDialog dialog && ReferenceEquals(_pendingFocusDialog, dialog))
+        {
+            ClearFocusRestore();
+        }
+    }
+
+    private void ApplyFocusRestore(ModalDialog dialog, bool clearedByWindow)
+    {
+        IInputElement? before = _focusBeforeLock;
+        IInputElement? after = _focusAfterLock;
+        IInputElement? now = Keyboard.FocusedElement;
+        ClearFocusRestore();
+
+        if (before is not UIElement { IsVisible: true, IsEnabled: true } element ||
+            !ReferenceEquals(Window.GetWindow(element), dialog))
+        {
+            return;
+        }
+
+        // Inactive windows clear WPF's keyboard focus; that is still nobody at the keyboard having moved it.
+        bool stillLeft = ReferenceEquals(now, after) ||
+            (clearedByWindow && now is null) ||
+            (now is UIElement ancestor && ancestor.IsAncestorOf(element));
+        if (!stillLeft)
+        {
+            return;
+        }
+
+        _ = element.Focus();
+    }
+
+    private void ClearFocusRestore()
+    {
+        UnhookPendingFocus();
+        _focusBeforeLock = null;
+        _focusAfterLock = null;
+        _lockDialog = null;
+    }
+
+    private void UnhookPendingFocus()
+    {
+        if (_pendingFocusDialog is { } dialog)
+        {
+            dialog.Activated -= PendingFocus_Activated;
+            dialog.Closed -= PendingFocus_Closed;
+            _pendingFocusDialog = null;
+        }
     }
 
     /// <summary>
