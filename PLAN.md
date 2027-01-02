@@ -234,7 +234,8 @@ A new connection's form opens on `key` when one of the default key files (below)
   lines filled in (`Password: ` then a newline, nothing shown; after a key the reason instead, 2.4) and the login goes on without waiting. A refused
   password prints `Access denied` (a saved one its own words, 2.4) then `Password: ` again, up to three in
   total; then the tab ends
-  `disconnected · login failed` with `Reconnect` and `Edit Session…`. A server that closes the
+  `disconnected · login failed` with `Reconnect` and `Edit Session…`. While a question waits, Tab does nothing: the
+  keyboard stays in the terminal (Shift+Tab still opens the sessions, 5). A server that closes the
   connection before that, at its own limit, has its words shown instead (OpenSSH: `the server closed the
   connection: Too many authentication failures`). Escape
   or Ctrl+C at a question prints `^C` and ends the tab the same way. The
@@ -2256,6 +2257,7 @@ HelpText, where a test's timeout names it.
 - **The filter:** case-insensitive words, each matching name, folder, host or
   user. A folder without matches hides and a collapsed folder with
   one opens while filtering, and stays open; clearing the filter restores the collapse state.
+  Opening or closing a folder leaves the list where it is scrolled to.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
   A `user@host[:port]` that is the whole address of one saved ssh session finds
   that session too, and it is the one selected: the same user it logs in with, the
@@ -2967,7 +2969,7 @@ count, with more than one window that too (`7 in 2 windows`), and its tooltip li
 as typed, a Duplicate as `name (duplicate)`), each window on a line of its own. Clicking a row, Enter on it or its
 menu's `Open` opens it. Enter in the filter still opens the first matching
 session; it opens the first matching layout only when no session matches and
-the text is not a typed target.
+the text is not a typed target, and never while the filter is empty.
 
 **Opening.** A layout replaces what is open, in every window (the user: opening one beside
 the startup tabs "looks very strange"). The open tabs close first, and every window but the one it is opened in; when
@@ -3023,7 +3025,7 @@ damaged one means, is told where the file is described.
 |---|---|
 | where | in one of two folders: that of the settings and that of this PC (4.7). A test's `SSH_…` variable moves a file |
 | reading | a file that another program holds is waited for, up to a second (not again within ten seconds of a wait in vain), and is then an error; one that cannot be reached (a share that is away) is one at once. Neither is ever taken for an empty or a missing one, which a save would write over. A link that leads to nothing is an error too; for `sessions.json` it is a missing file (4.1) |
-| changing | read, changed and written under one lock per file, so that two copies of the app do not lose each other's change (`sessions.json` refuses instead, 4.1) |
+| changing | read, changed and written under one lock per file, so that two copies of the app do not lose each other's change (`sessions.json` refuses instead, 4.1). In `settings.json` the never list and the saved renames keep both copies' entries; the saved commands and the keys are each one list in Settings, and the last save of that list holds. What the other copy changed comes into use at the next start |
 | writing | a new file beside the old one, then swapped: whole or not at all. Never larger than it can be read again |
 | damaged | what the user made by hand or by choice (settings, sessions, layouts, favourites) and the list of unsent edits (7.1) are kept as `<name>.bad` before they are written over; the other lists the app makes itself begin anew |
 

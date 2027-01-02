@@ -253,8 +253,11 @@ public partial class SessionDrawer : UserControl
     /// <summary>The file or a folder's colour changed; open tabs apply it (PLAN.md 4.1).</summary>
     public event Action? SessionsChanged;
 
-    private void ShowRows(bool selectFirst, bool folding = false)
+    /// <param name="folded">The folder just opened or closed: the list then stays where it is scrolled to.</param>
+    private void ShowRows(bool selectFirst, string? folded = null)
     {
+        ScrollViewer? scroller = folded is null ? null : SessionRowDrag.FindScrollViewer(DrawerTree);
+        double offset = scroller?.VerticalOffset ?? 0;
         _renamingFolder = string.Empty;
         _renameField = null;
         _renameName = null;
@@ -282,7 +285,15 @@ public partial class SessionDrawer : UserControl
         bool moved = !ReferenceEquals(DrawerTree.SelectedItem, selected);
         DrawerTree.SelectedItem = selected;
         _picked = picked; // set last: the changes above are none of the user's
-        if (selected is not null && (swapped || moved))
+        if (scroller is not null && swapped)
+        {
+            scroller.ScrollToVerticalOffset(offset);
+            DrawerTree.UpdateLayout();
+        }
+
+        bool staysPut = folded is not null &&
+            !(selected?.Kind == SessionTreeRowKind.Folder && string.Equals(selected.Folder, folded, StringComparison.OrdinalIgnoreCase));
+        if (selected is not null && (swapped || moved) && !staysPut)
         {
             // Only when the selection or the list changed: this lays the tree out at once and builds any row not built
             // yet.
@@ -302,7 +313,7 @@ public partial class SessionDrawer : UserControl
         }
 
         // Folding a folder does not end an Undo offer (PLAN.md 4.2); every other change to the rows does.
-        if (_error is null && !(folding && _undoOffered && typed?.Error is null))
+        if (_error is null && !(folded is not null && _undoOffered && typed?.Error is null))
         {
             // A refused target (a password, a malformed host) says why while it is typed.
             SetMessage(typed?.Error is { } error ? DrawerRefusal(error) : string.Empty, typed?.Error is null ? "Dim" : "Bad");
@@ -401,9 +412,10 @@ public partial class SessionDrawer : UserControl
                 // Connect to the typed target. A refused one stays here with its message (PLAN.md 4.2).
                 QuickConnectRequested?.Invoke(typed);
             }
-            else if (_layoutRows.Count > 0)
+            else if (_layoutRows.Count > 0 && DrawerFilter.Text.Trim().Length > 0)
             {
-                // No session and no target: Enter opens the first matching layout.
+                // No session and no target: Enter opens the first matching layout. Never for an empty filter, where the
+                // sessions may only be in closed folders.
                 LayoutOpenRequested?.Invoke(_layoutRows[0].Layout);
             }
         }
@@ -988,7 +1000,7 @@ public partial class SessionDrawer : UserControl
     private void ExpandFolder(string folder)
     {
         _ = _collapsed.Remove(folder);
-        ShowRows(selectFirst: false);
+        ShowRows(selectFirst: false, folded: folder);
     }
 
     /// <summary>Alt+Up/Down moves one place within the group; not while filtering.</summary>
@@ -1332,7 +1344,7 @@ public partial class SessionDrawer : UserControl
             _ = _collapsed.Remove(folder);
         }
 
-        ShowRows(selectFirst: false, folding: true);
+        ShowRows(selectFirst: false, folded: folder);
     }
 
     // -------------------------------------------------------------- actions

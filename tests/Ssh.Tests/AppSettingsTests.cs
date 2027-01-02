@@ -528,6 +528,11 @@ public sealed class AppSettingsTests
 
             AppSettings.Update(_ => added, out _);
             Assert.AreEqual(1, AppSettings.Load().NeverOfferSave.Count, "the list survives a round trip");
+
+            File.WriteAllText(path, """{ "neverOfferSave": ["bmr@Host:2222", "ann@other"] }"""); // another copy's answer meanwhile
+            Assert.IsTrue(AppSettings.Update(settings => settings.WithNeverOffer("bmr@third", true), out _), "the save is written");
+            AppSettings both = AppSettings.Load();
+            Assert.IsTrue(both.NeverOffers("ann@other") && both.NeverOffers("bmr@third"), "both copies' answers are kept");
         }
         finally
         {

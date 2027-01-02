@@ -387,6 +387,9 @@ public sealed partial class AcceptanceTests
         // A key-down at the hidden question: recorded by the key trace unless
         // the hidden question suppresses it.
         await term.KeyAsync(0x08, 0x0E);
+        await term.TabAsync();
+        Assert.IsTrue(await app.PostedMessagesTakenAsync(Short), "the app took the Tab");
+        Assert.AreEqual(term.Hwnd, app.FocusedHwnd(), "Tab at a login question leaves the keyboard in the terminal");
         await term.TypeAsync(Password);
         await term.EnterAsync();
         await WaitConnectedAsync(app, "the password logs in");

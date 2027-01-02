@@ -484,7 +484,8 @@ the installed SDK, restores into `obj/`, and changes nothing else. A
 vulnerable package is an `[update]` line naming its version, advisory severity
 and URL; a clean graph is `[ok] no vulnerable packages (transitive included)`.
 A failed query is `[unknown] could not check vulnerable packages` (or `for package
-updates`) rather than a false clean line. SSH.NET is left out of the package list on purpose: the
+updates`) rather than a false clean line, and when no update is found either, the quiet report ends with
+`[unknown] dependencies: <n> not checked - no updates in the rest`, which a CI run's summary shows too. SSH.NET is left out of the package list on purpose: the
 local `fkshh` build always sorts below upstream's plain `x.y.z`, so it would
 look outdated on every run.
 

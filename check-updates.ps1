@@ -37,7 +37,11 @@ function Heading([string] $name) {
 function Note([string] $text)    { if (-not $Quiet) { Write-Output "  $text" } }
 function Ok([string] $text)      { if (-not $Quiet) { Write-Output "  [ok]      $text" } }
 function Update([string] $text)  { Write-Output "  [update]  $text" }
-function Unknown([string] $text) { Write-Output "  [unknown] $text" }
+$unknowns = 0
+function Unknown([string] $text) {
+    $script:unknowns++
+    Write-Output "  [unknown] $text"
+}
 function Want([string] $text) {
     $actions.Add($text)
     Update $text
@@ -448,8 +452,12 @@ catch {
 # --- Actions ----------------------------------------------------------------
 Heading 'Actions'
 if ($actions.Count -eq 0) {
-    Note 'none - nothing to do'
-    if ($Quiet) { Write-Output '  [ok]      dependencies: no updates' }
+    if ($unknowns) {
+        Write-Output "  [unknown] dependencies: $unknowns not checked - no updates in the rest"
+    } else {
+        Note 'none - nothing to do'
+        if ($Quiet) { Write-Output '  [ok]      dependencies: no updates' }
+    }
 } else {
     $actions | ForEach-Object { Note "- $_" }
 }
