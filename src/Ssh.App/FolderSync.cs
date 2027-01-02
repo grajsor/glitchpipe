@@ -14,6 +14,10 @@ internal delegate Task<IReadOnlyList<FileEntry>> SyncLister(bool onLeft, string 
 /// Reads two folder trees and lists what differs (PLAN.md 7.1, synchronise). Equal names in a folder are paired and
 /// compared as <see cref="FolderCompare"/> does. Doubtful lines are left alone.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "A stopped compare may leave an ask still running behind it, so the shared lanes live on for that ask.")]
 internal sealed class FolderSync
 {
     /// <summary>In milliseconds: how often the number of folders read is reported.</summary>
@@ -47,6 +51,9 @@ internal sealed class FolderSync
 
     /// <summary>Folders are read in parallel; this guards everything below.</summary>
     private readonly Lock _lock = new();
+
+    /// <summary>The files of all folders compared at once share these lanes, so they do not each ask six.</summary>
+    private readonly SemaphoreSlim _lanes = new(CopyQueue.Lanes);
     private readonly List<SyncLine> _lines = [];
 
     /// <summary>The folders to read next, on both sides or on one.</summary>
@@ -334,9 +341,10 @@ internal sealed class FolderSync
 
         List<(int Left, int Right)> pairs = FolderCompare.Pairs(left, right, _ignoreCase);
 
-        // Done before the lock: thousands of files are asked one by one, and the other folders go on meanwhile.
+        // Done before the lock: thousands of files are asked beside each other, and the other folders go on meanwhile.
         List<(int Left, int Right)> asked = _skip.IsEmpty ? pairs : pairs.FindAll(pair => !IsSkipped(left[pair.Left]));
-        (left, right) = FolderCompare.Asked(asked, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, LocalFiles.Asked, _stop);
+        (left, right) = FolderCompare.Asked(
+            asked, left, _left.Local ? leftFolder : null, right, _right.Local ? rightFolder : null, LocalFiles.Asked, _stop, _lanes);
         var leftDone = new bool[left.Count];
         var rightDone = new bool[right.Count];
         lock (_lock)

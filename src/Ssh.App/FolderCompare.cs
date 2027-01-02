@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 namespace Ssh.App;
 
 /// <summary>What comparing the panes says of one row (PLAN.md 7.1).</summary>
@@ -26,29 +28,49 @@ public readonly record struct FolderCounts(int OneSide, int Newer, int Differs, 
 }
 
 /// <summary>
-/// What this PC's files told a comparison, kept while its signs show: only new or changed listings are asked again. One
-/// thread at a time.
+/// What this PC's files told a comparison, kept while its signs show: only new or changed listings are asked again.
+/// Several threads ask beside each other, so the lock covers only the stored answers, never the ask.
 /// </summary>
 internal sealed class CompareAnswers
 {
+    private readonly Lock _lock = new();
     private readonly Dictionary<string, (FileEntry Listed, FileEntry Now)> _files = new(StringComparer.Ordinal);
 
     public FileEntry Ask(string folder, FileEntry listed)
     {
         string path = SeenFolder.Join(local: true, folder, listed.Name);
-        if (!_files.TryGetValue(path, out (FileEntry Listed, FileEntry Now) known) || known.Listed != listed)
+        lock (_lock)
         {
-            _files[path] = known = (listed, LocalFiles.Asked(folder, listed));
+            if (_files.TryGetValue(path, out (FileEntry Listed, FileEntry Now) known) && known.Listed == listed)
+            {
+                return known.Now;
+            }
         }
 
-        return known.Now;
+        FileEntry now = LocalFiles.Asked(folder, listed);
+        lock (_lock)
+        {
+            if (_files.TryGetValue(path, out (FileEntry Listed, FileEntry Now) known) && known.Listed == listed)
+            {
+                return known.Now;
+            }
+
+            _files[path] = (listed, now);
+            return now;
+        }
     }
 
-    /// <summary>Does not ask; returns the listed entry when there is no stored answer.</summary>
-    public FileEntry Known(string folder, FileEntry listed) =>
-        _files.TryGetValue(SeenFolder.Join(local: true, folder, listed.Name), out (FileEntry Listed, FileEntry Now) known) && known.Listed == listed
-            ? known.Now
-            : listed;
+    /// <summary>Called on the window's thread; does not ask, and returns the listed entry when there is no stored answer.</summary>
+    public FileEntry Known(string folder, FileEntry listed)
+    {
+        string path = SeenFolder.Join(local: true, folder, listed.Name);
+        lock (_lock)
+        {
+            return _files.TryGetValue(path, out (FileEntry Listed, FileEntry Now) known) && known.Listed == listed
+                ? known.Now
+                : listed;
+        }
+    }
 }
 
 /// <summary>Two folders compared by name, size and changed time, without opening the folders in them (PLAN.md 7.1).</summary>
@@ -206,7 +228,9 @@ public static class FolderCompare
 
     /// <summary>
     /// Asks this PC's paired files with <paramref name="ask"/> (<see cref="LocalFiles.Asked"/> or a stand-in). A server
-    /// side's folder is null. Slow: never on the UI thread.
+    /// side's folder is null. Slow: never on the UI thread. At most <see cref="CopyQueue.Lanes"/> asks run at once;
+    /// folders may share one <paramref name="lanes"/> limit. A stop ends it at once, although an ask in flight may
+    /// finish behind.
     /// </summary>
     internal static (IReadOnlyList<FileEntry> Left, IReadOnlyList<FileEntry> Right) Asked(
         List<(int Left, int Right)> pairs,
@@ -215,13 +239,21 @@ public static class FolderCompare
         IReadOnlyList<FileEntry> right,
         string? rightFolder,
         Func<string, FileEntry, FileEntry> ask,
-        CancellationToken stop)
+        CancellationToken stop,
+        SemaphoreSlim? lanes = null)
     {
         FileEntry[] leftNow = [.. left];
         FileEntry[] rightNow = [.. right];
+        if (pairs.Count == 0)
+        {
+            return (leftNow, rightNow);
+        }
+
+        stop.ThrowIfCancellationRequested();
+
+        List<(bool OnLeft, int At, string Folder, FileEntry Listed)> asks = [];
         foreach ((int l, int r) in pairs)
         {
-            stop.ThrowIfCancellationRequested();
             if (left[l].Kind != FileKind.File || right[r].Kind != FileKind.File)
             {
                 continue;
@@ -229,13 +261,103 @@ public static class FolderCompare
 
             if (leftFolder is not null)
             {
-                leftNow[l] = ask(leftFolder, left[l]);
+                asks.Add((true, l, leftFolder, left[l]));
             }
 
             if (rightFolder is not null)
             {
-                rightNow[r] = ask(rightFolder, right[r]);
+                asks.Add((false, r, rightFolder, right[r]));
             }
+        }
+
+        if (asks.Count == 0)
+        {
+            return (leftNow, rightNow);
+        }
+
+        SemaphoreSlim? own = lanes is null ? new SemaphoreSlim(CopyQueue.Lanes) : null;
+        SemaphoreSlim limit = lanes ?? own!;
+        int workers = Math.Min(CopyQueue.Lanes, asks.Count);
+        int next = -1;
+        int remaining = workers;
+        Exception? failure = null;
+        var decided = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration stopHere = stop.Register(
+            static state => ((TaskCompletionSource)state!).TrySetResult(), decided);
+
+        async Task WorkAsync()
+        {
+            try
+            {
+                while (Volatile.Read(ref failure) is null && !stop.IsCancellationRequested)
+                {
+                    int i = Interlocked.Increment(ref next);
+                    if (i >= asks.Count)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        await limit.WaitAsync(stop).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        if (Volatile.Read(ref failure) is not null || stop.IsCancellationRequested)
+                        {
+                            return;
+                        }
+
+                        (bool onLeft, int at, string folder, FileEntry listed) = asks[i];
+                        FileEntry now = ask(folder, listed);
+                        if (onLeft)
+                        {
+                            leftNow[at] = now;
+                        }
+                        else
+                        {
+                            rightNow[at] = now;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (Interlocked.CompareExchange(ref failure, ex, null) is null)
+                        {
+                            decided.TrySetResult();
+                        }
+                    }
+                    finally
+                    {
+                        limit.Release();
+                    }
+                }
+            }
+            finally
+            {
+                if (Interlocked.Decrement(ref remaining) == 0)
+                {
+                    own?.Dispose();
+                    decided.TrySetResult();
+                }
+            }
+        }
+
+        for (int w = 0; w < workers; w++)
+        {
+            _ = Task.Run(WorkAsync);
+        }
+
+        decided.Task.GetAwaiter().GetResult();
+        stop.ThrowIfCancellationRequested();
+
+        if (Volatile.Read(ref failure) is { } error)
+        {
+            ExceptionDispatchInfo.Capture(error).Throw();
         }
 
         return (leftNow, rightNow);
