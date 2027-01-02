@@ -554,9 +554,11 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     string IFileDesk.ServerFolder => SideFolder(local: false);
 
-    Task<string?> IFileDesk.GoHereAsync(string folder) => OnUiAsync(() => GoSideAsync(local: true, folder));
+    Task<string?> IFileDesk.GoHereAsync(string folder, CancellationToken cancellationToken) =>
+        OnUiAsync(() => GoSideAsync(local: true, folder, cancellationToken));
 
-    Task<string?> IFileDesk.GoServerAsync(string folder) => OnUiAsync(() => GoSideAsync(local: false, folder));
+    Task<string?> IFileDesk.GoServerAsync(string folder, CancellationToken cancellationToken) =>
+        OnUiAsync(() => GoSideAsync(local: false, folder, cancellationToken));
 
     Task<CopyReport> IFileDesk.CopyAsync(IReadOnlyList<CopyItem> items) => OnUiAsync(() =>
     {
@@ -706,22 +708,32 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return panes.Length > 0;
     }
 
-    private async Task<string?> GoSideAsync(bool local, string folder)
+    private async Task<string?> GoSideAsync(bool local, string folder, CancellationToken cancellationToken)
     {
         if (ShownPane(local) is { } shown)
         {
-            return await shown.GoAsync(folder).ConfigureAwait(true);
+            Task<string?> going = shown.GoAsync(folder);
+            using CancellationTokenRegistration registration = cancellationToken.Register(() =>
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    // A folder opened in the pane meanwhile is the user's, not this command's to give up.
+                    if (shown.GoesTo == folder)
+                    {
+                        _ = shown.GiveUpOpening();
+                    }
+                }));
+            return await going.ConfigureAwait(true);
         }
 
         try
         {
             if (local)
             {
-                _ = await _local.ListAsync(folder).ConfigureAwait(true);
+                _ = await _local.ListAsync(folder, cancellationToken).ConfigureAwait(true);
             }
             else
             {
-                _ = await _files.ListAsync(folder).ConfigureAwait(true);
+                _ = await _files.ListAsync(folder, cancellationToken).ConfigureAwait(true);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or InvalidOperationException or

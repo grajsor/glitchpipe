@@ -5322,7 +5322,7 @@ Completion quotes a name holding `*`, `?` or a blank, starting with `-`, ending
 in `\`, or that would be refused as above. A command keeps the folders it started in, however the panes move
 while it runs. Ctrl+Up goes
 to the pane last used (the keyboard goes back to the part that had it), Ctrl+Down to the command line; the F-keys work from
-either; Ctrl+C stops a running command at once, else drops the line, else stops
+either; Ctrl+C stops a running command at once (a `cd` leaves the pane in its folder), else drops the line, else stops
 the copies; Ctrl+Shift+V and Shift+Insert paste (Ctrl+V does nothing, as in a
 terminal tab), and a paste is filtered and never runs. Right-click copies a selection or
 pastes, as in a terminal (6), and the status line says the same when another program holds the

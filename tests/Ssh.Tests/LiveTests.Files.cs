@@ -2929,13 +2929,13 @@ public sealed partial class LiveTests
             }
         }
 
-        public Task<string?> GoHereAsync(string folder)
+        public Task<string?> GoHereAsync(string folder, CancellationToken cancellationToken)
         {
             HereFolder = folder;
             return Task.FromResult<string?>(null);
         }
 
-        public Task<string?> GoServerAsync(string folder)
+        public Task<string?> GoServerAsync(string folder, CancellationToken cancellationToken)
         {
             ServerFolder = folder;
             return Task.FromResult<string?>(null);
