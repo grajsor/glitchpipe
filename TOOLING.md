@@ -162,7 +162,8 @@ address out of logs),
 `TOKEN_FILE` (the release token file). Never put a value in a tracked file, a
 report or a log. A CI run's log and zip are public: `Hide-Private` in `ci/infra.ps1`
 takes the fixture's and the Windows host's address, the computer's name and the user's
-folder out of them (not out of dumps and pictures).
+folder out of them (not out of dumps and pictures). On the CI box `scrub` in
+`ci/runner/infra.sh` does the same for ssh's and scp's error text.
 
 The loaders are `ci/infra.ps1` (dot-sourced; `Get-Infra [-Path]` and
 `Get-InfraValue <name>`) and `ci/runner/infra.sh` (sourced by the runner
