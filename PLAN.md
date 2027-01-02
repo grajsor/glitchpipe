@@ -1476,6 +1476,9 @@ without reconnecting the jump); cancelling the target's login closes it.
   under the typed target, and opening or saving a session links it, as for
   SSH (2.4).
 
+  The passwords move in the background, one after the other, and the app's exit waits for them. A remote desktop opened
+  before its own has moved asks for its password.
+
 #### 3.13.4 Size, and how a connection goes
 
 - **Fit to the tab:** on a size change, debounced 300 ms, the surface's device

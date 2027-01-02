@@ -245,9 +245,12 @@ public partial class SessionView
         RecordChanged?.Invoke();
     }
 
-    private void FormSave_Click(object sender, RoutedEventArgs e)
+    private void FormSave_Click(object sender, RoutedEventArgs e) =>
+        WatchAction(FormSave_ClickAsync(), "saving");
+
+    private async Task FormSave_ClickAsync()
     {
-        if (SaveForm(keepPassword: false) && IsPending)
+        if (await SaveForm(keepPassword: false) && IsPending)
         {
             HideForm();
             SavedPending?.Invoke();
@@ -259,7 +262,7 @@ public partial class SessionView
 
     private async Task FormSaveConnect_ClickAsync(object sender, RoutedEventArgs e)
     {
-        if (!SaveForm(keepPassword: true))
+        if (!await SaveForm(keepPassword: true))
         {
             return;
         }
@@ -294,12 +297,20 @@ public partial class SessionView
         }
     }
 
+    /// <summary>A Save waits for its passwords to move.</summary>
+    private bool _savingForm;
+
     /// <summary>
     /// Saves into the tab's session, or as a new one after New (PLAN.md 3.1). <paramref name="keepPassword"/> keeps the
     /// typed password for a connect.
     /// </summary>
-    private bool SaveForm(bool keepPassword)
+    private async Task<bool> SaveForm(bool keepPassword)
     {
+        if (_savingForm)
+        {
+            return false;
+        }
+
         if (_savedReadOnly)
         {
             ShowMessage(SessionsUnread + _savedError, "Bad");
@@ -469,89 +480,130 @@ public partial class SessionView
             }
         }
 
+        // Everything the rest of the method reads from the form, before the wait in which it may close or change.
+        string typedPassword = PasswordField.Password;
+        string typedProxyPassword = ProxyPasswordField.Password;
+        string typedGatewayPassword = GatewayPasswordField.Password;
+        bool savePassword = SavePasswordCheck.IsChecked == true;
+        string tickedTarget = _tickedTarget;
+        SavedSession filled = _formFilled;
+        bool displayed = IsFormShown;
+        ModalDialog? dialog = _dialog;
+        bool connected = IsConnected;
+        bool connecting = IsConnecting;
+        RdpView? rdpView = _rdpView;
+        Session? live = _session;
+        SavedSession? rdpSession = _rdpSession;
+        bool baselineSet = _forwardsBaselineSet;
+        List<PortForward> formForwards = [.. _formForwards];
+        bool passphrase = _passphraseMode;
+        string keyPath = _keyPath;
+        bool formIsEdit = _formIsEdit;
+
         string message = $"saved {session.Name}";
+        _savingForm = true;
         try
         {
-            SaveFormPassword(original, session, before, sessions);
-        }
-        catch (Win32Exception ex)
-        {
-            message = $"saved {session.Name}, but {ex.Message}";
-        }
-
-        if (session.Protocol == SessionProtocol.Ssh && _rdpView is null)
-        {
-            UseTerminalColours(session.TerminalColours); // as the session's other tabs do
-        }
-
-        if (IsConnected)
-        {
-            if (session.Protocol == SessionProtocol.Rdp || _rdpView is not null)
+            try
             {
-                message += " · in use at the next connect"; // a remote desktop has no font
+                await SaveFormPasswordAsync(
+                    original, session, before, sessions, filled, tickedTarget, savePassword,
+                    typedPassword, typedProxyPassword, typedGatewayPassword);
+            }
+            catch (Win32Exception ex)
+            {
+                message = $"saved {session.Name}, but {ex.Message}";
+            }
+
+            if (IsClosed || IsFormShown != displayed || !ReferenceEquals(_dialog, dialog))
+            {
+                // The passwords are dealt with; the form or its tab has closed meanwhile.
+                return false;
+            }
+
+            if (session.Protocol == SessionProtocol.Ssh && rdpView is null)
+            {
+                UseTerminalColours(session.TerminalColours); // as the session's other tabs do
+            }
+
+            if (connected)
+            {
+                if (session.Protocol == SessionProtocol.Rdp || rdpView is not null)
+                {
+                    message += " · in use at the next connect"; // a remote desktop has no font
+                }
+                else
+                {
+                    _font = session.Font;
+                    _fontSize = session.FontSize;
+                    ApplyTerminalFont();
+                    bool newCommand = live is { } open && open.FilesCommand != session.FilesCommand;
+                    if (newCommand)
+                    {
+                        // Files (SFTP) uses its own channel, so the shell need not end. An open file tab keeps the old
+                        // command.
+                        live!.FilesCommand = session.FilesCommand;
+                    }
+
+                    message += $" · the font{(newCommand ? ", colours and the files command" : " and colours")} change now, the rest at the next connect";
+                }
+            }
+
+            if (layoutsError is not null)
+            {
+                // The session is saved, and only its layouts keep the old name.
+                message += message.Contains(", but ", StringComparison.Ordinal)
+                    ? $" · the layouts keep the old name · {layoutsError}"
+                    : $", but the layouts keep the old name · {layoutsError}";
+            }
+
+            bool forwardsEdited = session.Protocol == SessionProtocol.Ssh && form.Forwards != filled.Forwards;
+            if (baselineSet && (forwardsEdited || original is null))
+            {
+                _forwardsBaseline = form.Forwards;
+            }
+
+            if (forwardsEdited)
+            {
+                _savedForwards = [.. formForwards];
+                if (!connected && !connecting)
+                {
+                    TakeSavedForwards();
+                }
+            }
+
+            LoadSavedSessions();
+            ShowSaved(
+                _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) ?? session,
+                form,
+                keepPassword,
+                typedPassword,
+                typedProxyPassword,
+                typedGatewayPassword,
+                passphrase,
+                keyPath);
+            if (formIsEdit)
+            {
+                // Cancel after Save keeps what was saved.
+                _own = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
+                RecordChanged?.Invoke(); // the event raised while filling the form came too early
             }
             else
             {
-                _font = session.Font;
-                _fontSize = session.FontSize;
-                ApplyTerminalFont();
-                bool newCommand = _session is { } live && live.FilesCommand != session.FilesCommand;
-                if (newCommand)
-                {
-                    // Files (SFTP) uses its own channel, so the shell need not end. An open file tab keeps the old
-                    // command.
-                    _session!.FilesCommand = session.FilesCommand;
-                }
-
-                message += $" · the font{(newCommand ? ", colours and the files command" : " and colours")} change now, the rest at the next connect";
+                _own = new(form, _formFilled, _formLogin, rdpSession);
             }
-        }
 
-        if (layoutsError is not null)
+            TabForwardsChanged?.Invoke();
+            MainWindow.RefreshColours(); // the session's other tabs too
+
+            FormTitle.Text = session.CardName;
+            ShowMessage(message, message.Contains(", but ", StringComparison.Ordinal) ? "Bad" : "Dim");
+            return true;
+        }
+        finally
         {
-            // The session is saved, and only its layouts keep the old name.
-            message += message.Contains(", but ", StringComparison.Ordinal)
-                ? $" · the layouts keep the old name · {layoutsError}"
-                : $", but the layouts keep the old name · {layoutsError}";
+            _savingForm = false;
         }
-
-        bool forwardsEdited = session.Protocol == SessionProtocol.Ssh && form.Forwards != _formFilled.Forwards;
-        if (_forwardsBaselineSet && (forwardsEdited || original is null))
-        {
-            _forwardsBaseline = form.Forwards;
-        }
-
-        if (forwardsEdited)
-        {
-            _savedForwards = [.. _formForwards];
-            if (!IsConnected && !IsConnecting)
-            {
-                TakeSavedForwards();
-            }
-        }
-
-        LoadSavedSessions();
-        ShowSaved(
-            _savedSessions.FirstOrDefault(item => string.Equals(item.Name, session.Name, StringComparison.OrdinalIgnoreCase)) ?? session,
-            form,
-            keepPassword);
-        if (_formIsEdit)
-        {
-            // Cancel after Save keeps what was saved.
-            _own = new(_formFilled, _formFilled, _formLogin, session.Protocol == SessionProtocol.Rdp ? session : null);
-            RecordChanged?.Invoke(); // the event raised while filling the form came too early
-        }
-        else
-        {
-            TakeForm();
-        }
-
-        TabForwardsChanged?.Invoke();
-        MainWindow.RefreshColours(); // the session's other tabs too
-
-        FormTitle.Text = session.CardName;
-        ShowMessage(message, message.Contains(", but ", StringComparison.Ordinal) ? "Bad" : "Dim");
-        return true;
     }
 
     /// <summary>
@@ -559,12 +611,16 @@ public partial class SessionView
     /// <paramref name="keepPassword"/>, typed passwords stay if they are still for the login that
     /// <paramref name="form"/> showed.
     /// </summary>
-    private void ShowSaved(SavedSession session, SavedSession form, bool keepPassword)
+    private void ShowSaved(
+        SavedSession session,
+        SavedSession form,
+        bool keepPassword,
+        string typed,
+        string proxyTyped,
+        string gatewayTyped,
+        bool passphrase,
+        string keyPath)
     {
-        string typed = PasswordField.Password;
-        string proxyTyped = ProxyPasswordField.Password;
-        string gatewayTyped = GatewayPasswordField.Password;
-        (bool passphrase, string keyPath) = (_passphraseMode, _keyPath);
         ApplySavedSession(session);
         SyncFormForwards();
         if (session is { Protocol: SessionProtocol.Ssh, AskUser: true, User.Length: 0 } && form.User.Length > 0)

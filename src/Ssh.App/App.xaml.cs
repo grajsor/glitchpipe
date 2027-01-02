@@ -495,6 +495,7 @@ public partial class App : Application, IDisposable
         long closed = Stopwatch.GetTimestamp();
         SessionView.FinishForwardWrites();
         SessionLog.WaitForEnds();
+        SavedPasswords.WaitForLeft(TimeSpan.FromSeconds(30));
         Dispose();
         base.OnExit(e);
         UpdateSwap.SeeItUp(); // the lock is free for an update's new copy

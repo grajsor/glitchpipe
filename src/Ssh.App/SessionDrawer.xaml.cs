@@ -1668,28 +1668,71 @@ public partial class SessionDrawer : UserControl
             return;
         }
 
+        // The lists as they are at the call: the piece may run later, after the drawer has changed them.
+        IReadOnlyList<SavedSession> was = [.. before];
+        IReadOnlyList<SavedSession> now = [.. _sessions];
+        Window? window = Window.GetWindow(this);
+        WindowPlacement? placement = window is null ? null : WindowPlacement.FromWindow(window);
+        string forget = SavedSessionStore.ToJson(session);
+        if (!SavedPasswords.NeedsTurn(was, now))
+        {
+            if (ForgetPassword(was, now, session, window, placement, forget) is { } notice)
+            {
+                NoticeRequested?.Invoke(notice);
+            }
+
+            return;
+        }
+
+        Faults.Quiet(ForgetPasswordLater(was, now, session, window, placement, forget), "the deleted session's passwords");
+    }
+
+    private async Task ForgetPasswordLater(
+        IReadOnlyList<SavedSession> before,
+        IReadOnlyList<SavedSession> after,
+        SavedSession session,
+        Window? window,
+        WindowPlacement? placement,
+        string forget)
+    {
+        if (await SavedPasswords.InTurn(() => ForgetPassword(before, after, session, window, placement, forget)) is { } notice)
+        {
+            NoticeRequested?.Invoke(notice);
+        }
+    }
+
+    /// <summary>The move, the deleted passwords and the window's note as one piece, in that order.</summary>
+    private static string? ForgetPassword(
+        IReadOnlyList<SavedSession> before,
+        IReadOnlyList<SavedSession> after,
+        SavedSession session,
+        Window? window,
+        WindowPlacement? placement,
+        string forget)
+    {
         List<string> said = [];
         try
         {
             // A remote desktop keeps its password when its jump host is deleted, for when it gets one again.
-            SavedPasswords.FollowJumpHosts(before, _sessions);
+            SavedPasswords.FollowJumpHosts(before, after);
         }
         catch (Win32Exception ex)
         {
             said.Add(ex.Message);
         }
 
-        Dictionary<string, long> left = SavedPasswords.ForgetDeleted(session, before, _sessions);
-        bool noted = Remember(placement => placement.WithPasswordsLeft(left) with { ForgetAtStart = null });
+        Dictionary<string, long> left = SavedPasswords.ForgetDeleted(session, before, after);
+        bool noted = Remember(window, placement, current =>
+        {
+            WindowPlacement next = current.WithPasswordsLeft(left);
+            return next.ForgetAtStart == forget ? next with { ForgetAtStart = null } : next;
+        });
         if (left.Count > 0)
         {
             said.Add("the saved password could not be removed" + (noted ? " · the next start tries again" : string.Empty));
         }
 
-        if (said.Count > 0)
-        {
-            NoticeRequested?.Invoke($"deleted {session.Name} · {string.Join(" · ", said)}");
-        }
+        return said.Count > 0 ? $"deleted {session.Name} · {string.Join(" · ", said)}" : null;
     }
 
     /// <summary>Changes <c>window.json</c>; false when it could not be written.</summary>
@@ -1703,6 +1746,28 @@ public partial class SessionDrawer : UserControl
         try
         {
             WindowPlacement.Change(current => change(current ?? WindowPlacement.FromWindow(window)));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The same, with the window and the placement it falls back to read on the UI thread before a piece off it runs;
+    /// false when there is no window or the file could not be written.
+    /// </summary>
+    private static bool Remember(Window? window, WindowPlacement? placement, Func<WindowPlacement, WindowPlacement> change)
+    {
+        if (window is null || placement is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            WindowPlacement.Change(current => change(current ?? placement));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
