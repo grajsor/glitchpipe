@@ -181,12 +181,26 @@ public partial class SessionView
             ShowMessage(SessionsUnread + _savedError, "Bad"); // why Save is off
         }
 
+        if (_saveWaiting)
+        {
+            ShowMessage(MovingPasswords, "Dim"); // a Save's passwords are still moving
+        }
+
         dialog.ShowOver();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (IsFormShown && !IsClosed)
             {
-                (atOlder ? OlderAlgorithmsCheck : FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName).Focus();
+                Control entry = atOlder ? OlderAlgorithmsCheck : FormName.Text.Trim().Length == 0 ? (Control)TargetField : FormName;
+                if (_saveWaiting)
+                {
+                    // The form is locked; it takes the keyboard when the wait ends.
+                    _focusBeforeLock = entry;
+                    _focusAfterLock = null;
+                    _lockDialog = _dialog;
+                }
+
+                entry.Focus();
             }
         });
     }
@@ -943,12 +957,12 @@ public partial class SessionView
 
     /// <summary>A Save that waits for passwords to move; the form is locked until it ends (PLAN.md 3.1).</summary>
     private bool _saveWaiting;
-    private ModalDialog? _waitDialog;
     private bool _formLocked;
     private ModalDialog? _lockDialog;
     private IInputElement? _focusBeforeLock;
     private IInputElement? _focusAfterLock;
     private int _lockGeneration;
+    private ModalDialog? _pendingFocusDialog;
 
     private const string MovingPasswords = "moving saved passwords …";
 
@@ -956,7 +970,6 @@ public partial class SessionView
     private void BeginSaveWait()
     {
         _saveWaiting = true;
-        _waitDialog = _dialog;
         ShowMessage(MovingPasswords, "Dim");
         RefreshFormButtons();
     }
@@ -965,7 +978,6 @@ public partial class SessionView
     private void EndSaveWait()
     {
         _saveWaiting = false;
-        _waitDialog = null;
         RefreshFormButtons();
         if (MessageText.Text == MovingPasswords)
         {
@@ -980,13 +992,15 @@ public partial class SessionView
     /// </summary>
     private void RefreshFormButtons()
     {
-        bool locked = (IsConnecting && _connectFromForm) || (_saveWaiting && ReferenceEquals(_dialog, _waitDialog));
+        bool locked = (IsConnecting && _connectFromForm) || _saveWaiting;
         bool wasLocked = _formLocked;
         if (locked && !wasLocked)
         {
+            UnhookPendingFocus();
             _focusBeforeLock = Keyboard.FocusedElement;
             _lockDialog = _dialog;
             _focusAfterLock = _focusBeforeLock;
+            _lockGeneration++;
         }
 
         FormPanel.IsEnabled = !locked;
@@ -999,7 +1013,7 @@ public partial class SessionView
         if (locked && !wasLocked)
         {
             // WPF moves the keyboard off a disabled control at Input priority; remember where it went after that.
-            int generation = ++_lockGeneration;
+            int generation = _lockGeneration;
             ModalDialog? dialog = _dialog;
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
@@ -1019,25 +1033,98 @@ public partial class SessionView
 
     /// <summary>
     /// The keyboard goes back where it was when the form unlocks, unless the user moved it meanwhile or the form is
-    /// no longer the one that was locked.
+    /// no longer the one that was locked. A restore while the dialog is not active waits until it is active again.
     /// </summary>
     private void RestoreFormFocus()
     {
+        ModalDialog? dialog = _lockDialog;
+        if (dialog is null || !IsFormShown || !ReferenceEquals(_dialog, dialog))
+        {
+            ClearFocusRestore();
+            return;
+        }
+
+        if (!dialog.IsActive)
+        {
+            if (!ReferenceEquals(_pendingFocusDialog, dialog))
+            {
+                UnhookPendingFocus();
+                _pendingFocusDialog = dialog;
+                dialog.Activated += PendingFocus_Activated;
+                dialog.Closed += PendingFocus_Closed;
+            }
+
+            return;
+        }
+
+        ApplyFocusRestore(dialog, clearedByWindow: false);
+    }
+
+    private void PendingFocus_Activated(object? sender, EventArgs e)
+    {
+        if (sender is not ModalDialog dialog || !ReferenceEquals(_pendingFocusDialog, dialog))
+        {
+            return;
+        }
+
+        if (!IsFormShown || !ReferenceEquals(_dialog, dialog))
+        {
+            ClearFocusRestore();
+            return;
+        }
+
+        ApplyFocusRestore(dialog, clearedByWindow: true);
+    }
+
+    private void PendingFocus_Closed(object? sender, EventArgs e)
+    {
+        if (sender is ModalDialog dialog && ReferenceEquals(_pendingFocusDialog, dialog))
+        {
+            ClearFocusRestore();
+        }
+    }
+
+    private void ApplyFocusRestore(ModalDialog dialog, bool clearedByWindow)
+    {
         IInputElement? before = _focusBeforeLock;
         IInputElement? after = _focusAfterLock;
-        ModalDialog? dialog = _lockDialog;
-        _focusBeforeLock = null;
-        _focusAfterLock = null;
-        _lockDialog = null;
-        if (dialog is null || !ReferenceEquals(_dialog, dialog) || !IsFormShown || !dialog.IsActive ||
-            !ReferenceEquals(Keyboard.FocusedElement, after) ||
-            before is not UIElement { IsVisible: true, IsEnabled: true } element ||
+        IInputElement? now = Keyboard.FocusedElement;
+        ClearFocusRestore();
+
+        if (before is not UIElement { IsVisible: true, IsEnabled: true } element ||
             !ReferenceEquals(Window.GetWindow(element), dialog))
         {
             return;
         }
 
+        // Inactive windows clear WPF's keyboard focus; that is still nobody at the keyboard having moved it.
+        bool stillLeft = ReferenceEquals(now, after) ||
+            (clearedByWindow && now is null) ||
+            (now is UIElement ancestor && ancestor.IsAncestorOf(element));
+        if (!stillLeft)
+        {
+            return;
+        }
+
         _ = element.Focus();
+    }
+
+    private void ClearFocusRestore()
+    {
+        UnhookPendingFocus();
+        _focusBeforeLock = null;
+        _focusAfterLock = null;
+        _lockDialog = null;
+    }
+
+    private void UnhookPendingFocus()
+    {
+        if (_pendingFocusDialog is { } dialog)
+        {
+            dialog.Activated -= PendingFocus_Activated;
+            dialog.Closed -= PendingFocus_Closed;
+            _pendingFocusDialog = null;
+        }
     }
 
     /// <summary>

@@ -301,6 +301,44 @@ public partial class SessionView
     private bool _savingForm;
 
     /// <summary>
+    /// Whether the password work has to wait: an earlier piece is still running, or a remote desktop behind a changed
+    /// jump host has its own password under a target that changes (PLAN.md 3.1).
+    /// </summary>
+    private static bool PasswordsWait(IReadOnlyList<SavedSession> before, List<SavedSession> sessions, string except)
+    {
+        if (!SavedPasswords.NeedsTurn(before, sessions, except))
+        {
+            return false;
+        }
+
+        if (SavedPasswords.Busy)
+        {
+            return true;
+        }
+
+        SavedSession[] changed = [.. before.Except(sessions), .. sessions.Except(before)];
+        foreach (SavedSession session in sessions)
+        {
+            if (session is not { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } ||
+                string.Equals(session.Name, except, StringComparison.OrdinalIgnoreCase) ||
+                !changed.Any(other => string.Equals(other.Name, session.Jump, StringComparison.OrdinalIgnoreCase)) ||
+                before.FirstOrDefault(other => string.Equals(other.Name, session.Name, StringComparison.OrdinalIgnoreCase)) is not { Protocol: SessionProtocol.Rdp, Jump.Length: > 0 } was)
+            {
+                continue;
+            }
+
+            string from = SavedPasswords.CredentialTargetOf(was, before);
+            string to = SavedPasswords.CredentialTargetOf(session, sessions);
+            if (!string.Equals(from, to, StringComparison.OrdinalIgnoreCase) && SavedPasswords.Exists(from))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Saves into the tab's session, or as a new one after New (PLAN.md 3.1). <paramref name="keepPassword"/> keeps the
     /// typed password for a connect.
     /// </summary>
@@ -506,17 +544,21 @@ public partial class SessionView
         {
             try
             {
-                Task passwords = SaveFormPasswordAsync(
-                    original, session, before, sessions, filled, tickedTarget, savePassword,
-                    typedPassword, typedProxyPassword, typedGatewayPassword);
                 // Only a Save that actually waits for passwords locks the form (PLAN.md 3.1).
-                waitingForPasswords = !passwords.IsCompleted;
-                if (waitingForPasswords)
+                if (PasswordsWait(before, sessions, session.Name))
                 {
+                    waitingForPasswords = true;
                     BeginSaveWait();
+                    await SaveFormPasswordAsync(
+                        original, session, before, sessions, filled, tickedTarget, savePassword,
+                        typedPassword, typedProxyPassword, typedGatewayPassword);
                 }
-
-                await passwords;
+                else
+                {
+                    SaveFormPassword(
+                        original, session, before, sessions, filled, tickedTarget, savePassword,
+                        typedPassword, typedProxyPassword, typedGatewayPassword);
+                }
             }
             catch (Win32Exception ex)
             {
