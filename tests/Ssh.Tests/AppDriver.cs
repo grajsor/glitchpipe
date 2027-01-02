@@ -508,8 +508,8 @@ internal sealed partial class AppDriver : IAsyncDisposable
             await WaitAsync(
                 () =>
                 {
-                    // An app that has already ended (the crash seam ends it a second
-                    // after its window is up) has no first screen to wait for.
+                    // An app that has already ended (the crash seam ends it three
+                    // seconds after its window is up) has no first screen to wait for.
                     if (process.HasExited)
                     {
                         return true;
