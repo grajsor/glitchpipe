@@ -2257,6 +2257,7 @@ HelpText, where a test's timeout names it.
 - **The filter:** case-insensitive words, each matching name, folder, host or
   user. A folder without matches hides and a collapsed folder with
   one opens while filtering, and stays open; clearing the filter restores the collapse state.
+  Opening or closing a folder leaves the list where it is scrolled to.
   The first session of the result is kept selected. `Ctrl+F` focuses the filter.
   A `user@host[:port]` that is the whole address of one saved ssh session finds
   that session too, and it is the one selected: the same user it logs in with, the
@@ -2968,7 +2969,7 @@ count, with more than one window that too (`7 in 2 windows`), and its tooltip li
 as typed, a Duplicate as `name (duplicate)`), each window on a line of its own. Clicking a row, Enter on it or its
 menu's `Open` opens it. Enter in the filter still opens the first matching
 session; it opens the first matching layout only when no session matches and
-the text is not a typed target.
+the text is not a typed target, and never while the filter is empty.
 
 **Opening.** A layout replaces what is open, in every window (the user: opening one beside
 the startup tabs "looks very strange"). The open tabs close first, and every window but the one it is opened in; when

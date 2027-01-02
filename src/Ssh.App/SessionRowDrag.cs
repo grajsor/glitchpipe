@@ -460,7 +460,7 @@ public sealed class SessionRowDrag
         return (direction, TimeSpan.FromMilliseconds(ms));
     }
 
-    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    internal static ScrollViewer? FindScrollViewer(DependencyObject root)
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
