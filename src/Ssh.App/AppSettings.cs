@@ -620,8 +620,9 @@ public sealed record AppSettings
     private static readonly object WriteGate = new();
 
     /// <summary>
-    /// Changes and writes <see cref="Current"/> under one lock, so no writer drops another's change. Only what this
-    /// save changed is replaced on disk (<see cref="TextOver"/>), so another build's values survive. False, writing
+    /// Changes and writes <see cref="Current"/> under one lock, so no writer drops another's change. The change is made
+    /// twice: in what the file holds now (<see cref="TextOver"/>), so that another copy's entries stay, then in
+    /// <see cref="Current"/>; <paramref name="saved"/> is the second. False, writing
     /// nothing, if this run could not read the file. Throws <see cref="IOException"/> or
     /// <see cref="UnauthorizedAccessException"/> when the write fails.
     /// </summary>
@@ -630,10 +631,10 @@ public sealed record AppSettings
         ArgumentNullException.ThrowIfNull(change);
         lock (WriteGate)
         {
-            AppSettings before = Current;
-            saved = change(before);
             if (_readFailed && File.Exists(FilePath))
             {
+                saved = change(Current);
+
                 // Never write over an unreadable file: it may have no copy. The new settings still apply until the app
                 // closes.
                 Current = saved;
@@ -642,7 +643,7 @@ public sealed record AppSettings
 
             using (AppFile.Settings.Lock())
             {
-                string text = TextOver(before, saved);
+                string text = TextOver(change, out saved);
                 if (!AppFile.Settings.Fits(text))
                 {
                     throw new IOException("the settings would be larger than settings.json can be"); // the next start would read none of them
@@ -662,26 +663,35 @@ public sealed record AppSettings
     /// added, and a value still unreadable since <see cref="Load"/> gets the one in use. A file that is no settings
     /// object, or gives a name twice, is kept as <see cref="BadFilePath"/> and written whole.
     /// </summary>
-    private static string TextOver(AppSettings before, AppSettings after)
+    private static string TextOver(Func<AppSettings, AppSettings> change, out AppSettings after)
     {
-        JsonObject whole = after.ToJsonObject();
         var notRead = new List<string>();
         FileRead onDisk = AppFile.Settings.Read();
-        if (onDisk.Text is { } text && Read(text, notRead) is not null && notRead.All(whole.ContainsKey))
+        AppSettings? there = onDisk.Text is { } text ? Read(text, notRead) : null;
+        AppSettings? changed = there is null ? null : change(there);
+        AppSettings before = Current;
+        after = change(before); // last: some callers keep what their change gave
+        JsonObject whole = after.ToJsonObject();
+        if (there is not null && changed is not null && notRead.All(whole.ContainsKey))
         {
             try
             {
-                if (JsonNode.Parse(text, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is JsonObject file)
+                if (JsonNode.Parse(onDisk.Text!, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is JsonObject file)
                 {
-                    JsonObject old = before.ToJsonObject();
+                    JsonObject used = before.ToJsonObject();
+                    JsonObject old = there.ToJsonObject();
+                    JsonObject now = changed.ToJsonObject();
                     foreach ((string name, JsonNode? value) in whole)
                     {
                         if (!file.ContainsKey(name) ||
-                            !JsonNode.DeepEquals(old[name], value) ||
                             (notRead.Contains(name, StringComparer.OrdinalIgnoreCase) &&
-                                _lastNotRead.Contains(name, StringComparer.OrdinalIgnoreCase)))
+                                (_lastNotRead.Contains(name, StringComparer.OrdinalIgnoreCase) || !JsonNode.DeepEquals(used[name], value))))
                         {
                             file[name] = value?.DeepClone();
+                        }
+                        else if (!JsonNode.DeepEquals(old[name], now[name]))
+                        {
+                            file[name] = now[name]?.DeepClone();
                         }
                     }
 

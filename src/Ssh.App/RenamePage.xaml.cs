@@ -469,7 +469,8 @@ public partial class RenamePage : UserControl
             return;
         }
 
-        if (Write(renames => renames.With(rename, out _) ?? renames, out string said))
+        // Another copy may have filled the list in the file meanwhile.
+        if (Write(renames => renames.With(rename, out string full) ?? throw new IOException(full), out string said))
         {
             EndSaving();
             ShowSaved(rename.Name);
