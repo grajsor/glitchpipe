@@ -998,7 +998,9 @@ public partial class SessionView
         {
             UnhookPendingFocus();
             _focusBeforeLock = Keyboard.FocusedElement;
-            _lockDialog = _dialog;
+
+            // Only after a Save: a failed connect puts the keyboard in the field it asks for.
+            _lockDialog = _saveWaiting ? _dialog : null;
             _focusAfterLock = _focusBeforeLock;
             _lockGeneration++;
         }
@@ -1032,7 +1034,7 @@ public partial class SessionView
     }
 
     /// <summary>
-    /// The keyboard goes back where it was when the form unlocks, unless the user moved it meanwhile or the form is
+    /// The keyboard goes back where it was when a Save's wait ends, unless the user moved it meanwhile or the form is
     /// no longer the one that was locked. A restore while the dialog is not active waits until it is active again.
     /// </summary>
     private void RestoreFormFocus()
