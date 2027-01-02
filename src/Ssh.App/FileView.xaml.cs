@@ -3129,9 +3129,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
     /// <summary>
     /// A server file's copy for the viewer program. <c>Written</c> is its size and time as the app saved it, or null if
-    /// it did not come whole. <c>Ticks</c> says when it was made.
+    /// it did not come whole. <c>Ticks</c> says when it was made. <c>MayOpen</c> says a program may still be about to
+    /// open it.
     /// </summary>
-    private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks);
+    private sealed record ViewCopy(string Path, (long Length, DateTime LastWriteUtc)? Written, long Ticks, bool MayOpen);
 
     /// <summary>Deleted when the tab closes.</summary>
     private readonly List<ViewCopy> _viewCopies = [];
@@ -3143,7 +3144,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     private static void DeleteViewCopies(IReadOnlyCollection<ViewCopy> copies)
     {
         long old = Environment.TickCount64 - (long)ViewerStarts.TotalMilliseconds;
-        foreach (IGrouping<bool, ViewCopy> group in copies.GroupBy(copy => copy.Ticks > old))
+        foreach (IGrouping<bool, ViewCopy> group in copies.GroupBy(copy => copy.MayOpen && copy.Ticks > old))
         {
             Task deleting = Task.Run(async () =>
             {
@@ -3225,12 +3226,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             long room = limit - _written;
             if (buffer.Length >= room)
             {
-                if (room > 0)
-                {
-                    inner.Write(buffer[..(int)room]);
-                    _written = limit;
-                }
-
+                inner.Write(buffer[..(int)room]);
                 throw new ViewTooBigException();
             }
 
@@ -3323,8 +3319,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         finally
         {
             _ = _fetching.Remove(remotePath);
-            // Nothing opens a copy that was too big, so it need not wait for a program.
-            var copy = new ViewCopy(target, written, tooBig ? 0 : Environment.TickCount64);
+            var copy = new ViewCopy(target, written, Environment.TickCount64, MayOpen: !tooBig && !_disposed);
             if (_disposed || tooBig)
             {
                 DeleteViewCopies([copy]); // too big, or the tab closed while it came
