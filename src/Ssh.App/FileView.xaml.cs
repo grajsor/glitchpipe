@@ -717,7 +717,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
                 _ = Dispatcher.InvokeAsync(() =>
                 {
                     // A folder opened in the pane meanwhile is the user's, not this command's to give up.
-                    if (shown.GoesTo == folder)
+                    if (shown.GoesTo == folder && !shown.HasAsked)
                     {
                         _ = shown.GiveUpOpening();
                     }
