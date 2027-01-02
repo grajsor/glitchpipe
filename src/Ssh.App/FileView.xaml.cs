@@ -953,6 +953,9 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         _ = _comparing?.CancelAsync();
         StopRenames();
         AskLink(_activePane, null);
+
+        // An open on its way is given up: when the file comes it closes its source and says nothing.
+        _viewerOpening = null;
         if (_viewerOpen)
         {
             // A file is being viewed: its file or SFTP channel is released too.
@@ -2595,8 +2598,29 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     }
 
     private bool _viewerOpen;
-    private bool _viewerOpening;
+    private ViewerOpening? _viewerOpening;
     private FilePane? _viewerPane;
+
+    /// <summary>A file on its way to the viewer; a new object for each open, null when none is on its way.</summary>
+    private sealed class ViewerOpening(string name, Action<string, string> say, Func<bool> wanted, bool ownViewer)
+    {
+        /// <summary>The row or found file's name, as the line says it.</summary>
+        public string Name { get; } = name;
+
+        public Action<string, string> Say { get; } = say;
+
+        /// <summary>The tab or search window is still open for this file.</summary>
+        public Func<bool> Wanted { get; } = wanted;
+
+        /// <summary>False when a viewer program of the user's takes the file, which has its own words.</summary>
+        public bool OwnViewer { get; } = ownViewer;
+
+        /// <summary>The command line had the keyboard when the file was asked for.</summary>
+        public bool ConsoleHadKeyboard { get; init; }
+    }
+
+    /// <summary>A file on its way is said to be opening after this long.</summary>
+    private static readonly TimeSpan ViewerOpeningLateAfter = TimeSpan.FromMilliseconds(500);
 
     /// <summary>The folder and entry a link leads to if that is a file, else null. Throws if the link cannot be read.</summary>
     private static async Task<(string Folder, FileEntry Entry)?> FollowLinkAsync(IFileSide side, string folder, FileEntry link)
@@ -2639,7 +2663,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>F3 views <paramref name="row"/>, else the keyboard's row, whatever is marked (PLAN.md 7.1).</summary>
     private async Task ViewRowAsync(FileEntry? row)
     {
-        if (_viewerOpen || _viewerOpening)
+        if (_viewerOpen || _viewerOpening is not null)
         {
             return;
         }
@@ -2669,7 +2693,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// </summary>
     private async Task ViewOpenedAsync(FilePane pane, FileEntry entry, string? noFolder)
     {
-        if (_viewerOpen || _viewerOpening)
+        if (_viewerOpen || _viewerOpening is not null)
         {
             return;
         }
@@ -2702,33 +2726,42 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (entry.Kind == FileKind.Link)
+        string viewer = AppSettings.Current.Viewer.Trim();
+        bool ownViewer = viewer.Length == 0;
+        bool link = entry.Kind == FileKind.Link;
+
+        // The file is on its way from here on: a second F3 does nothing, Escape gives it up, and the line says so after
+        // half a second.
+        ViewerOpening? opening = null;
+        if (link)
         {
-            // Following the link can be slow, so a second F3 meanwhile does nothing.
+            // Following the link can be slow, so it is part of the open.
+            ViewerOpening following = BeginViewerOpening(entry.Name, say, wanted, ownViewer);
+            opening = following;
             (string Folder, FileEntry Entry)? target;
-            _viewerOpening = true;
             try
             {
                 target = await FollowLinkAsync(side, folder, entry).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
+                if (EndViewerOpening(following) && following.Wanted())
+                {
+                    say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
+                }
+
                 return;
             }
-            finally
-            {
-                _viewerOpening = false;
-            }
 
-            if (!wanted())
+            if (!ContinueViewerOpening(following))
             {
-                // The tab or the search window closed meanwhile, so nothing opens.
+                // Given up, or the tab or the search window closed meanwhile, so nothing opens and nothing is said.
                 return;
             }
 
             if (target is not { } followed)
             {
+                EndViewerOpening(following);
                 if (noFolder is null)
                 {
                     say("only a file can be viewed", "Warn");
@@ -2744,29 +2777,33 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             (folder, entry) = followed;
             if (OpensNeighbour(side, folder, entry, say))
             {
+                EndViewerOpening(following);
                 return;
             }
         }
 
-        OpenSelected(pane, side, folder, entry, say, wanted);
-    }
-
-    /// <summary>The file opens in the app's viewer, or in the program set in Settings.</summary>
-    private void OpenSelected(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
-    {
-        if (AppSettings.Current.Viewer.Trim() is { Length: > 0 } viewer)
+        if (!ownViewer)
         {
+            if (opening is not null)
+            {
+                EndViewerOpening(opening);
+            }
+
             _ = OpenWithViewerAsync(side, folder, entry, viewer, say, wanted);
             return;
         }
 
-        // The server takes time to open the file. A second F3 meanwhile must not open the viewer twice, which would
-        // leave one set of window handlers behind.
-        _viewerOpening = true;
-        _ = OpenSourceAsync(pane, side, folder, entry, say, wanted);
+        opening ??= BeginViewerOpening(entry.Name, say, wanted, ownViewer: true);
+        if (link && ViewerTyping(opening))
+        {
+            RefuseViewerOpening(opening);
+            return;
+        }
+
+        _ = OpenSourceAsync(pane, side, folder, entry, opening);
     }
 
-    private async Task OpenSourceAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, Action<string, string> say, Func<bool> wanted)
+    private async Task OpenSourceAsync(FilePane pane, IFileSide side, string folder, FileEntry entry, ViewerOpening opening)
     {
         IViewSource source;
         try
@@ -2777,33 +2814,121 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SshException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
-            say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
-            return;
-        }
-        finally
-        {
-            _viewerOpening = false;
-        }
-
-        if (!wanted())
-        {
-            // The window closed during the open, so nothing is shown. Dispose waits for the server, so it runs off the
-            // UI thread.
-            _ = Task.Run(() =>
+            if (EndViewerOpening(opening) && opening.Wanted())
             {
-                try
-                {
-                    source.Dispose();
-                }
-                catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
-                {
-                    // The lost connection has already taken the source away.
-                }
-            });
+                opening.Say($"{entry.Name}: {OneLine(ex.Message)}", "Bad");
+            }
+
             return;
         }
 
+        if (!ContinueViewerOpening(opening))
+        {
+            // Given up while the file came: the old open closes its source off the UI thread and says nothing.
+            DisposeSource(source);
+            return;
+        }
+
+        if (ViewerTyping(opening))
+        {
+            RefuseViewerOpening(opening);
+            DisposeSource(source);
+            return;
+        }
+
+        EndViewerOpening(opening);
         await OpenViewerAsync(pane, source).ConfigureAwait(true);
+    }
+
+    /// <summary>Starts an open of <paramref name="name"/>; the app's viewer says it is opening after half a second if still current.</summary>
+    private ViewerOpening BeginViewerOpening(string name, Action<string, string> say, Func<bool> wanted, bool ownViewer)
+    {
+        // The command line's native window takes the keyboard from WPF, so IsKeyboardFocusWithin alone misses it.
+        var opening = new ViewerOpening(name, say, wanted, ownViewer) { ConsoleHadKeyboard = _consoleHadFocus || Console.IsKeyboardFocusWithin };
+        _viewerOpening = opening;
+        if (ownViewer)
+        {
+            _ = AnnounceViewerOpeningAsync(opening);
+        }
+
+        return opening;
+    }
+
+    private async Task AnnounceViewerOpeningAsync(ViewerOpening opening)
+    {
+        await Task.Delay(ViewerOpeningLateAfter).ConfigureAwait(true);
+        if (!_disposed && opening.OwnViewer && ReferenceEquals(_viewerOpening, opening) && opening.Wanted())
+        {
+            opening.Say($"opening {opening.Name} …", "Dim");
+        }
+    }
+
+    /// <summary>For after an awaited step: false when this open was given up or is no longer wanted, clearing it then.</summary>
+    private bool ContinueViewerOpening(ViewerOpening opening)
+    {
+        if (!ReferenceEquals(_viewerOpening, opening))
+        {
+            return false;
+        }
+
+        if (opening.Wanted())
+        {
+            return true;
+        }
+
+        _viewerOpening = null;
+        return false;
+    }
+
+    /// <summary>Clears the opening if it is this one; false when it was given up or another open took its place.</summary>
+    private bool EndViewerOpening(ViewerOpening opening)
+    {
+        if (!ReferenceEquals(_viewerOpening, opening))
+        {
+            return false;
+        }
+
+        _viewerOpening = null;
+        return true;
+    }
+
+    /// <summary>For Escape: gives up the file on its way to the viewer. False when none is on its way.</summary>
+    private bool GiveUpViewerOpening()
+    {
+        if (_viewerOpening is not { OwnViewer: true })
+        {
+            return false;
+        }
+
+        _viewerOpening = null;
+        UpdateStatus();
+        return true;
+    }
+
+    /// <summary>True when the user went on to type in the name field, or on the command line when it did not have the keyboard for the key.</summary>
+    private bool ViewerTyping(ViewerOpening opening) =>
+        _naming || ((_consoleHadFocus || Console.IsKeyboardFocusWithin) && !opening.ConsoleHadKeyboard);
+
+    private void RefuseViewerOpening(ViewerOpening opening)
+    {
+        EndViewerOpening(opening);
+        opening.Say($"{opening.Name} came while you were typing · F3 shows it", "Dim");
+    }
+
+    /// <summary>Closes a source that is not shown. Dispose waits for the server, so it runs off the UI thread.</summary>
+    private static void DisposeSource(IViewSource source)
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                source.Dispose();
+            }
+            catch (Exception ex) when (ex is SshException or System.Net.Sockets.SocketException or InvalidOperationException or IOException)
+            {
+                // The lost connection has already taken the source away.
+            }
+        });
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -2812,7 +2937,6 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         Justification = "Task 7b passes a server source through the same method.")]
     private async Task OpenViewerAsync(FilePane pane, IViewSource source)
     {
-        _viewerOpening = false;
         LeaveSearchForViewer();
         _viewerOpen = true;
         _viewerPane = pane;
@@ -3156,6 +3280,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             // Shown instead of anything else until the folder is there, the active pane's first.
             WriteStatus($"opening {(late.Length == 0 ? "the drives" : late)} …", "Dim");
+            _selectionStatus = StatusLine.Text;
+            return;
+        }
+
+        if (_viewerOpening is { OwnViewer: true } opening && _searchDialog is null && opening.Wanted())
+        {
+            // The file on its way comes after an opening folder; the search window shows the line in its own place.
+            WriteStatus($"opening {opening.Name} …", "Dim");
             _selectionStatus = StatusLine.Text;
             return;
         }
@@ -3762,10 +3894,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        // This comes before a copy's Escape, as the folder being opened was asked for last. In a path field only its
-        // own pane's folder is given up.
+        // This comes before a copy's Escape, as the file and the folder being opened were asked for last. In a path
+        // field only its own pane's folder is given up.
         if (e.Key == Key.Escape && !e.IsRepeat && !(e.OriginalSource is DependencyObject at && Console.IsAncestorOf(at)) &&
-            (_activePane.GiveUpOpening() || (e.OriginalSource is not TextBox && OtherPane(_activePane).GiveUpOpening())))
+            (GiveUpViewerOpening() || _activePane.GiveUpOpening() || (e.OriginalSource is not TextBox && OtherPane(_activePane).GiveUpOpening())))
         {
             e.Handled = true;
             return;

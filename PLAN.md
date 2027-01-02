@@ -5057,6 +5057,10 @@ the connection is lost or comes back.
 pane; `F3` and `F4` take the row the keyboard is on, whatever is marked (while it is elsewhere, on the command line say, the one marked row, and with several `select a file to view`), and the row menu's `View` and `Edit` the one row the menu is for (grey for
 several); a link to a file shows the file it points to; a folder, a link to
 anything else or `..` says `only a file can be viewed` in `Warn`.
+A file that is not there after half a second says `opening <name> …`, and
+Escape in the panes gives it up. One that comes while the user has gone on to
+type, on the command line or in the name field, stays closed:
+`<name> came while you were typing · F3 shows it`.
 With `viewer` empty in Settings (5) the file opens in the app's own viewer,
 which covers the panes and the command line, in a window of any size (a part of the tab
 since 2026-12-23: WPF cuts a popup at 75 % of the screen, and in a maximised
