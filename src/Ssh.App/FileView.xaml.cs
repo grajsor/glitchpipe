@@ -4014,9 +4014,10 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         {
             if (keys.Matches(command, e))
             {
-                if ((inFilter || (e.Key == Key.Delete && e.OriginalSource is TextBox)) && ActsOnRows(command))
+                if ((inFilter || (e.Key == Key.Delete && e.OriginalSource is TextBox)) && ActsOnRows(command) &&
+                    command != KeyCommand.FileView)
                 {
-                    // The key, such as Delete, belongs to the filter or path field and not to the files.
+                    // The key, such as Delete, belongs to the filter or path field and not to the files; F3 still views the row.
                     return;
                 }
 

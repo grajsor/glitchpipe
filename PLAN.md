@@ -4427,8 +4427,8 @@ between, all ignoring case on both sides. Files and folders are both filtered, a
   mark, when its row is.
   A plain click clears the marks shown, not those at rest.
 - With no mark shown the keyboard's row, or the first that fits, is selected as an arrow does it. In the field
-  the keys for files (F2 to F8, new file, copy name and path, name to the command line, permissions)
-  do nothing: Enter first. One press does one thing: Enter or Escape held on from a field or a dialog neither
+  the keys for files (F2 and F4 to F8, new file, copy name and path, name to the command line, permissions)
+  do nothing: Enter first; F3 shows the row, as it does from the path field. One press does one thing: Enter or Escape held on from a field or a dialog neither
   opens the row, closes the filter, stops a copy nor runs the command line.
 - A file made or renamed to a name that does not fit is not shown, and the status says `<name> is there ·
   the filter hides it` in `Warn`.
