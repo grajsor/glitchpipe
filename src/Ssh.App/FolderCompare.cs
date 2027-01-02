@@ -228,9 +228,10 @@ public static class FolderCompare
 
     /// <summary>
     /// Asks this PC's paired files with <paramref name="ask"/> (<see cref="LocalFiles.Asked"/> or a stand-in). A server
-    /// side's folder is null. Slow: never on the UI thread. At most <see cref="CopyQueue.Lanes"/> asks run at once;
-    /// folders may share one <paramref name="lanes"/> limit. A stop ends it at once, although an ask in flight may
-    /// finish behind.
+    /// side's folder is null. Slow: never on the UI thread, except that a stop that cannot be cancelled runs inline so
+    /// that the rows-changed fallback asks <see cref="CompareAnswers.Known"/> on the window's thread. At most
+    /// <see cref="CopyQueue.Lanes"/> asks run at once; folders may share one <paramref name="lanes"/> limit. A stop
+    /// ends it at once, although an ask in flight may finish behind.
     /// </summary>
     internal static (IReadOnlyList<FileEntry> Left, IReadOnlyList<FileEntry> Right) Asked(
         List<(int Left, int Right)> pairs,
@@ -275,6 +276,29 @@ public static class FolderCompare
             return (leftNow, rightNow);
         }
 
+        void Keep(bool onLeft, int at, FileEntry now)
+        {
+            if (onLeft)
+            {
+                leftNow[at] = now;
+            }
+            else
+            {
+                rightNow[at] = now;
+            }
+        }
+
+        if (!stop.CanBeCanceled)
+        {
+            // Nothing can interrupt it, so the caller asks: Known runs on the window's thread, without the pool.
+            foreach ((bool onLeft, int at, string folder, FileEntry listed) in asks)
+            {
+                Keep(onLeft, at, ask(folder, listed));
+            }
+
+            return (leftNow, rightNow);
+        }
+
         SemaphoreSlim? own = lanes is null ? new SemaphoreSlim(CopyQueue.Lanes) : null;
         SemaphoreSlim limit = lanes ?? own!;
         int workers = Math.Min(CopyQueue.Lanes, asks.Count);
@@ -314,15 +338,7 @@ public static class FolderCompare
                         }
 
                         (bool onLeft, int at, string folder, FileEntry listed) = asks[i];
-                        FileEntry now = ask(folder, listed);
-                        if (onLeft)
-                        {
-                            leftNow[at] = now;
-                        }
-                        else
-                        {
-                            rightNow[at] = now;
-                        }
+                        Keep(onLeft, at, ask(folder, listed));
                     }
                     catch (Exception ex)
                     {

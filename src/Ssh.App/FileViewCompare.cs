@@ -146,7 +146,7 @@ public partial class FileView
     }
 
     /// <summary>
-    /// Works out the signs in the background, as this PC's files are asked one by one. New rows do not stop it, or a
+    /// Works out the signs in the background, as this PC's files are asked several at once. New rows do not stop it, or a
     /// folder that keeps changing would never get signs. They get one more turn.
     /// </summary>
     private async Task ShowComparedAsync()
