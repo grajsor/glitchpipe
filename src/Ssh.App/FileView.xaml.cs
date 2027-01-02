@@ -2630,6 +2630,19 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
 
         /// <summary>The command line had the keyboard when the file was asked for.</summary>
         public bool ConsoleHadKeyboard { get; init; }
+
+        /// <summary>The left or right path field had the keyboard when the file was asked for.</summary>
+        public bool LeftPathHadKeyboard { get; init; }
+
+        public bool RightPathHadKeyboard { get; init; }
+
+        /// <summary>The left or right filter field had the keyboard when the file was asked for.</summary>
+        public bool LeftFilterHadKeyboard { get; init; }
+
+        public bool RightFilterHadKeyboard { get; init; }
+
+        /// <summary>The line has said this file is opening.</summary>
+        public bool Announced { get; set; }
     }
 
     /// <summary>A file on its way is said to be opening after this long.</summary>
@@ -2856,7 +2869,14 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
     /// <summary>Starts an open of <paramref name="name"/>; the app's viewer says it is opening after half a second if still current.</summary>
     private ViewerOpening BeginViewerOpening(string name, Action<string, string> say, Func<bool> wanted, bool ownViewer)
     {
-        var opening = new ViewerOpening(name, say, wanted, ownViewer) { ConsoleHadKeyboard = CommandLineHasKeyboard() };
+        var opening = new ViewerOpening(name, say, wanted, ownViewer)
+        {
+            ConsoleHadKeyboard = CommandLineHasKeyboard(),
+            LeftPathHadKeyboard = LeftPane.PathField.IsKeyboardFocusWithin,
+            RightPathHadKeyboard = RightPane.PathField.IsKeyboardFocusWithin,
+            LeftFilterHadKeyboard = LeftPane.FilterHasKeyboard,
+            RightFilterHadKeyboard = RightPane.FilterHasKeyboard,
+        };
         _viewerOpening = opening;
         if (ownViewer)
         {
@@ -2871,6 +2891,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         await Task.Delay(ViewerOpeningLateAfter).ConfigureAwait(true);
         if (!_disposed && opening.OwnViewer && ReferenceEquals(_viewerOpening, opening) && opening.Wanted())
         {
+            opening.Announced = true;
             opening.Say($"opening {opening.Name} …", "Dim");
         }
     }
@@ -2917,9 +2938,17 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
         return true;
     }
 
-    /// <summary>True when the user went on to type in the name field, or on the command line when it did not have the keyboard for the key.</summary>
+    /// <summary>
+    /// True when the user went on to type in the name field, or in the command line, path or filter field when that
+    /// field did not have the keyboard for the key.
+    /// </summary>
     private bool ViewerTyping(ViewerOpening opening) =>
-        _naming || (CommandLineHasKeyboard() && !opening.ConsoleHadKeyboard);
+        _naming ||
+        (CommandLineHasKeyboard() && !opening.ConsoleHadKeyboard) ||
+        (LeftPane.PathField.IsKeyboardFocusWithin && !opening.LeftPathHadKeyboard) ||
+        (RightPane.PathField.IsKeyboardFocusWithin && !opening.RightPathHadKeyboard) ||
+        (LeftPane.FilterHasKeyboard && !opening.LeftFilterHadKeyboard) ||
+        (RightPane.FilterHasKeyboard && !opening.RightFilterHadKeyboard);
 
     /// <summary>True while the command line's native window, or a child of it, has the keyboard.</summary>
     private bool CommandLineHasKeyboard()
@@ -3402,7 +3431,7 @@ public partial class FileView : UserControl, IAppTab, IFileDesk
             return;
         }
 
-        if (_viewerOpening is { OwnViewer: true } opening && _searchDialog is null && opening.Wanted())
+        if (_viewerOpening is { OwnViewer: true, Announced: true } opening && _searchDialog is null && opening.Wanted())
         {
             // The file on its way comes after an opening folder; the search window shows the line in its own place.
             WriteStatus($"opening {opening.Name} …", "Dim");
