@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
-# print-keys.ps1 - writes PLAN.md's key table (PLAN.md 5.2) from the rows of
+# print-keys.ps1 - writes the key table of PLANS/5.2-keyboard.md from the rows of
 # KeyCommands.List in src/Ssh.App/KeyMap.cs, between the keys markers. A row
-# it cannot read stops the script, naming the line, and leaves PLAN.md alone.
+# it cannot read stops the script, naming the line, and leaves that file alone.
 # Run: pwsh -NoProfile -File tools/print-keys.ps1
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -9,7 +9,8 @@ Set-StrictMode -Version Latest
 $repo = Split-Path -Parent $PSScriptRoot
 $keyMapPath = Join-Path $repo 'src\Ssh.App\KeyMap.cs'
 $keyMapName = 'src/Ssh.App/KeyMap.cs'
-$planPath = Join-Path $repo 'PLAN.md'
+$planPath = Join-Path $repo 'PLANS\5.2-keyboard.md'
+$planName = 'PLANS/5.2-keyboard.md'
 $startMarker = '<!-- keys: tools/print-keys.ps1 -->'
 $endMarker = '<!-- /keys -->'
 $placeNames = [ordered]@{
@@ -250,7 +251,7 @@ foreach ($place in $tableRows.Keys) {
 }
 
 if (-not (Test-Path -LiteralPath $planPath -PathType Leaf)) {
-    Stop-WithError('missing PLAN.md')
+    Stop-WithError("missing $planName")
 }
 
 $text = [IO.File]::ReadAllText($planPath)
@@ -269,15 +270,15 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 }
 
 if ($starts.Count -ne 1) {
-    Stop-WithError("PLAN.md: expected one '$startMarker' line, found $($starts.Count)")
+    Stop-WithError("${planName}: expected one '$startMarker' line, found $($starts.Count)")
 }
 
 if ($ends.Count -ne 1) {
-    Stop-WithError("PLAN.md: expected one '$endMarker' line, found $($ends.Count)")
+    Stop-WithError("${planName}: expected one '$endMarker' line, found $($ends.Count)")
 }
 
 if ($ends[0] -le $starts[0]) {
-    Stop-WithError("PLAN.md: '$endMarker' must come after '$startMarker'")
+    Stop-WithError("${planName}: '$endMarker' must come after '$startMarker'")
 }
 
 $newLines = [System.Collections.Generic.List[string]]::new()
@@ -298,9 +299,9 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 
 $newText = $newLines -join "`n"
 if ($newText -ceq $text) {
-    Write-Output ("PLAN.md key table is current: {0} commands in {1} place rows." -f $rows.Count, $tableRows.Count)
+    Write-Output ("{0} key table is current: {1} commands in {2} place rows." -f $planName, $rows.Count, $tableRows.Count)
     exit 0
 }
 
 [IO.File]::WriteAllText($planPath, $newText, [Text.UTF8Encoding]::new($false))
-Write-Output ("PLAN.md key table written: {0} commands in {1} place rows." -f $rows.Count, $tableRows.Count)
+Write-Output ("{0} key table written: {1} commands in {2} place rows." -f $planName, $rows.Count, $tableRows.Count)

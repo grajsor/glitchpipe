@@ -76,10 +76,7 @@ public sealed class AllowListTests
     /// <summary>The second cell of a kind's row in PLAN.md 2.2: of its first table, or of the one for older algorithms.</summary>
     private static string PlanCell(string kind, bool older)
     {
-        string plan = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "PLAN.md"));
-        int start = plan.IndexOf("### 2.2 The allow-list", StringComparison.Ordinal);
-        Assert.IsGreaterThan(0, start, "PLAN.md has its section 2.2");
-        string section = plan[start..plan.IndexOf("\n### ", start, StringComparison.Ordinal)];
+        string section = File.ReadAllText(Path.Combine(FixtureHost.RepoRoot, "PLANS", "2.2-allow-list.md"));
         string[] rows = [.. section.Split('\n').Where(line => line.StartsWith($"| {kind} |", StringComparison.Ordinal))];
         Assert.IsGreaterThan(older ? 1 : 0, rows.Length, $"PLAN.md 2.2 has a row for {kind}");
         return rows[older ? 1 : 0].Split('|')[2];

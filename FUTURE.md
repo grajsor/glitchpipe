@@ -1,7 +1,7 @@
 # Future ideas and questions
 
 Ideas and open questions that are not planned yet. Each one becomes a plan, or
-a decision in PLAN.md, when it is picked up; once it is built it leaves this
+a decision in `PLANS/`, when it is picked up; once it is built it leaves this
 file. Git has the history.
 
 ## Ideas
