@@ -896,9 +896,11 @@ public sealed partial class Session : IShellInput, IAsyncDisposable
         // From here the newest tab still open is asked about signatures.
         _shared?.RemoveAsker(_agentSignQuestion);
         // A Duplicate can keep the connection alive: clear all that points at this tab, or the closed tab stays in
-        // memory.
+        // memory. RaiseClosed says nothing once _disposing is set, so clearing Closed loses no message.
         _agentSignQuestion = null;
         ShellStarting = null;
+        Closed = null;
+        ShellEndedAtOnce = null;
         IsOnScreen = () => false;
         LoginWaits = null;
         Volatile.Write(ref _askHostKey, null);
